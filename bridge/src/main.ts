@@ -1,13 +1,32 @@
 import { loadConfig, configPath } from "./config";
 import { HcClient } from "./hc/hcClient";
+import { resolveSession } from "./session/resolver";
+import { TranscriptReader } from "./transcript/reader";
+import type { ChatMessage } from "./transcript/types";
 
 // 按 docs/技术方案.md 第 10 节顺序补齐：
-//   1. hcClient       — 两个 hc connect 子进程（事件订阅 / 普通请求）、握手、终端表   ← 本步
-//   2. sessionResolver + transcriptReader — terminal → jsonl → 归一化消息
+//   1. hcClient       — 两个 hc connect 子进程（事件订阅 / 普通请求）、握手、终端表   ✅
+//   2. sessionResolver + transcriptReader — terminal → jsonl → 归一化消息            ← 本步
 //   3. wsServer       — 鉴权 + docs/protocol.md v1 协议
 //   4. launchd 常驻
 
 const config = loadConfig();
+
+// 开发用子命令：bun run src/main.ts --chat <terminal>
+// 完成标准（技术方案步骤 2）：给定终端 id，打印与 Claude 界面一致的对话。
+if (process.argv[2] === "--chat") {
+  const address = process.argv[3];
+  if (!address) {
+    console.error("用法: bun run src/main.ts --chat <terminal>");
+    process.exit(2);
+  }
+  const client = new HcClient({ command: config.hcCommand, log: () => {} });
+  process.on("SIGINT", () => void client.stop().then(() => process.exit(0)));
+  await client.start();
+  await dumpChat(client, address);
+  await client.stop();
+  process.exit(0);
+}
 
 console.log(`herdr-chat-bridge 0.1.0`);
 console.log(`  config:  ${configPath()}`);
@@ -46,3 +65,42 @@ process.on("SIGINT", () => {
 
 await client.start();
 render("初始快照");
+
+// —— --chat 子命令的实现 ——
+
+async function dumpChat(client: HcClient, address: string): Promise<void> {
+  const terminal = client.get(address);
+  if (!terminal) {
+    console.error(`没有这个终端: ${address}（现有: ${client.terminals().map((t) => t.address).join(", ")}）`);
+    process.exit(2);
+  }
+  console.log(`终端 ${address} · ${terminal.title || terminal.cwd} · state=${terminal.state}`);
+  const pid = terminal.foreground?.pid;
+  if (!pid) {
+    console.log("（没有前台进程信息，无法定位会话文件）");
+    return;
+  }
+  const session = resolveSession(pid);
+  if (!session) {
+    console.log(`（pid ${pid} 没有会话文件：终端里不是 Claude，或还没启动完）`);
+    return;
+  }
+  console.log(`session ${session.sessionId}${session.transcriptPath ? "" : "（jsonl 未落盘）"}`);
+  if (!session.transcriptPath) return;
+  const messages = new TranscriptReader(session.transcriptPath, address).readAll();
+  console.log(`共 ${messages.length} 条消息\n`);
+  for (const message of messages) printMessage(message);
+}
+
+function printMessage(message: ChatMessage): void {
+  const time = message.ts.slice(11, 19);
+  const who = message.role === "user" ? "🧑" : "🤖";
+  for (const part of message.parts) {
+    if (part.kind === "text") {
+      console.log(`${who} ${time}  ${part.text.replace(/\n/g, "\n      ")}`);
+    } else {
+      const mark = part.result ? (part.result.ok ? "✓" : "✗") : "…";
+      console.log(`   ${time}  ⚙ ${part.name}: ${part.summary} [${mark}]`);
+    }
+  }
+}

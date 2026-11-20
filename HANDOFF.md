@@ -1,6 +1,6 @@
 # HANDOFF — herdr-chat-bridge
 
-> 交接文档：新会话从这里开始。写于 2026-11-20（hcClient 完成当天），实现细节以 `docs/` 为准。
+> 交接文档：新会话从这里开始。写于 2026-11-20（步骤 ①② 完成当天），实现细节以 `docs/` 为准。
 > 环境要点与长期纪律见 `AGENTS.md`（会话入口先读它，再看本页的「现状/下一步」）。
 
 ## 项目一句话
@@ -11,41 +11,47 @@
 
 | 端 | 已有 | 验证 |
 |---|---|---|
-| `bridge/` | config + **hcClient 全套**：`src/hc/{types,lineReader,terminalTable,hcConnection,hcClient}.ts`；main.ts 起 hcClient 打印 agent 列表并实时刷新 | `bun test` 31/31；`bunx tsc --noEmit` 干净；**真 hc 实测**（下节） |
+| `bridge/` | config + hcClient 全套（`src/hc/`）+ **sessionResolver/transcriptReader 全套**（`src/session/resolver.ts`、`src/transcript/{types,normalize,summarize,reader}.ts`）；main.ts 守护模式 + `--chat <t>` 开发子命令 | `bun test` 51/51；`bunx tsc --noEmit` 干净；真 hc + 真会话实测（下节） |
 | `android/` | 完整 Gradle+Compose 工程；协议类型 `net/Frame.kt`；占位 UI | `testDebugUnitTest` 5/5（本轮未动） |
 | `ios/` | xcodegen 工程 + SwiftUI；协议类型 `BridgeClient/ServerFrame.swift`；占位 UI | xcodebuild BUILD SUCCEEDED + swiftc 解码 6/6（本轮未动） |
 | `protocol/` | 6 个手写种子 fixtures，三端测试吃同一份文件 | 本轮未动 |
 
-hcClient 实现要点（实测 hc 0.1.21 / generation 1，全部形状抓包验证过，fixtures 在 `test/hc/*.test.ts`）：
+hcClient 要点：两条 `hc connect` 子进程（事件订阅 / 普通请求）各自监督，心跳 45s 判死、退避 1s→30s、重连重订阅；事件形状全部抓包验证（`foreground` data 扁平、`labels` 嵌套、`status` 事件不带 status_ms；详见 `test/hc/*.test.ts` 与上轮记录）。
 
-- 两条 `hc connect` 子进程：事件连接（hello + `events.subscribe`，之后只收通知）、请求连接（hello + 普通请求）。各自监督循环：死亡/心跳超时（45s 无任何通知）→ 指数退避重启（1s→30s），事件连接重连后重新订阅拿新快照。
-- 事件通知 `method:"event"`，`params:{seq, terminal, type, data}`；关心 created/finished/removed/status/turn/title/foreground/labels，未知类型跳过；`missed` 带新快照整表重建，`seq ≤ 快照` 的事件丢弃。
-- `foreground` 事件 data 是**扁平**的 `{argv,cwd,name,pid}`；`labels` 是嵌套 `{labels:{…}}`（合并保留旧键）；`status` 事件的 data **不含** status_ms（保留旧值）。
-- 测试用 `test/hc/fakeHc.ts`（环境变量编排的 fake 子进程）覆盖纯逻辑与监督循环，不打真 hc。
+transcript/session 要点：
 
-**完成标准验证记录（技术方案第 10 节步骤 1）**：`bun run src/main.ts` 对真 hc 打印 agent 列表，实测时间线 `blocked → idle → working → done`、turn 0→1、标题变化全部实时渲染（2026-11-20 12:22，probe 终端 t17g）。
+- `resolveSession(pid)`：`sessions/<pid>.json` → sessionId → `projects/` 目录 glob `<sessionId>.jsonl`（不拼目录名）；`watchSession` 监听 pid 文件变化（sessionId 变 = /clear、/resume → 调用方推 chat.reset）。
+- `normalizeRecords`：assistant 按 `message.id` 合并多行 block，thinking 跳过；user 只认字符串 content（数组里的 text 块是 skill 注入，跳过）；tool_result 按 tool_use_id 挂回；isSidechain 与未知类型（attachment/mode/ai-title/atis-latch/cost-state 等 14 种，实测普查）静默跳过；坏 JSON 行跳过。fixtures 用真实形状+虚构内容：`test/transcript/fixtures/session-sample.jsonl`。
+- `TranscriptReader`：字节偏移增量 + 半行缓存 + 截断视为重写（`poll()` 返回 appended/updated/reset）；归一化对全量行重跑再 diff，保证与首读同一套合并逻辑。
+- `--chat`：hcClient 表查终端 → pid → resolveSession → readAll → 打印。
+
+**完成标准验证记录**：
+
+- 步骤 ①（hcClient）：真 hc 实测 `blocked → idle → working → done`、turn、标题全部实时渲染（2026-11-20 12:22，t17g）。
+- 步骤 ②（sessionResolver+transcriptReader）：`--chat t17h` 对真会话打印，用户消息原文、Bash 工具行（description 摘要+结果）、assistant 总结全文与 Claude 界面一致（2026-11-20，含 tool_use→tool_result→text 完整链路）。
 
 ## 本轮新踩的坑
 
-- claude 信任弹窗默认选中 **「No, exit」**，接受要 `keys down enter`——正是技术方案 §6 确认卡片 `["down","enter"]` 的语义；本仓库目录已信任过一次。
-- `claude -p`（一次性模式）**不上报 OSC 状态**，hc 里 status 恒 null；要触发状态事件得用交互模式。claude 二进制在 `~/.bun/bin/claude`。
+- claude 信任弹窗默认选中 **「No, exit」**，接受要 `keys down enter`（§6 确认卡片同款语义）；本仓库目录已信任。`claude -p` 不上报 OSC 状态，触发状态事件要交互模式；claude 在 `~/.bun/bin/claude`。
 - 开发 shell 的 PATH 没有 `~/.local/bin`，跑 main 要 `PATH="$HOME/.local/bin:$PATH" bun run src/main.ts`（或 config 里 hcCommand 写绝对路径）。
-- bridge 补了 devDependency `@types/bun`，类型检查 `bunx tsc --noEmit`。
+- bridge 类型检查 `bunx tsc --noEmit`（devDep `@types/bun`）。
+- 修过 HcClient.stop 竞态：请求连接要 spawn 即登记 + 停止闸门，否则 stop 抢在 hello 前会悬挂（曾表现为 afterEach 5s 超时 + dangling process）。
 
 ## 新会话必读（按序）
 
 1. `AGENTS.md` — 环境要点、纪律、matt skills 流程
-2. `docs/技术方案.md` — 总设计；做 sessionResolver/transcriptReader 前重点读**第 4 节**（会话文件路径与 jsonl 归一化）
+2. `docs/技术方案.md` — 总设计；做 wsServer 前重点读**第 5 节**（WS 协议）与 §5.1 鉴权
 3. `docs/protocol.md` — WS v1 契约（改协议先改这里）
 4. `protocol/README.md` — fixtures 约定
 
-## 下一步：sessionResolver + transcriptReader（技术方案第 10 节步骤 2）
+## 下一步：wsServer + 鉴权（技术方案第 10 节步骤 3）
 
-- `foreground.pid → ~/.claude/sessions/<pid>.json → sessionId → ~/.claude/projects/*/<sessionId>.jsonl`（glob 找，不拼目录名）
-- 监听 `<pid>.json` 变化，sessionId 变了发 `chat.reset`；jsonl 增量读（字节偏移 + 半行缓存），按 `message.id` 合并 assistant 多行 block
-- **完成标准：给定终端 id，命令行打印出与 Claude 界面一致的对话**
+- 按 `docs/protocol.md` v1 实现：`auth`（token 从 `~/.config/herdr-chat-bridge/token`，错则 close 4401）+ `agents.list / chat.open / chat.history / chat.close / chat.send / agent.interrupt / prompt.answer / screen.read`
+- 数据全部现成：hcClient（`terminals()/get()/onChange()/request()`）+ sessionResolver + TranscriptReader（`poll()` 的 appended/updated/reset 直接映射 `chat.append/update/reset`）；`fs.watch`+2s 轮询驱动 poll
+- Agent 视图按 §3：`status != null` 才进列表；`hasTranscript` 用 resolveSession 结果
+- **完成标准：websocat 手动走通 `auth → agents.list → chat.open → chat.send`**（Mac 上的 Claude 真收到消息并回复）
 
-之后依次：③ wsServer + 鉴权（websocat 走通 `auth → agents.list → chat.open → chat.send`）→ ④ launchd 常驻 → ⑤⑥ 双端 UI。hcClient 对上层暴露 `terminals()/get()/onChange()/request()`，wsServer 直接消费。
+之后依次：④ launchd 常驻 → ⑤⑥ 双端 UI。
 
 ## 纪律
 

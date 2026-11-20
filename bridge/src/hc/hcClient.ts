@@ -29,6 +29,7 @@ export class HcClient {
   private supervisors: Promise<void>[] = [];
   private requestConn?: HcConnection;
   private requestReady: { promise: Promise<void>; resolve: () => void };
+  private stopped: { promise: Promise<void>; resolve: () => void };
   private backoffMs: number;
   private readonly opts: Required<Pick<HcClientOptions, "heartbeatTimeoutMs" | "backoffBaseMs" | "backoffMaxMs" | "requestTimeoutMs">> &
     HcClientOptions;
@@ -43,6 +44,7 @@ export class HcClient {
     };
     this.backoffMs = this.opts.backoffBaseMs;
     this.requestReady = this.makeReadyGate();
+    this.stopped = this.makeReadyGate();
   }
 
   /** 启动两条连接；事件连接完成首次订阅后 resolve。 */
@@ -60,7 +62,9 @@ export class HcClient {
   }
 
   async stop(): Promise<void> {
+    if (!this.running) return;
     this.running = false;
+    this.stopped.resolve();
     await this.requestConn?.kill();
     // 监督循环会在下一次退避/事件检查时发现 running=false 退出
     await Promise.allSettled(this.supervisors);
@@ -136,12 +140,14 @@ export class HcClient {
           requestTimeoutMs: this.opts.requestTimeoutMs,
           log: this.opts.log,
         });
-        await conn.request("hello", { generation: 1 });
+        // spawn 即登记：stop() 抢在 hello 返回前也要能杀到这条连接
         this.requestConn = conn;
+        await conn.request("hello", { generation: 1 });
         this.requestReady.resolve();
         this.requestReady = this.makeReadyGate();
         this.opts.log?.("hc 请求连接就绪");
-        await conn.exited; // 请求连接不收通知，死等退出即可
+        // 死等退出，或 stop() 闸门先到
+        await Promise.race([conn.exited, this.stopped.promise]);
       } catch (err) {
         this.opts.log?.(`hc 请求连接断开: ${String(err)}`);
       }
