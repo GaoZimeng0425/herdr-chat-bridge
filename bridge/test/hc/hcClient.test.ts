@@ -136,3 +136,26 @@ describe("HcClient", () => {
     expect(happened(logPath, "connect")).toBe(connectsAtStop);
   });
 });
+
+describe("HcClient 连接状态", () => {
+  test("订阅成功 up，死亡 down，重连再 up", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "hc-state-"));
+    const logPath = join(dir, "conn.log");
+    const client = new HcClient({
+      command: [process.execPath, fakeHcPath],
+      env: { ...process.env, FAKE_LOG: logPath, FAKE_SNAPSHOT: JSON.stringify({ seq: 100, terminals: [term("t1")] }), FAKE_DIE_AFTER_SUBSCRIBE: "1" },
+      heartbeatTimeoutMs: 400,
+      backoffBaseMs: 60,
+      backoffMaxMs: 200,
+      requestTimeoutMs: 2000,
+    });
+    clients.push(client);
+    const states: string[] = [];
+    client.onHcState((s) => states.push(s));
+    await client.start();
+    expect(states[0]).toBe("up");
+    await Bun.sleep(700); // fake 订阅即死 → down → 重连 → up …
+    expect(states).toContain("down");
+    expect(states.filter((s) => s === "up").length).toBeGreaterThanOrEqual(2);
+  });
+});

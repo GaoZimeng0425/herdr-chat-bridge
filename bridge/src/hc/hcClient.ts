@@ -25,6 +25,8 @@ type ChangeListener = (changed: string[], kind: "snapshot" | "event") => void;
 export class HcClient {
   private table = new TerminalTable();
   private listeners = new Set<ChangeListener>();
+  private stateListeners = new Set<(state: "up" | "down") => void>();
+  private hcState: "up" | "down" | null = null;
   private running = false;
   private supervisors: Promise<void>[] = [];
   private requestConn?: HcConnection;
@@ -90,6 +92,18 @@ export class HcClient {
     return () => this.listeners.delete(cb);
   }
 
+  /** hc 连接状态（菜单栏 app 等宿主要用）：订阅成功 up，断开/判死 down；不重复发。 */
+  onHcState(cb: (state: "up" | "down") => void): () => void {
+    this.stateListeners.add(cb);
+    return () => this.stateListeners.delete(cb);
+  }
+
+  private emitState(state: "up" | "down") {
+    if (this.hcState === state) return;
+    this.hcState = state;
+    for (const cb of this.stateListeners) cb(state);
+  }
+
   /** 普通请求（terminal.send/keys/read/…），走请求连接。 */
   async request<T = unknown>(method: string, params: unknown = {}): Promise<T> {
     const waitDeadline = Date.now() + this.opts.requestTimeoutMs;
@@ -126,6 +140,7 @@ export class HcClient {
           this.handleNotification(method, params);
         });
         this.applySnapshot(sub.seq, sub.terminals);
+        this.emitState("up");
         this.opts.log?.(`hc 事件连接已订阅 seq=${sub.seq}，终端 ${sub.terminals.length} 个`);
         await this.watchAlive(conn, () => lastAliveAt);
       } catch (err) {
@@ -133,6 +148,7 @@ export class HcClient {
       }
       await conn?.kill();
       if (!this.running) break;
+      this.emitState("down");
       const wait = this.takeBackoff();
       this.opts.log?.(`hc 事件连接 ${wait}ms 后重连`);
       await Bun.sleep(wait);
@@ -168,7 +184,7 @@ export class HcClient {
     }
   }
 
-  /** 心跳判死：周期检查 lastAliveAt，超时杀连接。 */
+  /** 心跳判死：周期检查 lastAliveAt，超时杀连接；stop 闸门让 sleep 立刻醒。 */
   private async watchAlive(conn: HcConnection, lastAlive: () => number): Promise<void> {
     const interval = Math.max(this.opts.heartbeatTimeoutMs / 3, 50);
     while (conn.isAlive() && this.running) {
@@ -177,7 +193,7 @@ export class HcClient {
         await conn.kill();
         return;
       }
-      await Bun.sleep(interval);
+      await Promise.race([Bun.sleep(interval), this.stopped.promise]);
     }
   }
 

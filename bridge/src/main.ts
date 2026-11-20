@@ -32,13 +32,16 @@ if (process.argv[2] === "--chat") {
   process.exit(0);
 }
 
-console.log(`herdr-chat-bridge 0.1.0`);
-console.log(`  config:  ${configPath()}`);
-console.log(`  config:  ${configPath()}`);
-console.log(`  listen:  ${config.listen}`);
-console.log(`  hc:      ${config.hcCommand.join(" ")}`);
-console.log(`  history: ${config.historyLimit}`);
-console.log();
+// --status-json：菜单栏 app 用。stdout 只写机器可读状态行，人读渲染转 stderr。
+const statusJson = process.argv.includes("--status-json");
+const say = statusJson ? console.error : console.log;
+
+say(`herdr-chat-bridge 0.1.0`);
+say(`  config:  ${configPath()}`);
+say(`  listen:  ${config.listen}`);
+say(`  hc:      ${config.hcCommand.join(" ")}`);
+say(`  history: ${config.historyLimit}`);
+say();
 
 const client = new HcClient({
   command: config.hcCommand,
@@ -51,17 +54,42 @@ function render(reason: string) {
   const all = client.terminals();
   const agents = all.filter((t) => t.status !== null);
   const at = new Date().toLocaleTimeString("zh-CN", { hour12: false });
-  console.log(`── ${at}  ${reason} · 终端 ${all.length} 个，agent ${agents.length} 个`);
+  say(`── ${at}  ${reason} · 终端 ${all.length} 个，agent ${agents.length} 个`);
   for (const t of agents) {
     const state = t.status?.state ?? "?";
-    console.log(
+    say(
       `  ${t.address}  [${state.padEnd(7)}] turn ${String(t.turn).padStart(2)}  ${t.title || t.cwd || ""}  (${t.labels.where ?? "—"})`,
     );
   }
-  if (agents.length === 0) console.log("  （暂无上报状态的 agent）");
+  if (agents.length === 0) say("  （暂无上报状态的 agent）");
 }
 
-client.onChange((addrs, kind) => render(`${kind}: ${addrs.join(",")}`));
+// 状态行（--status-json）：stdout 一行一 JSON，壳读它渲染菜单栏。
+let hcUp: "up" | "down" = "down";
+function emitStatus() {
+  if (!statusJson) return;
+  const all = client.terminals();
+  process.stdout.write(
+    JSON.stringify({
+      ev: "status",
+      hc: hcUp,
+      agents: all.filter((t) => t.status !== null).length,
+      terminals: all.length,
+      listen: config.listen,
+      bridgeVersion: "0.1.0",
+      hcVersion: client.hcVersion(),
+    }) + "\n",
+  );
+}
+
+client.onHcState((state) => {
+  hcUp = state;
+  emitStatus();
+});
+client.onChange((addrs, kind) => {
+  render(`${kind}: ${addrs.join(",")}`);
+  emitStatus();
+});
 
 // —— 守护模式：hcClient + ChatHub + WsServer（技术方案 §5/§7） ——
 
@@ -103,7 +131,8 @@ process.on("SIGINT", () => {
 await client.start();
 await server.start();
 render("初始快照");
-console.log(`  ws:      ws://${listenHost}:${listenPort}/v1（token: ${tokenPath}）`);
+emitStatus();
+say(`  ws:      ws://${listenHost}:${listenPort}/v1（token: ${tokenPath()}）`);
 
 // —— --chat 子命令的实现 ——
 

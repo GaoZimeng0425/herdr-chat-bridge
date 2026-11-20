@@ -1,0 +1,32 @@
+name: HerdrChatBridge
+options:
+  bundleIdPrefix: dev.local
+  deploymentTarget:
+    macOS: "13.0"
+  createIntermediateGroups: true
+targets:
+  HerdrChatBridge:
+    type: application
+    platform: macOS
+    sources:
+      - path: HerdrChatBridge
+      - path: Resources
+        buildPhase: resources
+    info:
+      path: HerdrChatBridge/Info.plist
+      properties:
+        CFBundleDisplayName: Herdr Chat Bridge
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSUIElement: true
+        LSMinimumSystemVersion: "13.0"
+        NSHighResolutionCapable: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.local.herdr-chat-bridge
+        PRODUCT_NAME: HerdrChatBridge
+        SWIFT_VERSION: "5.9"
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        DEVELOPMENT_TEAM: ""
+        ENABLE_HARDENED_RUNTIME: NO

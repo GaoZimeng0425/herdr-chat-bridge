@@ -1,20 +1,21 @@
 # HANDOFF — herdr-chat-bridge
 
-> 交接文档：新会话从这里开始。写于 2026-11-20（步骤 ①②③ 完成当天），实现细节以 `docs/` 为准。
+> 交接文档：新会话从这里开始。写于 2026-11-20（步骤 ①②③④ 完成当天），实现细节以 `docs/` 为准。
 > 环境要点与长期纪律见 `AGENTS.md`（会话入口先读它，再看本页的「现状/下一步」）。
 
 ## 项目一句话
 
-手机聊天界面遥控 Mac 上 Herdr 里跑的 Claude Code：Mac 常驻 TS bridge（hc 协议 + Claude 会话 jsonl → WebSocket 聊天协议），Android/iOS 双端经 Tailscale 连 `ws://100.119.43.15:7790/v1`。
+手机聊天界面遥控 Mac 上 Herdr 里跑的 Claude Code：Mac 常驻（**菜单栏 app**，`mac/`）TS bridge（hc 协议 + Claude 会话 jsonl → WebSocket 聊天协议），Android/iOS 双端经 Tailscale 连 `ws://100.119.43.15:7790/v1`。
 
 ## 现状
 
 | 端 | 已有 | 验证 |
 |---|---|---|
-| `bridge/` | config + hcClient（`src/hc/`）+ sessionResolver/transcriptReader（`src/session/`、`src/transcript/`）+ **wsServer 全套**（`src/ws/{frame,agentView,chatHub,server,whois}.ts`、`src/token.ts`）；main.ts 守护模式 + `--chat <t>` 子命令 | `bun test` 80/80；`bunx tsc --noEmit` 干净；真 hc + 真 claude 终端 + websocat 实测（下节） |
+| `bridge/` | config + hcClient + sessionResolver/transcriptReader + wsServer 全套；`--chat <t>` 子命令；`--status-json`（app 用状态行）；`bun build --compile` 出单文件二进制 | `bun test` 84/84；`tsc` 干净；真 hc/claude/websocat 实测（下节） |
+| `mac/` | **HerdrChatBridge.app**（SwiftUI MenuBarExtra，LSUIElement）：状态图标（hc up/重连/未运行）、启停 bridge、SMAppService 登录项开关、打开日志、退出；BridgeProcess 崩溃 1s→30s 退避自愈；`build.sh` 一键构建 | xcodebuild BUILD SUCCEEDED；swiftc harness 11/11；open .app 端到端全绿（下节） |
 | `android/` | 完整 Gradle+Compose 工程；协议类型 `net/Frame.kt`；占位 UI | `testDebugUnitTest` 5/5（本轮未动） |
 | `ios/` | xcodegen 工程 + SwiftUI；协议类型 `BridgeClient/ServerFrame.swift`；占位 UI | xcodebuild BUILD SUCCEEDED + swiftc 解码 6/6（本轮未动） |
-| `protocol/` | 6 个手写种子 fixtures，三端测试吃同一份文件 | 本轮未动（v1 帧集已全部可由 wsServer 产出） |
+| `protocol/` | 6 个手写种子 fixtures，三端测试吃同一份文件 | 本轮未动 |
 
 hcClient 要点：两条 `hc connect` 子进程（事件订阅 / 普通请求）各自监督，心跳 45s 判死、退避 1s→30s、重连重订阅；事件形状全部抓包验证（`foreground` data 扁平、`labels` 嵌套、`status` 事件不带 status_ms；详见 `test/hc/*.test.ts` 与上轮记录）。
 
@@ -30,6 +31,7 @@ transcript/session 要点：
 - 步骤 ①（hcClient）：真 hc 实测 `blocked → idle → working → done`、turn、标题全部实时渲染（2026-11-20 12:22，t17g）。
 - 步骤 ②（sessionResolver+transcriptReader）：`--chat t17h` 对真会话打印，用户消息原文、Bash 工具行（description 摘要+结果）、assistant 总结全文与 Claude 界面一致（2026-11-20，含 tool_use→tool_result→text 完整链路）。
 - 步骤 ③（wsServer+鉴权）：真 bridge + 真 claude 终端，客户端四步 `auth → agents.list → chat.open → chat.send` 全走通：ack ok → 同文本 user 回声 `chat.append` → assistant 回复「收到」实时 `chat.append`；websocat 冒烟：对 token 得 `auth.ok`（hcVersion 0.1.21），错 token 得 `close 4401 "bad token"`（2026-11-20，t17j）。
+- 步骤 ④（常驻，app 形态替代 launchd）：`open HerdrChatBridge.app` → bridge-bin 子进程起、监听 100.119.43.15:7790、websocat `auth.ok`、日志实时写；`kill -9` 子进程 → 1s 内自愈重启（pid 换新）；quit app → 子进程带走、端口释放。INT→退出 0.05s。**「重启 Mac 自动连上」待用户在菜单勾选登录项后自然验证**（SMAppService，未替用户重启机器）。
 
 wsServer 要点：
 
@@ -51,18 +53,21 @@ wsServer 要点：
 ## 新会话必读（按序）
 
 1. `AGENTS.md` — 环境要点、纪律、matt skills 流程
-2. `docs/技术方案.md` — 总设计；做 launchd/双端 UI 前读 §7（运行部署）与 §5（协议）
+2. `docs/技术方案.md` — 总设计；做双端 UI 前读 §5（协议）、§3（状态判定）、§6（确认卡片）
 3. `docs/protocol.md` — WS v1 契约（改协议先改这里）
 4. `protocol/README.md` — fixtures 约定（bridge 已能产出全部 v1 帧，可以开始真实录制替换种子）
 
-## 下一步：launchd 常驻（技术方案第 10 节步骤 4）
+## 下一步：双端 UI（技术方案第 10 节步骤 ⑤⑥）
 
-- `~/Library/LaunchAgents/dev.local.herdr-chat-bridge.plist`，`KeepAlive=true`，日志 `~/Library/Logs/herdr-chat-bridge.log`
-- launchd PATH 很短：config 里 `hcCommand` 写绝对路径 `~/.local/bin/hc`（config 文件尚不存在，首次部署时创建，注意 `~` 要展开成绝对路径）
-- websocat 已装（brew）；手机端 token 在 `~/.config/herdr-chat-bridge/token`（600）
-- **完成标准：重启 Mac 后 bridge 自动连上**（Tailscale IP 变化时启动校验会拒绝并写日志）
+- 先打通一端（建议 Android）：agent 列表（agents/agent.update/gone）→ 聊天气泡（chat.messages/append/update/reset）→ 输入框（chat.send + 发送中对账，见 protocol.md 客户端契约）→ 重连序列（auth → agents.list → chat.open，退避 1s→30s）
+- 手机端 token：`~/.config/herdr-chat-bridge/token`；地址 `ws://100.119.43.15:7790/v1`；Android 明文 ws 要 `network_security_config` 只放行 `100.64.0.0/10`
+- 之后 ⑥：确认卡片（bridge 侧 screen.read + 读屏解析 promptParser 独立模块 + 测试；blocked → prompt 帧 → prompt.answer 透传 keys）
 
-之后：⑤⑥ 双端 UI（先打通一端）+ 确认卡片（screen.read/prompt 帧、读屏解析独立模块）。
+## mac app 备注
+
+- 构建：`zsh mac/build.sh`（bun compile → xcodegen → xcodebuild；产物在 `mac/build/DerivedData/.../HerdrChatBridge.app`）。改 Swift 后只需第②③步。
+- `mac/Resources/bridge-bin` 与 `mac/build/` 不进 git（.gitignore）；`HerdrChatBridge.xcodeproj` 提交进仓（同 ios 惯例）。
+- 壳↔bridge 协议：`--status-json`，stdout 一行一 JSON `{ev,hc,agents,terminals,listen,bridgeVersion,hcVersion}`，人读渲染转 stderr。
 
 ## 纪律
 
