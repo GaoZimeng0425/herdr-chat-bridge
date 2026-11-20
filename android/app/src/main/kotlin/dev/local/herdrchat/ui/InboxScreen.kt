@@ -92,7 +92,7 @@ fun InboxScreen(snapshot: Snapshot, onOpen: (String) -> Unit) {
                         SectionHeader(group.title)
                     }
                     items(shown, key = { it.terminal }) { agent ->
-                        Box(Modifier.animateItem()) {
+                        Row {
                             AgentRow(agent, emphasized = group.title == "需要你" || group.title == "回复中" || group.title == "置顶", onClick = { onOpen(agent.terminal) })
                         }
                     }

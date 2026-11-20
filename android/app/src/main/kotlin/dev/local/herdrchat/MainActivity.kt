@@ -28,11 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,15 +78,11 @@ enum class MainTab(val route: String, val label: String) {
     Settings("settings", "设置"),
 }
 
-// 二级页 push：右滑入（平台惯例）；pop 反向
-private val pushEnter: (androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.() -> androidx.compose.animation.EnterTransition?) =
-    { slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(240)) }
-private val pushExit: (androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.() -> androidx.compose.animation.ExitTransition?) =
-    { fadeOut(tween(180)) }
-private val pushPopEnter: (androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.() -> androidx.compose.animation.EnterTransition?) =
-    { fadeIn(tween(180)) }
-private val pushPopExit: (androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.() -> androidx.compose.animation.ExitTransition?) =
-    { slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(220)) }
+// 用户拍板：不要任何动画——所有转场 None（瞬切）
+private val noEnter: (androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.() -> androidx.compose.animation.EnterTransition?) =
+    { androidx.compose.animation.EnterTransition.None }
+private val noExit: (androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.() -> androidx.compose.animation.ExitTransition?) =
+    { androidx.compose.animation.ExitTransition.None }
 
 @Composable
 fun RootNav(vm: AppViewModel) {
@@ -104,16 +95,16 @@ fun RootNav(vm: AppViewModel) {
         composable("onboarding") {
             OnboardingScreen(snapshot = snapshot, onConnect = vm::connect)
         }
-        composable("main", enterTransition = { fadeIn(tween(150)) }, exitTransition = { fadeOut(tween(120)) }) {
+        composable("main", enterTransition = noEnter, exitTransition = noExit) {
             MainTabs(vm, snapshot, nav)
         }
-        composable("space/{name}", enterTransition = pushEnter, exitTransition = pushExit, popEnterTransition = pushPopEnter, popExitTransition = pushPopExit) { entry ->
+        composable("space/{name}", enterTransition = noEnter, exitTransition = noExit, popEnterTransition = noEnter, popExitTransition = noExit) { entry ->
             val name = entry.arguments?.getString("name") ?: return@composable
             Box(Modifier.fillMaxSize()) {
                 SpaceInnerScreen(snapshot, space = name, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("chat/$it") })
             }
         }
-        composable("chat/{terminal}", enterTransition = pushEnter, exitTransition = pushExit, popEnterTransition = pushPopEnter, popExitTransition = pushPopExit) { entry ->
+        composable("chat/{terminal}", enterTransition = noEnter, exitTransition = noExit, popEnterTransition = noEnter, popExitTransition = noExit) { entry ->
             val terminal = entry.arguments?.getString("terminal") ?: return@composable
             vm.openChat(terminal)
             ChatScreen(
@@ -133,7 +124,7 @@ fun RootNav(vm: AppViewModel) {
 /** 底部三 Tab = HorizontalPager（跟手滑动切换，标准），与 NavigationBar 双向同步。 */
 @Composable
 private fun MainTabs(vm: AppViewModel, snapshot: Snapshot, nav: NavHostController) {
-    val pagerState = rememberPagerState { MainTab.entries.size }
+    val pagerState = rememberPagerState { MainTab.entries.size } // userScrollEnabled=false：禁横滑（用户拍板无动画）
     val scope = rememberCoroutineScope()
     Scaffold(
         containerColor = C.Bg,
@@ -143,7 +134,7 @@ private fun MainTabs(vm: AppViewModel, snapshot: Snapshot, nav: NavHostControlle
                     val selected = pagerState.currentPage == index
                     NavigationBarItem(
                         selected = selected,
-                        onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
+                        onClick = { scope.launch { pagerState.scrollToPage(index) } },
                         icon = { Icon(if (selected) t.filledIcon else t.outlinedIcon, contentDescription = t.label) },
                         label = { Text(t.label) },
                         colors = NavigationBarItemDefaults.colors(
@@ -158,7 +149,7 @@ private fun MainTabs(vm: AppViewModel, snapshot: Snapshot, nav: NavHostControlle
             }
         },
     ) { padding ->
-        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize().padding(padding)) { page ->
+        HorizontalPager(state = pagerState, userScrollEnabled = false, modifier = Modifier.fillMaxSize().padding(padding)) { page ->
             when (MainTab.entries[page]) {
                 MainTab.Inbox -> InboxScreen(snapshot, onOpen = { nav.navigate("chat/$it") })
                 MainTab.Spaces -> SpacesScreen(snapshot, onOpen = { nav.navigate("chat/$it") }, onOpenSpace = { nav.navigate("space/$it") })
