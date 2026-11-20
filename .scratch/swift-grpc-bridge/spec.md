@@ -35,6 +35,7 @@
 
 - **传输与协议**：gRPC over plaintext h2c（Tailscale WireGuard 链路已加密，等价现状 WS+token）；鉴权 = 每 RPC `authorization` metadata 带 token，服务端拦截器校验 + `tailscale whois` 对端校验（loopback 放行、失败按权限错误拒），对齐现有 ws/whois.ts 语义。
 - **服务划分（herdr.chat.v1）**：
+  - **Agent 来源预留**（2026-11-20 补，为「手机遥控 ZCode」feature 铺路）：Agent 消息与 Watch 流事件带 `source` 枚举（`claude_code` / `zcode`），首期只实现 `claude_code`；proto3 加字段向后兼容，ZCode provider 后续作为独立 feature 骑上本架构（读路径 = `~/.zcode/cli/db/db.sqlite`（session/message/part 表）+ `rollout/model-io-sess_*.jsonl`；写路径 = `zcode-host-local-1` 本地 API（127.0.0.1:65230，私有协议，需 spike 探明并有版本跟进风险）。
   - `ChatService`：`Open(OpenReq) returns (stream ChatEvent)`——首条事件=快照（messages+hasMore），随后 append/update/reset 事件；客户端关闭流=退订（取代 chat.close 与连接级订阅簿记）。`History` unary 分页。`Send`/`Interrupt`/`AnswerPrompt` unary。
   - `AgentsService`：`Watch(Empty) returns (stream AgentEvent)`——首条=全量 agents，随后 update/gone 事件。
   - `Label`：unary（index 空=删除语义不变）。

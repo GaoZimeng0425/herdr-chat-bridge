@@ -3,6 +3,7 @@ package dev.local.herdrchat
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -62,6 +63,13 @@ class MainActivity : ComponentActivity() {
                     override fun <T : ViewModel> create(modelClass: Class<T>): T =
                         AppViewModel(applicationContext) as T
                 })
+                // adb 配置直通：am start --es url … --es token …（免手机手输）
+                intent.getStringExtra("url")?.let { url ->
+                    intent.getStringExtra("token")?.let { token ->
+                        vm.connect(url, token)
+                        intent.removeExtra("url"); intent.removeExtra("token")
+                    }
+                }
                 RootNav(vm)
             }
         }
@@ -90,7 +98,7 @@ fun RootNav(vm: AppViewModel) {
     val snapshot by vm.snapshot.collectAsState()
     val nav = rememberNavController()
     val configured = snapshot.url.isNotBlank() && snapshot.token.isNotBlank()
-    val start = if (configured) "inbox" else "onboarding"
+    val start = if (configured) "main" else "onboarding"
 
     NavHost(navController = nav, startDestination = start) {
         composable("onboarding") {
@@ -101,7 +109,7 @@ fun RootNav(vm: AppViewModel) {
         }
         composable("space/{name}", enterTransition = pushEnter, exitTransition = pushExit, popEnterTransition = pushPopEnter, popExitTransition = pushPopExit) { entry ->
             val name = entry.arguments?.getString("name") ?: return@composable
-            TabScaffold(MainTab.Spaces, nav) {
+            Box(Modifier.fillMaxSize()) {
                 SpaceInnerScreen(snapshot, space = name, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("chat/$it") })
             }
         }
@@ -157,46 +165,6 @@ private fun MainTabs(vm: AppViewModel, snapshot: Snapshot, nav: NavHostControlle
                 MainTab.Settings -> SettingsScreen(snapshot, onConnect = vm::connect, onDisconnect = vm::disconnect)
             }
         }
-    }
-}
-
-@Composable
-private fun TabScaffold(tab: MainTab, nav: NavHostController, content: @Composable () -> Unit) {
-    Scaffold(
-        containerColor = C.Bg,
-        bottomBar = {
-            NavigationBar(containerColor = C.Bg, tonalElevation = 0.dp) {
-                for (t in MainTab.entries) {
-                    val selected = t == tab
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = {
-                            nav.navigate(t.route) {
-                                popUpTo(MainTab.Inbox.route) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = {
-                            Icon(
-                                if (selected) t.filledIcon else t.outlinedIcon,
-                                contentDescription = t.label,
-                            )
-                        },
-                        label = { Text(t.label) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = C.T1,
-                            unselectedIconColor = C.T3,
-                            selectedTextColor = C.T1,
-                            unselectedTextColor = C.T3,
-                            indicatorColor = Color.Transparent,
-                        ),
-                    )
-                }
-            }
-        },
-    ) { padding ->
-        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().padding(padding)) { content() }
     }
 }
 
