@@ -109,6 +109,10 @@ R9 扫码配对等结论）。
 - **Spaces**：一列全部空间（含 0 agent，置灰沉底）；点进空间内列表（复用 Inbox
   分组 + tab 号序）。
 
+## 交互纪律
+
+- **无动画**（2026-11-20 用户拍板）：页面/Tab/列表变化一律瞬切瞬变，不加任何转场与位移动画；HorizontalPager 仅作状态保持容器（userScrollEnabled=false）。
+
 ## Do's and Don'ts
 
 - ✅ 空间/终端数等弱信息用 secondary 小字；❌ 不给它们彩色
