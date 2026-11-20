@@ -1,0 +1,102 @@
+import Foundation
+
+/// 终端表：hc 事件流的归约器。纯逻辑，不碰进程与时间（移植 bridge/src/hc/terminalTable.ts）。
+/// 关心的类型（技术方案 2.4）：created / finished / removed（列表）
+/// 与 status / turn / title / foreground / labels（字段）；其余忽略但推进 seq。
+public struct TerminalTable: Sendable, Equatable {
+  public private(set) var rows: [String: HcTerminal] = [:]
+  /// 插入序（对齐 bun Map 语义：快照/created 的出现顺序，list() 稳定输出）。
+  private var order: [String] = []
+  public private(set) var lastSeq: Int64 = 0
+
+  public init() {}
+
+  /// events.subscribe 结果与 missed 通知都走这里：整表替换。
+  @discardableResult
+  public mutating func applySnapshot(seq: Int64, terminals: [HcTerminal]) -> [String] {
+    rows = terminals.reduce(into: [:]) { $0[$1.address] = $1 }
+    order = []
+    for terminal in terminals where rows[terminal.address] != nil {
+      if !order.contains(terminal.address) { order.append(terminal.address) }
+    }
+    lastSeq = seq
+    return order
+  }
+
+  /// 应用一条 event 通知；返回发生变化的 address（丢弃/忽略时为空）。
+  @discardableResult
+  public mutating func applyEvent(_ ev: HcEvent) -> [String] {
+    if ev.seq <= lastSeq { return [] }
+    lastSeq = ev.seq
+    switch ev.type {
+    case "created":
+      // data 是完整终端对象；address 缺失时用事件的 terminal 兜底
+      if let t = HcTerminal(json: ev.data, fallbackAddress: ev.terminal) {
+        if rows[ev.terminal] == nil { order.append(ev.terminal) }
+        rows[ev.terminal] = t
+        return [ev.terminal]
+      }
+      return []
+    case "removed":
+      rows[ev.terminal] = nil
+      order.removeAll { $0 == ev.terminal }
+      return [ev.terminal]
+    default:
+      break
+    }
+    guard var row = rows[ev.terminal] else { return [] }
+    switch ev.type {
+    case "finished":
+      row.exitCode = ev.data["exit_code"]?.int64.map(Int.init)
+      row.finishedMs = ev.data["finished_ms"]?.int64
+      row.reason = ev.data["reason"]?.string
+      row.signal = ev.data["signal"]?.string
+      row.state = "finished"
+      rows[ev.terminal] = row
+      return [ev.terminal]
+    case "status":
+      // hc 以后可能给 status 加字段，按已知形状放宽而不是拒收
+      if let status = ev.data["status"].flatMap(HcStatus.init(json:)) {
+        row.status = status
+      }
+      // records = 子 agent 表（键即个数）；没有就是 0（"2 helpers" 的数据源）
+      row.helpers = ev.data["records"]?.object?.count ?? 0
+      rows[ev.terminal] = row
+      return [ev.terminal]
+    case "foreground":
+      // foreground 事件的 data 是扁平的 {argv, cwd, name, pid}（实测）。
+      let fg = HcForeground(json: ev.data)
+      row.foreground = merge(row.foreground, fg)
+      rows[ev.terminal] = row
+      return [ev.terminal]
+    case "labels", "turn", "title":
+      if let newLabels = ev.data["labels"]?.object?.compactMapValues(\.string) {
+        row.labels.merge(newLabels) { _, new in new }
+      }
+      if let turn = ev.data["turn"]?.int64 { row.turn = Int(turn) }
+      if let title = ev.data["title"]?.string { row.title = title }
+      rows[ev.terminal] = row
+      return [ev.terminal]
+    default:
+      return []
+    }
+  }
+
+  public func get(_ address: String) -> HcTerminal? {
+    rows[address]
+  }
+
+  public func list() -> [HcTerminal] {
+    order.compactMap { rows[$0] }
+  }
+
+  private func merge(_ old: HcForeground?, _ new: HcForeground) -> HcForeground {
+    guard let old else { return new }
+    return HcForeground(
+      argv: new.argv ?? old.argv,
+      cwd: new.cwd ?? old.cwd,
+      name: new.name ?? old.name,
+      pid: new.pid ?? old.pid
+    )
+  }
+}

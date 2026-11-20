@@ -44,6 +44,10 @@ let package = Package(
         "HerdrBridgeKitProto",
         .product(name: "GRPCCore", package: "grpc-swift-2"),
         .product(name: "GRPCNIOTransportHTTP2", package: "grpc-swift-nio-transport"),
+      ],
+      resources: [
+        .copy("Fixtures/fake_hc.py"),
+        .copy("Fixtures/fake_tailscale.sh"),
       ]
     ),
   ]

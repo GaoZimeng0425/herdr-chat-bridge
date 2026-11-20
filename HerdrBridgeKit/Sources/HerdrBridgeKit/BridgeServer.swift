@@ -11,15 +11,19 @@ public struct BridgeServer: Sendable {
     public var host: String
     public var port: Int  // 0 = 随机端口（测试用）
     public var keepalive: Keepalive
+    /// nil = 不鉴权（01 票契约测试用）；05 票 mac app 恒配 token + whois。
+    public var auth: AuthServerInterceptor.Config?
 
     public init(
       host: String = "127.0.0.1",
       port: Int = 0,
-      keepalive: Keepalive = Keepalive()
+      keepalive: Keepalive = Keepalive(),
+      auth: AuthServerInterceptor.Config? = nil
     ) {
       self.host = host
       self.port = port
       self.keepalive = keepalive
+      self.auth = auth
     }
   }
 
@@ -73,7 +77,8 @@ public struct BridgeServer: Sendable {
       services: [
         ChatService(source: chat),
         AgentsService(source: agents),
-      ]
+      ],
+      interceptors: config.auth.map { [AuthServerInterceptor(config: $0)] } ?? []
     )
     let serveTask = Task { try await server.serve() }
     guard let address = try await server.listeningAddress, let ipv4 = address.ipv4 else {

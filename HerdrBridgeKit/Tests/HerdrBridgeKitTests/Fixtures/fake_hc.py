@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""测试专用 fake hc connect 子进程（照搬 bridge/test/hc/fakeHc.ts 先例）。
+
+stdin 收 NDJSON 请求，stdout 吐 NDJSON。行为由环境变量编排：
+  FAKE_SNAPSHOT             events.subscribe 的返回（JSON 字符串，缺省空快照 seq=100）
+  FAKE_FRAMES               订阅后要流式吐出的通知帧文件（NDJSON，每行一帧）
+  FAKE_FRAME_GAP_MS         帧间隔（默认 30ms）
+  FAKE_DIE_AFTER_SUBSCRIBE  =1 写完快照立刻退出（模拟子进程死亡）
+  FAKE_LOG                  连接事件日志文件（追加 connect/hello/subscribe 行）
+"""
+import json
+import os
+import sys
+import threading
+import time
+
+
+def log(line):
+    path = os.environ.get("FAKE_LOG")
+    if path:
+        with open(path, "a") as f:
+            f.write(f"{time.time()} {line}\n")
+
+
+def write(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+
+log("connect")
+
+try:
+    snapshot = json.loads(os.environ.get("FAKE_SNAPSHOT", '{"seq":100,"terminals":[]}'))
+except Exception:
+    snapshot = {"seq": 100, "terminals": []}
+
+hello_result = {
+    "core": {"id": "fake-core", "name": "fake-mac"},
+    "features": ["events", "status"],
+    "framed": False,
+    "generation": 1,
+    "methods": ["hello", "terminal.list", "events.subscribe"],
+    "version": "0.1.21-fake",
+}
+
+subscribed = False
+
+
+def stream_frames():
+    path = os.environ.get("FAKE_FRAMES")
+    if not path:
+        return
+    gap = float(os.environ.get("FAKE_FRAME_GAP_MS", "30")) / 1000.0
+    try:
+        with open(path) as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                time.sleep(gap)
+                sys.stdout.write(line + "\n")
+                sys.stdout.flush()
+    except Exception:
+        pass
+
+
+def handle_line(line):
+    global subscribed
+    try:
+        msg = json.loads(line)
+    except Exception:
+        return  # 坏行丢弃，模拟真实流的容错要求
+    method = msg.get("method")
+    mid = msg.get("id")
+    if method == "hello":
+        log("hello")
+        write({"id": mid, "jsonrpc": "2.0", "result": hello_result})
+    elif method == "events.subscribe":
+        if subscribed:
+            return  # plain 模式：一条连接只服务一次订阅
+        subscribed = True
+        log("subscribe")
+        write({"id": mid, "jsonrpc": "2.0", "result": snapshot})
+        if os.environ.get("FAKE_DIE_AFTER_SUBSCRIBE") == "1":
+            sys.stdout.flush()
+            os._exit(0)
+        threading.Thread(target=stream_frames, daemon=True).start()
+    elif method == "terminal.list":
+        write({"id": mid, "jsonrpc": "2.0", "result": {"terminals": snapshot["terminals"]}})
+    elif method == "terminal.label":
+        # 照单全收（回执即成功）；真实 hc 会再推 labels 事件，测试里用 FAKE_FRAMES 模拟
+        log("label")
+        write({"id": mid, "jsonrpc": "2.0", "result": {}})
+    elif method == "hang":
+        pass  # 故意不回：测「进程退出时挂起请求」用
+    elif mid is not None:
+        write({"id": mid, "jsonrpc": "2.0", "error": {"code": -32601, "message": "method not found"}})
+
+
+for line in sys.stdin:
+    line = line.rstrip("\r\n")
+    if line:
+        handle_line(line)
