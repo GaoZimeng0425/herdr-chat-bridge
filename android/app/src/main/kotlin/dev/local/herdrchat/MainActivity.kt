@@ -32,6 +32,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -71,12 +75,6 @@ enum class MainTab(val route: String, val label: String) {
     Settings("settings", "设置"),
 }
 
-// Tab 平级：短 fade（默认 700ms 是「怪」的根源）
-private val tabEnter: (androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.() -> androidx.compose.animation.EnterTransition?) =
-    { fadeIn(tween(120)) }
-private val tabExit: (androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.() -> androidx.compose.animation.ExitTransition?) =
-    { fadeOut(tween(90)) }
-
 // 二级页 push：右滑入（平台惯例）；pop 反向
 private val pushEnter: (androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.() -> androidx.compose.animation.EnterTransition?) =
     { slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(240)) }
@@ -98,9 +96,9 @@ fun RootNav(vm: AppViewModel) {
         composable("onboarding") {
             OnboardingScreen(snapshot = snapshot, onConnect = vm::connect)
         }
-        composable(MainTab.Inbox.route, enterTransition = tabEnter, exitTransition = tabExit, popEnterTransition = tabEnter, popExitTransition = tabExit) { TabScaffold(MainTab.Inbox, nav) { InboxScreen(snapshot, onOpen = { nav.navigate("chat/$it") }) } }
-        composable(MainTab.Spaces.route, enterTransition = tabEnter, exitTransition = tabExit, popEnterTransition = tabEnter, popExitTransition = tabExit) { TabScaffold(MainTab.Spaces, nav) { SpacesScreen(snapshot, onOpen = { nav.navigate("chat/$it") }, onOpenSpace = { nav.navigate("space/$it") }) } }
-        composable(MainTab.Settings.route, enterTransition = tabEnter, exitTransition = tabExit, popEnterTransition = tabEnter, popExitTransition = tabExit) { TabScaffold(MainTab.Settings, nav) { SettingsScreen(snapshot, onConnect = vm::connect, onDisconnect = vm::disconnect) } }
+        composable("main", enterTransition = { fadeIn(tween(150)) }, exitTransition = { fadeOut(tween(120)) }) {
+            MainTabs(vm, snapshot, nav)
+        }
         composable("space/{name}", enterTransition = pushEnter, exitTransition = pushExit, popEnterTransition = pushPopEnter, popExitTransition = pushPopExit) { entry ->
             val name = entry.arguments?.getString("name") ?: return@composable
             TabScaffold(MainTab.Spaces, nav) {
@@ -120,6 +118,44 @@ fun RootNav(vm: AppViewModel) {
                 onSetIndex = vm::setIndex,
                 onLoadEarlier = vm::loadEarlier,
             )
+        }
+    }
+}
+
+/** 底部三 Tab = HorizontalPager（跟手滑动切换，标准），与 NavigationBar 双向同步。 */
+@Composable
+private fun MainTabs(vm: AppViewModel, snapshot: Snapshot, nav: NavHostController) {
+    val pagerState = rememberPagerState { MainTab.entries.size }
+    val scope = rememberCoroutineScope()
+    Scaffold(
+        containerColor = C.Bg,
+        bottomBar = {
+            NavigationBar(containerColor = C.Bg, tonalElevation = 0.dp) {
+                for ((index, t) in MainTab.entries.withIndex()) {
+                    val selected = pagerState.currentPage == index
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
+                        icon = { Icon(if (selected) t.filledIcon else t.outlinedIcon, contentDescription = t.label) },
+                        label = { Text(t.label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = C.T1,
+                            unselectedIconColor = C.T3,
+                            selectedTextColor = C.T1,
+                            unselectedTextColor = C.T3,
+                            indicatorColor = Color.Transparent,
+                        ),
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize().padding(padding)) { page ->
+            when (MainTab.entries[page]) {
+                MainTab.Inbox -> InboxScreen(snapshot, onOpen = { nav.navigate("chat/$it") })
+                MainTab.Spaces -> SpacesScreen(snapshot, onOpen = { nav.navigate("chat/$it") }, onOpenSpace = { nav.navigate("space/$it") })
+                MainTab.Settings -> SettingsScreen(snapshot, onConnect = vm::connect, onDisconnect = vm::disconnect)
+            }
         }
     }
 }
