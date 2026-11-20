@@ -215,4 +215,15 @@ struct HcAgentSourceTests {
       #expect(unknown == nil)
     }
   }
+
+  @Test func setLabelOnNonAgentThrowsNotAnAgent() async throws {
+    try await withSource(env: snapshotEnv([plainTerm("t9", whereLabel: "MEETING / 1")])) { source in
+      do {
+        _ = try await source.setLabel(terminal: "t9", labels: ["index": "x"])
+        Issue.record("非 agent 终端 setLabel 应抛 notAnAgent")
+      } catch let error as ChatSourceError {
+        #expect(error == .notAnAgent("t9"))
+      }
+    }
+  }
 }

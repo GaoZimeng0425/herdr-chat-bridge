@@ -47,7 +47,7 @@ Task {
     print("\(head) | \(parts.joined(separator: " "))")
   }
   // 附：完整 ChatSubscription 快照走一遍 gRPC 形状（校验 toProto 映射）
-  if let subscription = await source.open(terminal: terminal, limit: 0) {
+  if let subscription = try? await source.open(terminal: terminal, limit: 0) {
     print("---- proto 快照 \(subscription.snapshot.messages.count) 条，more=\(subscription.snapshot.more)")
     fflush(stdout)
     await subscription.events.cancel()

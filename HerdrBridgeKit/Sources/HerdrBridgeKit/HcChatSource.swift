@@ -6,7 +6,7 @@ import HerdrBridgeKitProto
 /// hc 终端表查 pid → ChatHub（resolver/reader/normalize）出快照与增量，
 /// Open 流事件 = hub 事件的协议映射；reset 后按各订阅的 limit 同参推新快照
 /// （01 票契约：reset 后同一条流推新快照，客户端无需重开）。
-/// 写路径（send/interrupt/answerPrompt）在 04 票接 hc 透传。
+/// 写路径（send/interrupt/answerPrompt）透传 hc，错误语义对齐 bun forwardToHc。
 public actor HcChatSource: ChatSource {
 
   private struct Subscriber {
@@ -24,9 +24,11 @@ public actor HcChatSource: ChatSource {
     self.hub = hub
   }
 
-  public func open(terminal: String, limit: Int) async -> ChatSubscription? {
-    // 对齐 bun requireAgent：终端存在且 status 上报过（不是 agent 的没有会话可聊）
-    guard let row = await hc.get(terminal), row.status != nil else { return nil }
+  public func open(terminal: String, limit: Int) async throws -> ChatSubscription? {
+    // 对齐 bun requireAgent 两档：不在表 → nil（NOT_FOUND）；
+    // 在表但 status 没上报过（非 agent）→ notAnAgent（FAILED_PRECONDITION）
+    guard let row = await hc.get(terminal) else { return nil }
+    guard row.status != nil else { throw ChatSourceError.notAnAgent(terminal) }
     let id = UUID()
     let (stream, continuation) = AsyncStream.makeStream(of: Herdr_Chat_V1_ChatEvent.OneOf_Kind.self)
     continuation.onTermination = { [weak self] _ in
@@ -85,15 +87,37 @@ public actor HcChatSource: ChatSource {
   }
 
   public func send(terminal: String, text: String) async throws {
-    throw RPCError(code: .unimplemented, message: "写路径在 04 票实装（hc terminal.send）")
+    try await forwardToHc(
+      terminal: terminal, method: "terminal.send", failPrefix: "hc send",
+      params: ["terminal": .string(terminal), "text": .string(text)]
+    )
   }
 
   public func interrupt(terminal: String) async throws {
-    throw RPCError(code: .unimplemented, message: "写路径在 04 票实装（hc terminal.interrupt）")
+    try await forwardToHc(
+      terminal: terminal, method: "terminal.interrupt", failPrefix: "hc interrupt",
+      params: ["terminal": .string(terminal)]
+    )
   }
 
   public func answerPrompt(terminal: String, keys: [String]) async throws {
-    throw RPCError(code: .unimplemented, message: "写路径在 04 票实装（hc terminal.keys）")
+    try await forwardToHc(
+      terminal: terminal, method: "terminal.keys", failPrefix: "hc keys",
+      params: ["terminal": .string(terminal), "keys": .array(keys.map { .string($0) })]
+    )
+  }
+
+  /// 写路径统一透传（对齐 bun forwardToHc）：requireAgent 两档错误 →
+  /// noSuchTerminal / notAnAgent（查的是本地终端表，不发 RPC——表空即 hc 未连时
+  /// 同 bun 一样按 NOT_FOUND，不会是 UNAVAILABLE）；hc 请求失败（断线或 JSON-RPC
+  /// 错误）→ UNAVAILABLE，message 前缀带方法来源（bun 的 send_failed /
+  /// hc_unavailable 合并档）。取消重抛见 HcClient.passthrough。
+  private func forwardToHc(
+    terminal: String, method: String, failPrefix: String, params: HcJSON
+  ) async throws {
+    guard let row = await hc.get(terminal) else { throw ChatSourceError.noSuchTerminal(terminal) }
+    guard row.status != nil else { throw ChatSourceError.notAnAgent(terminal) }
+    try await hc.passthrough(method, params: params, failPrefix: failPrefix)
   }
 
   // MARK: - 内部

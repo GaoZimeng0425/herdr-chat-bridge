@@ -7,20 +7,21 @@ import HerdrBridgeKitProto
 public protocol ChatSource: Sendable {
   /// 打开会话：原子地取快照（已按 limit 截断，带 more）并订阅增量。
   /// 消费方释放流或调用 cancel() = 退订（真实现里最后一个订阅者离开即拆 reader）。
-  /// 返回 nil = 无此终端。
-  func open(terminal: String, limit: Int) async -> ChatSubscription?
+  /// 返回 nil = 无此终端；终端在但非 agent 抛 ``ChatSourceError/notAnAgent``（04 票
+  /// 对齐 bun requireAgent 的两档错误；服务层映射 NOT_FOUND / FAILED_PRECONDITION）。
+  func open(terminal: String, limit: Int) async throws -> ChatSubscription?
 
   /// 往上翻页。before = 客户端持有的最旧消息 id；空串 = 取最新一页。
   /// 返回 nil = 无此终端；会话未打开等可抛错（服务层映射状态码）。
   func history(terminal: String, before: String, limit: Int) async throws -> Herdr_Chat_V1_HistoryReply?
 
-  /// 发一句话（01 只记账；02/04 接 hc terminal.send）。
+  /// 发一句话（04 票起真实现透传 hc terminal.send；假源只记账）。
   func send(terminal: String, text: String) async throws
 
-  /// 打断（01 只记账；02/04 接 hc terminal.interrupt）。
+  /// 打断（04 票起真实现透传 hc terminal.interrupt）。
   func interrupt(terminal: String) async throws
 
-  /// 回答确认卡（01 只记账；02/04 接 hc terminal.keys）。
+  /// 回答确认卡（04 票起真实现透传 hc terminal.keys）。
   func answerPrompt(terminal: String, keys: [String]) async throws
 }
 
@@ -38,9 +39,12 @@ public struct ChatSubscription: Sendable {
   }
 }
 
-/// ChatSource 的错误 → gRPC 状态码映射（服务层做）。
+/// 数据源错误 → gRPC 状态码映射（服务层做；Chat/Agent 两个 source 共用）。
+/// 对照 WS v1.1 的 ack error code 清单：no_such_terminal / not_an_agent /
+/// hc_unavailable / send_failed / bad_request（后三者由 RPCError 直接表达）。
 public enum ChatSourceError: Error, Equatable, Sendable {
   case noSuchTerminal(String)
+  case notAnAgent(String)
 }
 
 /// 内存假会话源：loopback 测试用。append/update/reset/prompt 是测试驱动口，

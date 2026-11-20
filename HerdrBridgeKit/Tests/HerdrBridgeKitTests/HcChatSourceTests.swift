@@ -79,9 +79,11 @@ struct HcChatSourceTests {
   }
 
   /// 起全套：fake hc + ChatHub(临时 claudeDir) + HcChatSource + BridgeServer。
+  /// hcEnv 额外编排 fake hc 行为（FAKE_REQ_LOG / FAKE_FAIL_METHODS 等）。
   func withServer<R: Sendable>(
     extraTerminals: [HcJSON] = [],
     lines: [String],
+    hcEnv: [String: String] = [:],
     _ body: (BridgeServer, URL, String) async throws -> R
   ) async throws -> R {
     let (claudeDir, sessionId) = try makeWorld(lines: lines)
@@ -89,7 +91,8 @@ struct HcChatSourceTests {
     let hcClient = HcClient(options: .init(
       command: ["/usr/bin/python3", Self.fakeHcPath],
       env: ProcessInfo.processInfo.environment
-        .merging(["FAKE_SNAPSHOT": String(decoding: snapshot.encoded(), as: UTF8.self)]) { _, new in new },
+        .merging(["FAKE_SNAPSHOT": String(decoding: snapshot.encoded(), as: UTF8.self)]) { _, new in new }
+        .merging(hcEnv) { _, new in new },
       heartbeatTimeout: .seconds(10),
       requestTimeout: .seconds(2)
     ))
@@ -264,7 +267,7 @@ struct HcChatSourceTests {
     }
   }
 
-  @Test func unknownOrNonAgentTerminalIsNotFound() async throws {
+  @Test func openErrorsDistinguishUnknownFromNonAgent() async throws {
     try await withServer(
       extraTerminals: [plainTerm("t9")],
       lines: [userMsg("在", "0001")]
@@ -276,17 +279,189 @@ struct HcChatSourceTests {
         )
       ) { grpc in
         let chat = Herdr_Chat_V1_ChatService.Client(wrapping: grpc)
-        for terminal in ["nope", "t9"] {  // 未知终端 / 无 status 的普通终端
-          do {
-            _ = try await chat.open(
-              request: .init(message: .with { $0.terminal = terminal }), options: options
-            ) { stream in
-              for try await _ in stream.messages {}  // 服务端拒 → 首次读消息时抛
-            }
-            Issue.record("\(terminal) 应返回 NOT_FOUND")
-          } catch let error as RPCError {
-            #expect(error.code == .notFound)
+        // 未知终端 → NOT_FOUND（bun no_such_terminal）
+        do {
+          _ = try await chat.open(
+            request: .init(message: .with { $0.terminal = "nope" }), options: options
+          ) { stream in
+            for try await _ in stream.messages {}  // 服务端拒 → 首次读消息时抛
           }
+          Issue.record("nope 应返回 NOT_FOUND")
+        } catch let error as RPCError {
+          #expect(error.code == .notFound)
+        }
+        // 终端在但无 status（非 agent）→ FAILED_PRECONDITION（bun not_an_agent）
+        do {
+          _ = try await chat.open(
+            request: .init(message: .with { $0.terminal = "t9" }), options: options
+          ) { stream in
+            for try await _ in stream.messages {}
+          }
+          Issue.record("t9 应返回 FAILED_PRECONDITION")
+        } catch let error as RPCError {
+          #expect(error.code == .failedPrecondition)
+          #expect(error.message.contains("not_an_agent"))
+        }
+      }
+    }
+  }
+
+  // MARK: - 写路径（04 票：透传 hc + 错误码）
+
+  /// fake hc 请求账本 → [{method, params}]（透传断言用）。
+  func readReqLog(_ url: URL) throws -> [[String: Any]] {
+    let content = try String(contentsOf: url, encoding: .utf8)
+    return content.split(separator: "\n").compactMap {
+      try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]
+    }
+  }
+
+  func expectCode(
+    _ code: RPCError.Code, _ label: String,
+    messagePrefix: String? = nil,
+    _ call: () async throws -> Void
+  ) async {
+    do {
+      try await call()
+      Issue.record("\(label) 应返回 \(code)")
+    } catch let error as RPCError {
+      #expect(error.code == code, "\(label): \(error)")
+      // 合并档（UNAVAILABLE）靠 message 前缀区分方法来源——钉住防止将来三个前缀被改成同一个
+      if let prefix = messagePrefix {
+        #expect(error.message.hasPrefix(prefix), "\(label) message 应以 \(prefix) 开头：\(error.message)")
+      }
+    } catch {
+      Issue.record("\(label) 应抛 RPCError\(code)，实际：\(error)")
+    }
+  }
+
+  @Test func sendInterruptAnswerPromptPassthroughToHc() async throws {
+    let reqLog = FileManager.default.temporaryDirectory
+      .appendingPathComponent("reqlog-\(UUID().uuidString).jsonl")
+    try await withServer(
+      lines: [userMsg("在", "0001")],
+      hcEnv: ["FAKE_REQ_LOG": reqLog.path]
+    ) { server, _, _ in
+      try await withGRPCClient(
+        transport: .http2NIOPosix(
+          target: .ipv4(host: server.host, port: server.port),
+          transportSecurity: .plaintext
+        )
+      ) { grpc in
+        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: grpc)
+        _ = try await chat.send(
+          .with { $0.terminal = "t1"; $0.text = "写路径第一条" }, options: options
+        )
+        _ = try await chat.interrupt(.with { $0.terminal = "t1" }, options: options)
+        _ = try await chat.answerPrompt(
+          .with { $0.terminal = "t1"; $0.keys = ["down", "enter"] }, options: options
+        )
+      }
+      // 三个请求都原样落到 hc（method + 参数形状逐字段对拍）
+      let entries = try self.readReqLog(reqLog)
+      #expect(entries.count == 3)
+      #expect(entries.map { $0["method"] as? String } == [
+        "terminal.send", "terminal.interrupt", "terminal.keys",
+      ])
+      for entry in entries {
+        let params = entry["params"] as? [String: Any]
+        #expect(params?["terminal"] as? String == "t1")
+      }
+      let sendParams = entries.first?["params"] as? [String: Any]
+      #expect(sendParams?["text"] as? String == "写路径第一条")
+      let keysParams = entries.last?["params"] as? [String: Any]
+      #expect(keysParams?["keys"] as? [String] == ["down", "enter"])
+    }
+  }
+
+  @Test func writeErrorsMapToStatusCodes() async throws {
+    // 三方法 × 三种拒绝：未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION；hc 报错 → UNAVAILABLE
+    try await withServer(
+      extraTerminals: [plainTerm("t9")],
+      lines: [userMsg("在", "0001")],
+      hcEnv: ["FAKE_FAIL_METHODS": "terminal.send,terminal.interrupt,terminal.keys"]
+    ) { server, _, _ in
+      try await withGRPCClient(
+        transport: .http2NIOPosix(
+          target: .ipv4(host: server.host, port: server.port),
+          transportSecurity: .plaintext
+        )
+      ) { grpc in
+        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: grpc)
+        for terminal in ["nope", "t9"] {
+          let expected: RPCError.Code = terminal == "nope" ? .notFound : .failedPrecondition
+          await self.expectCode(expected, "send \(terminal)") {
+            _ = try await chat.send(.with { $0.terminal = terminal; $0.text = "x" }, options: self.options)
+          }
+          await self.expectCode(expected, "interrupt \(terminal)") {
+            _ = try await chat.interrupt(.with { $0.terminal = terminal }, options: self.options)
+          }
+          await self.expectCode(expected, "answerPrompt \(terminal)") {
+            _ = try await chat.answerPrompt(
+              .with { $0.terminal = terminal; $0.keys = ["enter"] }, options: self.options
+            )
+          }
+        }
+        // hc 报错档：UNAVAILABLE + message 前缀带方法来源（合并档的区分手段）
+        await self.expectCode(.unavailable, "send t1", messagePrefix: "hc send") {
+          _ = try await chat.send(.with { $0.terminal = "t1"; $0.text = "x" }, options: self.options)
+        }
+        await self.expectCode(.unavailable, "interrupt t1", messagePrefix: "hc interrupt") {
+          _ = try await chat.interrupt(.with { $0.terminal = "t1" }, options: self.options)
+        }
+        await self.expectCode(.unavailable, "answerPrompt t1", messagePrefix: "hc keys") {
+          _ = try await chat.answerPrompt(
+            .with { $0.terminal = "t1"; $0.keys = ["enter"] }, options: self.options
+          )
+        }
+      }
+    }
+  }
+
+  @Test func labelErrorsDistinguishUnknownFromNonAgent() async throws {
+    try await withServer(
+      extraTerminals: [plainTerm("t9")],
+      lines: [userMsg("在", "0001")]
+    ) { server, _, _ in
+      try await withGRPCClient(
+        transport: .http2NIOPosix(
+          target: .ipv4(host: server.host, port: server.port),
+          transportSecurity: .plaintext
+        )
+      ) { grpc in
+        let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: grpc)
+        await self.expectCode(.notFound, "label nope") {
+          _ = try await agents.label(
+            .with { $0.terminal = "nope"; $0.labels = ["index": "x"] }, options: self.options
+          )
+        }
+        await self.expectCode(.failedPrecondition, "label t9") {
+          _ = try await agents.label(
+            .with { $0.terminal = "t9"; $0.labels = ["index": "x"] }, options: self.options
+          )
+        }
+      }
+    }
+  }
+
+  @Test func historyOnUnopenedSessionIsInvalidArgument() async throws {
+    // 错误码全表补档：INVALID_ARGUMENT（会话未打开，03 票实装）此前无测试钉住
+    try await withServer(lines: [userMsg("在", "0001")]) { server, _, _ in
+      try await withGRPCClient(
+        transport: .http2NIOPosix(
+          target: .ipv4(host: server.host, port: server.port),
+          transportSecurity: .plaintext
+        )
+      ) { grpc in
+        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: grpc)
+        do {
+          _ = try await chat.history(
+            .with { $0.terminal = "t1"; $0.before = ""; $0.limit = 10 }, options: options
+          )
+          Issue.record("未打开会话的 history 应返回 INVALID_ARGUMENT")
+        } catch let error as RPCError {
+          #expect(error.code == .invalidArgument)
+          #expect(error.message.contains("会话未打开"))
         }
       }
     }

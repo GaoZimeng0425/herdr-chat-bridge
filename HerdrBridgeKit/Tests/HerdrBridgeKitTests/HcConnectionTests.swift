@@ -44,7 +44,8 @@ struct HcConnectionTests {
   @Test func unknownMethodIsRejectedWithRpcError() async throws {
     try await withFake { conn in
       do {
-        _ = try await conn.request("terminal.keys", params: ["terminal": "t1"])
+        // 别拿 terminal.* 当探针：send/keys 等 04 票起被 fake hc 实装了
+        _ = try await conn.request("terminal.no_such_method", params: ["terminal": "t1"])
         Issue.record("未知方法应被 JSON-RPC error 拒绝")
       } catch let error as HcRpcError {
         #expect(error.code == -32_601)

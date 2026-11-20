@@ -7,6 +7,8 @@ stdin 收 NDJSON 请求，stdout 吐 NDJSON。行为由环境变量编排：
   FAKE_FRAME_GAP_MS         帧间隔（默认 30ms）
   FAKE_DIE_AFTER_SUBSCRIBE  =1 写完快照立刻退出（模拟子进程死亡）
   FAKE_LOG                  连接事件日志文件（追加 connect/hello/subscribe 行）
+  FAKE_REQ_LOG              terminal.* 请求账本（每行 {method, params} JSON；04 票断言透传用）
+  FAKE_FAIL_METHODS         逗号分隔的方法名，命中即回 JSON-RPC 错误（编排「hc 报错」）
 """
 import json
 import os
@@ -64,6 +66,17 @@ def stream_frames():
         pass
 
 
+def req_log(method, params):
+    path = os.environ.get("FAKE_REQ_LOG")
+    if path:
+        with open(path, "a") as f:
+            f.write(json.dumps({"method": method, "params": params}) + "\n")
+
+
+def is_fail_method(method):
+    return method in set(filter(None, os.environ.get("FAKE_FAIL_METHODS", "").split(",")))
+
+
 def handle_line(line):
     global subscribed
     try:
@@ -87,9 +100,14 @@ def handle_line(line):
         threading.Thread(target=stream_frames, daemon=True).start()
     elif method == "terminal.list":
         write({"id": mid, "jsonrpc": "2.0", "result": {"terminals": snapshot["terminals"]}})
-    elif method == "terminal.label":
-        # 照单全收（回执即成功）；真实 hc 会再推 labels 事件，测试里用 FAKE_FRAMES 模拟
-        log("label")
+    elif method in ("terminal.send", "terminal.interrupt", "terminal.keys", "terminal.label"):
+        req_log(method, msg.get("params") or {})
+        if is_fail_method(method):
+            write({"id": mid, "jsonrpc": "2.0", "error": {"code": -32050, "message": f"fake fail: {method}"}})
+            return
+        if method == "terminal.label":
+            # 照单全收（回执即成功）；真实 hc 会再推 labels 事件，测试里用 FAKE_FRAMES 模拟
+            log("label")
         write({"id": mid, "jsonrpc": "2.0", "result": {}})
     elif method == "hang":
         pass  # 故意不回：测「进程退出时挂起请求」用

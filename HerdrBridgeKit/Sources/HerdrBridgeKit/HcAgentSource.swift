@@ -1,5 +1,4 @@
 import Foundation
-import GRPCCore
 import HerdrBridgeKitProto
 
 /// AgentSource 的真 hc 实现（01 票内存假源的生产替代）：
@@ -74,17 +73,18 @@ public actor HcAgentSource: AgentSource {
   }
 
   public func setLabel(terminal: String, labels: [String: String]) async throws -> Herdr_Chat_V1_Agent? {
-    // 未知终端或不是 agent（status 没上报过）→ nil（服务层映射 NOT_FOUND）
-    guard let row = await hc.get(terminal), row.status != nil else { return nil }
-    let params: HcJSON = [
-      "terminal": .string(terminal),
-      "labels": .object(labels.mapValues { .string($0) }),
-    ]
-    do {
-      _ = try await hc.request("terminal.label", params: params)
-    } catch {
-      throw RPCError(code: .unavailable, message: "hc label: \(error)")
-    }
+    // 未知终端 → nil（服务层 NOT_FOUND）；非 agent（status 没上报过）→ notAnAgent
+    // （FAILED_PRECONDITION；04 票对齐 bun requireAgent 的两档）
+    guard let row = await hc.get(terminal) else { return nil }
+    guard row.status != nil else { throw ChatSourceError.notAnAgent(terminal) }
+    try await hc.passthrough(
+      "terminal.label",
+      params: [
+        "terminal": .string(terminal),
+        "labels": .object(labels.mapValues { .string($0) }),
+      ],
+      failPrefix: "hc label"
+    )
     // 回执即成功；index 的新值由 hc 的 labels 事件异步推（updated）
     guard let after = await hc.get(terminal) else { return nil }
     return toAgent(after, hasTranscript: transcriptOf(after))

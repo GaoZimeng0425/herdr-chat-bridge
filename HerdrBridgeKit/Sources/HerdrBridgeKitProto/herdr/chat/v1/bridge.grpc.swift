@@ -5,6 +5,16 @@
 ///
 /// 传输：gRPC over plaintext h2c（Tailscale 链路已加密）；鉴权走每 RPC 的
 /// `authorization` metadata（02 票接拦截器）。错误经 gRPC 状态码返回，不再有应用层 ack 帧。
+///
+/// WS v1.1 ack error code → gRPC 状态码全表（04 票补全）。非合并档的 message 保留
+/// 原码字样（如 "no_such_terminal: t9"）；合并档以方法前缀区分来源：
+///   unauthorized      → UNAUTHENTICATED（拦截器，02 票）
+///   no_such_terminal  → NOT_FOUND（01 票；查本地表——hc 未连上表空时同此档）
+///   not_an_agent      → FAILED_PRECONDITION（04 票：终端在但 status 未上报）
+///   hc_unavailable / send_failed → UNAVAILABLE（04 票合并档：hc 断线或 JSON-RPC 错误，
+///                                   message 前缀带方法来源，如 "hc send: …"）
+///   bad_request       → INVALID_ARGUMENT（03 票：会话未打开等）
+///   screen.read 占位   → UNIMPLEMENTED（01 票）
 
 // DO NOT EDIT.
 // swift-format-ignore-file
