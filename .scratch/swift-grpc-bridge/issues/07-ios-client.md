@@ -8,5 +8,6 @@
 
 - [ ] iPhone 走 Tailscale 全链路：列表 / 打开会话 / 发送 / 流式回复
 - [ ] 弱网语义与 Android 对齐：打开失败出错误+重试，恢复自动重开
+- [ ] per-RPC deadline 全覆盖 + max receive message size 调大 + keepalive 无 GOAWAY（与 06 同参，见 spec Further Notes）
 - [ ] 协议类型零手写（全部来自生成模块）
 - [ ] iOS 18+ 门槛写入工程配置；协议解码测试对齐三端 fixtures 惯例（用生成类型反序列化样例）

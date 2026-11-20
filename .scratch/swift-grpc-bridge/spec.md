@@ -48,7 +48,7 @@
 - **iOS**：新写客户端直接用共享生成模块 + grpc-swift client；不写手写帧解码。
 - **平台门槛**：macOS 15+ / iOS 18+（grpc-swift 2.x SimpleServiceProtocol 的 @available）；手机与 Mac 均满足。
 - **迁移策略**：单一 cutover、不成对双跑——按模块切片移植，每片「测试先行、绿了再下一片」，全部对齐后一个 commit 删 bridge/ 与 WS 层。protocol/fixtures/ 退役，jsonl 样例文件转给 Swift 测试继续用。
-- **keepalive**：服务端 PING 周期 ~30s、客户端 keepalive 时间 ~15s（对齐本轮 bun/OkHttp 实测调参）。
+- **keepalive**：服务端 PING 周期 ~30s、客户端 keepalive 时间 ~15s（对齐本轮 bun/OkHttp 实测调参）。**配平警告**：HTTP/2 服务端有 min ping time（官方默认 5min）——无流量时 ping 得比它勤会被 GOAWAY 断连，客户端 15s keepalive 要求服务端显式放宽该阈值，否则长挂机出现断连 churn（详见 Further Notes 生产注意事项）。
 
 ## Testing Decisions
 
@@ -71,3 +71,11 @@
 - **本机工具链事实（踩坑换来的）**：protoc ✓、swift-protobuf ✓、插件 `protoc-gen-grpc-swift-2` 2.5.0（brew 装 `protoc-gen-grpc-swift`，二进制带 `-2` 后缀，flag 是 `--grpc-swift-2_out`）；**grpc-swift 2.x 活跃开发在 NEW 仓库 `grpc/grpc-swift-2`**（旧仓库 grpc/grpc-swift 停在 2.2.3）；可用组合 = grpc-swift-2 ≥2.4.0 + grpc-swift-nio-transport ≥2.13.0 + grpc-swift-protobuf ≥2.5.0（版本不配平会报「extra argument 'type'」——生成代码与库不匹配）；平台 macOS 15+/iOS 18+；客户端 `Client(wrapping:)`、GRPCServer 无 `.stop`；首编 NIO 全家约 15 分钟。
 - 风险清单：①transcript/hc 易碎逻辑移植回归（对策：bun 测试为规格逐条搬）；②grpc-swift 2.x API 较新、示例少（对策：route-guide/hello-world 官方示例为范式，spike 已锚 API 形状）；③iOS 18+ 门槛；④proto 里 chat.reset 语义（会话切换）要在 Open 流上表达清楚（事件类型 oneof）。
 - AGENTS.md 需随 cutover 更新：「bridge 一律 bun」等条款、三端 fixtures 惯例改 proto 惯例、mac build.sh 砍半。
+- **gRPC 生产注意事项（2026-11-21 网络调研：官方指南 + Datadog/Evan Jones 等实践共识，条目挂对应票验收）**：
+  1. **keepalive 两头都是坑**：不配 → 僵尸连接（被动等 OS 级 TCP 超时十几分钟，= WS 时代半开黑洞同病）；配太勤且无流量 → 服务端按 min ping time 判违规 GOAWAY（客户端 15s 需服务端放宽 min ping，05 票）。Datadog 大规模经验是往长了配（~5min），但我们私网 2 端拓扑取短值+显式放宽更合理。移动端 ping 频率还有电量维度（提案 A8）。→ 05/06/07 票验收。
+  2. **deadline 全覆盖纪律**：每个 RPC 都设（不只 Open 15s；Send/Label/History 也显式超时）。默认「无 deadline」= 弱网悬挂，Evan Jones 列为 gRPC 最易配错项之首。→ 06/07 票验收。
+  3. **流式纪律**：streaming 起额外线程、可能比 unary 慢（官方 perf 指南）——Send/Interrupt 保持 unary 别顺手流式化；服务端尽早推别攒大 buffer；客户端消费不动时的 backpressure 语义要定（当前聊天流速率低，先记录不动）。拆除死锁教训 01 票已踩（CancellableEventStream）、02 票修过订阅快照交错——callbacks 里不同步阻塞是铁律。
+  4. **max message size 默认 ~4MB（收方向）**：长会话全量快照可超，服务端与两客户端都要显式调大并测。→ 05/06/07 票验收。
+  5. **重连语义分工**：流式 RPC 用 waitForReady + 指数退避（对齐现有 backoffMs），unary 快败快重试；channel/stub 全 app 单例复用（06 票「无 socket 并存」条目即此意，gRPC 语境同一条）。→ 06/07 票验收。
+  6. **排障位**：二进制不可肉眼读，websocat 的位置由 grpcurl + 服务端收发全量日志顶上；冒烟命令进 mac app 菜单「打开日志」同款入口。→ 05 票顺手，06 票不强制。
+  来源：grpc.io keepalive/deadline/performance 官方指南；Datadog「gRPC at Datadog」；Evan Jones「gRPC is easy to misconfigure」；gRPC 提案 A8；systemsdigest「Six Lessons from Production gRPC」。

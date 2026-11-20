@@ -8,6 +8,10 @@
 
 - [ ] 真机全链路：列表三视图 / 打开会话（快照+流式）/ 发送 / 打断 / 看板 label 跨端可见
 - [ ] 弱网语义保持：链路黑洞时打开会话 15s 内出错误+重试（deadline 驱动），恢复后自动重开当前会话
+- [ ] per-RPC deadline 全覆盖：Send/Label/History 等所有 unary 显式超时，不只 Open（2026-11-21 调研，见 spec Further Notes）
+- [ ] 流式 Open 重连用 waitForReady + 退避（对齐 backoffMs），unary 快败快重试
+- [ ] max receive message size 调大（>4MB 长会话快照真机可开）
+- [ ] keepalive 15s 全程无 GOAWAY/重连风暴（依赖服务端放宽 min ping，logcat 验证）
 - [ ] 无 socket 并存：任何时刻到服务端只有一条 channel（logcat 验证）
 - [ ] ChatStore 归约测试改造后全绿（loading/failed/重开语义有测试钉住）
 - [ ] OkHttp WebSocket 依赖从构建里移除
