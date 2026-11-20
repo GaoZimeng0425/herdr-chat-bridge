@@ -290,7 +290,7 @@ extension LoopbackContractTests {
       $0.state = .idle
       $0.stateSince = 100
       $0.turn = 3
-      $0.hasTranscript = true
+      $0.withTranscript = true
       $0.pinned = false
       $0.helpers = 1
       $0.seen = 0

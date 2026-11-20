@@ -39,6 +39,7 @@ fun SpacesScreen(snapshot: Snapshot, onOpen: (String) -> Unit, onOpenSpace: (Str
             LazyColumn {
                 items(spaces, key = { it.name }) { space ->
                     val dim = space.agents == 0L
+                    androidx.compose.foundation.layout.Box(Modifier.animateItem()) {
                     RowCard(
                         avatarText = space.name,
                         avatarColor = spaceIdentityColor(space.name),
@@ -59,6 +60,7 @@ fun SpacesScreen(snapshot: Snapshot, onOpen: (String) -> Unit, onOpenSpace: (Str
                             else "${space.agents} 个会话 · ${space.terminals} 个终端" + (space.hottest?.let { " · ${stateShort(it)}" } ?: ""),
                             fontSize = 12.sp, color = C.T2, modifier = Modifier.padding(top = 3.dp),
                         )
+                    }
                     }
                 }
             }

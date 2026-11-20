@@ -146,7 +146,7 @@ message Agent {
   AgentState state = 7;         // UNSPECIFIED = 无状态（WS 的 null）
   int64 state_since = 8;        // hc status_ms（epoch 毫秒）
   int32 turn = 9;
-  bool has_transcript = 10;
+  bool with_transcript = 10;
   bool pinned = 11;             // labels["herdr.pinned"] == "1"（Herdr 置顶）
   int32 helpers = 12;           // 子 agent 数（hc status.records）
   int32 seen = 13;              // labels["herdr.seen"] 计数（已读游标）

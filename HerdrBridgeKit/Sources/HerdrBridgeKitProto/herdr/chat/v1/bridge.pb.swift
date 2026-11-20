@@ -473,7 +473,7 @@ public nonisolated struct Herdr_Chat_V1_Agent: Sendable {
 
   public var turn: Int32 = 0
 
-  public var hasTranscript_p: Bool = false
+  public var withTranscript: Bool = false
 
   /// labels["herdr.pinned"] == "1"（Herdr 置顶）
   public var pinned: Bool = false
@@ -1298,7 +1298,7 @@ nonisolated extension Herdr_Chat_V1_AgentSnapshot: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Herdr_Chat_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Agent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}title\0\u{1}where\0\u{1}space\0\u{1}cwd\0\u{1}app\0\u{1}state\0\u{3}state_since\0\u{1}turn\0\u{3}has_transcript\0\u{1}pinned\0\u{1}helpers\0\u{1}seen\0\u{1}index\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}title\0\u{1}where\0\u{1}space\0\u{1}cwd\0\u{1}app\0\u{1}state\0\u{3}state_since\0\u{1}turn\0\u{3}with_transcript\0\u{1}pinned\0\u{1}helpers\0\u{1}seen\0\u{1}index\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1315,7 +1315,7 @@ nonisolated extension Herdr_Chat_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf.
       case 7: try { try decoder.decodeSingularEnumField(value: &self.state) }()
       case 8: try { try decoder.decodeSingularInt64Field(value: &self.stateSince) }()
       case 9: try { try decoder.decodeSingularInt32Field(value: &self.turn) }()
-      case 10: try { try decoder.decodeSingularBoolField(value: &self.hasTranscript_p) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self.withTranscript) }()
       case 11: try { try decoder.decodeSingularBoolField(value: &self.pinned) }()
       case 12: try { try decoder.decodeSingularInt32Field(value: &self.helpers) }()
       case 13: try { try decoder.decodeSingularInt32Field(value: &self.seen) }()
@@ -1357,8 +1357,8 @@ nonisolated extension Herdr_Chat_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf.
     if self.turn != 0 {
       try visitor.visitSingularInt32Field(value: self.turn, fieldNumber: 9)
     }
-    if self.hasTranscript_p != false {
-      try visitor.visitSingularBoolField(value: self.hasTranscript_p, fieldNumber: 10)
+    if self.withTranscript != false {
+      try visitor.visitSingularBoolField(value: self.withTranscript, fieldNumber: 10)
     }
     if self.pinned != false {
       try visitor.visitSingularBoolField(value: self.pinned, fieldNumber: 11)
@@ -1385,7 +1385,7 @@ nonisolated extension Herdr_Chat_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf.
     if lhs.state != rhs.state {return false}
     if lhs.stateSince != rhs.stateSince {return false}
     if lhs.turn != rhs.turn {return false}
-    if lhs.hasTranscript_p != rhs.hasTranscript_p {return false}
+    if lhs.withTranscript != rhs.withTranscript {return false}
     if lhs.pinned != rhs.pinned {return false}
     if lhs.helpers != rhs.helpers {return false}
     if lhs.seen != rhs.seen {return false}

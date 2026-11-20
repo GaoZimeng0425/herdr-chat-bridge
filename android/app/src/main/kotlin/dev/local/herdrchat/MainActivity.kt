@@ -27,6 +27,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -65,6 +71,22 @@ enum class MainTab(val route: String, val label: String) {
     Settings("settings", "设置"),
 }
 
+// Tab 平级：短 fade（默认 700ms 是「怪」的根源）
+private val tabEnter: (androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.() -> androidx.compose.animation.EnterTransition?) =
+    { fadeIn(tween(120)) }
+private val tabExit: (androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.() -> androidx.compose.animation.ExitTransition?) =
+    { fadeOut(tween(90)) }
+
+// 二级页 push：右滑入（平台惯例）；pop 反向
+private val pushEnter: (androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.() -> androidx.compose.animation.EnterTransition?) =
+    { slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(240)) }
+private val pushExit: (androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.() -> androidx.compose.animation.ExitTransition?) =
+    { fadeOut(tween(180)) }
+private val pushPopEnter: (androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.() -> androidx.compose.animation.EnterTransition?) =
+    { fadeIn(tween(180)) }
+private val pushPopExit: (androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.() -> androidx.compose.animation.ExitTransition?) =
+    { slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(220)) }
+
 @Composable
 fun RootNav(vm: AppViewModel) {
     val snapshot by vm.snapshot.collectAsState()
@@ -76,16 +98,16 @@ fun RootNav(vm: AppViewModel) {
         composable("onboarding") {
             OnboardingScreen(snapshot = snapshot, onConnect = vm::connect)
         }
-        composable(MainTab.Inbox.route) { TabScaffold(MainTab.Inbox, nav) { InboxScreen(snapshot, onOpen = { nav.navigate("chat/$it") }) } }
-        composable(MainTab.Spaces.route) { TabScaffold(MainTab.Spaces, nav) { SpacesScreen(snapshot, onOpen = { nav.navigate("chat/$it") }, onOpenSpace = { nav.navigate("space/$it") }) } }
-        composable(MainTab.Settings.route) { TabScaffold(MainTab.Settings, nav) { SettingsScreen(snapshot, onConnect = vm::connect, onDisconnect = vm::disconnect) } }
-        composable("space/{name}") { entry ->
+        composable(MainTab.Inbox.route, enterTransition = tabEnter, exitTransition = tabExit, popEnterTransition = tabEnter, popExitTransition = tabExit) { TabScaffold(MainTab.Inbox, nav) { InboxScreen(snapshot, onOpen = { nav.navigate("chat/$it") }) } }
+        composable(MainTab.Spaces.route, enterTransition = tabEnter, exitTransition = tabExit, popEnterTransition = tabEnter, popExitTransition = tabExit) { TabScaffold(MainTab.Spaces, nav) { SpacesScreen(snapshot, onOpen = { nav.navigate("chat/$it") }, onOpenSpace = { nav.navigate("space/$it") }) } }
+        composable(MainTab.Settings.route, enterTransition = tabEnter, exitTransition = tabExit, popEnterTransition = tabEnter, popExitTransition = tabExit) { TabScaffold(MainTab.Settings, nav) { SettingsScreen(snapshot, onConnect = vm::connect, onDisconnect = vm::disconnect) } }
+        composable("space/{name}", enterTransition = pushEnter, exitTransition = pushExit, popEnterTransition = pushPopEnter, popExitTransition = pushPopExit) { entry ->
             val name = entry.arguments?.getString("name") ?: return@composable
             TabScaffold(MainTab.Spaces, nav) {
                 SpaceInnerScreen(snapshot, space = name, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("chat/$it") })
             }
         }
-        composable("chat/{terminal}") { entry ->
+        composable("chat/{terminal}", enterTransition = pushEnter, exitTransition = pushExit, popEnterTransition = pushPopEnter, popExitTransition = pushPopExit) { entry ->
             val terminal = entry.arguments?.getString("terminal") ?: return@composable
             vm.openChat(terminal)
             ChatScreen(
