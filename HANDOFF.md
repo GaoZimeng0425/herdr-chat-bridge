@@ -1,6 +1,6 @@
 # HANDOFF — herdr-chat-bridge
 
-> 交接文档：新会话从这里开始。写于 2026-11-20（步骤 ①② 完成当天），实现细节以 `docs/` 为准。
+> 交接文档：新会话从这里开始。写于 2026-11-20（步骤 ①②③ 完成当天），实现细节以 `docs/` 为准。
 > 环境要点与长期纪律见 `AGENTS.md`（会话入口先读它，再看本页的「现状/下一步」）。
 
 ## 项目一句话
@@ -11,10 +11,10 @@
 
 | 端 | 已有 | 验证 |
 |---|---|---|
-| `bridge/` | config + hcClient 全套（`src/hc/`）+ **sessionResolver/transcriptReader 全套**（`src/session/resolver.ts`、`src/transcript/{types,normalize,summarize,reader}.ts`）；main.ts 守护模式 + `--chat <t>` 开发子命令 | `bun test` 51/51；`bunx tsc --noEmit` 干净；真 hc + 真会话实测（下节） |
+| `bridge/` | config + hcClient（`src/hc/`）+ sessionResolver/transcriptReader（`src/session/`、`src/transcript/`）+ **wsServer 全套**（`src/ws/{frame,agentView,chatHub,server,whois}.ts`、`src/token.ts`）；main.ts 守护模式 + `--chat <t>` 子命令 | `bun test` 80/80；`bunx tsc --noEmit` 干净；真 hc + 真 claude 终端 + websocat 实测（下节） |
 | `android/` | 完整 Gradle+Compose 工程；协议类型 `net/Frame.kt`；占位 UI | `testDebugUnitTest` 5/5（本轮未动） |
 | `ios/` | xcodegen 工程 + SwiftUI；协议类型 `BridgeClient/ServerFrame.swift`；占位 UI | xcodebuild BUILD SUCCEEDED + swiftc 解码 6/6（本轮未动） |
-| `protocol/` | 6 个手写种子 fixtures，三端测试吃同一份文件 | 本轮未动 |
+| `protocol/` | 6 个手写种子 fixtures，三端测试吃同一份文件 | 本轮未动（v1 帧集已全部可由 wsServer 产出） |
 
 hcClient 要点：两条 `hc connect` 子进程（事件订阅 / 普通请求）各自监督，心跳 45s 判死、退避 1s→30s、重连重订阅；事件形状全部抓包验证（`foreground` data 扁平、`labels` 嵌套、`status` 事件不带 status_ms；详见 `test/hc/*.test.ts` 与上轮记录）。
 
@@ -29,29 +29,40 @@ transcript/session 要点：
 
 - 步骤 ①（hcClient）：真 hc 实测 `blocked → idle → working → done`、turn、标题全部实时渲染（2026-11-20 12:22，t17g）。
 - 步骤 ②（sessionResolver+transcriptReader）：`--chat t17h` 对真会话打印，用户消息原文、Bash 工具行（description 摘要+结果）、assistant 总结全文与 Claude 界面一致（2026-11-20，含 tool_use→tool_result→text 完整链路）。
+- 步骤 ③（wsServer+鉴权）：真 bridge + 真 claude 终端，客户端四步 `auth → agents.list → chat.open → chat.send` 全走通：ack ok → 同文本 user 回声 `chat.append` → assistant 回复「收到」实时 `chat.append`；websocat 冒烟：对 token 得 `auth.ok`（hcVersion 0.1.21），错 token 得 `close 4401 "bad token"`（2026-11-20，t17j）。
+
+wsServer 要点：
+
+- `src/ws/frame.ts`：protocol.md v1 全帧集 zod（ClientFrame/ServerFrame 判别联合），改协议先改这里 + protocol.md + fixtures + 三端同 commit。
+- `src/ws/server.ts`：第一帧必须 auth（10s 超时/错 token → 4401）；连接级只存 auth 状态 + 打开的 terminal；hc onChange → `agent.update`/`agent.gone`（snapshot → 全量 `agents`）；chat.open 同时建 hub 订阅；chat.send/interrupt/prompt.answer 透传 hc；screen.read 按协议回 bad_request 占位（步骤⑥做读屏）。
+- `src/ws/chatHub.ts`：per-terminal reader/watchSession/fs.watch+轮询，最后一个订阅者退订时拆资源；`hasTranscript(pid)` 是 Agent 视图的数据源。
+- `src/ws/whois.ts`：`tailscale whois` 人读格式解析（User.Name），loopback 放行、失败抛错按 4403 拒；`checkListenHost`：非 loopback 监听必须等于 `tailscale ip -4`，对不上拒绝启动。
+- `src/token.ts`：`~/.config/herdr-chat-bridge/token`，首次生成 32B hex（600，目录自动创建）。
+- config 新增可选 `tailnetUser`（whois 登录名精确匹配）。
 
 ## 本轮新踩的坑
 
 - claude 信任弹窗默认选中 **「No, exit」**，接受要 `keys down enter`（§6 确认卡片同款语义）；本仓库目录已信任。`claude -p` 不上报 OSC 状态，触发状态事件要交互模式；claude 在 `~/.bun/bin/claude`。
 - 开发 shell 的 PATH 没有 `~/.local/bin`，跑 main 要 `PATH="$HOME/.local/bin:$PATH" bun run src/main.ts`（或 config 里 hcCommand 写绝对路径）。
-- bridge 类型检查 `bunx tsc --noEmit`（devDep `@types/bun`）。
+- bridge 类型检查 `bunx tsc --noEmit`（devDep `@types/bun`、`@types/ws`；注意要在 `bridge/` 目录下跑）。
+- `node:http` 的 `listen(port, undefined, cb)` 会把 cb 挤掉（undefined 占了 hostname 位），promise 永不 resolve——host 为空时只传 (port, cb)。
 - 修过 HcClient.stop 竞态：请求连接要 spawn 即登记 + 停止闸门，否则 stop 抢在 hello 前会悬挂（曾表现为 afterEach 5s 超时 + dangling process）。
 
 ## 新会话必读（按序）
 
 1. `AGENTS.md` — 环境要点、纪律、matt skills 流程
-2. `docs/技术方案.md` — 总设计；做 wsServer 前重点读**第 5 节**（WS 协议）与 §5.1 鉴权
+2. `docs/技术方案.md` — 总设计；做 launchd/双端 UI 前读 §7（运行部署）与 §5（协议）
 3. `docs/protocol.md` — WS v1 契约（改协议先改这里）
-4. `protocol/README.md` — fixtures 约定
+4. `protocol/README.md` — fixtures 约定（bridge 已能产出全部 v1 帧，可以开始真实录制替换种子）
 
-## 下一步：wsServer + 鉴权（技术方案第 10 节步骤 3）
+## 下一步：launchd 常驻（技术方案第 10 节步骤 4）
 
-- 按 `docs/protocol.md` v1 实现：`auth`（token 从 `~/.config/herdr-chat-bridge/token`，错则 close 4401）+ `agents.list / chat.open / chat.history / chat.close / chat.send / agent.interrupt / prompt.answer / screen.read`
-- 数据全部现成：hcClient（`terminals()/get()/onChange()/request()`）+ sessionResolver + TranscriptReader（`poll()` 的 appended/updated/reset 直接映射 `chat.append/update/reset`）；`fs.watch`+2s 轮询驱动 poll
-- Agent 视图按 §3：`status != null` 才进列表；`hasTranscript` 用 resolveSession 结果
-- **完成标准：websocat 手动走通 `auth → agents.list → chat.open → chat.send`**（Mac 上的 Claude 真收到消息并回复）
+- `~/Library/LaunchAgents/dev.local.herdr-chat-bridge.plist`，`KeepAlive=true`，日志 `~/Library/Logs/herdr-chat-bridge.log`
+- launchd PATH 很短：config 里 `hcCommand` 写绝对路径 `~/.local/bin/hc`（config 文件尚不存在，首次部署时创建，注意 `~` 要展开成绝对路径）
+- websocat 已装（brew）；手机端 token 在 `~/.config/herdr-chat-bridge/token`（600）
+- **完成标准：重启 Mac 后 bridge 自动连上**（Tailscale IP 变化时启动校验会拒绝并写日志）
 
-之后依次：④ launchd 常驻 → ⑤⑥ 双端 UI。
+之后：⑤⑥ 双端 UI（先打通一端）+ 确认卡片（screen.read/prompt 帧、读屏解析独立模块）。
 
 ## 纪律
 

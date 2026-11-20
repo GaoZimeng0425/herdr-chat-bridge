@@ -8,6 +8,8 @@ export const Config = z.object({
   historyLimit: z.number().int().positive().default(50),
   // launchd 的 PATH 很短，正式部署时写绝对路径（~/.local/bin/hc）
   hcCommand: z.array(z.string()).default(["hc", "connect"]),
+  // 可选：tailscale whois 登录名精确匹配（只放行自己 tailnet 账号的设备）
+  tailnetUser: z.string().optional(),
 });
 
 export type Config = z.infer<typeof Config>;

@@ -3,11 +3,15 @@ import { HcClient } from "./hc/hcClient";
 import { resolveSession } from "./session/resolver";
 import { TranscriptReader } from "./transcript/reader";
 import type { ChatMessage } from "./transcript/types";
+import { ChatHub } from "./ws/chatHub";
+import { WsServer } from "./ws/server";
+import { checkListenHost, makeWhoisVerifier } from "./ws/whois";
+import { ensureToken, defaultTokenPath as tokenPath } from "./token";
 
 // 按 docs/技术方案.md 第 10 节顺序补齐：
 //   1. hcClient       — 两个 hc connect 子进程（事件订阅 / 普通请求）、握手、终端表   ✅
-//   2. sessionResolver + transcriptReader — terminal → jsonl → 归一化消息            ← 本步
-//   3. wsServer       — 鉴权 + docs/protocol.md v1 协议
+//   2. sessionResolver + transcriptReader — terminal → jsonl → 归一化消息            ✅
+//   3. wsServer       — 鉴权 + docs/protocol.md v1 协议                              ← 本步
 //   4. launchd 常驻
 
 const config = loadConfig();
@@ -30,7 +34,8 @@ if (process.argv[2] === "--chat") {
 
 console.log(`herdr-chat-bridge 0.1.0`);
 console.log(`  config:  ${configPath()}`);
-console.log(`  listen:  ${config.listen}（wsServer 未实现，暂不监听）`);
+console.log(`  config:  ${configPath()}`);
+console.log(`  listen:  ${config.listen}`);
 console.log(`  hc:      ${config.hcCommand.join(" ")}`);
 console.log(`  history: ${config.historyLimit}`);
 console.log();
@@ -58,13 +63,47 @@ function render(reason: string) {
 
 client.onChange((addrs, kind) => render(`${kind}: ${addrs.join(",")}`));
 
+// —— 守护模式：hcClient + ChatHub + WsServer（技术方案 §5/§7） ——
+
+const [listenHost, listenPort] = (() => {
+  const [host, port] = config.listen.split(":");
+  return [host, Number(port)];
+})();
+
+if (!(await checkListenHost(listenHost))) {
+  console.error(`listen 地址 ${listenHost} 不是本机 tailscale IP（tailscale ip -4），拒绝启动。`);
+  console.error("开发调试可在 ~/.config/herdr-chat-bridge/config.json 里把 listen 改成 127.0.0.1:7790。");
+  process.exit(1);
+}
+
+const token = ensureToken();
+const hub = new ChatHub({ log: (msg) => console.error(`[hub] ${msg}`) });
+const server = new WsServer({
+  port: listenPort,
+  host: listenHost,
+  token,
+  hc: client,
+  hub,
+  bridgeVersion: "0.1.0",
+  historyLimit: config.historyLimit,
+  verifyPeer: makeWhoisVerifier({ expectedUser: config.tailnetUser }),
+  log: (msg) => console.error(`[ws] ${msg}`),
+});
+
 process.on("SIGINT", () => {
   console.log("\n退出…");
-  void client.stop().then(() => process.exit(0));
+  void (async () => {
+    await server.stop();
+    await hub.stop();
+    await client.stop();
+    process.exit(0);
+  })();
 });
 
 await client.start();
+await server.start();
 render("初始快照");
+console.log(`  ws:      ws://${listenHost}:${listenPort}/v1（token: ${tokenPath}）`);
 
 // —— --chat 子命令的实现 ——
 

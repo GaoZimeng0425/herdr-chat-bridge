@@ -30,6 +30,7 @@ export class HcClient {
   private requestConn?: HcConnection;
   private requestReady: { promise: Promise<void>; resolve: () => void };
   private stopped: { promise: Promise<void>; resolve: () => void };
+  private coreVersion: string | null = null;
   private backoffMs: number;
   private readonly opts: Required<Pick<HcClientOptions, "heartbeatTimeoutMs" | "backoffBaseMs" | "backoffMaxMs" | "requestTimeoutMs">> &
     HcClientOptions;
@@ -79,6 +80,11 @@ export class HcClient {
     return this.table.get(address);
   }
 
+  /** hc 版本（hello 结果），auth.ok 用；还没握手成功时为空串。 */
+  hcVersion(): string {
+    return this.coreVersion ?? "";
+  }
+
   onChange(cb: ChangeListener): () => void {
     this.listeners.add(cb);
     return () => this.listeners.delete(cb);
@@ -109,7 +115,9 @@ export class HcClient {
           requestTimeoutMs: this.opts.requestTimeoutMs,
           log: this.opts.log,
         });
-        await conn.request("hello", { generation: 1 });
+        await conn.request("hello", { generation: 1 }).then((r) => {
+          this.coreVersion = (r as { version?: string }).version ?? this.coreVersion;
+        });
         const sub = HcSubscribeResult.parse(await conn.request("events.subscribe", {}));
         this.backoffMs = this.opts.backoffBaseMs;
         let lastAliveAt = Date.now();
