@@ -50,8 +50,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.halilibo.richtext.markdown.Markdown
@@ -109,8 +109,13 @@ fun ChatScreen(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = C.T2) }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
-                    fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, color = C.T1)
+                Text(
+                    agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    color = C.T1,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
                     DotLabel(stateColor(agent?.state), stateShort(agent?.state) + (agent?.index?.let { " · $it" } ?: ""), dotSize = 6)
                 }
@@ -124,8 +129,12 @@ fun ChatScreen(
             snapshot.openFailed -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("会话加载失败", fontSize = 13.sp, color = C.T2)
-                    Text("重试", fontSize = 13.sp, color = C.Tint,
-                        modifier = Modifier.padding(top = 10.dp).clickable { onReopen() })
+                    Text(
+                        "重试",
+                        fontSize = 13.sp,
+                        color = C.Tint,
+                        modifier = Modifier.padding(top = 10.dp).clickable { onReopen() },
+                    )
                 }
             }
             snapshot.loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -136,9 +145,13 @@ fun ChatScreen(
             }
             else -> LazyColumn(Modifier.weight(1f), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 6.dp)) {
                 item(key = "earlier") {
-                    Text("↑ 加载更早", fontSize = 12.5.sp, color = C.T3,
+                    Text(
+                        "↑ 加载更早",
+                        fontSize = 12.5.sp,
+                        color = C.T3,
                         modifier = Modifier.fillMaxWidth().clickable { onLoadEarlier() }.padding(vertical = 6.dp),
-                        textAlign = TextAlign.Center)
+                        textAlign = TextAlign.Center,
+                    )
                 }
                 items(blocks, key = { it.key }) { block ->
                     when (block) {
@@ -166,16 +179,22 @@ fun ChatScreen(
                     maxLines = 4,
                     shape = RoundedCornerShape(24.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = C.Surf, unfocusedContainerColor = C.Surf,
-                        focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent,
+                        focusedContainerColor = C.Surf,
+                        unfocusedContainerColor = C.Surf,
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
                         cursorColor = C.Tint,
                     ),
                 )
                 Spacer(Modifier.width(10.dp))
                 Box(
                     Modifier.size(38.dp).background(C.Light, CircleShape).clickable {
-                        if (input.isNotBlank()) { onSend(input.trim()); input = "" }
-                        else if (failed) onRetry()
+                        if (input.isNotBlank()) {
+                            onSend(input.trim())
+                            input = ""
+                        } else if (failed) {
+                            onRetry()
+                        }
                     },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -195,18 +214,27 @@ fun ChatScreen(
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
                         .background(if (on) C.Surf2 else Color.Transparent, RoundedCornerShape(14.dp))
-                        .clickable { onSetIndex(agent?.terminal ?: return@clickable, option); menuOpen = false }
+                        .clickable {
+                            onSetIndex(agent?.terminal ?: return@clickable, option)
+                            menuOpen = false
+                        }
                         .padding(horizontal = 12.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(mapOf("idea" to "💡", "waiting" to "⏳", "done" to "✅")[option] ?: "", fontSize = 16.sp)
                     Text("  $option", fontSize = 15.sp, color = C.T1)
-                    if (on) { Box(Modifier.weight(1f)); Text("✓", color = C.Tint, fontWeight = FontWeight.Bold) }
+                    if (on) {
+                        Box(Modifier.weight(1f))
+                        Text("✓", color = C.Tint, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
-                    .clickable { onSetIndex(agent?.terminal ?: return@clickable, null); menuOpen = false }
+                    .clickable {
+                        onSetIndex(agent?.terminal ?: return@clickable, null)
+                        menuOpen = false
+                    }
                     .padding(horizontal = 44.dp, vertical = 14.dp),
             ) { Text("清除分类", fontSize = 15.sp, color = C.T2) }
             Spacer(Modifier.height(24.dp))
@@ -219,7 +247,11 @@ private val AiMarkdownStyle = RichTextStyle(
     paragraphSpacing = 7.sp,
     headingStyle = { level, style ->
         style.copy(
-            fontSize = when (level) { 1 -> 15.5.sp; 2 -> 15.sp; else -> 14.5.sp },
+            fontSize = when (level) {
+                1 -> 15.5.sp
+                2 -> 15.sp
+                else -> 14.5.sp
+            },
             fontWeight = FontWeight.SemiBold,
             color = C.T1,
         )
@@ -259,8 +291,12 @@ private fun UserBubble(message: UiMessage, onRetry: () -> Unit) {
                 }
                 when (message.sendState) {
                     SendState.Sending -> Text("发送中…", fontSize = 11.sp, color = C.T2, modifier = Modifier.padding(top = 3.dp))
-                    SendState.Failed -> Text("发送失败，点我重试", fontSize = 11.sp, color = C.Err,
-                        modifier = Modifier.padding(top = 3.dp).clickable { onRetry() })
+                    SendState.Failed -> Text(
+                        "发送失败，点我重试",
+                        fontSize = 11.sp,
+                        color = C.Err,
+                        modifier = Modifier.padding(top = 3.dp).clickable { onRetry() },
+                    )
                     else -> {}
                 }
             }
@@ -292,8 +328,11 @@ private fun ToolCluster(tools: List<Part.Tool>) {
                         tool.result.ok -> "✓"
                         else -> "✗"
                     }
-                    if (mark == null) CircularProgressIndicator(strokeWidth = 1.2.dp, modifier = Modifier.size(10.dp), color = C.Tint)
-                    else Text(mark, fontSize = 12.sp, color = if (mark == "✓") C.Ok else C.Err)
+                    if (mark == null) {
+                        CircularProgressIndicator(strokeWidth = 1.2.dp, modifier = Modifier.size(10.dp), color = C.Tint)
+                    } else {
+                        Text(mark, fontSize = 12.sp, color = if (mark == "✓") C.Ok else C.Err)
+                    }
                     Text(tool.name, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = C.T1)
                     Text(tool.summary, fontSize = 12.5.sp, color = C.T2, maxLines = 1)
                 }
@@ -305,7 +344,10 @@ private fun ToolCluster(tools: List<Part.Tool>) {
 @Composable
 private fun StreamingCursor() {
     val alpha = rememberInfiniteTransition(label = "cursor").animateFloat(
-        initialValue = 0.15f, targetValue = 1f, animationSpec = infiniteRepeatable(tween(600)), label = "alpha",
+        initialValue = 0.15f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(600)),
+        label = "alpha",
     ).value
     Box(Modifier.width(3.dp).height(15.dp).background(C.Tint.copy(alpha = alpha)))
 }
@@ -321,15 +363,21 @@ private fun ConfirmPanel(prompt: dev.local.herdrchat.net.ServerFrame.Prompt, onA
             Text("⚠", fontSize = 15.sp, color = C.Warn)
             Text("Claude 在等你确认", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.Warn)
         }
-        Text(prompt.screen.take(600), fontSize = 11.5.sp, color = C.T2, lineHeight = 19.sp,
+        Text(
+            prompt.screen.take(600),
+            fontSize = 11.5.sp,
+            color = C.T2,
+            lineHeight = 19.sp,
             fontFamily = FontFamily.Monospace,
-            modifier = Modifier.padding(top = 10.dp, bottom = 14.dp))
+            modifier = Modifier.padding(top = 10.dp, bottom = 14.dp),
+        )
         if (prompt.options.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 prompt.options.forEach { option ->
                     Text(
                         option.label,
-                        fontSize = 13.5.sp, color = C.T1,
+                        fontSize = 13.5.sp,
+                        color = C.T1,
                         modifier = Modifier.weight(1f).background(C.Surf2, RoundedCornerShape(14.dp))
                             .clickable { onAnswer(option.keys) }
                             .padding(vertical = 12.dp),

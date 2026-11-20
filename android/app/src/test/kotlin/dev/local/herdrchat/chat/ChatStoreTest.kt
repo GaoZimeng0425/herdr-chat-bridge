@@ -19,7 +19,10 @@ class ChatStoreTest {
         Agent(terminal = t, title = "标题$t", where = "UI / 1", state = state, turn = 1)
 
     private fun msg(id: String, role: String, text: String) = dev.local.herdrchat.net.ChatMessage(
-        id = id, terminal = "tA", role = role, ts = "2026-11-20T12:00:00Z",
+        id = id,
+        terminal = "tA",
+        role = role,
+        ts = "2026-11-20T12:00:00Z",
         parts = listOf(Part.Text(text)),
     )
 

@@ -2,7 +2,6 @@ package dev.local.herdrchat.chat
 
 import dev.local.herdrchat.net.Agent
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -10,16 +9,23 @@ import org.junit.Test
 class GroupingTest {
 
     private fun a(
-        t: String, state: String? = "idle", pinned: Boolean = false,
-        where: String = "MEETING / 1", index: String? = null, helpers: Long = 0,
+        t: String,
+        state: String? = "idle",
+        pinned: Boolean = false,
+        where: String = "MEETING / 1",
+        index: String? = null,
+        helpers: Long = 0,
     ) = Agent(terminal = t, title = t, where = where, state = state, pinned = pinned, index = index, helpers = helpers)
 
     @Test
     fun `Inbox 分组序：需要你 到 置顶 到 回复中 到 空闲 到 完成 空组不出现`() {
         val agents = listOf(
-            a("t1", state = "idle"), a("t2", state = "working"),
-            a("t3", state = "idle", pinned = true), a("t4", state = "done"),
-            a("t5", state = "blocked"), a("t6", state = "error"),
+            a("t1", state = "idle"),
+            a("t2", state = "working"),
+            a("t3", state = "idle", pinned = true),
+            a("t4", state = "done"),
+            a("t5", state = "blocked"),
+            a("t6", state = "error"),
         )
         val groups = inboxGroups(agents)
         assertEquals(listOf("需要你", "置顶", "回复中", "空闲", "完成"), groups.map { it.title })
@@ -33,7 +39,8 @@ class GroupingTest {
     @Test
     fun `error 归需要你 blocked 优先展示 置顶条目不重复进状态组`() {
         val agents = listOf(
-            a("t1", state = "error"), a("t2", state = "blocked"),
+            a("t1", state = "error"),
+            a("t2", state = "blocked"),
             a("t3", state = "working", pinned = true),
         )
         val groups = inboxGroups(agents)
@@ -54,7 +61,8 @@ class GroupingTest {
     @Test
     fun `空间汇总：按 space 一列 数会话数 最热状态 blocked 大于 working 大于 idle 大于 done`() {
         val agents = listOf(
-            a("t1", where = "M / 1", state = "idle"), a("t2", where = "M / 2", state = "blocked"),
+            a("t1", where = "M / 1", state = "idle"),
+            a("t2", where = "M / 2", state = "blocked"),
             a("t3", where = "M / 3", state = "working"),
             a("t4", where = "U / 1", state = "done"),
         )
@@ -68,7 +76,8 @@ class GroupingTest {
     @Test
     fun `空间内列表：复用 Inbox 分组序 按 tab 号排序`() {
         val agents = listOf(
-            a("t1", where = "M / 2", state = "working"), a("t2", where = "M / 10"),
+            a("t1", where = "M / 2", state = "working"),
+            a("t2", where = "M / 10"),
             a("t3", where = "M / 1", state = "blocked"),
         )
         val groups = spaceInnerGroups(agents, "M")

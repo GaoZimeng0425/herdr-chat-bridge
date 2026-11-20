@@ -10,14 +10,20 @@ class SegmentsTest {
 
     private fun text(t: String) = Part.Text(t)
     private fun tool(id: String, name: String = "Bash", ok: Boolean? = null) = Part.Tool(
-        toolUseId = id, name = name, summary = "s-$id",
+        toolUseId = id,
+        name = name,
+        summary = "s-$id",
         result = ok?.let { dev.local.herdrchat.net.ToolResult(ok = it, preview = "p-$id") },
     )
 
     @Test
     fun `text 独立段 连续工具聚簇`() {
         val parts = listOf(
-            text("我来看下。"), tool("t1"), tool("t2"), tool("t3"), text("找到了。"),
+            text("我来看下。"),
+            tool("t1"),
+            tool("t2"),
+            tool("t3"),
+            text("找到了。"),
         )
         val segments = segmentParts(parts)
         assertEquals(3, segments.size)
@@ -39,7 +45,10 @@ class SegmentsTest {
     @Test
     fun `簇摘要按工具名计数 从多到少`() {
         val parts = listOf(
-            tool("a", name = "Bash"), tool("b", name = "Bash"), tool("c", name = "Read"), tool("d", name = "Bash"),
+            tool("a", name = "Bash"),
+            tool("b", name = "Bash"),
+            tool("c", name = "Read"),
+            tool("d", name = "Bash"),
         )
         val summary = (segmentParts(parts)[0] as Segment.Tools).summary()
         assertEquals("Bash ×3 · Read ×1", summary)
@@ -64,11 +73,13 @@ class SegmentsTest {
 
     @Test
     fun `连续纯工具消息合成一簇`() {
-        val blocks = displayBlocks(listOf(
-            ai("m1", text("我来看下")),
-            ai("m2", tool("t1"), tool("t2")),
-            ai("m3", tool("t3")),
-        ))
+        val blocks = displayBlocks(
+            listOf(
+                ai("m1", text("我来看下")),
+                ai("m2", tool("t1"), tool("t2")),
+                ai("m3", tool("t3")),
+            ),
+        )
         assertEquals(2, blocks.size)
         assertEquals("我来看下", (blocks[0] as DisplayBlock.Rich).text)
         val group = blocks[1] as DisplayBlock.Tools
@@ -77,11 +88,13 @@ class SegmentsTest {
 
     @Test
     fun `消息尾部工具与下一条消息的工具相连也合并`() {
-        val blocks = displayBlocks(listOf(
-            ai("m1", text("查一下"), tool("t1")),
-            ai("m2", tool("t2")),
-            ai("m3", text("结果在这")),
-        ))
+        val blocks = displayBlocks(
+            listOf(
+                ai("m1", text("查一下"), tool("t1")),
+                ai("m2", tool("t2")),
+                ai("m3", text("结果在这")),
+            ),
+        )
         assertEquals(3, blocks.size)
         assertEquals(listOf("t1", "t2"), (blocks[1] as DisplayBlock.Tools).tools.map { it.toolUseId })
         assertEquals("结果在这", (blocks[2] as DisplayBlock.Rich).text)
@@ -89,21 +102,25 @@ class SegmentsTest {
 
     @Test
     fun `user 消息打断工具合并`() {
-        val blocks = displayBlocks(listOf(
-            ai("m1", tool("t1")),
-            user("u1", "停一下"),
-            ai("m2", tool("t2")),
-        ))
+        val blocks = displayBlocks(
+            listOf(
+                ai("m1", tool("t1")),
+                user("u1", "停一下"),
+                ai("m2", tool("t2")),
+            ),
+        )
         assertEquals(3, blocks.size)
         assertTrue(blocks[0] is DisplayBlock.Tools && blocks[1] is DisplayBlock.User && blocks[2] is DisplayBlock.Tools)
     }
 
     @Test
     fun `key 全局唯一 text 段带序号`() {
-        val blocks = displayBlocks(listOf(
-            ai("m1", text("a"), tool("t1"), text("b")),
-            ai("m2", text("c")),
-        ))
+        val blocks = displayBlocks(
+            listOf(
+                ai("m1", text("a"), tool("t1"), text("b")),
+                ai("m2", text("c")),
+            ),
+        )
         assertEquals(4, blocks.size)
         assertEquals(blocks.size, blocks.map { it.key }.toSet().size)
         assertEquals("m1:0", (blocks[0] as DisplayBlock.Rich).key)

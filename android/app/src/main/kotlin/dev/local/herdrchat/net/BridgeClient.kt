@@ -51,6 +51,7 @@ class BridgeClient(
     private var generation = 0
 
     @Volatile var url: String = ""
+
     @Volatile var token: String = ""
 
     fun connect(url: String, token: String) {
@@ -81,44 +82,47 @@ class BridgeClient(
         ws?.cancel() // 旧 socket（含连接中的）：作废 + 释放，避免并存
         ws = null
         val request = Request.Builder().url(url).build()
-        ws = http.newWebSocket(request, object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                if (myGen != generation) return
-                android.util.Log.i(TAG, "onOpen，发 auth")
-                webSocket.send(json.encodeToString<ClientFrame>(ClientFrame.Auth(token = token, client = "android/0.1.0")))
-            }
-
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                if (myGen != generation) return
-                android.util.Log.i(TAG, "onMessage ${text.take(80)}")
-                val frame = runCatching { json.decodeFromString<ServerFrame>(text) }
-                    .getOrElse {
-                        // 未知帧按协议忽略，但留一条日志：静默丢帧曾经让排查走弯路
-                        android.util.Log.w(TAG, "帧解码失败，丢弃: ${text.take(120)}")
-                        return
-                    }
-                if (frame is ServerFrame.AuthOk) attempt = 0
-                scope.launch { onFrame(frame) }
-                if (frame is ServerFrame.AuthOk) {
-                    scope.launch { onConnState(State.Authed) }
-                    webSocket.send(json.encodeToString<ClientFrame>(ClientFrame.AgentsList(rid = 1)))
-                    webSocket.send(json.encodeToString<ClientFrame>(ClientFrame.SpacesList(rid = 2)))
-                    onAuthed()
+        ws = http.newWebSocket(
+            request,
+            object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    if (myGen != generation) return
+                    android.util.Log.i(TAG, "onOpen，发 auth")
+                    webSocket.send(json.encodeToString<ClientFrame>(ClientFrame.Auth(token = token, client = "android/0.1.0")))
                 }
-            }
 
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                if (myGen != generation) return // 被替换的旧 socket 失败：不触发重连
-                android.util.Log.w(TAG, "onFailure: $t resp=${response?.code}")
-                scheduleReconnect()
-            }
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (myGen != generation) return
+                    android.util.Log.i(TAG, "onMessage ${text.take(80)}")
+                    val frame = runCatching { json.decodeFromString<ServerFrame>(text) }
+                        .getOrElse {
+                            // 未知帧按协议忽略，但留一条日志：静默丢帧曾经让排查走弯路
+                            android.util.Log.w(TAG, "帧解码失败，丢弃: ${text.take(120)}")
+                            return
+                        }
+                    if (frame is ServerFrame.AuthOk) attempt = 0
+                    scope.launch { onFrame(frame) }
+                    if (frame is ServerFrame.AuthOk) {
+                        scope.launch { onConnState(State.Authed) }
+                        webSocket.send(json.encodeToString<ClientFrame>(ClientFrame.AgentsList(rid = 1)))
+                        webSocket.send(json.encodeToString<ClientFrame>(ClientFrame.SpacesList(rid = 2)))
+                        onAuthed()
+                    }
+                }
 
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                if (myGen != generation) return
-                android.util.Log.i(TAG, "onClosed code=$code reason=$reason")
-                scheduleReconnect()
-            }
-        })
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    if (myGen != generation) return // 被替换的旧 socket 失败：不触发重连
+                    android.util.Log.w(TAG, "onFailure: $t resp=${response?.code}")
+                    scheduleReconnect()
+                }
+
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    if (myGen != generation) return
+                    android.util.Log.i(TAG, "onClosed code=$code reason=$reason")
+                    scheduleReconnect()
+                }
+            },
+        )
     }
 
     private fun scheduleReconnect() {

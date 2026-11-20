@@ -1,7 +1,6 @@
 package dev.local.herdrchat.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,27 +39,32 @@ fun SpacesScreen(snapshot: Snapshot, onOpen: (String) -> Unit, onOpenSpace: (Str
                 items(spaces, key = { it.name }) { space ->
                     val dim = space.agents == 0L
                     androidx.compose.foundation.layout.Row {
-                    RowCard(
-                        avatarText = space.name,
-                        avatarColor = spaceIdentityColor(space.name),
-                        onClick = { onOpenSpace(space.name) },
-                        dim = dim,
-                        trailing = {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (space.hottest != null) {
-                                    Box(Modifier.size(7.dp).background(stateColor(space.hottest), RoundedCornerShape(4.dp)))
+                        RowCard(
+                            avatarText = space.name,
+                            avatarColor = spaceIdentityColor(space.name),
+                            onClick = { onOpenSpace(space.name) },
+                            dim = dim,
+                            trailing = {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (space.hottest != null) {
+                                        Box(Modifier.size(7.dp).background(stateColor(space.hottest), RoundedCornerShape(4.dp)))
+                                    }
+                                    Text("›", fontSize = 15.sp, color = C.T3)
                                 }
-                                Text("›", fontSize = 15.sp, color = C.T3)
-                            }
-                        },
-                    ) {
-                        Text(space.name, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = if (dim) C.T2 else C.T1)
-                        Text(
-                            if (space.agents == 0L) "${space.terminals} 个终端 · 没有在跑的会话"
-                            else "${space.agents} 个会话 · ${space.terminals} 个终端" + (space.hottest?.let { " · ${stateShort(it)}" } ?: ""),
-                            fontSize = 12.sp, color = C.T2, modifier = Modifier.padding(top = 3.dp),
-                        )
-                    }
+                            },
+                        ) {
+                            Text(space.name, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = if (dim) C.T2 else C.T1)
+                            Text(
+                                if (space.agents == 0L) {
+                                    "${space.terminals} 个终端 · 没有在跑的会话"
+                                } else {
+                                    "${space.agents} 个会话 · ${space.terminals} 个终端" + (space.hottest?.let { " · ${stateShort(it)}" } ?: "")
+                                },
+                                fontSize = 12.sp,
+                                color = C.T2,
+                                modifier = Modifier.padding(top = 3.dp),
+                            )
+                        }
                     }
                 }
             }
