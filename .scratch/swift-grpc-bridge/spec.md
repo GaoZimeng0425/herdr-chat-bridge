@@ -1,0 +1,72 @@
+# Spec: Swift 原生 bridge + gRPC 协议（下线 bun/WS）
+
+> 2026-11-20 拍板方向：macOS 端整体 Swift 化，传输层换 gRPC。触发背景：WS 手写连接管理连环坑
+> （socket 泄漏 / 半开判死 / rid 对账 / 无 loading，均已修但每端要各修一遍）+ iOS 端未开工
+> （即将第三遍手写协议客户端）。诊断过程与选型论证见 2026-11-20 晚会话。
+
+## Problem Statement
+
+手机 app 遥控 Mac 上 Herdr 里的 Claude Code，现状是三份手写协议实现（bridge zod / Android kotlinx / iOS Codable 即将第三份）+ 两套手写连接管理（bridge ws 心跳、Android BridgeClient 重连），协议每次演进要人肉同步三端（AGENTS.md 硬规则存在的根本原因）。连接层 bug 修完一轮还会在 iOS 端再修一遍。Mac 侧还要维护 bun 编译产物嵌入 app 的构建/签名舞步和壳↔子进程 IPC。
+
+## Solution
+
+- **macOS 端单进程纯 Swift**：菜单栏 app 内嵌 gRPC 服务端（grpc-swift 2.x，GRPCCore + NIO transport），bun/TS bridge、bridge-bin、`--status-json` IPC、BridgeProcess 自愈全部删除。
+- **.proto 成为三端唯一契约**：Android 用 grpc-kotlin 官方客户端，iOS/macOS 共享同一 proto 生成模块。心跳/重连/deadline 全部由官方库内建（HTTP/2 PING、channel 自动重连、per-RPC timeout）。
+- 现有功能全部对齐：agents 三视图、聊天（快照+增量流+发送+打断）、看板 label、prompt 透传占位。
+
+## User Stories
+
+1. 作为手机用户，我想点开任意 session 都能看到转圈或内容，即使 Mac↔手机链路半死也不要无声空白（gRPC deadline 保证 15s 内必有回包或报错）。
+2. 作为手机用户，我想在电梯/切换 Wi-Fi 后 app 自动恢复连接并重开当前会话（客户端 channel 内建重连，无需手写）。
+3. 作为手机用户，我想收到 Claude 的回复流式长出（server-streaming 首条快照 + 增量事件）。
+4. 作为手机用户，我想发消息/打断/回复确认卡片（unary RPC，ack 即状态码）。
+5. 作为手机用户，我想长按/菜单设置看板分类并跨端同步（AgentLabel → hc terminal.label 透传不变）。
+6. 作为手机用户，我想看到 agent 列表实时更新（Watch 流首条全量 + 增量事件）。
+7. 作为 Mac 用户，我想菜单栏 app 一个进程搞定一切（无子进程、无 IPC、崩溃面缩小）。
+8. 作为 Mac 用户，我想 app 升级只走 xcodebuild 一条构建链。
+9. 作为开发者，我想改协议时三端编译期同步（改 .proto → 三端重新生成 → 不兼容处编译红）。
+10. 作为开发者，我想连接层不再手写（keepalive/重连/deadline 都是库参数）。
+11. 作为开发者，我想移植 transcript 解析时复用现有 jsonl fixtures 和 bun 测试作为规格书。
+12. 作为开发者，我想 iOS 端直接 import 共享生成模块，不手写解码器（kotlinx 判别字段那类坑在 Swift 端不存在）。
+13. 作为手机用户，断网时 UI 有明确错误态与重试入口（应用层状态机保留，超时来源换成 deadline）。
+14. 作为 Mac 用户，token 鉴权与 Tailscale whois 对端校验语义不变（换到 gRPC metadata + 拦截器）。
+
+## Implementation Decisions
+
+- **传输与协议**：gRPC over plaintext h2c（Tailscale WireGuard 链路已加密，等价现状 WS+token）；鉴权 = 每 RPC `authorization` metadata 带 token，服务端拦截器校验 + `tailscale whois` 对端校验（loopback 放行、失败按权限错误拒），对齐现有 ws/whois.ts 语义。
+- **服务划分（herdr.chat.v1）**：
+  - `ChatService`：`Open(OpenReq) returns (stream ChatEvent)`——首条事件=快照（messages+hasMore），随后 append/update/reset 事件；客户端关闭流=退订（取代 chat.close 与连接级订阅簿记）。`History` unary 分页。`Send`/`Interrupt`/`AnswerPrompt` unary。
+  - `AgentsService`：`Watch(Empty) returns (stream AgentEvent)`——首条=全量 agents，随后 update/gone 事件。
+  - `Label`：unary（index 空=删除语义不变）。
+  - `ReadScreen`：unary，占位错误码（步骤⑥之后实装）。
+  - Agent/ChatMessage/Part(tool) 字段对齐 v1.1 概念透传（pinned/space/helpers/seen/index）。
+- **Swift 结构**：新 Swift Package `HerdrBridgeKit`（模块：HcClient、SessionResolver、TranscriptReader、Normalize、ChatHub、GrpcServer、Whois），mac app target 依赖它；proto 生成代码独立子模块供 iOS 客户端共享。mac app 删除 BridgeProcess/status-json/bridge-bin 相关。
+- **hc 对接不变**：仍是两条 `hc connect` 子进程（Swift Process + 管道读行），心跳 45s 判死、退避 1s→30s、重连重订阅语义照搬；事件形状解析以现有 test/hc 抓包测试为规格。
+- **transcript 链路照搬**：resolveSession(pid)→glob、字节偏移增量+半行缓存+截断重写、assistant 按 message.id 合并、tool_result 回挂、未知类型静默跳过——以现有 bun 测试逐条移植。
+- **Android**：grpc-kotlin + protobuf-gradle-plugin；删 OkHttp/BridgeClient 手写重连与 pendingByRid 对账；ChatStore 保留 loading/failed/reopen 应用层状态机（超时改由 deadline 报错驱动）。
+- **iOS**：新写客户端直接用共享生成模块 + grpc-swift client；不写手写帧解码。
+- **平台门槛**：macOS 15+ / iOS 18+（grpc-swift 2.x SimpleServiceProtocol 的 @available）；手机与 Mac 均满足。
+- **迁移策略**：单一 cutover、不成对双跑——按模块切片移植，每片「测试先行、绿了再下一片」，全部对齐后一个 commit 删 bridge/ 与 WS 层。protocol/fixtures/ 退役，jsonl 样例文件转给 Swift 测试继续用。
+- **keepalive**：服务端 PING 周期 ~30s、客户端 keepalive 时间 ~15s（对齐本轮 bun/OkHttp 实测调参）。
+
+## Testing Decisions
+
+- 好测试只测外部行为：模块黑盒输入输出，不 mock 内部。
+- **测试 seam（待用户确认）**：最高 seam = 进程内 gRPC loopback 集成测试（真 GRPCServer 起随机端口 + 真客户端调用），对应现有 `test/ws/server.test.ts` 的先例地位——协议行为（鉴权拒/快照/流事件/whois）全在这层测。其下模块各有独立 seam：HcClient（假 hc 子进程脚本，同 test/hc 先例）、TranscriptReader/Normalize（jsonl fixtures 驱动，fixtures 文件复用）、ChatHub（临时目录）。
+- Android 侧沿用 JVM 单测（ChatStore 归约测试先例），grpc 层不 mock，用 loopback 小型 integration 测试可选。
+- Prior art：`bridge/test/hc/*`（子进程 mock）、`bridge/test/transcript/*`（fixtures）、`bridge/test/ws/server.test.ts`（loopback 集成）、`android ChatStoreTest`（纯归约）。
+
+## Out of Scope
+
+- promptParser / screen.read 实装（步骤⑥，先功能对齐再开新 spec）。
+- TLS 证书体系（Tailscale 链路内已加密；对外暴露时另立 spec）。
+- Android 桌面小部件（`.scratch/android-widget/` 独立 feature，不受本迁移影响，但工单顺序排在本迁移后）。
+- 协议新增功能（只做 v1.1 语义对齐，不加新能力）。
+- MQTT / Connect 变体 / 云依赖。
+
+## Further Notes
+
+- 选型 spike 已验（2026-11-20）：bun 上 grpc-js server+client 跑通（http2 OK）；**grpc-swift 2.x 本机跑通**——GRPCServer（plaintext h2c）+ unary（CallOptions.timeout=deadline）+ server-streaming（RPCWriter 首条快照+增量事件）进程内 loopback 全绿。spike 代码在 /tmp/grpc-swift-spike（throwaway）。
+- **本机工具链事实（踩坑换来的）**：protoc ✓、swift-protobuf ✓、插件 `protoc-gen-grpc-swift-2` 2.5.0（brew 装 `protoc-gen-grpc-swift`，二进制带 `-2` 后缀，flag 是 `--grpc-swift-2_out`）；**grpc-swift 2.x 活跃开发在 NEW 仓库 `grpc/grpc-swift-2`**（旧仓库 grpc/grpc-swift 停在 2.2.3）；可用组合 = grpc-swift-2 ≥2.4.0 + grpc-swift-nio-transport ≥2.13.0 + grpc-swift-protobuf ≥2.5.0（版本不配平会报「extra argument 'type'」——生成代码与库不匹配）；平台 macOS 15+/iOS 18+；客户端 `Client(wrapping:)`、GRPCServer 无 `.stop`；首编 NIO 全家约 15 分钟。
+- 风险清单：①transcript/hc 易碎逻辑移植回归（对策：bun 测试为规格逐条搬）；②grpc-swift 2.x API 较新、示例少（对策：route-guide/hello-world 官方示例为范式，spike 已锚 API 形状）；③iOS 18+ 门槛；④proto 里 chat.reset 语义（会话切换）要在 Open 流上表达清楚（事件类型 oneof）。
+- AGENTS.md 需随 cutover 更新：「bridge 一律 bun」等条款、三端 fixtures 惯例改 proto 惯例、mac build.sh 砍半。

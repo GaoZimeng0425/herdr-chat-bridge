@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>竞品参考画廊 — herdr chat（prototype）</title>
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:-apple-system,"PingFang SC",sans-serif; background:#141416; color:#eee; padding:30px; }
+  h1 { font-size:19px; margin-bottom:4px; }
+  .sub { font-size:12px; color:#999; margin-bottom:26px; }
+  .grp { margin-bottom:34px; }
+  .gtitle { font-size:15px; font-weight:700; margin-bottom:2px; }
+  .gnote { font-size:12px; color:#8ab4f8; margin-bottom:12px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:18px; }
+  .card { background:#1d1d20; border-radius:12px; overflow:hidden; }
+  .card img { width:100%; display:block; background:#222; min-height:120px; }
+  .meta { padding:10px 13px 13px; }
+  .rid { display:inline-block; background:#0a84fe; color:#fff; font-size:11px; font-weight:700; border-radius:6px; padding:1px 7px; margin-right:7px; }
+  .cap { font-size:12.5px; line-height:1.55; color:#ccc; margin-top:7px; }
+  .tip { font-size:11.5px; color:#9c8; margin-top:6px; line-height:1.5; }
+  .star .rid { background:#ff9f0a; }
+  .star { border:1px solid #4d3f24; }
+  a { color:#6cb2ff; }
+</style>
+</head>
+<body>
+<h1>竞品参考画廊（编号 R1–R10）</h1>
+<div class="sub">搜自公开网络，仅供设计参考。🟠 编号 = 与我们最相关。点图片可看原图。</div>
+
+<div class="grp">
+  <div class="gtitle">Grok（xAI 官方 app）</div>
+  <div class="gnote">看：首屏输入栏布局、会话列表的极简与沉底输入。</div>
+  <div class="grid">
+    <div class="card"><a href="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/ace1bad6db25.png" target="_blank"><img src="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/ace1bad6db25.png" loading="lazy"></a>
+      <div class="meta"><span class="rid">R1</span>首屏：Ask Anything 输入栏 + 语音/生成图快捷动作
+      <div class="tip">启示：输入永远是主角；快捷动作做成小胶囊，不抢输入栏。</div></div></div>
+    <div class="card"><a href="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/6ee61f1b4aa5.png" target="_blank"><img src="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/6ee61f1b4aa5.png" loading="lazy"></a>
+      <div class="meta"><span class="rid">R2</span>深色会话列表 + 顶部 banner + 沉底大输入框
+      <div class="tip">启示：与我们的 Inbox 同构——列表在上、入口动作沉底。</div></div></div>
+    <div class="card"><a href="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/3796144e25aa.png" target="_blank"><img src="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/3796144e25aa.png" loading="lazy"></a>
+      <div class="meta"><span class="rid">R3</span>Grok Bok 实拍（Latent Space 评测）：Agentic 聊天 + 侧栏 + 屏幕共享面板
+      <div class="tip">注：Grok Bok 公开界面截图极少，此为评测场景图。</div></div></div>
+  </div>
+</div>
+
+<div class="grp">
+  <div class="gtitle">Muse（Meta 的手机 agent app）</div>
+  <div class="gnote">看：agent 把「干活结果」做成卡片贴回对话流。</div>
+  <div class="grid">
+    <div class="card"><a href="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/56d363e3563c.jpg" target="_blank"><img src="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/56d363e3563c.jpg" loading="lazy"></a>
+      <div class="meta"><span class="rid">R4</span>会话流里的「成果卡片」：填好的 PDF 表单直接贴回来
+      <div class="tip">启示：我们的工具簇/确认卡同思想——产物卡片化，而不是一坨文本。</div></div></div>
+    <div class="card"><a href="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/52d303d47d12.jpg" target="_blank"><img src="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/52d303d47d12.jpg" loading="lazy"></a>
+      <div class="meta"><span class="rid">R5</span>引导首屏（Meta 官方图）：三个大 prompt 入口 + Talk or type
+      <div class="tip">启示：空态给「下一步动作」而不是空白。</div></div></div>
+    <div class="card"><a href="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/c75aa72c0616.jpg" target="_blank"><img src="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/c75aa72c0616.jpg" loading="lazy"></a>
+      <div class="meta"><span class="rid">R6</span>订电影票：聊天 + 浏览器分屏（agent 视野可见）
+      <div class="tip">启示：远期——「agent 正在看什么」可见化（原始屏幕入口）。</div></div></div>
+  </div>
+</div>
+
+<div class="grp">
+  <div class="gtitle">Claude 官方 App · Remote Control（最相关）</div>
+  <div class="gnote">看：几乎就是我们的产品形态——设备下的会话列表 + 状态分组。</div>
+  <div class="grid">
+    <div class="card star"><a href="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/053657be178d.png" target="_blank"><img src="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/053657be178d.png" loading="lazy"></a>
+      <div class="meta"><span class="rid">R7</span>Code tab：MacBook Pro 下的会话（Codex / Claude Code / bash），状态 working / <b>needs you</b> / idle
+      <div class="tip">启示：官方把「needs you」放最前——与线稿②「需要你→置顶→回复中→空闲」分组序一致，放心定稿；整页也是大标题+设备名+inset 列表极简风。</div></div></div>
+    <div class="card"><a href="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/dabb9e4c6414.png" target="_blank"><img src="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/dabb9e4c6414.png" loading="lazy"></a>
+      <div class="meta"><span class="rid">R8</span>/rc 扫码配对流程（第三方博客信息图，含水印）
+      <div class="tip">启示：扫码 > 手输 token。</div></div></div>
+  </div>
+</div>
+
+<div class="grp">
+  <div class="gtitle">CC Pocket（第三方 Claude Code 手机端，形态与我们最接近）</div>
+  <div class="gnote">看：扫码连接、会话列表。</div>
+  <div class="grid">
+    <div class="card star"><a href="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/0c827325c28b.png" target="_blank"><img src="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/0c827325c28b.png" loading="lazy"></a>
+      <div class="meta"><span class="rid">R9</span>连接页（Add Machine / 扫二维码）+ 最近会话列表
+      <div class="tip">启示：扫码配对（Mac 菜单栏出二维码）替代手输 64 位 token——体验好一个量级，建议列入实现。</div></div></div>
+    <div class="card"><a href="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/1d7927e24248.png" target="_blank"><img src="https://image-search-mcp-cn-beijing.oss-cn-beijing.aliyuncs.com/image-search-mcp/images-ppt/1d7927e24248.png" loading="lazy"></a>
+      <div class="meta"><span class="rid">R10</span>新会话 / 项目列表明
+      <div class="tip">启示：以后做「从手机新开会话」时的形态。</div></div></div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,5 +1,10 @@
 package dev.local.herdrchat.ui
 
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,29 +13,27 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,22 +41,32 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.halilibo.richtext.markdown.Markdown
+import com.halilibo.richtext.ui.material3.RichText
 import dev.local.herdrchat.chat.Segment
 import dev.local.herdrchat.chat.SendState
+import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.chat.running
 import dev.local.herdrchat.chat.segmentParts
 import dev.local.herdrchat.chat.summary
-import com.halilibo.richtext.markdown.Markdown
-import com.halilibo.richtext.ui.material3.RichText
-import androidx.compose.material3.ProvideTextStyle
-import dev.local.herdrchat.chat.UiMessage
-import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.ui.theme.C
 
-/** 聊天页：气泡流 + 工具行 + 确认卡片 + 输入框（发送中/失败对账态）。 */
+/**
+ * 会话页（定稿 B · Grok 风）：AI 回复无气泡（CLAUDE 小标 + markdown 文本流）；
+ * 仅用户消息有容器；工具簇折叠卡；blocked 时确认面板覆盖 Composer；
+ * ⋯ 菜单 = 看板分类 bottom sheet；顶部「加载更早」。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
     snapshot: Snapshot,
@@ -62,41 +75,43 @@ fun ChatScreen(
     onRetry: () -> Unit,
     onInterrupt: () -> Unit,
     onAnswer: (List<String>) -> Unit,
+    onSetIndex: (String, String?) -> Unit,
+    onLoadEarlier: () -> Unit,
 ) {
     val agent = snapshot.agents.firstOrNull { it.terminal == snapshot.openTerminal }
     var input by remember { mutableStateOf("") }
+    var menuOpen by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val lastParts = snapshot.messages.lastOrNull()?.parts?.size ?: 0
     LaunchedEffect(snapshot.messages.size, lastParts) {
         if (snapshot.messages.isNotEmpty()) listState.animateScrollToItem(snapshot.messages.size - 1)
     }
+    val blocked = agent?.state == "blocked"
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-            }
-            Column(Modifier.weight(1f)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = C.T2) }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
-                    style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                Text(stateLabel(agent?.state), style = MaterialTheme.typography.labelSmall,
-                    color = stateColor(agent?.state))
+                    fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, color = C.T1)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 2.dp)) {
+                    Box(Modifier.size(6.5.dp).background(stateColor(agent?.state), RoundedCornerShape(4.dp)))
+                    Text(stateShort(agent?.state) + (agent?.index?.let { " · $it" } ?: ""), fontSize = 10.5.sp, color = C.T2)
+                }
             }
-            OutlinedButton(onClick = onInterrupt) { Text("打断") }
+            Text("✋", fontSize = 17.sp, modifier = Modifier.clickable { onInterrupt() }.padding(6.dp))
+            Text("⋯", fontSize = 22.sp, color = C.T2, modifier = Modifier.clickable { menuOpen = true }.padding(horizontal = 8.dp, vertical = 2.dp))
         }
 
-        LazyColumn(Modifier.weight(1f), state = listState) {
-            snapshot.prompt?.let { prompt ->
-                item("prompt") {
-                    PromptCard(prompt, onAnswer)
-                }
+        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 6.dp)) {
+            item(key = "earlier") {
+                Text("↑ 加载更早", fontSize = 12.5.sp, color = C.T3,
+                    modifier = Modifier.fillMaxWidth().clickable { onLoadEarlier() }.padding(vertical = 6.dp),
+                    textAlign = TextAlign.Center)
             }
             items(snapshot.messages, key = { it.id }) { message ->
                 val isLast = message.id == snapshot.messages.lastOrNull()?.id
-                MessageBubble(
+                MessageBlock(
                     message = message,
                     streaming = isLast && message.role == "assistant" && agent?.state == "working",
                     onRetry = onRetry,
@@ -104,153 +119,173 @@ fun ChatScreen(
             }
         }
 
-        val failed = snapshot.messages.lastOrNull { it.sendState == SendState.Failed } != null
-        Row(
-            Modifier.fillMaxWidth().padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text(if (failed) "发送失败，点这里右侧重试" else "发一句话给 Claude…") },
-                maxLines = 4,
-            )
-            IconButton(
-                onClick = {
-                    if (input.isNotBlank()) {
-                        onSend(input.trim())
-                        input = ""
-                    } else if (failed) {
-                        onRetry()
-                    }
-                },
-            ) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送")
-            }
-        }
-    }
-}
-
-@Composable
-private fun MessageBubble(message: UiMessage, streaming: Boolean, onRetry: () -> Unit) {
-    val mine = message.role == "user"
-    Box(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart,
-    ) {
-        Surface(
-            color = if (mine) MaterialTheme.colorScheme.primaryContainer
-            else MaterialTheme.colorScheme.surfaceVariant,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.widthIn(max = 330.dp),
-        ) {
-            Column(Modifier.padding(10.dp)) {
-                for (segment in segmentParts(message.parts)) {
-                    when (segment) {
-                        is Segment.Text ->
-                            if (mine) {
-                                Text(segment.text, style = MaterialTheme.typography.bodyMedium)
-                            } else {
-                                // assistant 输出是 markdown（代码块/列表/表格）
-                                ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
-                                    RichText { Markdown(segment.text) }
-                                }
-                            }
-                        is Segment.Tools -> ToolClusterCard(segment)
-                    }
-                }
-                if (streaming) StreamingCursor()
-                when (message.sendState) {
-                    SendState.Sending -> Text("发送中…", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    SendState.Failed -> Text(
-                        "发送失败，点我重试",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 4.dp).clickable { onRetry() },
-                    )
-                    else -> {}
-                }
-            }
-        }
-    }
-}
-
-/** 工具簇：默认折叠成一行摘要，点开展开逐行；有工具在跑时带转圈。 */
-@Composable
-private fun ToolClusterCard(cluster: Segment.Tools) {
-    var expanded by rememberSaveable(cluster.tools.joinToString { it.toolUseId }) { mutableStateOf(false) }
-    Surface(
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
-        shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).clickable { expanded = !expanded },
-    ) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (cluster.running) {
-                    CircularProgressIndicator(strokeWidth = 1.5.dp, modifier = Modifier.size(12.dp))
-                    Spacer(Modifier.width(6.dp))
-                } else {
-                    Text("⚙ ", style = MaterialTheme.typography.bodySmall)
-                }
-                Text(
-                    cluster.summary() + if (expanded) "" else " ▸",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (blocked && snapshot.prompt != null) {
+            ConfirmPanel(prompt = snapshot.prompt!!, onAnswer = onAnswer)
+        } else {
+            val failed = snapshot.messages.lastOrNull { it.sendState == SendState.Failed } != null
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
                     modifier = Modifier.weight(1f),
+                    placeholder = { Text(if (failed) "发送失败，点发送重试" else "发一句话给 Claude…", fontSize = 14.sp, color = C.T3) },
+                    maxLines = 4,
+                    shape = RoundedCornerShape(24.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = C.Surf, unfocusedContainerColor = C.Surf,
+                        focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent,
+                        cursorColor = C.Tint,
+                    ),
                 )
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    Modifier.size(38.dp).background(C.Light, CircleShape).clickable {
+                        if (input.isNotBlank()) { onSend(input.trim()); input = "" }
+                        else if (failed) onRetry()
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, "发送", tint = C.OnLight, modifier = Modifier.size(17.dp))
+                }
             }
-            if (expanded) {
-                for (tool in cluster.tools) {
+        }
+    }
+
+    if (menuOpen) {
+        ModalBottomSheet(onDismissRequest = { menuOpen = false }, containerColor = C.Sheet) {
+            Text("看板分类", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
+            Text("${agent?.title ?: ""} · 与 Mac 侧 hc label 同步", fontSize = 11.5.sp, color = C.T3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            Spacer(Modifier.height(8.dp))
+            for (option in listOf("idea", "waiting", "done")) {
+                val on = agent?.index == option
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
+                        .background(if (on) C.Surf2 else Color.Transparent, RoundedCornerShape(14.dp))
+                        .clickable { onSetIndex(agent?.terminal ?: return@clickable, option); menuOpen = false }
+                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(mapOf("idea" to "💡", "waiting" to "⏳", "done" to "✅")[option] ?: "", fontSize = 16.sp)
+                    Text("  $option", fontSize = 15.sp, color = C.T1)
+                    if (on) { Box(Modifier.weight(1f)); Text("✓", color = C.Tint, fontWeight = FontWeight.Bold) }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
+                    .clickable { onSetIndex(agent?.terminal ?: return@clickable, null); menuOpen = false }
+                    .padding(horizontal = 44.dp, vertical = 14.dp),
+            ) { Text("清除分类", fontSize = 15.sp, color = C.T2) }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+/** AI = 无容器文本流；用户 = 浅色容器右对齐。 */
+@Composable
+private fun MessageBlock(message: UiMessage, streaming: Boolean, onRetry: () -> Unit) {
+    if (message.role == "user") {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Surface(color = C.Surf2, shape = RoundedCornerShape(22.dp, 22.dp, 7.dp, 22.dp)) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    for (seg in segmentParts(message.parts)) when (seg) {
+                        is Segment.Text -> Text(seg.text, fontSize = 14.5.sp, lineHeight = 21.sp, color = C.T1)
+                        is Segment.Tools -> ToolCluster(seg)
+                    }
+                    when (message.sendState) {
+                        SendState.Sending -> Text("发送中…", fontSize = 11.sp, color = C.T2, modifier = Modifier.padding(top = 3.dp))
+                        SendState.Failed -> Text("发送失败，点我重试", fontSize = 11.sp, color = C.Err,
+                            modifier = Modifier.padding(top = 3.dp).clickable { onRetry() })
+                        else -> {}
+                    }
+                }
+            }
+        }
+    } else {
+        Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
+            Text("CLAUDE", fontSize = 10.5.sp, color = C.T3, letterSpacing = 0.4.sp, modifier = Modifier.padding(bottom = 6.dp))
+            for (seg in segmentParts(message.parts)) when (seg) {
+                is Segment.Text -> {
+                    ProvideTextStyle(androidx.compose.ui.text.TextStyle(fontSize = 14.5.sp, lineHeight = 23.sp, color = C.T1)) {
+                        RichText { Markdown(seg.text) }
+                    }
+                }
+                is Segment.Tools -> ToolCluster(seg)
+            }
+            if (streaming) StreamingCursor()
+        }
+    }
+}
+
+@Composable
+private fun ToolCluster(cluster: Segment.Tools) {
+    var expanded by rememberSaveable(cluster.tools.joinToString { it.toolUseId }) { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp)
+            .background(C.Surf, RoundedCornerShape(18.dp))
+            .clickable { expanded = !expanded }
+            .padding(horizontal = 15.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            if (cluster.running) CircularProgressIndicator(strokeWidth = 1.5.dp, modifier = Modifier.size(11.dp), color = C.Tint)
+            Text(cluster.summary(), fontSize = 13.sp, color = C.T2)
+            Box(Modifier.weight(1f))
+            Text(if (expanded) "收起 ▴" else "展开 ▾", fontSize = 11.sp, color = C.T3)
+        }
+        if (expanded) {
+            for (tool in cluster.tools) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                     val mark = when {
-                        tool.result == null -> "…"
+                        tool.result == null -> null
                         tool.result.ok -> "✓"
                         else -> "✗"
                     }
-                    Text(
-                        "${tool.name}: ${tool.summary} [$mark]",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 14.dp, top = 2.dp),
-                    )
+                    if (mark == null) CircularProgressIndicator(strokeWidth = 1.2.dp, modifier = Modifier.size(10.dp), color = C.Tint)
+                    else Text(mark, fontSize = 12.sp, color = if (mark == "✓") C.Ok else C.Err)
+                    Text(tool.name, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = C.T1)
+                    Text(tool.summary, fontSize = 12.5.sp, color = C.T2, maxLines = 1)
                 }
             }
         }
     }
 }
 
-/** 块级流的「正在输出」光标：闪烁 ▍。 */
 @Composable
 private fun StreamingCursor() {
     val alpha = rememberInfiniteTransition(label = "cursor").animateFloat(
-        initialValue = 0.15f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(600)), label = "alpha",
+        initialValue = 0.15f, targetValue = 1f, animationSpec = infiniteRepeatable(tween(600)), label = "alpha",
     ).value
-    Text("▍", color = MaterialTheme.colorScheme.primary.copy(alpha = alpha))
+    Box(Modifier.width(3.dp).height(15.dp).background(C.Tint.copy(alpha = alpha)))
 }
 
+/** blocked 时的 Composer 覆盖层（定稿 B ⑤）。 */
 @Composable
-private fun PromptCard(prompt: dev.local.herdrchat.net.ServerFrame.Prompt, onAnswer: (List<String>) -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.tertiaryContainer,
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth().padding(12.dp),
+private fun ConfirmPanel(prompt: dev.local.herdrchat.net.ServerFrame.Prompt, onAnswer: (List<String>) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().background(C.Sheet, RoundedCornerShape(26.dp, 26.dp, 0.dp, 0.dp))
+            .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
-        Column(Modifier.padding(12.dp)) {
-            Text("需要确认", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.padding(4.dp))
-            Text(prompt.screen.take(2000), style = MaterialTheme.typography.bodySmall, maxLines = 12)
-            if (prompt.options.isNotEmpty()) {
-                Spacer(Modifier.padding(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("⚠", fontSize = 15.sp, color = C.Warn)
+            Text("Claude 在等你确认", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.Warn)
+        }
+        Text(prompt.screen.take(600), fontSize = 11.5.sp, color = C.T2, lineHeight = 19.sp,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.padding(top = 10.dp, bottom = 14.dp))
+        if (prompt.options.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 prompt.options.forEach { option ->
-                    OutlinedButton(onClick = { onAnswer(option.keys) }, modifier = Modifier.padding(vertical = 2.dp)) {
-                        Text(option.label)
-                    }
+                    Text(
+                        option.label,
+                        fontSize = 13.5.sp, color = C.T1,
+                        modifier = Modifier.weight(1f).background(C.Surf2, RoundedCornerShape(14.dp))
+                            .clickable { onAnswer(option.keys) }
+                            .padding(vertical = 12.dp),
+                        textAlign = TextAlign.Center,
+                    )
                 }
-            } else {
-                Text("（无解析出选项，去 Mac 上处理）", style = MaterialTheme.typography.labelSmall)
             }
+        } else {
+            Text("没有解析出选项 · 去 Mac 处理", fontSize = 11.sp, color = C.T3, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }

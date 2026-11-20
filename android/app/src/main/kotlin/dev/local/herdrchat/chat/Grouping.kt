@@ -4,46 +4,66 @@ import dev.local.herdrchat.net.Agent
 
 data class AgentGroup(val title: String, val agents: List<Agent>)
 
-/** Inbox 视图（照 herdr 手机端）：Pinned 置顶区 + 按状态分组，空组不出现。 */
+/** 空间行（Spaces 一列）：名 + 会话数 + 最热状态。 */
+data class SpaceSummary(val name: String, val count: Int, val hottest: String?)
+
+private val GROUP_ORDER = listOf(
+    "需要你" to listOf("blocked", "error"),
+    "置顶" to listOf("__pinned__"),
+    "回复中" to listOf("working"),
+    "空闲" to listOf("idle"),
+    "完成" to listOf("done"),
+)
+
+/**
+ * Inbox 分组（定稿 B）：需要你（blocked/error，blocked 在前）→ 置顶 → 回复中 → 空闲 → 完成。
+ * 置顶条目只出现在置顶区；空组不出现。
+ */
 fun inboxGroups(agents: List<Agent>): List<AgentGroup> {
     val groups = mutableListOf<AgentGroup>()
     val pinned = agents.filter { it.pinned }
-    if (pinned.isNotEmpty()) groups += AgentGroup("Pinned", pinned)
-    for ((state, title) in listOf(
-        "working" to "回复中", "blocked" to "待确认", "error" to "出错",
-        "idle" to "空闲", "done" to "完成",
-    )) {
-        val inState = agents.filter { it.state == state && !it.pinned }
-        if (inState.isNotEmpty()) groups += AgentGroup(title, inState)
+    if (pinned.isNotEmpty()) groups += AgentGroup("置顶", pinned)
+    for ((title, states) in GROUP_ORDER) {
+        if (states == listOf("__pinned__")) continue
+        val inGroup = agents.filter { it.state in states && !it.pinned }
+        if (inGroup.isEmpty()) continue
+        val sorted = if (states.first() == "blocked") {
+            inGroup.sortedBy { if (it.state == "blocked") 0 else 1 } // blocked 在 error 前
+        } else inGroup
+        groups += AgentGroup(title, sorted)
     }
-    // 状态为 null 的（没上报过）已在上游过滤，兜底不再处理
+    // 置顶区固定在「需要你」之后（需要你不存在则居首）
+    val pinnedIdx = groups.indexOfFirst { it.title == "置顶" }
+    if (pinnedIdx >= 0) {
+        val g = groups.removeAt(pinnedIdx)
+        val needIdx = groups.indexOfFirst { it.title == "需要你" }
+        groups.add(if (needIdx >= 0) needIdx + 1 else 0, g)
+    }
     return groups
 }
 
-/** Index 视图：按自定义看板分类（labels.index）分组，未分类兜底，分类按出现序。 */
-fun indexGroups(agents: List<Agent>): List<AgentGroup> {
-    val order = mutableListOf<String>()
-    val byIndex = linkedMapOf<String?, MutableList<Agent>>()
-    for (a in agents) {
-        val key = a.index
-        if (!byIndex.containsKey(key)) {
-            byIndex[key] = mutableListOf()
-            key?.let { order += it }
-        }
-        byIndex[key]!! += a
+/** 看板筛选：null = 全部。 */
+fun filterByIndex(agents: List<Agent>, index: String?): List<Agent> =
+    if (index == null) agents else agents.filter { it.index == index }
+
+fun spaceName(a: Agent): String = a.where.substringBefore(" /").ifBlank { "—" }
+
+private fun tabNo(a: Agent): Int = a.where.substringAfterLast("/", "0").trim().toIntOrNull() ?: 0
+
+/** Spaces 一列：按 space 首次出现序，数会话、取最热状态。 */
+fun spaceSummaries(agents: List<Agent>): List<SpaceSummary> {
+    val byName = linkedMapOf<String, MutableList<Agent>>()
+    for (a in agents) byName.getOrPut(spaceName(a)) { mutableListOf() }.add(a)
+    val hot = listOf("blocked", "working", "idle", "done", "error")
+    return byName.map { (name, list) ->
+        SpaceSummary(
+            name = name,
+            count = list.size,
+            hottest = list.mapNotNull { it.state }.minByOrNull { hot.indexOf(it).let { i -> if (i < 0) 99 else i } },
+        )
     }
-    return order.map { AgentGroup(it, byIndex[it]!!) } +
-        (byIndex[null]?.takeIf { it.isNotEmpty() }?.let { listOf(AgentGroup("未分类", it)) } ?: emptyList())
 }
 
-/** Spaces 视图：按 where 的 space 前缀分组，组内按 tab 号数值序。 */
-fun spaceGroups(agents: List<Agent>): List<AgentGroup> {
-    val bySpace = linkedMapOf<String, MutableList<Agent>>()
-    for (a in agents) {
-        val space = a.where.substringBefore(" /").ifBlank { "—" }
-        bySpace.getOrPut(space) { mutableListOf() } += a
-    }
-    return bySpace.map { (space, list) ->
-        AgentGroup(space, list.sortedBy { it.where.substringAfterLast("/", "0").trim().toIntOrNull() ?: 0 })
-    }
-}
+/** 空间内会话列表：复用 Inbox 分组规则，组内按 tab 号。 */
+fun spaceInnerGroups(agents: List<Agent>, space: String): List<AgentGroup> =
+    inboxGroups(agents.filter { spaceName(it) == space }.sortedBy { tabNo(it) })

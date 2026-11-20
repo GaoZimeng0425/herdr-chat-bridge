@@ -27,6 +27,8 @@ export type WsServerOptions = {
   /** 连接后的对端校验（tailscale whois）；返回 false 拒绝。缺省不校验。 */
   verifyPeer?: (ip: string) => Promise<boolean>;
   authTimeoutMs?: number;
+  /** 心跳：每个周期对空闲连接 ping，连续两个周期无 pong 判死 terminate（默认 30s；0=关闭）。 */
+  heartbeatMs?: number;
   log?: (msg: string) => void;
 };
 
@@ -34,6 +36,8 @@ const AGENT_STATES = new Set(["idle", "working", "done", "blocked", "error"]);
 
 type ConnState = {
   authed: boolean;
+  /** 本心跳周期是否收到过 pong（判死用） */
+  alive: boolean;
   /** terminal → hub 退订函数 */
   subscriptions: Map<string, () => void>;
 };
@@ -48,6 +52,7 @@ export class WsServer {
   private wss: WebSocketServer;
   private states = new Map<WebSocket, ConnState>();
   private stopHc!: () => void;
+  private heartbeat?: ReturnType<typeof setInterval>;
   readonly port: number;
 
   constructor(private opts: WsServerOptions) {
@@ -70,11 +75,13 @@ export class WsServer {
     }
     this.wss.on("connection", (ws, req) => void this.onConnection(ws, req.socket.remoteAddress ?? ""));
     this.stopHc = this.opts.hc.onChange((addrs, kind) => this.onHcChange(addrs, kind));
+    this.startHeartbeat();
     this.opts.log?.(`ws: 监听 ${this.opts.host ?? ""}:${this.port}/v1`);
   }
 
   async stop(): Promise<void> {
     this.stopHc();
+    if (this.heartbeat) clearInterval(this.heartbeat);
     for (const [ws, state] of this.states) {
       for (const unsub of state.subscriptions.values()) unsub();
       ws.close(1001);
@@ -88,8 +95,9 @@ export class WsServer {
 
   private async onConnection(ws: WebSocket, ip: string): Promise<void> {
     this.opts.log?.(`ws: 新连接来自 ${ip}`);
-    const state: ConnState = { authed: false, subscriptions: new Map() };
+    const state: ConnState = { authed: false, alive: true, subscriptions: new Map() };
     this.states.set(ws, state);
+    ws.on("pong", () => { state.alive = true; });
     ws.on("close", () => {
       for (const unsub of state.subscriptions.values()) unsub();
       this.states.delete(ws);
@@ -305,5 +313,24 @@ export class WsServer {
 
   private send(ws: WebSocket, frame: ServerFrame): void {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(frame));
+  }
+
+  /** 心跳（RFC 6455 ping/pong）：周期 ping 全部连接，连续两周期无 pong 判死 terminate。
+   *  半开/黑洞连接（NAT 超时、Tailscale 断流）靠它及时清除，而不是等下一次发送失败。 */
+  private startHeartbeat(): void {
+    const interval = this.opts.heartbeatMs ?? 30_000;
+    if (interval <= 0) return;
+    this.heartbeat = setInterval(() => {
+      for (const [ws, state] of this.states) {
+        if (ws.readyState !== WebSocket.OPEN) continue;
+        if (!state.alive) {
+          this.opts.log?.("ws: 心跳两个周期无 pong，terminate");
+          ws.terminate(); // close 事件里走统一的退订清理
+          continue;
+        }
+        state.alive = false;
+        ws.ping();
+      }
+    }, interval);
   }
 }

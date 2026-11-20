@@ -13,7 +13,7 @@
 |---|---|---|
 | `bridge/` | config + hcClient + sessionResolver/transcriptReader + wsServer 全套；`--chat <t>` 子命令；`--status-json`（app 用状态行）；`bun build --compile` 出单文件二进制 | `bun test` 81/81；`tsc` 干净；真 hc/claude/websocat 实测（下节） |
 | `mac/` | **HerdrChatBridge.app**（SwiftUI MenuBarExtra，LSUIElement）：状态图标（hc up/重连/未运行）、启停 bridge、SMAppService 登录项开关、打开日志、退出；BridgeProcess 崩溃 1s→30s 退避自愈；`build.sh` 一键构建 | xcodebuild BUILD SUCCEEDED；swiftc harness 11/11；open .app 端到端全绿（下节） |
-| `android/` | **步骤⑤已真机验证通过**：三视图（Inbox=Pinned+状态分组 / Index=看板 / Spaces=空间分组）、长按设 index、helpers/置顶徽章、发送对账、重连 | `testDebugUnitTest` 17/17；真机全链路（见验证记录） |
+| `android/` | **UI v2（定稿 B·Grok 风）已装机**：底部三 Tab Inbox/Spaces/设置；Inbox=需要你→置顶→回复中→空闲→完成(折叠)+看板 chips 单行横滚；Spaces 一列+空间内列表；会话页 AI 无气泡(CLAUDE 标)+⋯sheet 看板+确认面板覆盖 Composer+加载更早(chat.history)；首启引导页 | `testDebugUnitTest` 28/28；真机验证布局生效 |
 | `ios/` | xcodegen 工程 + SwiftUI；协议类型 `BridgeClient/ServerFrame.swift`；占位 UI | xcodebuild BUILD SUCCEEDED + swiftc 解码 6/6（本轮未动） |
 | `protocol/` | 6 个手写种子 fixtures，三端测试吃同一份文件 | 本轮未动 |
 
@@ -44,6 +44,7 @@ wsServer 要点：
 
 ## 本轮新踩的坑
 
+- **「已连接但点开 session 空白」（2026-11-20 晚修）**：根因是 Tailscale 断流后手机 socket 半死（bridge 回包黑洞，logcat 证明 chat.messages 从未到达），叠加三个 app 端 bug：①`BridgeClient` 换 socket 不关旧的（断网风暴后 3 条并发 authed 连接、广播帧 ×3 重复、僵尸在 bridge 占订阅）；②重连自动重开硬编码 rid=2，与 store 自增 openRid 对不上时快照被静默丢弃；③ChatStore/UI 无 loading/失败态。修法：generation 令牌作废旧 socket 回调 + open() 先 cancel；onAuthed 回调上移到 AppViewModel 用新 rid 重开；open() 置 loading、错误 ack/15s 超时置 openFailed、ChatScreen 三态（转圈/失败重试/空会话）。logcat 取证路径：`adb logcat -s BridgeClient:V` + bridge 日志 `~/Library/Logs/herdr-chat-bridge.log` 的 `hub: <t> 会话` 行。
 - claude 信任弹窗默认选中 **「No, exit」**，接受要 `keys down enter`（§6 确认卡片同款语义）；本仓库目录已信任。`claude -p` 不上报 OSC 状态，触发状态事件要交互模式；claude 在 `~/.bun/bin/claude`。
 - 开发 shell 的 PATH 没有 `~/.local/bin`，跑 main 要 `PATH="$HOME/.local/bin:$PATH" bun run src/main.ts`（或 config 里 hcCommand 写绝对路径）。
 - bridge 类型检查 `bunx tsc --noEmit`（devDep `@types/bun`、`@types/ws`；注意要在 `bridge/` 目录下跑）。
@@ -59,7 +60,11 @@ wsServer 要点：
 
 ## 下一步：步骤⑥ promptParser + iOS 端
 
-- 步骤⑥（确认卡片）：bridge 侧 screen.read + 读屏解析 promptParser（独立模块+测试，§6）；blocked → prompt 帧带选项 → Android 已有 PromptCard UI + prompt.answer 透传。bridge 只差 promptParser。
+- **新 feature（2026-11-20 晚拍板，用户选「技术最优解」）：Swift 原生 bridge + gRPC 迁移**——spec 与 8 张 tracer-bullet 工单在 `.scratch/swift-grpc-bridge/`（01 契约骨架 → 02 hc/鉴权 → 03 读路径 → 04 写路径 → 05 mac app 收编 → 06 Android / 07 iOS 可并行 → 08 删旧层）。工具链事实在记忆 `grpc-swift-toolchain`（grpc-swift-2 新仓库、依赖配平组合、macOS 15+/iOS 18+、首编 ~15min）。实施：逐票 `/implement`、票间 `/clear`。⑥ promptParser 与 widget 排在迁移之后（08 前不动 WS 协议）。
+- **bridge 心跳已补（2026-11-20 晚）**：WsServer `heartbeatMs`（默认 30s，0 关闭）周期 ping、两个周期无 pong `terminate()`；手机端 OkHttp `pingInterval(15s)`。半开/黑洞连接由两端共同在 30s 量级判死，配合上一轮的请求级 15s 超时兜底。已随 mac app 重部署 + 真机验证（ping 到达/僵尸清除各有 bun 测试）。
+- 步骤⑥（确认卡片）：bridge 侧 screen.read + 读屏解析 promptParser（独立模块+测试，§6）。Android 端确认面板已就位（blocked 时覆盖 Composer），只等 bridge 推 prompt 帧。
+- UI 定稿资料：`prototype/hifi-grok.html`（Grok 风七屏+Compose 落地对照表）、`prototype/ia-wireframe.html`（结构八屏）、`prototype/refs-gallery.html`（竞品 R1-R10）。扫码配对（R9）未实现。
+- 新立 feature（2026-11-20 拍板）：**Android 桌面状态小部件**（blocked 的 session 一眼可见），spec 与工单在 `.scratch/android-widget/`（01/02 可并行，03 blocked by 01+02）。与步骤⑥无硬依赖、不碰 WS 协议；「点击直达确认卡片」留作⑥之后的增强。
 - iOS 端照 Android 抄结构（ServerFrame.swift 协议类型已同步 v1.1）。
 
 ## Herdr 概念透传（v1.1，2026-11-20 用户拍板）

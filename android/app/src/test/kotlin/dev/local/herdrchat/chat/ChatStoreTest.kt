@@ -1,9 +1,11 @@
 package dev.local.herdrchat.chat
 
+import dev.local.herdrchat.net.AckError
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.ServerFrame
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -100,6 +102,46 @@ class ChatStoreTest {
         store.onFrame(ServerFrame.ChatAppend(terminal = "tA", message = msg("srv-1", "user", "问一句")))
         assertEquals(2, store.messages.size) // 占位被规范 user 替换，assistant 保留
         assertEquals("srv-a", store.messages.last().id)
+    }
+
+    @Test
+    fun `open 置 loading 快照到达清除`() {
+        val store = ChatStore()
+        store.open("tA", rid = 7)
+        assertTrue(store.loading)
+        store.onFrame(ServerFrame.ChatMessages(rid = 7, terminal = "tA", messages = listOf(msg("m1", "user", "问"))))
+        assertFalse(store.loading)
+    }
+
+    @Test
+    fun `超时或发送失败置 openFailed 重开复位`() {
+        val store = ChatStore()
+        store.open("tA", rid = 7)
+        store.markOpenFailed()
+        assertFalse(store.loading)
+        assertTrue(store.openFailed)
+        store.open("tA", rid = 8)
+        assertTrue(store.loading)
+        assertFalse(store.openFailed)
+    }
+
+    @Test
+    fun `chat open 的错误 ack 立即置失败`() {
+        val store = ChatStore()
+        store.open("tA", rid = 7)
+        store.onFrame(ServerFrame.Ack(rid = 7, ok = false, error = AckError(code = "no_such_terminal")))
+        assertTrue(store.openFailed)
+        assertFalse(store.loading)
+    }
+
+    @Test
+    fun `rid 不匹配的快照不清 loading`() {
+        val store = ChatStore()
+        store.open("tA", rid = 7)
+        // 旧连接/旧一次 open 的快照（rid 对不上）不得当成这次 open 的回包
+        store.onFrame(ServerFrame.ChatMessages(rid = 2, terminal = "tA", messages = listOf(msg("m1", "user", "旧的"))))
+        assertTrue(store.loading)
+        assertTrue(store.messages.isEmpty())
     }
 
     @Test

@@ -33,6 +33,14 @@ class ChatStore {
     var prompt: ServerFrame.Prompt? = null
         private set
 
+    /** 快照请求进行中（UI 转圈）；chat.messages(rid 匹配) 或失败清除。 */
+    var loading: Boolean = false
+        private set
+
+    /** 快照没回来（发送失败/错误 ack/超时）——UI 给错误 + 重试入口。 */
+    var openFailed: Boolean = false
+        private set
+
     private var openRid = -1L
     private var historyRid = -1L
     private var nextRid = 1L
@@ -46,7 +54,16 @@ class ChatStore {
         openRid = rid
         messages = emptyList()
         prompt = null
+        loading = true
+        openFailed = false
         return rid
+    }
+
+    /** 快照没回来（发送失败/超时）：停转圈，UI 出错误 + 重试。 */
+    fun markOpenFailed() {
+        if (!loading) return
+        loading = false
+        openFailed = true
     }
 
     /** 本地占位一条 sending 气泡；返回 rid，等 Ack 对账。 */
@@ -71,6 +88,13 @@ class ChatStore {
 
     fun takeRid(): Long = nextRid++
 
+    /** 请求往更早翻页：返回 (rid, 当前最旧消息 id)，无消息时 null。 */
+    fun requestHistory(): Pair<Long, String>? {
+        val oldest = messages.firstOrNull()?.id ?: return null
+        historyRid = takeRid()
+        return historyRid to oldest
+    }
+
     fun onFrame(frame: ServerFrame) {
         when (frame) {
             is ServerFrame.AuthOk -> authed = true
@@ -81,7 +105,11 @@ class ChatStore {
             }
             is ServerFrame.AgentGone -> agents = agents.filterNot { it.terminal == frame.terminal }
             is ServerFrame.ChatMessages -> when (frame.rid) {
-                openRid -> messages = frame.messages.map { it.toUi() }
+                openRid -> {
+                    messages = frame.messages.map { it.toUi() }
+                    loading = false
+                    openFailed = false
+                }
                 historyRid -> {
                     val older = frame.messages.map { it.toUi() }
                     val existingIds = messages.map { it.id }.toSet()
@@ -115,6 +143,8 @@ class ChatStore {
             }
             is ServerFrame.Prompt -> if (frame.terminal == openTerminal) prompt = frame
             is ServerFrame.Ack -> {
+                // chat.open 被服务端拒（no_such_terminal 等）：立即失败，不等超时
+                if (frame.rid == openRid && !frame.ok) markOpenFailed()
                 val pending = pendingByRid[frame.rid] ?: return
                 val state = if (frame.ok) SendState.Sent else SendState.Failed
                 messages = messages.map {

@@ -14,6 +14,8 @@ import dev.local.herdrchat.net.BridgeClient
 import dev.local.herdrchat.net.ClientFrame
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.ServerFrame
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -27,13 +29,21 @@ data class Snapshot(
     val openTerminal: String? = null,
     val messages: List<UiMessage> = emptyList(),
     val prompt: ServerFrame.Prompt? = null,
+    val loading: Boolean = false,
+    val openFailed: Boolean = false,
     val url: String = "",
     val token: String = "",
 )
 
 class AppViewModel(private val context: Context) : ViewModel() {
+    private companion object {
+        /** chat.open 快照超时（实测断流后回包可黑洞 20s+；超时给错误 + 重试，晚到的快照仍会被采纳） */
+        const val OPEN_TIMEOUT_MS = 15_000L
+    }
+
     private val store = ChatStore()
     private var connState = BridgeClient.State.Disconnected
+    private var openTimeoutJob: Job? = null
     private val client = BridgeClient(
         viewModelScope,
         onFrame = { frame ->
@@ -43,6 +53,10 @@ class AppViewModel(private val context: Context) : ViewModel() {
         onConnState = { state ->
             connState = state
             publish()
+        },
+        onAuthed = {
+            // 重连成功：用新 rid 重开当前会话（快照回来前 UI 转圈）
+            viewModelScope.launch { store.openTerminal?.let(::openChat) }
         },
     )
 
@@ -77,9 +91,22 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
     fun openChat(terminal: String) {
         val rid = store.open(terminal)
-        client.rememberTerminal(terminal)
-        client.send(ClientFrame.ChatOpen(rid = rid, terminal = terminal))
+        openTimeoutJob?.cancel()
+        if (!client.send(ClientFrame.ChatOpen(rid = rid, terminal = terminal))) {
+            store.markOpenFailed() // 没有活动连接：立即给错误态而不是无声空白
+        } else {
+            openTimeoutJob = viewModelScope.launch {
+                delay(OPEN_TIMEOUT_MS)
+                store.markOpenFailed() // 快照已到则内部无操作；晚到的快照仍会清掉失败态
+                publish()
+            }
+        }
         publish()
+    }
+
+    /** 加载失败后的「重试」：重新打开当前会话。 */
+    fun reopenChat() {
+        store.openTerminal?.let(::openChat)
     }
 
     fun sendText(text: String) {
@@ -94,6 +121,13 @@ class AppViewModel(private val context: Context) : ViewModel() {
         val terminal = store.openTerminal ?: return
         val rid = store.retry(text)
         sendOrFakeFail(ClientFrame.ChatSend(rid = rid, terminal = terminal, text = text), rid)
+    }
+
+    /** 往更早翻一页（chat.history）。 */
+    fun loadEarlier() {
+        val terminal = store.openTerminal ?: return
+        val (rid, before) = store.requestHistory() ?: return
+        client.send(ClientFrame.ChatHistory(rid = rid, terminal = terminal, before = before, limit = 30))
     }
 
     /** 看板分类：index 传 null = 清除（labels 空串即 hc 的删除语义）。 */
@@ -123,6 +157,8 @@ class AppViewModel(private val context: Context) : ViewModel() {
             openTerminal = store.openTerminal,
             messages = store.messages,
             prompt = store.prompt,
+            loading = store.loading,
+            openFailed = store.openFailed,
             url = url ?: _snapshot.value.url,
             token = token ?: _snapshot.value.token,
         )

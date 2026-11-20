@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { connect as tcpConnect } from "node:net";
 import WebSocket, { type RawData } from "ws";
 import { WsServer, type HcFacade } from "../../src/ws/server";
 import { ChatHub } from "../../src/ws/chatHub";
@@ -246,5 +247,45 @@ describe("agent.label 透传", () => {
     expect(hc.requests).toContainEqual({ method: "terminal.label", params: { terminal: "tA", labels: { index: "waiting" } } });
     expect(hc.requests).toContainEqual({ method: "terminal.label", params: { terminal: "tA", labels: { index: "" } } });
     ws.close();
+  });
+});
+
+describe("心跳 ping/pong", () => {
+  async function makeHeartbeatServer(heartbeatMs: number) {
+    const dir = tempClaude();
+    const hub = new ChatHub({ claudeDir: dir, pollIntervalMs: 40, watchDebounceMs: 60 });
+    const hc = makeHc();
+    const server = new WsServer({ port: 0, hc, hub, token: "tok123", bridgeVersion: "0.2.0-test", historyLimit: 2, heartbeatMs });
+    await server.start();
+    servers.push({ server, hub, dir });
+    return `ws://127.0.0.1:${server.port}/v1`;
+  }
+
+  test("空闲连接会收到 ping", async () => {
+    const url = await makeHeartbeatServer(60);
+    const ws = new WebSocket(url);
+    const gotPing = new Promise<void>((resolve) => ws.on("ping", () => resolve()));
+    await new Promise<void>((resolve, reject) => { ws.once("open", resolve); ws.once("error", reject); });
+    await gotPing; // ws 客户端会自动回 pong
+    ws.close();
+  });
+
+  test("两个周期没 pong 的僵尸连接被 terminate", async () => {
+    const url = await makeHeartbeatServer(60);
+    const u = new URL(url);
+    // 裸 TCP 握手：连上但永不回 pong（模拟黑洞/半死对端）
+    const sock = tcpConnect({ host: u.hostname, port: Number(u.port) });
+    // 消费对端数据（不解析），close/error 任一即算被清除
+    const closed = new Promise<void>((resolve) => {
+      sock.on("close", resolve);
+      sock.on("error", resolve);
+      sock.on("data", () => {});
+    });
+    await new Promise<void>((resolve) => sock.on("connect", resolve));
+    sock.write(
+      `GET /v1 HTTP/1.1\r\nHost: ${u.host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +
+      `Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`,
+    );
+    await closed; // 服务端 terminate → 连接关闭
   });
 });

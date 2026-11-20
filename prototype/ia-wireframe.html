@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<!--
+  PROTOTYPE（throwaway）— herdr-chat-bridge 手机端 IA 定稿线稿：Variant B 深入版
+  拍板记录（2026-11-20）：A/C 弃；结构=B 收件箱优先；底栏 Inbox|Spaces|设置；
+  Spaces 一列；无独立首页（首启未配置给引导页）。
+  启动：双击本文件，或 open prototype/ia-wireframe.html
+-->
+<head>
+<meta charset="utf-8">
+<title>IA 线稿 — Variant B 定稿（prototype）</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "PingFang SC", sans-serif; background: #f2f2ef; color: #333; padding: 24px 24px 80px; }
+  h1 { font-size: 18px; margin-bottom: 4px; }
+  .sub { font-size: 12px; color: #888; margin-bottom: 20px; }
+  .thesis { background:#fff; border:1.5px solid #999; padding:12px 16px; margin-bottom:24px; max-width:1900px; font-size:13px; line-height:1.7; }
+  .thesis b { display:block; font-size:15px; margin-bottom:4px; }
+  .flow { display:flex; flex-wrap:wrap; gap:30px 20px; align-items:flex-start; }
+  .step { display:flex; flex-direction:column; align-items:center; max-width:240px; }
+  .cap { font-size:12px; color:#555; text-align:center; margin-top:8px; line-height:1.55; }
+  .cap b { color:#111; }
+  .arrow { align-self:center; font-size:22px; color:#aaa; padding-top:200px; }
+  .phone { width:212px; height:440px; border:1.5px solid #666; border-radius:18px; background:#fff; position:relative; overflow:hidden; }
+  .sb { height:16px; border-bottom:1px solid #ddd; display:flex; justify-content:space-between; align-items:center; font-size:8px; color:#aaa; padding:0 10px; }
+  .bar { display:flex; align-items:center; gap:6px; padding:8px 10px; border-bottom:1px solid #ddd; min-height:34px; }
+  .bar .t { font-size:11px; font-weight:600; flex:1; }
+  .ico { width:14px; height:14px; border:1px solid #999; border-radius:3px; }
+  .body { padding:8px; font-size:10px; }
+  .row { border:1px solid #bbb; border-radius:8px; padding:6px 8px; margin-bottom:6px; }
+  .row .l1 { font-size:10.5px; font-weight:600; display:flex; align-items:center; gap:4px;}
+  .row .l2 { font-size:9px; color:#888; margin-top:2px; }
+  .badge { font-size:8px; border:1px solid #999; border-radius:6px; padding:0 4px; color:#777; }
+  .badge.hot { border-color:#c80; color:#c80; }
+  .chip { display:inline-block; border:1px solid #999; border-radius:9px; padding:1px 7px; font-size:9px; margin:0 3px 4px 0; }
+  .chip.sel { background:#333; color:#fff; border-color:#333; }
+  .sect { font-size:9px; color:#999; margin:8px 2px 4px; }
+  .tabbar { position:absolute; bottom:0; left:0; right:0; border-top:1px solid #ddd; display:flex; }
+  .tab { flex:1; text-align:center; font-size:9px; color:#999; padding:6px 0 8px; }
+  .tab.sel { color:#333; font-weight:700; }
+  .inputbar { position:absolute; bottom:0; left:0; right:0; border-top:1px solid #ddd; padding:6px; display:flex; gap:6px; align-items:center; }
+  .inputbar .box { flex:1; border:1px solid #bbb; border-radius:14px; font-size:9px; color:#aaa; padding:5px 10px; }
+  .inputbar .btn { width:26px; height:26px; border:1.5px solid #666; border-radius:50%; font-size:10px; text-align:center; line-height:23px; }
+  .bub { border:1px solid #bbb; border-radius:10px; padding:6px 8px; margin-bottom:6px; font-size:9.5px; line-height:1.5; }
+  .bub.me { margin-left:36px; background:#eee; }
+  .bub.ai { margin-right:20px; }
+  .cluster { border:1px dashed #999; border-radius:8px; padding:4px 8px; margin:0 20px 6px 0; font-size:9px; color:#777; }
+  .cluster .tool { margin-left:12px; margin-top:3px; color:#666; }
+  .promptcard { border:1.5px solid #c80; border-radius:8px; padding:6px 8px; margin:6px 0; font-size:9px; }
+  .btnline { display:flex; gap:6px; margin-top:4px; flex-wrap:wrap; }
+  .btnline span { border:1px solid #999; border-radius:8px; padding:2px 8px; font-size:9px; }
+  .field { border:1px solid #bbb; border-radius:8px; padding:6px 8px; margin-bottom:8px; font-size:9px; color:#aaa; }
+  .bigbtn { border:1.5px solid #555; border-radius:10px; text-align:center; padding:8px; font-size:10.5px; font-weight:600; }
+  .note { position:absolute; background:#fffbe6; border:1px dashed #c80; font-size:8.5px; padding:2px 5px; color:#765; }
+  .dlg { position:absolute; top:120px; left:14px; right:14px; border:1.5px solid #666; border-radius:12px; background:#fff; padding:10px; font-size:9.5px; box-shadow:2px 2px 0 #ccc; z-index:2; }
+  .spacerow { border:1px solid #bbb; border-radius:10px; padding:8px; margin-bottom:8px; display:flex; align-items:center; gap:8px; }
+  .av { width:26px; height:26px; border:1px solid #999; border-radius:7px; font-size:12px; font-weight:700; text-align:center; line-height:25px; flex:none; }
+  .older { text-align:center; font-size:9px; color:#3a6fa7; padding:4px; border:1px dashed #3a6fa7; border-radius:8px; margin:4px 30px; }
+  .statusdot { display:inline-block; width:7px; height:7px; border-radius:50%; }
+</style>
+</head>
+<body>
+<h1>herdr chat — IA 定稿线稿：Variant B 深入版</h1>
+<div class="sub">拍板：收件箱优先；底栏 Inbox｜Spaces｜设置；Spaces 一列；首启引导；长按看板。屏内黄底文字为交互注记。</div>
+<div class="thesis">
+  <b>结构总览</b>
+  首启（未配置）→ 引导页；平时启动 → <b>Inbox 列表</b>（分组 + 筛选 chips + 长按看板）→ 会话页（簇折叠 / markdown / 块级流 / 确认卡）。
+  Spaces 是同一批数据的一列空间分组视图。设置独立 Tab。分组顺序：<b>需要你（待确认）最前</b>——唯一需要人出手的态。
+</div>
+
+<div class="flow">
+  <div class="step">
+    <div class="phone"><div class="sb"><span>18:40</span><span>▪▪▪ ▮</span></div>
+      <div class="body" style="padding-top:44px">
+        <div style="font-size:16px;font-weight:700">连接你的 Mac</div>
+        <div style="font-size:9.5px;color:#888;margin:8px 0 16px;line-height:1.7">
+          1. 手机装 Tailscale 并登录同账号<br>
+          2. Mac 启动菜单栏 HerdrChatBridge<br>
+          3. 粘贴地址与 token
+        </div>
+        <div class="field">ws://100.119.43.15:7790/v1</div>
+        <div class="field">token（Mac: cat ~/.config/…/token）</div>
+        <div class="bigbtn">连接</div>
+        <div style="font-size:8.5px;color:#b44;margin-top:8px">失败时：红字原因（超时 / 4401 拒签 / 不在 tailnet）+ 重试</div>
+      </div>
+    </div>
+    <div class="cap"><b>① 首启引导</b><br>只在未配置时出现；成功后直进 Inbox</div>
+  </div>
+  <div class="arrow">→</div>
+
+  <div class="step">
+    <div class="phone"><div class="sb"><span>18:40</span><span>▪▪▪ ▮</span></div>
+      <div class="bar"><div class="t">Inbox</div><div style="font-size:9px;color:#3a7d44">● 已连接</div></div>
+      <div class="body">
+        <div style="margin-bottom:4px"><span class="chip sel">全部</span><span class="chip">idea</span><span class="chip">waiting</span><span class="chip">done</span></div>
+        <div class="sect">需要你</div>
+        <div class="row" style="border-color:#c80"><div class="l1">⚠ mnotetools 任务简报</div><div class="l2">MEETING / 1 · 待确认 · 2m</div></div>
+        <div class="sect">📌 置顶</div>
+        <div class="row"><div class="l1">三张票修法核查</div><div class="l2">UI / 1 · 完成 · 3m</div></div>
+        <div class="sect">回复中</div>
+        <div class="row" style="border-width:2px"><div class="l1"><span class="statusdot" style="background:#1976D2"></span>README.md 目录与内容摘要</div><div class="l2">herdr-chat-bridge · turn 2 · ▍</div></div>
+        <div class="sect">空闲</div>
+        <div class="row"><div class="l1">Meeting 技术方案需求梳理 <span class="badge">1 helpers</span></div><div class="l2">MEETING / 1 · 10m</div></div>
+        <div class="row"><div class="l1">12191 问题检测机制 <span class="badge hot">waiting</span></div><div class="l2">MEETING / 2 · 28m</div></div>
+        <div class="older">显示已完成的 3 个 ▾</div>
+      </div>
+      <div class="tabbar"><div class="tab sel">☰ Inbox</div><div class="tab">▦ Spaces</div><div class="tab">⚙ 设置</div></div>
+    </div>
+    <div class="cap"><b>② Inbox（主入口）</b><br>分组序：需要你→置顶→回复中→空闲→完成（默认折叠）<br>chips=Index 看板筛选；行上的分类徽章由 ⋯ 菜单设置（④）</div>
+  </div>
+  <div class="arrow">→</div>
+
+  <div class="step">
+    <div class="phone"><div class="sb"><span>18:40</span><span>▪▪▪ ▮</span></div>
+      <div class="bar"><div class="t">Spaces</div><div style="font-size:8.5px;color:#999">macbook-pro</div></div>
+      <div class="body">
+        <div class="spacerow">
+          <div class="av">M</div>
+          <div style="flex:1"><div style="font-size:11px;font-weight:700">MEETING</div><div style="font-size:9px;color:#888">5 会话 · 1 待确认</div></div>
+          <span class="statusdot" style="background:#F57C00"></span>
+        </div>
+        <div class="spacerow">
+          <div class="av">H</div>
+          <div style="flex:1"><div style="font-size:11px;font-weight:700">herdr-chat-bridge</div><div style="font-size:9px;color:#888">1 会话 · 回复中</div></div>
+          <span class="statusdot" style="background:#1976D2"></span>
+        </div>
+        <div class="spacerow">
+          <div class="av">U</div>
+          <div style="flex:1"><div style="font-size:11px;font-weight:700">UI</div><div style="font-size:9px;color:#888">1 会话 · 完成</div></div>
+        </div>
+        <div class="spacerow">
+          <div class="av">O</div>
+          <div style="flex:1"><div style="font-size:11px;font-weight:700">Octok - TUI</div><div style="font-size:9px;color:#888">4 会话 · 空闲</div></div>
+        </div>
+        <div class="spacerow" style="opacity:.5">
+          <div class="av">P</div>
+          <div style="flex:1"><div style="font-size:11px;font-weight:700">pulse</div><div style="font-size:9px;color:#888">0 agent（普通终端）</div></div>
+        </div>
+      </div>
+      <div class="tabbar"><div class="tab">☰ Inbox</div><div class="tab sel">▦ Spaces</div><div class="tab">⚙ 设置</div></div>
+    </div>
+    <div class="cap"><b>③ Spaces（一列）</b><br>头像=space 首字母；右侧点=该空间最热状态<br>0 agent 的空间置灰沉底 → 点开 ⑤</div>
+  </div>
+  <div class="arrow">→</div>
+
+  <div class="step">
+    <div class="phone"><div class="sb"><span>18:41</span><span>▪▪▪ ▮</span></div>
+      <div class="bar"><div class="ico">←</div><div class="t">12191 问题检测机制</div><div class="chip" style="font-size:8px">空闲</div><div class="ico">✋</div><div class="ico" style="font-size:10px;text-align:center;line-height:13px">⋯</div></div>
+      <div class="body" style="opacity:.35">
+        <div class="bub me">这个问题帮我盯一下</div>
+        <div class="bub ai">好的，我先记录……</div>
+      </div>
+      <div class="dlg">
+        <div style="font-weight:700;margin-bottom:8px">看板分类</div>
+        <div class="btnline"><span>idea</span><span style="background:#333;color:#fff">waiting ✓</span><span>done</span></div>
+        <div class="btnline"><span>清除分类</span></div>
+        <div style="color:#aaa;font-size:8px;margin-top:8px">与 Mac 侧 hc label 同一份；以后「置顶」也放这里</div>
+      </div>
+      <div class="inputbar"><div class="box">发一句话给 Claude…</div><div class="btn">➤</div></div>
+    </div>
+    <div class="cap"><b>④ 看板分类 → 会话页 ⋯ 菜单</b><br>显式入口（放弃长按：不可发现）；正在看会话时分类，上下文才对</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div class="sb"><span>18:41</span><span>▪▪▪ ▮</span></div>
+      <div class="bar"><div class="ico">←</div><div class="t">MEETING</div><div class="chip" style="font-size:8px">全部 ▾</div></div>
+      <div class="body">
+        <div class="sect">需要你</div>
+        <div class="row" style="border-color:#c80"><div class="l1">⚠ mnotetools 任务简报</div><div class="l2">tab 1 · 待确认</div></div>
+        <div class="sect">回复中</div>
+        <div class="row" style="border-width:2px"><div class="l1"><span class="statusdot" style="background:#1976D2"></span>mspeedres.md 任务简报</div><div class="l2">调研 · turn 12</div></div>
+        <div class="sect">空闲</div>
+        <div class="row"><div class="l1">12191 问题检测机制 <span class="badge hot">waiting</span></div><div class="l2">tab 2 · turn 17</div></div>
+        <div class="row"><div class="l1">Meeting 技术方案需求梳理 <span class="badge">1 helpers</span></div><div class="l2">tab 1 · turn 255</div></div>
+      </div>
+      <div class="tabbar"><div class="tab">☰ Inbox</div><div class="tab sel">▦ Spaces</div><div class="tab">⚙ 设置</div></div>
+    </div>
+    <div class="cap"><b>⑤ 空间内会话列表</b><br>复用 Inbox 分组规则 + tab 号排序；← 回 Spaces</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div class="sb"><span>18:41</span><span>▪▪▪ ▮</span></div>
+      <div class="bar"><div class="ico">←</div><div class="t">README.md 目录与内容摘要</div><div class="chip" style="font-size:8px">回复中</div><div class="ico">✋</div></div>
+      <div class="body">
+        <div class="older">↑ 加载更早（chat.history）</div>
+        <div class="bub me">继续，把 docs 目录也加上</div>
+        <div class="cluster">⚙ Bash ×1 · Read ×2 ▾（展开中）<div class="tool">Bash: 列出目录 [✓]</div><div class="tool">Read: README.md [✓]</div><div class="tool">Read: protocol.md [⟳]</div></div>
+        <div class="bub ai">补充 <b>docs/</b> 的说明如下：<br>• 技术方案：总设计<br>• protocol.md：三端契约</div>
+        <div class="bub ai" style="border-style:dashed">▍<span style="color:#bbb">……</span></div>
+      </div>
+      <div class="inputbar"><div class="box">发一句话给 Claude…</div><div class="btn">➤</div></div>
+      <div class="note" style="left:6px;bottom:56px">working 时光标尾随；<br>工具跑着 → 簇头转圈</div>
+    </div>
+    <div class="cap"><b>⑥ 会话页（已实现）</b><br>待补：顶部「加载更早」入口 + 分页</div>
+  </div>
+  <div class="arrow">→</div>
+
+  <div class="step">
+    <div class="phone"><div class="sb"><span>18:42</span><span>▪▪▪ ▮</span></div>
+      <div class="bar"><div class="ico">←</div><div class="t">mnotetools 任务简报</div><div class="chip" style="font-size:8px;border-color:#c80;color:#c80">待确认</div><div class="ico">✋</div></div>
+      <div class="body">
+        <div class="bub me">把超时改成 5 秒</div>
+        <div class="cluster">⚙ Edit ×1 ⟳</div>
+        <div class="promptcard">
+          ⚠ Claude 在等你确认<br>
+          <span style="color:#888">Do you want to make this edit to config.ts?</span>
+          <div class="btnline"><span>1. Yes</span><span>2. No, and tell…</span></div>
+          <div class="btnline" style="margin-top:6px"><span style="border-width:1.5px">✔ 回答 1</span><span style="border-width:1.5px">回答 2</span></div>
+          <div style="color:#aaa;font-size:8px;margin-top:5px">解析失败：只显示屏幕原文 +「去 Mac 处理」</div>
+        </div>
+      </div>
+      <div class="inputbar"><div class="box" style="color:#bbb">blocked 时输入置灰</div><div class="btn" style="opacity:.4">➤</div></div>
+    </div>
+    <div class="cap"><b>⑦ 确认卡（待 bridge 步骤⑥）</b><br>选项来自 promptParser；回答即 terminal.keys</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div class="sb"><span>18:42</span><span>▪▪▪ ▮</span></div>
+      <div class="bar"><div class="t">设置</div></div>
+      <div class="body">
+        <div class="row"><div class="l1">连接</div><div class="l2">● 已连接 · bridge 0.1.0 / hc 0.1.21</div></div>
+        <div class="field">ws://100.119.43.15:7790/v1</div>
+        <div class="field">token ●●●●●●●●●●●●（点击复制）</div>
+        <div class="row"><div class="l1">断开连接</div></div>
+        <div class="sect">关于</div>
+        <div class="row"><div class="l2">手机遥控 Mac Herdr 里的 Claude Code<br>协议 v1.1 · 仓库 herdr-chat-bridge</div></div>
+      </div>
+      <div class="tabbar"><div class="tab">☰ Inbox</div><div class="tab">▦ Spaces</div><div class="tab sel">⚙ 设置</div></div>
+    </div>
+    <div class="cap"><b>⑧ 设置（独立 Tab）</b><br>连接状态 / 地址 / token / 断开 / 关于</div>
+  </div>
+</div>
+</body>
+</html>

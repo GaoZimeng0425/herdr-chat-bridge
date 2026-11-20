@@ -1,0 +1,46 @@
+package dev.local.herdrchat.ui.theme
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+
+/**
+ * Grok 风深色主题（prototype/hifi-grok.html 定稿落地）：
+ * 纯黑底；不画分割线（留白分组）；圆角 16-22；AI 回复无气泡底；
+ * tint 只用于光标/勾/选中；状态色只做小点。
+ */
+object C {
+    val Bg = Color(0xFF000000)
+    val Surf = Color(0xFF17171B)     // 行强调底 / 工具簇 / 确认面板
+    val Surf2 = Color(0xFF1F1F24)    // 用户气泡 / 选项按钮
+    val Sheet = Color(0xFF131316)    // 底部 sheet / composer 覆盖层
+    val Tint = Color(0xFF7AB6FF)
+    val Ok = Color(0xFF4ADE80)
+    val Warn = Color(0xFFFBBF24)
+    val Err = Color(0xFFF87171)
+    val T1 = Color(0xFFF4F4F5)
+    val T2 = Color(0xFF9B9BA3)
+    val T3 = Color(0xFF5F5F66)
+    val Light = Color(0xFFF4F4F5)    // 主按钮/发送键（浅色底黑字）
+    val OnLight = Color(0xFF000000)
+}
+
+@Composable
+fun HerdrTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            background = C.Bg,
+            surface = C.Bg,
+            surfaceVariant = C.Surf,
+            secondaryContainer = C.Surf2,
+            primary = C.Tint,
+            onPrimary = C.OnLight,
+            error = C.Err,
+            onBackground = C.T1,
+            onSurface = C.T1,
+        ),
+        content = content,
+    )
+}
