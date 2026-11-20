@@ -13,7 +13,7 @@
 |---|---|---|
 | `bridge/` | config + hcClient + sessionResolver/transcriptReader + wsServer 全套；`--chat <t>` 子命令；`--status-json`（app 用状态行）；`bun build --compile` 出单文件二进制 | `bun test` 81/81；`tsc` 干净；真 hc/claude/websocat 实测（下节） |
 | `mac/` | **HerdrChatBridge.app**（SwiftUI MenuBarExtra，LSUIElement）：状态图标（hc up/重连/未运行）、启停 bridge、SMAppService 登录项开关、打开日志、退出；BridgeProcess 崩溃 1s→30s 退避自愈；`build.sh` 一键构建 | xcodebuild BUILD SUCCEEDED；swiftc harness 11/11；open .app 端到端全绿（下节） |
-| `android/` | 完整 Gradle+Compose 工程；协议类型 `net/Frame.kt`；占位 UI | `testDebugUnitTest` 5/5（本轮未动） |
+| `android/` | **步骤⑤ UI 已实装**：`chat/ChatStore`（agents 归约+chat 会话+发送对账）、`net/BridgeClient`（auth→重连序列+退避，OkHttp）、`ui/`（Agents/Chat/Settings 三屏+ViewModel）、network_security_config 放行 100.119.43.15 明文 | `testDebugUnitTest` 12/12；`assembleDebug` 出包。**真机端到端待验**（见下） |
 | `ios/` | xcodegen 工程 + SwiftUI；协议类型 `BridgeClient/ServerFrame.swift`；占位 UI | xcodebuild BUILD SUCCEEDED + swiftc 解码 6/6（本轮未动） |
 | `protocol/` | 6 个手写种子 fixtures，三端测试吃同一份文件 | 本轮未动 |
 
@@ -57,11 +57,11 @@ wsServer 要点：
 3. `docs/protocol.md` — WS v1 契约（改协议先改这里）
 4. `protocol/README.md` — fixtures 约定（bridge 已能产出全部 v1 帧，可以开始真实录制替换种子）
 
-## 下一步：双端 UI（技术方案第 10 节步骤 ⑤⑥）
+## 下一步：真机验证步骤⑤ + iOS 端 + 步骤⑥
 
-- 先打通一端（建议 Android）：agent 列表（agents/agent.update/gone）→ 聊天气泡（chat.messages/append/update/reset）→ 输入框（chat.send + 发送中对账，见 protocol.md 客户端契约）→ 重连序列（auth → agents.list → chat.open，退避 1s→30s）
-- 手机端 token：`~/.config/herdr-chat-bridge/token`；地址 `ws://100.119.43.15:7790/v1`；Android 明文 ws 要 `network_security_config` 只放行 `100.64.0.0/10`
-- 之后 ⑥：确认卡片（bridge 侧 screen.read + 读屏解析 promptParser 独立模块 + 测试；blocked → prompt 帧 → prompt.answer 透传 keys）
+- **Android 真机验证（步骤⑤完成标准）**：手机装 Tailscale 加入 tailnet → 装 `android/app/build/outputs/apk/debug/app-debug.apk` → 设置页填 `ws://100.119.43.15:7790/v1` + token（`~/.config/herdr-chat-bridge/token`）→ agent 列表出现 → 进会话发一句话 → Claude 回复出现在气泡（发送中→已发出→回声替换的对账 UI 已实现）。Mac 侧 `HerdrChatBridge.app` 在 /Applications 已常驻。
+- 步骤⑥（确认卡片）：bridge 侧 screen.read + 读屏解析 promptParser（独立模块+测试，§6）；blocked → prompt 帧带选项 → Android 已有 PromptCard UI + prompt.answer 透传。bridge 只差 promptParser。
+- iOS 端照 Android 抄结构（ServerFrame.swift 已有）。
 
 ## mac app 备注
 
