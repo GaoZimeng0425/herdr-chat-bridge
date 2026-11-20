@@ -65,9 +65,11 @@ wsServer 要点：
 
 ## mac app 备注
 
-- 构建：`zsh mac/build.sh`（bun compile → xcodegen → xcodebuild；产物在 `mac/build/DerivedData/.../HerdrChatBridge.app`）。改 Swift 后只需第②③步。
+- 构建+部署：`zsh mac/build.sh` 一条命令——bun compile → xcodegen → xcodebuild Release（侧关签名）→ **稳定身份重签** → 退出旧实例 → **替换 /Applications/HerdrChatBridge.app** → 拉起。日常换新版就跑它。
+- **签名体系**（照搬 pulse/NemoNotch 实战）：登录钥匙串里的稳定自签证书 `HerdrChatBridge Local Code Signing`（10 年，`mac/scripts/make-signing-cert.sh` 生成，首次已导入）。为什么不用 ad-hoc：每次重建换 cdhash，TCC/Keychain 授权全丢、syspolicyd 重复评估。注意：Resources/ 里的裸 Mach-O（bridge-bin）**不在 `--deep` 遍历范围**，要单独先签再签 app 本体（build.sh 已处理）。临时回退：`HERDR_SIGNING_IDENTITY=-`。证书丢失/换机：重跑 make-signing-cert.sh 并接受授权重新授予一次。
 - `mac/Resources/bridge-bin` 与 `mac/build/` 不进 git（.gitignore）；`HerdrChatBridge.xcodeproj` 提交进仓（同 ios 惯例）。
 - 壳↔bridge 协议：`--status-json`，stdout 一行一 JSON `{ev,hc,agents,terminals,listen,bridgeVersion,hcVersion}`，人读渲染转 stderr。
+- 换签名身份后若登录项失效：菜单里取消再勾一次「开机自动启动」。
 
 ## 纪律
 
