@@ -14,6 +14,10 @@ import dev.local.herdrchat.net.BridgeClient
 import dev.local.herdrchat.net.ClientFrame
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.ServerFrame
+import dev.local.herdrchat.widget.WidgetState
+import dev.local.herdrchat.widget.writeWidgetState
+import dev.local.herdrchat.widget.widgetRows
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,7 +44,12 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private companion object {
         /** chat.open 快照超时（实测断流后回包可黑洞 20s+；超时给错误 + 重试，晚到的快照仍会被采纳） */
         const val OPEN_TIMEOUT_MS = 15_000L
+
+        /** widget 落盘节流：widget 不是实时 UI，1 档/秒足够 */
+        const val WIDGET_WRITE_INTERVAL_MS = 1_000L
     }
+
+    private var lastWidgetWriteAt = 0L
 
     private val store = ChatStore()
     private var connState = BridgeClient.State.Disconnected
@@ -164,5 +173,19 @@ class AppViewModel(private val context: Context) : ViewModel() {
             url = url ?: _snapshot.value.url,
             token = token ?: _snapshot.value.token,
         )
+        maybeWriteWidget()
+    }
+
+    /** widget 快照落盘（通路 1）：agents/连接状态变化时节流写。 */
+    private fun maybeWriteWidget() {
+        val now = System.currentTimeMillis()
+        if (now - lastWidgetWriteAt < WIDGET_WRITE_INTERVAL_MS) return
+        lastWidgetWriteAt = now
+        val state = WidgetState(
+            online = connState == BridgeClient.State.Authed,
+            snapshotAt = now,
+            rows = widgetRows(store.agents),
+        )
+        viewModelScope.launch(Dispatchers.IO) { context.writeWidgetState(state) }
     }
 }

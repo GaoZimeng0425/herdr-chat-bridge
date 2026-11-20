@@ -1,6 +1,6 @@
 # 01 WidgetState 快照模块
 
-Status: ready-for-agent
+Status: done（2026-11-20，feature/android-widget；真机 DataStore 落盘留待 03 一并验证）
 
 Widget 数据通路 1（快照落盘）的纯逻辑层，不含任何 widget UI。
 
@@ -9,7 +9,7 @@ Widget 数据通路 1（快照落盘）的纯逻辑层，不含任何 widget UI�
 `android/app/src/main/kotlin/dev/local/herdrchat/widget/WidgetState.kt`：
 
 1. **视图模型**：`List<Agent>` + bridge 连接状态 → widget 行数据。
-   - 排序：`blocked` 置顶（其余保持 Grouping.kt 现有顺序，pinned 优先）。
+   - 排序：复用 `Grouping.kt` 的 `inboxGroups()` 拼接（「需要你」= blocked/error 置顶，blocked 在前；其余 置顶→working→idle→done）。
    - 每行：terminal、title（空则用 where）、where、state（未知/null 归 idle 档）、stateSince。
    - 顶部：bridge 在线标志 + snapshotAt（epoch ms）。
 2. **序列化**：视图模型 → JSON 字符串 → DataStore preferences，及反向 round-trip

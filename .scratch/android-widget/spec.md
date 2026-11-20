@@ -20,11 +20,13 @@ hc 的 `Agent.state` 字符串，与 `chat/Grouping.kt` 状态分组共用同一
 
 | state | 含义 | widget 呈现 |
 |---|---|---|
-| `blocked` | **在等人（确认/输入）** | 红色，置顶加底色 |
-| `working` | 跑着 | 蓝/活跃色 |
-| `idle` | 空闲 | 灰 |
-| `done` | 刚跑完 | 绿 |
-| null / 未知 | 跟 idle 一档，不报错 | 灰 |
+| `blocked` / `error` | **在等人（确认/输入）** | 「需要你」置顶，state-warn 色点（与 app `stateColor()` 同映射） |
+| `working` | 跑着 | tint 色点 |
+| `idle` / `done` | 空闲 / 刚跑完 | state-ok 色点 |
+| null / 未知 | 未知不报错 | T3 灰点 |
+
+色值一律走 `Theme.kt` 的 `C`（DESIGN.md 单点；widget 用 `ColorProvider(C.xxx)` 消费，不复制 hex）。
+分组语义复用 `Grouping.kt`（「需要你」= blocked/error，blocked 在前）。
 
 ## 架构：数据通路
 
@@ -43,7 +45,7 @@ widget 不是常驻进程，用不了 `BridgeClient` 的长连接 + 重连模型
 
 - 顶部：bridge 连接状态点（在线/离线）+ 数据年龄（"刚刚 / N 分钟前 / N 小时前"）。
 - 主体：每 terminal 一行——title（空则 where）+ where 小字 + 状态色点/角标；
-  **blocked 行置顶并加底色**，其余按现有顺序（pinned 优先）。
+  **「需要你」（blocked/error）置顶**，其余按现有顺序（pinned 优先）。
 - 交互：点行 → deep link 打开 app 定位该 terminal 的 ChatScreen；点刷新 → 通路 2。
 - 尺寸：先做一种（约 2×3），`resizeMode = vertical`。
 
