@@ -28,6 +28,45 @@ fileprivate nonisolated struct _GeneratedWithProtocGenSwiftVersion: SwiftProtobu
   typealias Version = _2
 }
 
+/// 会话来源。首期只实现 CLAUDE_CODE；proto 加字段向后兼容，ZCode 作为独立 feature 骑上。
+public nonisolated enum Herdr_Chat_V1_Source: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+  case claudeCode // = 1
+  case zcode // = 2
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .claudeCode
+    case 2: self = .zcode
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .claudeCode: return 1
+    case .zcode: return 2
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Herdr_Chat_V1_Source] = [
+    .unspecified,
+    .claudeCode,
+    .zcode,
+  ]
+
+}
+
 public nonisolated enum Herdr_Chat_V1_AgentState: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case unspecified // = 0
@@ -265,7 +304,7 @@ public nonisolated struct Herdr_Chat_V1_ChatEvent: Sendable {
 
   public var kind: Herdr_Chat_V1_ChatEvent.OneOf_Kind? = nil
 
-  /// 首条（及 reset 后的新快照）
+  /// 首条（及 reset 后的新快照，按 OpenRequest.limit 同参截断）
   public var snapshot: Herdr_Chat_V1_ChatSnapshot {
     get {
       if case .snapshot(let v)? = kind {return v}
@@ -292,7 +331,7 @@ public nonisolated struct Herdr_Chat_V1_ChatEvent: Sendable {
     set {kind = .update(newValue)}
   }
 
-  /// 会话切换：客户端清空，等新快照
+  /// 会话切换：客户端清空，等新快照（同一条流上，无需重开）
   public var reset: Herdr_Chat_V1_ChatReset {
     get {
       if case .reset(let v)? = kind {return v}
@@ -313,13 +352,13 @@ public nonisolated struct Herdr_Chat_V1_ChatEvent: Sendable {
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Kind: Equatable, Sendable {
-    /// 首条（及 reset 后的新快照）
+    /// 首条（及 reset 后的新快照，按 OpenRequest.limit 同参截断）
     case snapshot(Herdr_Chat_V1_ChatSnapshot)
     /// 新消息
     case append(Herdr_Chat_V1_ChatMessage)
     /// 已有消息追加内容/工具结果：按 message.id 整条覆盖
     case update(Herdr_Chat_V1_ChatMessage)
-    /// 会话切换：客户端清空，等新快照
+    /// 会话切换：客户端清空，等新快照（同一条流上，无需重开）
     case reset(Herdr_Chat_V1_ChatReset)
     /// agent 进入 blocked，确认卡片选项
     case prompt(Herdr_Chat_V1_ChatPrompt)
@@ -391,7 +430,7 @@ public nonisolated struct Herdr_Chat_V1_AgentEvent: Sendable {
 
   public var kind: Herdr_Chat_V1_AgentEvent.OneOf_Kind? = nil
 
-  /// 首条：全量替换
+  /// 首条与 hc 重建重推：全量替换
   public var snapshot: Herdr_Chat_V1_AgentSnapshot {
     get {
       if case .snapshot(let v)? = kind {return v}
@@ -421,7 +460,7 @@ public nonisolated struct Herdr_Chat_V1_AgentEvent: Sendable {
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Kind: Equatable, Sendable {
-    /// 首条：全量替换
+    /// 首条与 hc 重建重推：全量替换
     case snapshot(Herdr_Chat_V1_AgentSnapshot)
     /// 按 terminal 覆盖单条
     case updated(Herdr_Chat_V1_Agent)
@@ -439,6 +478,32 @@ public nonisolated struct Herdr_Chat_V1_AgentSnapshot: Sendable {
   // methods supported on all messages.
 
   public var agents: [Herdr_Chat_V1_Agent] = []
+
+  /// 全部空间（含 agents=0 的；WS v1.2 spaces 帧）
+  public var spaces: [Herdr_Chat_V1_Space] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// 空间视图：labels.where 的空间前缀聚合（含无 agent 的空间）。
+public nonisolated struct Herdr_Chat_V1_Space: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// 如 "MEETING"
+  public var name: String = String()
+
+  /// 该空间全部终端数（含普通终端）
+  public var terminals: Int32 = 0
+
+  /// 其中上报过状态的（可聊天的）终端数
+  public var agents: Int32 = 0
+
+  /// 空间内 agent 最热状态；UNSPECIFIED = 无 agent（WS 的 null）
+  public var hottest: Herdr_Chat_V1_AgentState = .unspecified
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -494,6 +559,9 @@ public nonisolated struct Herdr_Chat_V1_Agent: Sendable {
   /// Clears the value of `index`. Subsequent reads from it will return its default value.
   public mutating func clearIndex() {self._index = nil}
 
+  /// 会话来源（spec：为 ZCode provider 铺路）；UNSPECIFIED 按 claude_code 处理
+  public var source: Herdr_Chat_V1_Source = .unspecified
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -517,6 +585,9 @@ public nonisolated struct Herdr_Chat_V1_ChatMessage: Sendable {
   public var ts: String = String()
 
   public var parts: [Herdr_Chat_V1_Part] = []
+
+  /// 会话来源（同 Agent.source；UNSPECIFIED 按 claude_code 处理）
+  public var source: Herdr_Chat_V1_Source = .unspecified
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -607,6 +678,10 @@ public nonisolated struct Herdr_Chat_V1_ToolResult: Sendable {
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "herdr.chat.v1"
+
+nonisolated extension Herdr_Chat_V1_Source: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0SOURCE_UNSPECIFIED\0\u{1}SOURCE_CLAUDE_CODE\0\u{1}SOURCE_ZCODE\0")
+}
 
 nonisolated extension Herdr_Chat_V1_AgentState: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0AGENT_STATE_UNSPECIFIED\0\u{1}AGENT_STATE_IDLE\0\u{1}AGENT_STATE_WORKING\0\u{1}AGENT_STATE_DONE\0\u{1}AGENT_STATE_BLOCKED\0\u{1}AGENT_STATE_ERROR\0")
@@ -1268,7 +1343,7 @@ nonisolated extension Herdr_Chat_V1_AgentEvent: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Herdr_Chat_V1_AgentSnapshot: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentSnapshot"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}agents\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}agents\0\u{1}spaces\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1277,6 +1352,7 @@ nonisolated extension Herdr_Chat_V1_AgentSnapshot: SwiftProtobuf.Message, SwiftP
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeRepeatedMessageField(value: &self.agents) }()
+      case 2: try { try decoder.decodeRepeatedMessageField(value: &self.spaces) }()
       default: break
       }
     }
@@ -1286,11 +1362,60 @@ nonisolated extension Herdr_Chat_V1_AgentSnapshot: SwiftProtobuf.Message, SwiftP
     if !self.agents.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.agents, fieldNumber: 1)
     }
+    if !self.spaces.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.spaces, fieldNumber: 2)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Herdr_Chat_V1_AgentSnapshot, rhs: Herdr_Chat_V1_AgentSnapshot) -> Bool {
     if lhs.agents != rhs.agents {return false}
+    if lhs.spaces != rhs.spaces {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Herdr_Chat_V1_Space: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".Space"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}terminals\0\u{1}agents\0\u{1}hottest\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 2: try { try decoder.decodeSingularInt32Field(value: &self.terminals) }()
+      case 3: try { try decoder.decodeSingularInt32Field(value: &self.agents) }()
+      case 4: try { try decoder.decodeSingularEnumField(value: &self.hottest) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 1)
+    }
+    if self.terminals != 0 {
+      try visitor.visitSingularInt32Field(value: self.terminals, fieldNumber: 2)
+    }
+    if self.agents != 0 {
+      try visitor.visitSingularInt32Field(value: self.agents, fieldNumber: 3)
+    }
+    if self.hottest != .unspecified {
+      try visitor.visitSingularEnumField(value: self.hottest, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Herdr_Chat_V1_Space, rhs: Herdr_Chat_V1_Space) -> Bool {
+    if lhs.name != rhs.name {return false}
+    if lhs.terminals != rhs.terminals {return false}
+    if lhs.agents != rhs.agents {return false}
+    if lhs.hottest != rhs.hottest {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1298,7 +1423,7 @@ nonisolated extension Herdr_Chat_V1_AgentSnapshot: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Herdr_Chat_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Agent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}title\0\u{1}where\0\u{1}space\0\u{1}cwd\0\u{1}app\0\u{1}state\0\u{3}state_since\0\u{1}turn\0\u{3}with_transcript\0\u{1}pinned\0\u{1}helpers\0\u{1}seen\0\u{1}index\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}title\0\u{1}where\0\u{1}space\0\u{1}cwd\0\u{1}app\0\u{1}state\0\u{3}state_since\0\u{1}turn\0\u{3}with_transcript\0\u{1}pinned\0\u{1}helpers\0\u{1}seen\0\u{1}index\0\u{1}source\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1320,6 +1445,7 @@ nonisolated extension Herdr_Chat_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf.
       case 12: try { try decoder.decodeSingularInt32Field(value: &self.helpers) }()
       case 13: try { try decoder.decodeSingularInt32Field(value: &self.seen) }()
       case 14: try { try decoder.decodeSingularStringField(value: &self._index) }()
+      case 15: try { try decoder.decodeSingularEnumField(value: &self.source) }()
       default: break
       }
     }
@@ -1372,6 +1498,9 @@ nonisolated extension Herdr_Chat_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf.
     try { if let v = self._index {
       try visitor.visitSingularStringField(value: v, fieldNumber: 14)
     } }()
+    if self.source != .unspecified {
+      try visitor.visitSingularEnumField(value: self.source, fieldNumber: 15)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1390,6 +1519,7 @@ nonisolated extension Herdr_Chat_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf.
     if lhs.helpers != rhs.helpers {return false}
     if lhs.seen != rhs.seen {return false}
     if lhs._index != rhs._index {return false}
+    if lhs.source != rhs.source {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1397,7 +1527,7 @@ nonisolated extension Herdr_Chat_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Herdr_Chat_V1_ChatMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ChatMessage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}terminal\0\u{1}role\0\u{1}ts\0\u{1}parts\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}terminal\0\u{1}role\0\u{1}ts\0\u{1}parts\0\u{1}source\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1410,6 +1540,7 @@ nonisolated extension Herdr_Chat_V1_ChatMessage: SwiftProtobuf.Message, SwiftPro
       case 3: try { try decoder.decodeSingularEnumField(value: &self.role) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.ts) }()
       case 5: try { try decoder.decodeRepeatedMessageField(value: &self.parts) }()
+      case 6: try { try decoder.decodeSingularEnumField(value: &self.source) }()
       default: break
       }
     }
@@ -1431,6 +1562,9 @@ nonisolated extension Herdr_Chat_V1_ChatMessage: SwiftProtobuf.Message, SwiftPro
     if !self.parts.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.parts, fieldNumber: 5)
     }
+    if self.source != .unspecified {
+      try visitor.visitSingularEnumField(value: self.source, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1440,6 +1574,7 @@ nonisolated extension Herdr_Chat_V1_ChatMessage: SwiftProtobuf.Message, SwiftPro
     if lhs.role != rhs.role {return false}
     if lhs.ts != rhs.ts {return false}
     if lhs.parts != rhs.parts {return false}
+    if lhs.source != rhs.source {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

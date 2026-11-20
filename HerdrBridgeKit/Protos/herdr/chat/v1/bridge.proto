@@ -37,7 +37,9 @@ service ChatService {
 
 // Agent 视图流。
 service AgentsService {
-  // Watch：首条事件必为全量 agents 快照（整表替换），随后 updated/gone 增量。
+  // Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
+  // 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
+  // 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
   rpc Watch(WatchRequest) returns (stream AgentEvent);
 
   // 设置/删除自定义 label（透传 hc terminal.label；值传空串 = 删除该键，
@@ -95,10 +97,10 @@ message LabelRequest {
 
 message ChatEvent {
   oneof kind {
-    ChatSnapshot snapshot = 1;  // 首条（及 reset 后的新快照）
+    ChatSnapshot snapshot = 1;  // 首条（及 reset 后的新快照，按 OpenRequest.limit 同参截断）
     ChatMessage append = 2;     // 新消息
     ChatMessage update = 3;     // 已有消息追加内容/工具结果：按 message.id 整条覆盖
-    ChatReset reset = 4;        // 会话切换：客户端清空，等新快照
+    ChatReset reset = 4;        // 会话切换：客户端清空，等新快照（同一条流上，无需重开）
     ChatPrompt prompt = 5;      // agent 进入 blocked，确认卡片选项
   }
 }
@@ -124,7 +126,7 @@ message PromptOption {
 
 message AgentEvent {
   oneof kind {
-    AgentSnapshot snapshot = 1;  // 首条：全量替换
+    AgentSnapshot snapshot = 1;  // 首条与 hc 重建重推：全量替换
     Agent updated = 2;           // 按 terminal 覆盖单条
     string gone = 3;             // 终端结束或被移除：terminal id
   }
@@ -132,6 +134,15 @@ message AgentEvent {
 
 message AgentSnapshot {
   repeated Agent agents = 1;
+  repeated Space spaces = 2;     // 全部空间（含 agents=0 的；WS v1.2 spaces 帧）
+}
+
+// 空间视图：labels.where 的空间前缀聚合（含无 agent 的空间）。
+message Space {
+  string name = 1;               // 如 "MEETING"
+  int32 terminals = 2;           // 该空间全部终端数（含普通终端）
+  int32 agents = 3;              // 其中上报过状态的（可聊天的）终端数
+  AgentState hottest = 4;        // 空间内 agent 最热状态；UNSPECIFIED = 无 agent（WS 的 null）
 }
 
 // ── 数据类型（对齐 WS v1.1 的 Agent/ChatMessage/Part） ────────
@@ -151,6 +162,14 @@ message Agent {
   int32 helpers = 12;           // 子 agent 数（hc status.records）
   int32 seen = 13;              // labels["herdr.seen"] 计数（已读游标）
   optional string index = 14;   // 自定义看板分类（labels.index）；缺省 = 未分类（WS 的 null）
+  Source source = 15;           // 会话来源（spec：为 ZCode provider 铺路）；UNSPECIFIED 按 claude_code 处理
+}
+
+// 会话来源。首期只实现 CLAUDE_CODE；proto 加字段向后兼容，ZCode 作为独立 feature 骑上。
+enum Source {
+  SOURCE_UNSPECIFIED = 0;
+  SOURCE_CLAUDE_CODE = 1;
+  SOURCE_ZCODE = 2;
 }
 
 enum AgentState {
@@ -168,6 +187,7 @@ message ChatMessage {
   Role role = 3;
   string ts = 4;       // ISO 8601
   repeated Part parts = 5;
+  Source source = 6;   // 会话来源（同 Agent.source；UNSPECIFIED 按 claude_code 处理）
 }
 
 enum Role {

@@ -99,15 +99,10 @@ public struct BridgeServer: Sendable {
     self.serveTask = serveTask
   }
 
-  /// 优雅停机（测试 teardown；05 票的 app 场景服务端随进程走）。
-  /// 有界等待：连接全关 serve() 才返回，超时 5s 先行返回（残留由进程退出收尾）。
-  public func stop() async {
+  /// 停机：关监听（新连接被拒）。不等 serve() 返回——连接上若仍有
+  /// 未收尾的流式 handler，serve 不会结束，死等会挂死 teardown；
+  /// 残留连接由进程退出回收（05 票的 app 场景服务端本就随进程走）。
+  public func stop() {
     transport.beginGracefulShutdown()
-    await withTaskGroup(of: Void.self) { group in
-      group.addTask { _ = try? await self.serveTask.value }
-      group.addTask { try? await Task.sleep(for: .seconds(5)) }
-      await group.next()
-      group.cancelAll()
-    }
   }
 }

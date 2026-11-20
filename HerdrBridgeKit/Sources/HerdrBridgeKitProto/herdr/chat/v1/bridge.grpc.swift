@@ -1571,7 +1571,9 @@ extension Herdr_Chat_V1_AgentsService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > Watch：首条事件必为全量 agents 快照（整表替换），随后 updated/gone 增量。
+        /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
+        /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
+        /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
         ///
         /// - Parameters:
         ///   - request: A streaming request of `Herdr_Chat_V1_WatchRequest` messages.
@@ -1621,7 +1623,9 @@ extension Herdr_Chat_V1_AgentsService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > Watch：首条事件必为全量 agents 快照（整表替换），随后 updated/gone 增量。
+        /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
+        /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
+        /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Herdr_Chat_V1_WatchRequest` message.
@@ -1669,7 +1673,9 @@ extension Herdr_Chat_V1_AgentsService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > Watch：首条事件必为全量 agents 快照（整表替换），随后 updated/gone 增量。
+        /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
+        /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
+        /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
         ///
         /// - Parameters:
         ///   - request: A `Herdr_Chat_V1_WatchRequest` message.
@@ -1811,7 +1817,9 @@ extension Herdr_Chat_V1_AgentsService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > Watch：首条事件必为全量 agents 快照（整表替换），随后 updated/gone 增量。
+        /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
+        /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
+        /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Herdr_Chat_V1_WatchRequest` message.
@@ -1879,7 +1887,9 @@ extension Herdr_Chat_V1_AgentsService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > Watch：首条事件必为全量 agents 快照（整表替换），随后 updated/gone 增量。
+        /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
+        /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
+        /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Herdr_Chat_V1_WatchRequest` message.
@@ -1951,7 +1961,9 @@ extension Herdr_Chat_V1_AgentsService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > Watch：首条事件必为全量 agents 快照（整表替换），随后 updated/gone 增量。
+    /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
+    /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
+    /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
     ///
     /// - Parameters:
     ///   - request: A request containing a single `Herdr_Chat_V1_WatchRequest` message.
@@ -2012,7 +2024,9 @@ extension Herdr_Chat_V1_AgentsService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > Watch：首条事件必为全量 agents 快照（整表替换），随后 updated/gone 增量。
+    /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
+    /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
+    /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
     ///
     /// - Parameters:
     ///   - message: request message to send.

@@ -26,8 +26,13 @@ struct ChatService: Herdr_Chat_V1_ChatService.SimpleServiceProtocol {
     }
     // 首条必为快照；open() 已原子取快照+订阅，此处事件已在缓冲中排队
     try await response.write(.with { $0.snapshot = subscription.snapshot })
-    for await event in subscription.events {
-      try await response.write(.with { $0.kind = event })
+    // 客户端关流/断开 → RPC 任务取消 → finish() 事件流，for-await 才能退出（退订）
+    try await withTaskCancellationHandler {
+      for await event in subscription.events.stream {
+        try await response.write(.with { $0.kind = event })
+      }
+    } onCancel: {
+      subscription.events.cancel()
     }
   }
 

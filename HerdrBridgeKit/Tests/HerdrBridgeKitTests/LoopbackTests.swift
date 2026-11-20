@@ -14,7 +14,10 @@ struct LoopbackContractTests {
   // MARK: - Watch 流
 
   @Test func watchFirstEventIsFullSnapshotThenUpdatedGone() async throws {
-    let fake = InMemoryAgentSource(agents: [agent("t1"), agent("t2")])
+    let fake = InMemoryAgentSource(
+      agents: [agent("t1"), agent("t2")],
+      spaces: [space("MEETING", terminals: 3, agents: 2, hottest: .idle)]
+    )
     try await withServer(agents: fake) { server, _, _ in
       try await withClient(server) { client in
         let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: client)
@@ -34,9 +37,43 @@ struct LoopbackContractTests {
           return collected
         }
         #expect(describe(events) == [
-          "snapshot:[t1, t2]",
+          "snapshot:[t1, t2] spaces=[MEETING 3/2 idle]",
           "updated:t1 title=改题 index=nil",
           "gone:t2",
+        ])
+      }
+    }
+  }
+
+  @Test func watchSnapshotCarriesAllSpacesAndResnapshotRefreshes() async throws {
+    let fake = InMemoryAgentSource(
+      agents: [agent("t1")],
+      spaces: [
+        space("MEETING", terminals: 3, agents: 1, hottest: .idle),
+        space("EMPTY", terminals: 1, agents: 0),  // 无 agent 的空间也要列出（WS v1.2）
+      ]
+    )
+    try await withServer(agents: fake) { server, _, _ in
+      try await withClient(server) { client in
+        let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: client)
+        let events = try await agents.watch(.init(), options: options) { stream in
+          var collected: [Herdr_Chat_V1_AgentEvent] = []
+          for try await event in stream.messages {
+            collected.append(event)
+            if collected.count == 1 {
+              // hc 快照重建：agents 与 spaces 整表刷新，同一条流上再推 snapshot
+              await fake.resnapshot(
+                agents: [agent("t2")],
+                spaces: [space("MEETING", terminals: 2, agents: 1, hottest: .working)]
+              )
+            }
+            if collected.count == 2 { break }
+          }
+          return collected
+        }
+        #expect(describe(events) == [
+          "snapshot:[t1] spaces=[MEETING 3/1 idle, EMPTY 1/0 unspecified]",
+          "snapshot:[t2] spaces=[MEETING 2/1 working]",
         ])
       }
     }
@@ -69,7 +106,7 @@ struct LoopbackContractTests {
           return collected
         }
         #expect(describe(events) == [
-          "snapshot:[t1]",
+          "snapshot:[t1] spaces=[]",
           "updated:t1 title=标题 index='看板A'",
           "updated:t1 title=标题 index=nil",
         ])
@@ -120,7 +157,41 @@ struct LoopbackContractTests {
 
   @Test func openResetIsFollowedByFreshSnapshotOnSameStream() async throws {
     let fake = InMemoryChatSource()
-    await fake.seed(terminal: "t1", messages: [message("m1", .user, ["旧会话"])])
+    await fake.seed(
+      terminal: "t1",
+      messages: [message("m1", .user, ["旧"]), message("m2", .user, ["会话"]), message("m3", .user, ["三条"])]
+    )
+    try await withServer(chat: fake) { server, _, _ in
+      try await withClient(server) { client in
+        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+        let events = try await chat.open(.with { $0.terminal = "t1"; $0.limit = 2 }, options: options) { stream in
+          var collected: [Herdr_Chat_V1_ChatEvent] = []
+          for try await event in stream.messages {
+            collected.append(event)
+            if collected.count == 1 {
+              // 会话切换（/clear、/resume）：reset 后同流推新快照，客户端无需重开；
+              // 新快照按原 OpenRequest.limit 同参截断（/resume 长会话不全量首推）
+              await fake.reset(
+                terminal: "t1",
+                newMessages: [message("n1", .user, ["新"]), message("n2", .user, ["会话"]), message("n3", .user, ["三条"])]
+              )
+            }
+            if collected.count == 3 { break }
+          }
+          return collected
+        }
+        #expect(describe(events) == [
+          "snapshot:[m2, m3] more=true",
+          "reset",
+          "snapshot:[n2, n3] more=true",
+        ])
+      }
+    }
+  }
+
+  @Test func openPromptEventCarriesScreenAndOptions() async throws {
+    let fake = InMemoryChatSource()
+    await fake.seed(terminal: "t1", messages: [message("m1", .user, ["装依赖"])])
     try await withServer(chat: fake) { server, _, _ in
       try await withClient(server) { client in
         let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
@@ -129,18 +200,29 @@ struct LoopbackContractTests {
           for try await event in stream.messages {
             collected.append(event)
             if collected.count == 1 {
-              // 会话切换（/clear、/resume）：reset 后同流推新快照，客户端无需重开
-              await fake.reset(terminal: "t1", newMessages: [message("n1", .user, ["新会话"])])
+              await fake.prompt(
+                terminal: "t1",
+                screen: "信任 /foo 吗？",
+                options: [
+                  .with { $0.label = "Yes, proceed"; $0.keys = ["y"] },
+                  .with { $0.label = "No, exit"; $0.keys = ["esc"] },
+                ]
+              )
             }
-            if collected.count == 3 { break }
+            if collected.count == 2 { break }
           }
           return collected
         }
         #expect(describe(events) == [
           "snapshot:[m1] more=false",
-          "reset",
-          "snapshot:[n1] more=false",
+          "prompt:Yes, proceed|No, exit",
         ])
+        if case .prompt(let prompt) = events[1].kind {
+          #expect(prompt.screen == "信任 /foo 吗？")
+          #expect(prompt.options.map(\.keys) == [["y"], ["esc"]])
+        } else {
+          Issue.record("应为 prompt 事件，实际：\(events[1])")
+        }
       }
     }
   }
@@ -259,10 +341,10 @@ extension LoopbackContractTests {
     do {
       try await body(server, agents, chat)
     } catch {
-      await server.stop()
+      server.stop()
       throw error
     }
-    await server.stop()
+    server.stop()
   }
 
   func withClient<R: Sendable>(
@@ -294,6 +376,19 @@ extension LoopbackContractTests {
       $0.pinned = false
       $0.helpers = 1
       $0.seen = 0
+      $0.source = .claudeCode
+    }
+  }
+
+  func space(
+    _ name: String, terminals: Int32, agents: Int32,
+    hottest: Herdr_Chat_V1_AgentState = .unspecified
+  ) -> Herdr_Chat_V1_Space {
+    .with {
+      $0.name = name
+      $0.terminals = terminals
+      $0.agents = agents
+      $0.hottest = hottest
     }
   }
 
@@ -310,6 +405,7 @@ extension LoopbackContractTests {
       $0.role = role
       $0.ts = "2026-11-20T12:00:00Z"
       $0.parts = texts.map(textPart)
+      $0.source = .claudeCode
     }
   }
 
@@ -318,7 +414,11 @@ extension LoopbackContractTests {
     events.map { event in
       switch event.kind {
       case .snapshot(let snapshot):
-        return "snapshot:[" + snapshot.agents.map(\.terminal).joined(separator: ", ") + "]"
+        let agents = snapshot.agents.map(\.terminal).joined(separator: ", ")
+        let spaces = snapshot.spaces
+          .map { "\($0.name) \($0.terminals)/\($0.agents) \(String(describing: $0.hottest))" }
+          .joined(separator: ", ")
+        return "snapshot:[\(agents)] spaces=[\(spaces)]"
       case .updated(let agent):
         let index = agent.hasIndex ? "'\(agent.index)'" : "nil"
         return "updated:\(agent.terminal) title=\(agent.title) index=\(index)"

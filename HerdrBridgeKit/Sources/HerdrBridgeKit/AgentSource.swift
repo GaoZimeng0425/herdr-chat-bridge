@@ -1,16 +1,49 @@
 import Foundation
 import HerdrBridgeKitProto
 
+/// 可取消的事件流包装：AsyncStream 的 for-await **不响应任务取消**，
+/// 服务端 handler 挂在没有后续事件的流上会永久泄漏（客户端断开 → RPC 任务被取消，
+/// 但 for-await 醒不来）。消费端在 `withTaskCancellationHandler` 的 onCancel 里调
+/// `cancel()`（即 `finish()`）让迭代自然结束。
+public struct CancellableEventStream<Element: Sendable>: Sendable {
+  public let stream: AsyncStream<Element>
+  private let finish: @Sendable () -> Void
+
+  public init(stream: AsyncStream<Element>, finish: @Sendable @escaping () -> Void) {
+    self.stream = stream
+    self.finish = finish
+  }
+
+  /// 结束流：挂着的 for-await 立即退出；流的 onTermination 随之触发退订清理。
+  public func cancel() {
+    finish()
+  }
+}
+
+/// Agent 视图的全量快照（Watch 首条与 hc 重建重推的载荷）。
+/// spaces 含无 agent 的空间（WS v1.2 语义，从 hc 全量终端聚合，Watch 增量推导不出来）。
+public struct AgentView: Sendable {
+  public let agents: [Herdr_Chat_V1_Agent]
+  public let spaces: [Herdr_Chat_V1_Space]
+
+  public init(agents: [Herdr_Chat_V1_Agent], spaces: [Herdr_Chat_V1_Space]) {
+    self.agents = agents
+    self.spaces = spaces
+  }
+}
+
 /// Agent 视图的数据后端 seam。
 /// 01 为内存假实现（``InMemoryAgentSource``，loopback 契约测试用）；
-/// 02 票换成真 HcClient（hc 事件 → Agent 映射）。
+/// 02 票换成真 HcClient（hc 事件 → Agent 映射 + 空间聚合，逻辑移植 spaceView.ts）。
 public protocol AgentSource: Sendable {
   /// 当前全量（Watch 流首条快照）。
-  func snapshot() async -> [Herdr_Chat_V1_Agent]
+  func snapshot() async -> AgentView
 
-  /// 订阅增量（updated/gone）。消费方释放或取消流 = 退订。
-  /// AsyncStream 无限缓冲：订阅早于快照写入也不会丢事件。
-  func subscribe() async -> AsyncStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind>
+  /// 订阅增量（updated/gone/snapshot）。消费方释放流或调用 cancel() = 退订。
+  /// 流无限缓冲：订阅早于快照写入也不会丢事件。
+  /// snapshot 事件 = hc 快照重建（02 票真实现触发；假源由测试驱动），
+  /// 服务层原样转发，客户端整表替换 agents 与 spaces。
+  func subscribe() async -> CancellableEventStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind>
 
   /// 设置/删除自定义 label（值空串 = 删除该键；Agent 视图只物化 index 键）。
   /// 返回更新后的 agent；未知终端返回 nil。
@@ -18,24 +51,29 @@ public protocol AgentSource: Sendable {
 }
 
 /// 内存假 agent 源：loopback 测试与本地起服务端的演示数据。
-/// update/remove 是测试驱动口（真实现里增量来自 hc 事件）。
+/// update/remove/resnapshot 是测试驱动口（真实现里增量来自 hc 事件）。
 public actor InMemoryAgentSource: AgentSource {
   private var agents: [String: Herdr_Chat_V1_Agent] = [:]
   private var order: [String] = []
+  private var spacesList: [Herdr_Chat_V1_Space] = []
   private var subscribers: [UUID: AsyncStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind>.Continuation] = [:]
 
-  public init(agents: [Herdr_Chat_V1_Agent] = []) {
+  public init(
+    agents: [Herdr_Chat_V1_Agent] = [],
+    spaces: [Herdr_Chat_V1_Space] = []
+  ) {
     for agent in agents {
       self.agents[agent.terminal] = agent
       self.order.append(agent.terminal)
     }
+    self.spacesList = spaces
   }
 
-  public func snapshot() async -> [Herdr_Chat_V1_Agent] {
-    order.compactMap { agents[$0] }
+  public func snapshot() async -> AgentView {
+    AgentView(agents: order.compactMap { agents[$0] }, spaces: spacesList)
   }
 
-  public func subscribe() async -> AsyncStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind> {
+  public func subscribe() async -> CancellableEventStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind> {
     let id = UUID()
     let (stream, continuation) = AsyncStream.makeStream(
       of: Herdr_Chat_V1_AgentEvent.OneOf_Kind.self
@@ -44,7 +82,7 @@ public actor InMemoryAgentSource: AgentSource {
       Task { await self?.drop(id) }
     }
     subscribers[id] = continuation
-    return stream
+    return CancellableEventStream(stream: stream) { continuation.finish() }
   }
 
   public func setLabel(terminal: String, labels: [String: String]) async -> Herdr_Chat_V1_Agent? {
@@ -71,6 +109,20 @@ public actor InMemoryAgentSource: AgentSource {
     agents[terminal] = nil
     order.removeAll { $0 == terminal }
     broadcast(.gone(terminal))
+  }
+
+  /// hc 快照重建：换掉全量并广播 snapshot 事件（Watch 流上客户端整表替换）。
+  public func resnapshot(agents newAgents: [Herdr_Chat_V1_Agent], spaces: [Herdr_Chat_V1_Space]) async {
+    agents = [:]
+    order = []
+    for agent in newAgents {
+      insert(agent)
+    }
+    spacesList = spaces
+    let view = AgentView(agents: order.compactMap { agents[$0] }, spaces: spacesList)
+    broadcast(
+      .snapshot(.with { $0.agents = view.agents; $0.spaces = view.spaces })
+    )
   }
 
   private func insert(_ agent: Herdr_Chat_V1_Agent) {

@@ -18,12 +18,22 @@ struct AgentsService: Herdr_Chat_V1_AgentsService.SimpleServiceProtocol {
     // 先订阅再取快照：订阅后的增量进 AsyncStream 缓冲，
     // 快照必为首条且不丢事件（快照与事件可能重叠应用，updated 幂等）。
     let updates = await source.subscribe()
-    let agents = await source.snapshot()
+    let view = await source.snapshot()
     try await response.write(
-      .with { $0.snapshot = .with { $0.agents = agents } }
+      .with {
+        $0.snapshot = .with {
+          $0.agents = view.agents
+          $0.spaces = view.spaces
+        }
+      }
     )
-    for await event in updates {
-      try await response.write(.with { $0.kind = event })
+    // 客户端关流/断开 → RPC 任务取消 → finish() 事件流，for-await 才能退出（退订）
+    try await withTaskCancellationHandler {
+      for await event in updates.stream {
+        try await response.write(.with { $0.kind = event })
+      }
+    } onCancel: {
+      updates.cancel()
     }
   }
 

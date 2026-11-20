@@ -5,8 +5,8 @@ import HerdrBridgeKitProto
 /// 01 为内存假实现（``InMemoryChatSource``）；02/03 票换成真 ChatHub
 /// （resolveSession → TranscriptReader → normalize，快照与增量同源）。
 public protocol ChatSource: Sendable {
-  /// 打开会话：原子地取快照（已按 limit 截断，带 has_more）并订阅增量。
-  /// 流消费方释放或取消 = 退订（真实现里最后一个订阅者离开即拆 reader）。
+  /// 打开会话：原子地取快照（已按 limit 截断，带 more）并订阅增量。
+  /// 消费方释放流或调用 cancel() = 退订（真实现里最后一个订阅者离开即拆 reader）。
   /// 返回 nil = 无此终端。
   func open(terminal: String, limit: Int) async -> ChatSubscription?
 
@@ -27,11 +27,11 @@ public protocol ChatSource: Sendable {
 /// open() 的原子产物：先落快照、后消费事件流。
 public struct ChatSubscription: Sendable {
   public let snapshot: Herdr_Chat_V1_ChatSnapshot
-  public let events: AsyncStream<Herdr_Chat_V1_ChatEvent.OneOf_Kind>
+  public let events: CancellableEventStream<Herdr_Chat_V1_ChatEvent.OneOf_Kind>
 
   public init(
     snapshot: Herdr_Chat_V1_ChatSnapshot,
-    events: AsyncStream<Herdr_Chat_V1_ChatEvent.OneOf_Kind>
+    events: CancellableEventStream<Herdr_Chat_V1_ChatEvent.OneOf_Kind>
   ) {
     self.snapshot = snapshot
     self.events = events
@@ -43,12 +43,17 @@ public enum ChatSourceError: Error, Equatable, Sendable {
   case noSuchTerminal(String)
 }
 
-/// 内存假会话源：loopback 测试用。append/update/reset 是测试驱动口，
-/// 对应真实现里 TranscriptReader 的增量产出。
+/// 内存假会话源：loopback 测试用。append/update/reset/prompt 是测试驱动口，
+/// 对应真实现里 TranscriptReader 的增量产出与 hc blocked 事件。
 public actor InMemoryChatSource: ChatSource {
+  /// 一个订阅：续流句柄 + 该订阅的快照窗口（reset 后的新快照按同参截断）。
+  private struct Subscriber {
+    let continuation: AsyncStream<Herdr_Chat_V1_ChatEvent.OneOf_Kind>.Continuation
+    let limit: Int
+  }
+
   private var messages: [String: [Herdr_Chat_V1_ChatMessage]] = [:]
-  private var subscribers:
-    [String: [UUID: AsyncStream<Herdr_Chat_V1_ChatEvent.OneOf_Kind>.Continuation]] = [:]
+  private var subscribers: [String: [UUID: Subscriber]] = [:]
 
   /// 写路径记账（断言透传用；02/04 换真 hc 后由那边的事件对账）。
   public private(set) var sentTexts: [String: [String]] = [:]
@@ -64,8 +69,8 @@ public actor InMemoryChatSource: ChatSource {
 
   public func open(terminal: String, limit: Int) async -> ChatSubscription? {
     guard let all = messages[terminal] else { return nil }
-    let taken = limit > 0 ? all.suffix(limit) : all[...]
     let snapshot = Herdr_Chat_V1_ChatSnapshot.with {
+      let taken = limit > 0 ? all.suffix(limit) : all[...]
       $0.messages = Array(taken)
       $0.more = taken.count < all.count
     }
@@ -76,8 +81,12 @@ public actor InMemoryChatSource: ChatSource {
     continuation.onTermination = { [weak self] _ in
       Task { await self?.drop(terminal: terminal, id: id) }
     }
-    subscribers[terminal, default: [:]][id] = continuation
-    return ChatSubscription(snapshot: snapshot, events: stream)
+    subscribers[terminal, default: [:]][id] = Subscriber(
+      continuation: continuation,
+      limit: limit
+    )
+    let events = CancellableEventStream(stream: stream) { continuation.finish() }
+    return ChatSubscription(snapshot: snapshot, events: events)
   }
 
   public func history(
@@ -132,23 +141,37 @@ public actor InMemoryChatSource: ChatSource {
     broadcast(terminal, .update(message))
   }
 
-  /// 会话切换（/clear、/resume）：reset 事件后立刻在同一条流上推新快照。
+  /// 会话切换（/clear、/resume）：reset 事件后立刻在同一条流上推新快照——
+  /// 按各订阅的 OpenRequest.limit 同参截断（/resume 长会话不会全量首推），more 同语义。
   public func reset(terminal: String, newMessages: [Herdr_Chat_V1_ChatMessage]) {
     messages[terminal] = newMessages
     broadcast(terminal, .reset(Herdr_Chat_V1_ChatReset()))
+    for subscriber in subscribers[terminal]?.values ?? [:].values {
+      let taken = subscriber.limit > 0 ? newMessages.suffix(subscriber.limit) : newMessages[...]
+      subscriber.continuation.yield(
+        .snapshot(
+          Herdr_Chat_V1_ChatSnapshot.with {
+            $0.messages = Array(taken)
+            $0.more = taken.count < newMessages.count
+          }
+        )
+      )
+    }
+  }
+
+  /// agent 进入 blocked：推 prompt 事件（确认卡片）。
+  public func prompt(
+    terminal: String, screen: String, options: [Herdr_Chat_V1_PromptOption]
+  ) {
     broadcast(
       terminal,
-      .snapshot(
-        Herdr_Chat_V1_ChatSnapshot.with {
-          $0.messages = newMessages
-        }
-      )
+      .prompt(.with { $0.screen = screen; $0.options = options })
     )
   }
 
   private func broadcast(_ terminal: String, _ event: Herdr_Chat_V1_ChatEvent.OneOf_Kind) {
-    for continuation in subscribers[terminal]?.values ?? [:].values {
-      continuation.yield(event)
+    for subscriber in subscribers[terminal]?.values ?? [:].values {
+      subscriber.continuation.yield(event)
     }
   }
 
