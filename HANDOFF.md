@@ -61,6 +61,8 @@ wsServer 要点：
 ## 下一步：步骤⑥ promptParser + iOS 端
 
 - **新 feature（2026-11-20 晚拍板，用户选「技术最优解」）：Swift 原生 bridge + gRPC 迁移**——spec 与 8 张 tracer-bullet 工单在 `.scratch/swift-grpc-bridge/`（01 契约骨架 → 02 hc/鉴权 → 03 读路径 → 04 写路径 → 05 mac app 收编 → 06 Android / 07 iOS 可并行 → 08 删旧层）。工具链事实在记忆 `grpc-swift-toolchain`（grpc-swift-2 新仓库、依赖配平组合、macOS 15+/iOS 18+、首编 ~15min）。实施：逐票 `/implement`、票间 `/clear`。⑥ promptParser 与 widget 排在迁移之后（08 前不动 WS 协议）。
+- **新 feature（2026-11-21 grill 定稿）：手机遥控 ZCode（第二个 agent 来源）**——spec 在 `.scratch/zcode-agent/`（grill 两轮十决策全拍板；术语已落根 `GLOSSARY.md`）。读路径=ZCode SQLite（sequence 游标）、写路径=`zcode app-server` 待 spike（`.scratch/zcode-agent/issues/01`，可与迁移并行；worktree `herdr-zcode-spike` 已建）。实施骑迁移 05 之后、实施票等 spike 结论再拆。侦察要点：65230 判死（subagent 模型网关）、rollout≠转录、官方远控=窗口共享云 relay。
+- **流程新规（2026-11-21）**：①代码实施一律 worktree 分支隔离（AGENTS.md 硬规则）；②UI 遵循 DESIGN.md 升格硬规则，新增总规矩 7「交互态裁形」（按压/涟漪裁进圆角）——存量违规清理票在 `.scratch/ui-press-state/issues/01`（RowCard 等已实锤直角反馈盖圆角）。
 - **bridge 心跳已补（2026-11-20 晚）**：WsServer `heartbeatMs`（默认 30s，0 关闭）周期 ping、两个周期无 pong `terminate()`；手机端 OkHttp `pingInterval(15s)`。半开/黑洞连接由两端共同在 30s 量级判死，配合上一轮的请求级 15s 超时兜底。已随 mac app 重部署 + 真机验证（ping 到达/僵尸清除各有 bun 测试）。
 - 步骤⑥（确认卡片）：bridge 侧 screen.read + 读屏解析 promptParser（独立模块+测试，§6）。Android 端确认面板已就位（blocked 时覆盖 Composer），只等 bridge 推 prompt 帧。
 - UI 定稿资料：`prototype/hifi-grok.html`（Grok 风七屏+Compose 落地对照表）、`prototype/ia-wireframe.html`（结构八屏）、`prototype/refs-gallery.html`（竞品 R1-R10）。扫码配对（R9）未实现。
