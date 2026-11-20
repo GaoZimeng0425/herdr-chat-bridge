@@ -115,12 +115,13 @@ fun RootNav(vm: AppViewModel) {
     // 全局黑底：window 主题是 Light（白），Tab 页有 Scaffold 画底但 chat/space 路由没有，
     // 在 NavHost 外统一画一层，避免未画背景的路由透出白底
     Box(Modifier.fillMaxSize().background(C.Bg)) {
-        // widget deep link：配置就绪后开对应会话（未配对先攒着，onboarding 完成后到这里）
-        LaunchedEffect(snapshot.url, snapshot.token) {
-            val t = vm.pendingTerminal.value ?: return@LaunchedEffect
-            if (snapshot.url.isNotBlank() && snapshot.token.isNotBlank()) {
+        // widget deep link：collectAsState 让 pending 变化触发重组+effect 重跑（后台点行是主场景），
+        // 未配对先攒着（不消费），配好后 url/token key 变化补消费
+        val pending by vm.pendingTerminal.collectAsState()
+        LaunchedEffect(pending, snapshot.url, snapshot.token) {
+            if (!pending.isNullOrBlank() && snapshot.url.isNotBlank() && snapshot.token.isNotBlank()) {
                 vm.pendingTerminal.value = null
-                nav.navigate("chat/$t")
+                nav.navigate("chat/$pending")
             }
         }
         NavHost(navController = nav, startDestination = start) {

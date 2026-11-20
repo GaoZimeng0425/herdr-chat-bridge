@@ -13,6 +13,9 @@ import okhttp3.WebSocketListener
 import java.io.IOException
 import kotlin.coroutines.resume
 
+/** 连接池/线程复用；daemon 线程不阻碍测试进程退出。 */
+private val httpClient by lazy { OkHttpClient() }
+
 /**
  * widget 刷新用的一次性 bridge 连接（protocol.md 客户端契约的短连接形态）：
  * connect → auth → auth.ok 后 agents.list → 收到 Agents 帧即 resolve 并主动 close。
@@ -31,7 +34,6 @@ suspend fun fetchAgents(url: String, token: String, timeoutMs: Long = 10_000): R
 private suspend fun exchange(url: String, token: String): Result<List<Agent>> =
     suspendCancellableCoroutine { cont ->
         val json = Json { ignoreUnknownKeys = true }
-        val http = OkHttpClient()
         var settled = false
 
         fun finish(result: Result<List<Agent>>) {
@@ -40,7 +42,7 @@ private suspend fun exchange(url: String, token: String): Result<List<Agent>> =
             cont.resume(result)
         }
 
-        val ws = http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
+        val ws = httpClient.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 webSocket.send(json.encodeToString<ClientFrame>(ClientFrame.Auth(token = token, client = "android-widget/0.1.0")))
             }
@@ -55,9 +57,18 @@ private suspend fun exchange(url: String, token: String): Result<List<Agent>> =
                         finish(Result.success(frame.agents))
                     }
                     is ServerFrame.Ack ->
-                        if (!frame.ok) finish(Result.failure(IOException("ack: ${frame.error}")))
+                        if (!frame.ok) {
+                            webSocket.cancel() // 失败即收连接，不留悬挂
+                            finish(Result.failure(IOException("ack: ${frame.error}")))
+                        }
                     else -> {}
                 }
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                // 4401 等服务端拒绝：立即失败并补回握手，不等超时兜底
+                finish(Result.failure(IOException("closed: $code $reason")))
+                webSocket.close(1000, null)
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -65,7 +76,7 @@ private suspend fun exchange(url: String, token: String): Result<List<Agent>> =
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                // 4401 等服务端拒绝；正常路径在 Agents 帧已 finish，settled 挡掉重复
+                // 正常路径在 Agents 帧已 finish，settled 挡掉重复
                 finish(Result.failure(IOException("closed: $code $reason")))
             }
         })

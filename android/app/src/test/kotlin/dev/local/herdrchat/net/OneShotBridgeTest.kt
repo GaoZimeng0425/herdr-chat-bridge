@@ -93,4 +93,24 @@ class OneShotBridgeTest {
         val result = runBlocking { fetchAgents(server.url("/v1").toString(), "tok") }
         assertTrue(result.isFailure)
     }
+
+    @Test
+    fun `agents list 回 bad ack 返回 failure 且连接收干净`() {
+        server.enqueue(
+            MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    when (val f = runCatching { json.decodeFromString<ClientFrame>(text) }.getOrNull()) {
+                        is ClientFrame.Auth ->
+                            webSocket.send(json.encodeToString<ServerFrame>(ServerFrame.AuthOk(bridgeVersion = "t", hcVersion = "t")))
+                        is ClientFrame.AgentsList ->
+                            webSocket.send(json.encodeToString<ServerFrame>(ServerFrame.Ack(rid = f.rid, ok = false)))
+                        else -> {}
+                    }
+                }
+            }),
+        )
+        val result = runBlocking { fetchAgents(server.url("/v1").toString(), "tok") }
+        assertTrue(result.isFailure)
+        // teardown shutdown 不抛 = 客户端 cancel 干净
+    }
 }

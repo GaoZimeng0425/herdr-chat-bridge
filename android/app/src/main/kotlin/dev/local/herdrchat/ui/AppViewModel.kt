@@ -49,6 +49,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
     }
 
     private var lastWidgetWriteAt = 0L
+    private var widgetTailWrite: Job? = null
 
     private val store = ChatStore()
     private var connState = BridgeClient.State.Disconnected
@@ -178,14 +179,27 @@ class AppViewModel(private val context: Context) : ViewModel() {
         maybeWriteWidget()
     }
 
-    /** widget 快照落盘（通路 1）：agents/连接状态变化时节流写。 */
+    /** widget 快照落盘（通路 1）：节流 + 尾帧补写（窗口内最后一帧不丢，如 blocked 刚落定）。 */
     private fun maybeWriteWidget() {
         val now = System.currentTimeMillis()
-        if (now - lastWidgetWriteAt < WIDGET_WRITE_INTERVAL_MS) return
-        lastWidgetWriteAt = now
+        val since = now - lastWidgetWriteAt
+        if (since >= WIDGET_WRITE_INTERVAL_MS) {
+            lastWidgetWriteAt = now
+            writeWidgetSnapshot()
+        } else {
+            widgetTailWrite?.cancel()
+            widgetTailWrite = viewModelScope.launch {
+                delay(WIDGET_WRITE_INTERVAL_MS - since)
+                lastWidgetWriteAt = System.currentTimeMillis()
+                writeWidgetSnapshot()
+            }
+        }
+    }
+
+    private fun writeWidgetSnapshot() {
         val state = WidgetState(
             online = connState == BridgeClient.State.Authed,
-            snapshotAt = now,
+            snapshotAt = System.currentTimeMillis(),
             rows = widgetRows(store.agents),
         )
         viewModelScope.launch(Dispatchers.IO) { context.writeWidgetState(state) }

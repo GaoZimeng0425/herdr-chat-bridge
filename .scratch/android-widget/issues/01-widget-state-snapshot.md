@@ -10,7 +10,7 @@ Widget 数据通路 1（快照落盘）的纯逻辑层，不含任何 widget UI�
 
 1. **视图模型**：`List<Agent>` + bridge 连接状态 → widget 行数据。
    - 排序：复用 `Grouping.kt` 的 `inboxGroups()` 拼接（「需要你」= blocked/error 置顶，blocked 在前；其余 置顶→working→idle→done）。
-   - 每行：terminal、title（空则用 where）、where、state（未知/null 归 idle 档）、stateSince。
+   - 每行：terminal、title（空则用 where）、where、state（原样保留；白名单外状态不产生行，同 app Inbox）、stateSince。
    - 顶部：bridge 在线标志 + snapshotAt（epoch ms）。
 2. **序列化**：视图模型 → JSON 字符串 → DataStore preferences，及反向 round-trip
    （kotlinx-serialization，已有依赖；坏 JSON 反序列化失败返回 null，不抛）。
@@ -22,7 +22,7 @@ Widget 数据通路 1（快照落盘）的纯逻辑层，不含任何 widget UI�
 `app/src/test/.../widget/WidgetStateTest.kt`：
 
 - blocked 行置顶，多个 blocked 保持相对顺序。
-- title 空回退 where；未知 state / null 归 idle 档。
+- title 空回退 where；null state 不产生行（同 app Inbox 白名单分组）。
 - 序列化 round-trip；坏 JSON → null 不抛。
 - 年龄格式化边界（59s→刚刚、61s→1 分钟前、59 分→、61 分→1 小时前）。
 

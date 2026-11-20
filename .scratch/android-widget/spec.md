@@ -23,7 +23,7 @@ hc 的 `Agent.state` 字符串，与 `chat/Grouping.kt` 状态分组共用同一
 | `blocked` / `error` | **在等人（确认/输入）** | 「需要你」置顶，state-warn 色点（与 app `stateColor()` 同映射） |
 | `working` | 跑着 | tint 色点 |
 | `idle` / `done` | 空闲 / 刚跑完 | state-ok 色点 |
-| null / 未知 | 未知不报错 | T3 灰点 |
+| null / 未知 | 与 app Inbox 同：白名单外不产生行（stateColor 的 else 灰仅是渲染层防御） | — |
 
 色值一律走 `Theme.kt` 的 `C`（DESIGN.md 单点；widget 用 `ColorProvider(C.xxx)` 消费，不复制 hex）。
 分组语义复用 `Grouping.kt`（「需要你」= blocked/error，blocked 在前）。

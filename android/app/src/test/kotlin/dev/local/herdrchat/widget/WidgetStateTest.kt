@@ -3,6 +3,7 @@ package dev.local.herdrchat.widget
 import dev.local.herdrchat.net.Agent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** widget 快照：排序复用 Inbox 分组序（需要你置顶）、序列化 round-trip、数据年龄。 */
@@ -26,6 +27,10 @@ class WidgetStateTest {
         assertEquals("SPACE7 / 2", rows.first { it.terminal == "t7" }.title) // title 空回退 where
         assertEquals("SPACE7 / 2", rows.first { it.terminal == "t7" }.where)
         assertEquals(42L, widgetRows(listOf(a("t", stateSince = 42)))[0].stateSince)
+
+        // null state 不进 Inbox 序（同 app：未知状态不上屏）；上屏行的 state 保持原样
+        assertTrue(widgetRows(listOf(a("t", state = null))).isEmpty())
+        assertEquals("blocked", widgetRows(listOf(a("t", state = "blocked")))[0].state)
     }
 
     @Test

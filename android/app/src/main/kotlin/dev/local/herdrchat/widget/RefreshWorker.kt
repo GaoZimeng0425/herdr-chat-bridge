@@ -56,7 +56,7 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentText("正在刷新 Herdr 状态")
             .build()
-        return ForegroundInfo(NOTIFICATION_ID, notification)
+        return ForegroundInfo(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
     }
 
     companion object {

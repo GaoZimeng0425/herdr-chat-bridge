@@ -34,6 +34,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import dev.local.herdrchat.MainActivity
+import dev.local.herdrchat.ui.stateColor
 import dev.local.herdrchat.ui.theme.C
 
 /**
@@ -95,7 +96,7 @@ private fun AgentRow(row: WidgetRow) {
         GlanceModifier.fillMaxWidth().clickable(openChat(row.terminal)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Dot(widgetStateColor(row.state))
+        Dot(stateColor(row.state))
         Spacer(GlanceModifier.width(8.dp))
         Column(GlanceModifier.defaultWeight()) {
             Text(
@@ -116,7 +117,8 @@ private fun AgentRow(row: WidgetRow) {
 @Composable
 private fun EmptyContent() {
     Column(
-        GlanceModifier.fillMaxSize().background(ColorProvider(C.Surf)).cornerRadius(16.dp).padding(12.dp),
+        GlanceModifier.fillMaxSize().background(ColorProvider(C.Surf)).cornerRadius(16.dp).padding(12.dp)
+            .clickable(openApp()),
         verticalAlignment = Alignment.CenterVertically,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -130,16 +132,18 @@ private fun Dot(color: Color) {
     Box(GlanceModifier.size(7.dp).background(ColorProvider(color))) {}
 }
 
-/** 与 Common.kt stateColor 同映射（widget 版，避免依赖 Compose 标准件）。 */
-private fun widgetStateColor(state: String?): Color = when (state) {
-    "working" -> C.Tint; "idle", "done" -> C.Ok; "blocked", "error" -> C.Warn; else -> C.T3
-}
-
 private fun openChat(terminal: String) = actionStartActivity(
     Intent().apply {
         setClassName("dev.local.herdrchat", MainActivity::class.java.name)
         putExtra("terminal", terminal)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    },
+)
+
+private fun openApp() = actionStartActivity(
+    Intent().apply {
+        setClassName("dev.local.herdrchat", MainActivity::class.java.name)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     },
 )
 
