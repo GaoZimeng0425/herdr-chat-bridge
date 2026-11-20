@@ -1,0 +1,1 @@
+{"t":"chat.update","terminal":"t16y","message":{"id":"011ecf2a-0002-7000-8000-000000000002","terminal":"t16y","role":"assistant","ts":"2026-11-20T10:00:05.000Z","parts":[{"kind":"text","text":"我来改登录页的按钮。"},{"kind":"tool","toolUseId":"toolu_01A","name":"Edit","summary":"LoginView.swift","result":{"ok":true,"preview":"// ... 12 行改动"}}]}}

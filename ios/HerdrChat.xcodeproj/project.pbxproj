@@ -1,0 +1,431 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		043A0A2815A697917244E3EF /* FrameDecodingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48E43A962F20C197EAA6E051 /* FrameDecodingTests.swift */; };
+		1E2CB72070132095BEDC942D /* AgentListScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68E55AA9083C581A07D45336 /* AgentListScreen.swift */; };
+		5257287CF0C1EFB2A43712EE /* ServerFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3947133B27ABB21E8F44C9B /* ServerFrame.swift */; };
+		8CC92884FD7BF648A2FB3BA2 /* HerdrChatApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09F815CF3956D4B3240636A7 /* HerdrChatApp.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		EA46C8B30B31E254DFFDAC05 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A95184156746FC11FDD7133A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 6B006B81AE6EB8E28D779693;
+			remoteInfo = HerdrChat;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		09F815CF3956D4B3240636A7 /* HerdrChatApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HerdrChatApp.swift; sourceTree = "<group>"; };
+		48E43A962F20C197EAA6E051 /* FrameDecodingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameDecodingTests.swift; sourceTree = "<group>"; };
+		68E55AA9083C581A07D45336 /* AgentListScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentListScreen.swift; sourceTree = "<group>"; };
+		73D8602354E8AB201713B15A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		DB1532D6605B7811861A5907 /* HerdrChatTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HerdrChatTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		E3947133B27ABB21E8F44C9B /* ServerFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerFrame.swift; sourceTree = "<group>"; };
+		F0C8B867DA2FC9C374152D18 /* HerdrChat.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = HerdrChat.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		1E829CD72B82E121C2759355 /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				68E55AA9083C581A07D45336 /* AgentListScreen.swift */,
+			);
+			path = Features;
+			sourceTree = "<group>";
+		};
+		289A9FE4C20BBD85F8375767 /* HerdrChat */ = {
+			isa = PBXGroup;
+			children = (
+				73D8602354E8AB201713B15A /* Info.plist */,
+				DCB00D74FBF842F17038D8E2 /* App */,
+				E640608BF55FF0DD3365D45B /* BridgeClient */,
+				1E829CD72B82E121C2759355 /* Features */,
+			);
+			path = HerdrChat;
+			sourceTree = "<group>";
+		};
+		4386150FCBD64D17AFCFA5A6 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F0C8B867DA2FC9C374152D18 /* HerdrChat.app */,
+				DB1532D6605B7811861A5907 /* HerdrChatTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		D80B8CBEA9D6D83C246D14C9 = {
+			isa = PBXGroup;
+			children = (
+				289A9FE4C20BBD85F8375767 /* HerdrChat */,
+				DC44123E32C1D9403D400C8F /* HerdrChatTests */,
+				4386150FCBD64D17AFCFA5A6 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		DC44123E32C1D9403D400C8F /* HerdrChatTests */ = {
+			isa = PBXGroup;
+			children = (
+				48E43A962F20C197EAA6E051 /* FrameDecodingTests.swift */,
+			);
+			path = HerdrChatTests;
+			sourceTree = "<group>";
+		};
+		DCB00D74FBF842F17038D8E2 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				09F815CF3956D4B3240636A7 /* HerdrChatApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		E640608BF55FF0DD3365D45B /* BridgeClient */ = {
+			isa = PBXGroup;
+			children = (
+				E3947133B27ABB21E8F44C9B /* ServerFrame.swift */,
+			);
+			path = BridgeClient;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		6B006B81AE6EB8E28D779693 /* HerdrChat */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 81CC7530505E9B3C27631638 /* Build configuration list for PBXNativeTarget "HerdrChat" */;
+			buildPhases = (
+				4514630823888CD999E4A975 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = HerdrChat;
+			packageProductDependencies = (
+			);
+			productName = HerdrChat;
+			productReference = F0C8B867DA2FC9C374152D18 /* HerdrChat.app */;
+			productType = "com.apple.product-type.application";
+		};
+		EF07C06C1EEEC64B9822FEB5 /* HerdrChatTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3A6BCA7BFBD9392CDFBD0D09 /* Build configuration list for PBXNativeTarget "HerdrChatTests" */;
+			buildPhases = (
+				10CBD4A67BA85FBD6659E9B2 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				3DAAA33E8FE37158C75D6BEC /* PBXTargetDependency */,
+			);
+			name = HerdrChatTests;
+			packageProductDependencies = (
+			);
+			productName = HerdrChatTests;
+			productReference = DB1532D6605B7811861A5907 /* HerdrChatTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A95184156746FC11FDD7133A /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					6B006B81AE6EB8E28D779693 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+					EF07C06C1EEEC64B9822FEB5 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 96A2A797F5368A9E90B1CC9F /* Build configuration list for PBXProject "HerdrChat" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = D80B8CBEA9D6D83C246D14C9;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 4386150FCBD64D17AFCFA5A6 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				6B006B81AE6EB8E28D779693 /* HerdrChat */,
+				EF07C06C1EEEC64B9822FEB5 /* HerdrChatTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		10CBD4A67BA85FBD6659E9B2 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				043A0A2815A697917244E3EF /* FrameDecodingTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4514630823888CD999E4A975 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1E2CB72070132095BEDC942D /* AgentListScreen.swift in Sources */,
+				8CC92884FD7BF648A2FB3BA2 /* HerdrChatApp.swift in Sources */,
+				5257287CF0C1EFB2A43712EE /* ServerFrame.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		3DAAA33E8FE37158C75D6BEC /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 6B006B81AE6EB8E28D779693 /* HerdrChat */;
+			targetProxy = EA46C8B30B31E254DFFDAC05 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		04FA3A96C835A448F339D007 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		5464D87015DCBFB21487CF67 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.local.HerdrChatTests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HerdrChat.app/HerdrChat";
+			};
+			name = Release;
+		};
+		5E15FF8D69BD8769BBF83343 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		67151C5415837C13253C6405 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = HerdrChat/Info.plist;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.local.HerdrChat;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		BA750F17678617EA26B7478B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.local.HerdrChatTests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HerdrChat.app/HerdrChat";
+			};
+			name = Debug;
+		};
+		F87F04296611970A1BFAFEB6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = HerdrChat/Info.plist;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.local.HerdrChat;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		3A6BCA7BFBD9392CDFBD0D09 /* Build configuration list for PBXNativeTarget "HerdrChatTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BA750F17678617EA26B7478B /* Debug */,
+				5464D87015DCBFB21487CF67 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		81CC7530505E9B3C27631638 /* Build configuration list for PBXNativeTarget "HerdrChat" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F87F04296611970A1BFAFEB6 /* Debug */,
+				67151C5415837C13253C6405 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		96A2A797F5368A9E90B1CC9F /* Build configuration list for PBXProject "HerdrChat" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5E15FF8D69BD8769BBF83343 /* Debug */,
+				04FA3A96C835A448F339D007 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A95184156746FC11FDD7133A /* Project object */;
+}
