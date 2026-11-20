@@ -47,7 +47,6 @@ import dev.local.herdrchat.ui.theme.C
 @Composable
 fun InboxScreen(snapshot: Snapshot, onOpen: (String) -> Unit) {
     var filter by remember { mutableStateOf<String?>(null) }
-    var doneExpanded by remember { mutableStateOf(false) }
     val filtered = filterByIndex(snapshot.agents, filter)
     val groups = inboxGroups(filtered)
 
@@ -101,8 +100,7 @@ fun InboxScreen(snapshot: Snapshot, onOpen: (String) -> Unit) {
         } else {
             LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
                 for (group in groups) {
-                    val isDone = group.title == "完成"
-                    val shown = if (isDone && !doneExpanded) group.agents.take(0) else group.agents
+                    val shown = group.agents
                     item(key = "h:${group.title}") {
                         Text(
                             group.title,
@@ -113,16 +111,6 @@ fun InboxScreen(snapshot: Snapshot, onOpen: (String) -> Unit) {
                     }
                     items(shown, key = { it.terminal }) { agent ->
                         AgentRow(agent, emphasized = group.title == "需要你" || group.title == "回复中" || group.title == "置顶", onClick = { onOpen(agent.terminal) })
-                    }
-                    if (isDone && !doneExpanded && group.agents.isNotEmpty()) {
-                        item(key = "done-expand") {
-                            Text(
-                                "显示已完成的 ${group.agents.size} 个",
-                                fontSize = 13.sp, color = C.T2,
-                                modifier = Modifier.fillMaxWidth().clickable { doneExpanded = true }.padding(vertical = 12.dp),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            )
-                        }
                     }
                 }
             }
