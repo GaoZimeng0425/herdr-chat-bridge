@@ -11,7 +11,7 @@
 
 | 端 | 已有 | 验证 |
 |---|---|---|
-| `bridge/` | config + hcClient + sessionResolver/transcriptReader + wsServer 全套；`--chat <t>` 子命令；`--status-json`（app 用状态行）；`bun build --compile` 出单文件二进制 | `bun test` 84/84；`tsc` 干净；真 hc/claude/websocat 实测（下节） |
+| `bridge/` | config + hcClient + sessionResolver/transcriptReader + wsServer 全套；`--chat <t>` 子命令；`--status-json`（app 用状态行）；`bun build --compile` 出单文件二进制 | `bun test` 81/81；`tsc` 干净；真 hc/claude/websocat 实测（下节） |
 | `mac/` | **HerdrChatBridge.app**（SwiftUI MenuBarExtra，LSUIElement）：状态图标（hc up/重连/未运行）、启停 bridge、SMAppService 登录项开关、打开日志、退出；BridgeProcess 崩溃 1s→30s 退避自愈；`build.sh` 一键构建 | xcodebuild BUILD SUCCEEDED；swiftc harness 11/11；open .app 端到端全绿（下节） |
 | `android/` | 完整 Gradle+Compose 工程；协议类型 `net/Frame.kt`；占位 UI | `testDebugUnitTest` 5/5（本轮未动） |
 | `ios/` | xcodegen 工程 + SwiftUI；协议类型 `BridgeClient/ServerFrame.swift`；占位 UI | xcodebuild BUILD SUCCEEDED + swiftc 解码 6/6（本轮未动） |
