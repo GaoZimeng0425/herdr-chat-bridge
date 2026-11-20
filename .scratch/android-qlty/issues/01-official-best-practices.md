@@ -16,3 +16,11 @@
 - [ ] `./gradlew spotlessCheck` 绿；`spotlessApply` 一次性格式化提交独立可见
 - [ ] `./gradlew testDebugUnitTest` 含标准件截图测试；故意改坏一处（如圆角值）能红（演示后还原）
 - [ ] 按 AGENTS.md worktree 规则实施（`herdr-android-qlty` / `feature/android-qlty`）；合并前 `/code-review`
+
+## 验证记录（2026-11-21 实施 + code-review 轮）
+
+- 编译期红演示：`Chat` 路由改名 → MainActivity 3 处 `Unresolved reference 'Chat'`（实测输出存会话日志）。
+- 截图红绿闭环：RowCard 圆角 16→4dp → `testDebugUnitTest` failures=2（RowCardPreview/RowCardLongTextPreview）→ 还原后 failures=0。
+- 全量：testDebugUnitTest（40 用例含 7 截图 verify）+ spotlessCheck + assembleDebug 三绿（AGP 8.9.1 下全量重跑）。
+- code-review 两轴：Standards=approve（P2 文档脱节已修：DESIGN.md 第4条同步）；Spec=fix-first（P1 格式化已拆独立提交 d2405a3，树级与评审版零差异；P2 升级说明已入提交信息）。
+- **待办：真机冒烟（三屏+会话页返回）——手机断连未跑，重连后补**；通过后合并 main、删 worktree。
