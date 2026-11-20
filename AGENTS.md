@@ -9,6 +9,7 @@
 - 新会话先读 `HANDOFF.md`（现状、下一步、当期环境），按它指的路走。
 - 写 hc 相关代码前读 `docs/技术方案.md` **第 2 节**（hc 协议实测细节）；动手前读 **第 10 节**（步骤与完成标准）。
 - 改 WS 协议：先改 `docs/protocol.md`，重录 `protocol/fixtures/`，三端代码同步改，三者同一个 commit。
+- 改 UI（颜色/字号/圆角/间距/新组件）：先看 `DESIGN.md`——token 单点，与 `ui/theme/Theme.kt` 同 commit；新件先补表再造，不私开同义新件。
 
 ## 硬规则
 

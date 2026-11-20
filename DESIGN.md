@@ -1,0 +1,113 @@
+---
+version: 1.0
+name: herdr chat
+platforms: [android, ios(待开工)]
+source-of-truth: "android/app/src/main/kotlin/dev/local/herdrchat/ui/theme/Theme.kt 与本表同步修改"
+colors:
+  bg: "#000000"                  # 纯黑底（Grok 风，无分割线，留白分组）
+  surface-row: "#17171B"         # 行卡片 / 工具簇 / 确认面板
+  surface-emphasis: "#1F1F24"    # 用户气泡 / 选项按钮 / 头像底
+  surface-sheet: "#131316"       # 底部 sheet / Composer 覆盖层
+  tint: "#7AB6FF"                # 唯一强调色：光标/勾/spinner，不大面积使用
+  state-ok: "#4ADE80"            # 状态色只做小点
+  state-warn: "#FBBF24"          # 待确认/出错/连接中
+  state-err: "#F87171"           # 断开/失败/断开按钮
+  text-primary: "#F4F4F5"
+  text-secondary: "#9B9BA3"
+  text-tertiary: "#5F5F66"       # 分组标题/占位/时间
+  button-primary: "#F4F4F5"      # 主按钮/发送键 = 浅底黑字（Grok 标志）
+  on-button-primary: "#000000"
+typography:
+  screen-title: "19sp semibold"
+  row-title: "14.5sp medium（行名称，层级靠字重不靠字号）"
+  row-sub: "12sp secondary（位置/统计）"
+  section-header: "11.5sp tertiary（分组标题）"
+  tag: "10.5sp（描边小签：helpers/看板）"
+  chip: "12.5sp（筛选胶囊）"
+  bubble-user: "14.5sp / 行高 21sp"
+  bubble-ai: "14.5sp / 行高 23sp（markdown）"
+  ai-label: "10.5sp tertiary 宽字距（CLAUDE 小标）"
+  tool-line: "12.5sp（簇内工具行）"
+rounded:
+  row-card: 16dp
+  avatar: 12dp
+  tool-cluster: 18dp
+  confirm-panel-top: 26dp
+  user-bubble: "22dp（右下角 7dp 收角）"
+  input-field: 24dp
+  chip: 18dp
+spacing:
+  row-outer: "16dp 水平 / 3dp 垂直"
+  row-inner: "12dp 水平 / 10dp 垂直"
+  section-indent: 34dp           # 分组标题左缩进（对齐卡片内文字）
+  avatar: 36dp                   # 方圆角头像
+  gap-inline: 13dp               # 头像与内容列
+components:
+  row-card: "会话行/空间行共用卡壳，见 §Components"
+  screen-header: "三屏大标题"
+  section-header: "分组小标题（间距单点 18dp）"
+  dot-label: "状态点+文案"
+  tag: "描边小签"
+  empty-state: "空态占位"
+  tool-cluster: "工具簇折叠卡（会话页私有，暂不抽）"
+  confirm-panel: "blocked 时的 Composer 覆盖层（会话页私有）"
+---
+
+# herdr chat DESIGN.md
+
+视觉与交互的**单点规范**。三端（Android/iOS/将来 widget）遵循同一份。
+改 token = 改本表 + `Theme.kt`（或 iOS 对应）同一个 commit。
+
+## 总规矩（照 pulse 惯例，2026-11-20 用户连续反馈后立）
+
+1. **新 UI 一律优先组装 §Components 标准件**（Common.kt + RowCard.kt）；
+   标准件覆盖不了的形态，**先补本表再造，不私开同义新件**。
+2. **卡片底色统一 `surface-row`**——不用底色区分强调；强调只靠分组位置 + 状态点。
+3. **不用分割线**——分组靠留白 + SectionHeader。
+4. **tint 只做点缀**（光标/勾/spinner/链接），不大面积铺；大面积动作按钮一律浅底黑字。
+5. 状态色只出现在 ≤7dp 的小点上。
+
+## 风格依据
+
+Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输出无气泡容器
+（CLAUDE 小标 + 纯文本流）、仅用户消息有容器。定稿原型：`prototype/hifi-grok.html`
+（含落地对照表）；竞品参考：`prototype/refs-gallery.html`（R7 needs-you 分组、
+R9 扫码配对等结论）。
+
+## Components
+
+- **RowCard**（`ui/RowCard.kt`）：行卡壳 = surface-row 底 + 16 圆角 + 36dp 头像 +
+  统一内外距。会话行与空间行共用，中间内容与 trailing 各自定义。`dim=true` 置灰
+  （空空间）。**加新列表行先想它。**
+- **ScreenHeader / SectionHeader / DotLabel / Tag / EmptyState**（`ui/Common.kt`）：
+  见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）。
+- **会话页私有**（单处使用，出现第二个调用方再抽）：ToolCluster（工具簇折叠卡，
+  默认折叠一行摘要 `Bash ×3 · Read ×1`，running 带转圈）、ConfirmPanel（blocked 时
+  覆盖 Composer）、StreamingCursor、ConnState。
+
+## 交互模式
+
+- **IA（定稿 B）**：底部三 Tab Inbox / Spaces / 设置；首启未配置 → 引导页；
+  Index 看板 = Inbox 顶部筛选 chips（单行横滚 + 右缘渐隐），不是独立视图。
+- **Inbox 分组序**：需要你（blocked/error，blocked 在前）→ 置顶 → 回复中 → 空闲 → 完成
+  （全部直显，不折叠）。置顶条目不重复进状态组。
+- **会话页**：AI 无气泡；块级流（working 末条尾随光标）；工具簇默认折叠；
+  「↑ 加载更早」= chat.history；⋯ = 看板分类 bottom sheet（弃长按：不可发现）。
+- **确认（blocked）**：ConfirmPanel **覆盖 Composer**——输入的地方变成做决定的地方；
+  答完恢复输入栏。解析失败只显示屏幕原文 +「去 Mac 处理」。
+- **Spaces**：一列全部空间（含 0 agent，置灰沉底）；点进空间内列表（复用 Inbox
+  分组 + tab 号序）。
+
+## Do's and Don'ts
+
+- ✅ 空间/终端数等弱信息用 secondary 小字；❌ 不给它们彩色
+- ✅ 未知/无值安静留空；❌ 不写「未知 / —」占位
+- ✅ 主按钮浅底黑字；❌ 蓝底大按钮（tint 沉淀给系统层）
+- ❌ 不加分割线、不给强调组换底色（2026-11-20 两次拍板否决）
+
+## 已知偏差（重构时收编，不新增）
+
+- `AgentRow(emphasized)` 参数已无视觉作用（底色统一后），待删
+- `EmptyState` 内多余的一层 Column（无害，顺手清）
+- ConnState 可改为 DotLabel 变体（颜色映射不同，暂保留）
+- iOS 端尚未按本表实现（ServerFrame.swift 协议已同步 v1.2）
