@@ -1,6 +1,6 @@
 # 02 一次性 bridge 客户端（短连接拉取）
 
-Status: ready-for-agent
+Status: done（2026-11-20，feature/android-widget；四条路径测试全绿）
 
 Widget 数据通路 2 的取数层：一条活做完就断的 WS，供刷新按钮/Worker 调用。
 
