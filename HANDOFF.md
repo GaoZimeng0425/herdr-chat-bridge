@@ -73,6 +73,7 @@ wsServer 要点：
 - 新帧 `agent.label`：设置/删除自定义 label（labels 值空串=删除，透传 hc `terminal.label`）。看板分类用 `index` 键；手机设置后 Mac 侧 `hc get` 能读到同一份（已实测）。
 - 手机端三视图（chat/Grouping.kt 纯函数）：Inbox（Pinned 置顶区+状态分组，pinned 条目不重复进状态组）、Index（按 index 分组+未分类兜底）、Spaces（按 where 前缀+tab 号数值序）。
 - herdr-app 手机端的 idea/waiting 概念查无实据（labels/commands/文档均无）——用自定义 index label 实现看板是用户拍板的替代方案。
+- **协议 v1.2 spaces 帧**（用户反馈 Spaces 只有俩）：Space{name,terminals,agents,hottest}，含无 agent 的空间；`spaces.list` 请求 + hc 变化去重推送（`ws/spaceView.ts`）。手机 Spaces Tab 吃 spaces 帧而非 agents 过滤，空空间置灰沉底。
 
 ## mac app 备注
 

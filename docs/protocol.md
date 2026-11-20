@@ -12,6 +12,7 @@
 |---|---|---|
 | `auth` | `token`, `client` | 鉴权 |
 | `agents.list` | `rid` | 取 agent 列表 |
+| `spaces.list` | `rid` | 取空间列表（含无 agent 的空间） |
 | `chat.open` | `rid`, `terminal`, `limit?` | 打开会话：返回最近消息，并开始推送该会话增量 |
 | `chat.history` | `rid`, `terminal`, `before`, `limit` | 往上翻页（`before` = 当前最旧消息 id） |
 | `chat.close` | `terminal` | 停止推送该会话 |
@@ -28,6 +29,7 @@
 | `auth.ok` | `bridgeVersion`, `hcVersion` | 鉴权通过 |
 | `agents` | `rid?`, `agents: Agent[]` | 回 `agents.list`；hc 快照重建时主动推 |
 | `agent.update` | `agent: Agent` | 状态/标题/turn 变化 |
+| `spaces` | `rid?`, `spaces: Space[]` | 回 `spaces.list`；hc 快照重建时主动推。**含所有空间**（没有在跑 agent 的也列，`agents`=0） |
 | `agent.gone` | `terminal` | 终端结束或被移除 |
 | `chat.messages` | `rid`, `terminal`, `messages`, `hasMore` | 回 `chat.open` / `chat.history` |
 | `chat.append` | `terminal`, `message` | 新消息 |
@@ -66,6 +68,13 @@ type ChatMessage = {
     | { kind: 'tool'; toolUseId: string; name: string; summary: string;
         result?: { ok: boolean; preview: string } }
   >
+}
+
+type Space = {
+  name: string            // labels.where 的空间前缀，如 "MEETING"
+  terminals: number       // 该空间全部终端数（含普通终端）
+  agents: number          // 其中上报过状态的（可聊天的）终端数
+  hottest: 'idle' | 'working' | 'done' | 'blocked' | 'error' | null  // agent 最热状态
 }
 
 type PromptOption = { label: string; keys: string[] }

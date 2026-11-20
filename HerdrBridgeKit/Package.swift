@@ -1,0 +1,50 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+// 版本组合（配平踩坑结论，见记忆 grpc-swift-toolchain / spec Further Notes）：
+//   grpc-swift-2 ≥ 2.4 + grpc-swift-nio-transport ≥ 2.13 + grpc-swift-protobuf ≥ 2.5 + swift-protobuf ≥ 1.41
+// 不配平会报「extra argument 'type'」（生成代码与库不匹配）。平台 macOS 15+ / iOS 18+。
+let package = Package(
+  name: "HerdrBridgeKit",
+  platforms: [.macOS(.v15), .iOS(.v18)],
+  products: [
+    // macOS 服务端全套（05 票由 mac app 依赖）
+    .library(name: "HerdrBridgeKit", targets: ["HerdrBridgeKit"]),
+    // proto 生成代码独立模块：iOS 客户端只 import 这份，不带服务端实现（07 票）
+    .library(name: "HerdrBridgeKitProto", targets: ["HerdrBridgeKitProto"]),
+  ],
+  dependencies: [
+    .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.0"),
+    .package(url: "https://github.com/grpc/grpc-swift-nio-transport.git", from: "2.13.0"),
+    .package(url: "https://github.com/grpc/grpc-swift-protobuf.git", from: "2.5.0"),
+    .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.41.0"),
+  ],
+  targets: [
+    .target(
+      name: "HerdrBridgeKitProto",
+      dependencies: [
+        .product(name: "GRPCCore", package: "grpc-swift-2"),
+        .product(name: "GRPCProtobuf", package: "grpc-swift-protobuf"),
+        .product(name: "SwiftProtobuf", package: "swift-protobuf"),
+      ]
+    ),
+    .target(
+      name: "HerdrBridgeKit",
+      dependencies: [
+        "HerdrBridgeKitProto",
+        .product(name: "GRPCCore", package: "grpc-swift-2"),
+        .product(name: "GRPCNIOTransportHTTP2", package: "grpc-swift-nio-transport"),
+        .product(name: "GRPCProtobuf", package: "grpc-swift-protobuf"),
+      ]
+    ),
+    .testTarget(
+      name: "HerdrBridgeKitTests",
+      dependencies: [
+        "HerdrBridgeKit",
+        "HerdrBridgeKitProto",
+        .product(name: "GRPCCore", package: "grpc-swift-2"),
+        .product(name: "GRPCNIOTransportHTTP2", package: "grpc-swift-nio-transport"),
+      ]
+    ),
+  ]
+)

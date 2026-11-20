@@ -23,12 +23,21 @@ export const Agent = z.object({
 });
 export type Agent = z.infer<typeof Agent>;
 
+export const Space = z.object({
+  name: z.string(),
+  terminals: z.number(),
+  agents: z.number(),
+  hottest: z.enum(["idle", "working", "done", "blocked", "error"]).nullable(),
+});
+export type Space = z.infer<typeof Space>;
+
 const rid = z.number().int().nonnegative();
 
 /** 手机 → bridge */
 export const ClientFrame = z.discriminatedUnion("t", [
   z.object({ t: z.literal("auth"), token: z.string(), client: z.string() }),
   z.object({ t: z.literal("agents.list"), rid }),
+  z.object({ t: z.literal("spaces.list"), rid }),
   z.object({ t: z.literal("chat.open"), rid, terminal: z.string(), limit: z.number().int().positive().optional() }),
   z.object({ t: z.literal("chat.history"), rid, terminal: z.string(), before: z.string(), limit: z.number().int().positive() }),
   z.object({ t: z.literal("chat.close"), terminal: z.string() }),
@@ -67,6 +76,7 @@ export const ServerFrame = z.discriminatedUnion("t", [
   z.object({ t: z.literal("auth.ok"), bridgeVersion: z.string(), hcVersion: z.string() }),
   z.object({ t: z.literal("agents"), rid: rid.optional(), agents: z.array(Agent) }),
   z.object({ t: z.literal("agent.update"), agent: Agent }),
+  z.object({ t: z.literal("spaces"), rid: rid.optional(), spaces: z.array(Space) }),
   z.object({ t: z.literal("agent.gone"), terminal: z.string() }),
   z.object({ t: z.literal("chat.messages"), rid, terminal: z.string(), messages: z.array(ChatMessage), hasMore: z.boolean() }),
   z.object({ t: z.literal("chat.append"), terminal: z.string(), message: ChatMessage }),

@@ -25,13 +25,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.chat.spaceInnerGroups
-import dev.local.herdrchat.chat.spaceSummaries
 import dev.local.herdrchat.ui.theme.C
 
 /** Spaces 一列（定稿 B）：空间行 = 首字母 + 名 + 会话数/最热状态 + ›。 */
 @Composable
 fun SpacesScreen(snapshot: Snapshot, onOpen: (String) -> Unit, onOpenSpace: (String) -> Unit) {
-    val spaces = spaceSummaries(snapshot.agents)
+    val spaces = snapshot.spaces.sortedByDescending { it.agents }
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
@@ -48,7 +47,7 @@ fun SpacesScreen(snapshot: Snapshot, onOpen: (String) -> Unit, onOpenSpace: (Str
         } else {
             LazyColumn {
                 items(spaces, key = { it.name }) { space ->
-                    val dim = space.count == 0
+                    val dim = space.agents == 0L
                     Row(
                         Modifier.fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -63,8 +62,8 @@ fun SpacesScreen(snapshot: Snapshot, onOpen: (String) -> Unit, onOpenSpace: (Str
                         Column(Modifier.weight(1f)) {
                             Text(space.name, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = if (dim) C.T2 else C.T1)
                             Text(
-                                if (space.count == 0) "没有在跑的会话"
-                                else "${space.count} 个会话" + (space.hottest?.let { " · ${stateShort(it)}" } ?: ""),
+                                if (space.agents == 0L) "${space.terminals} 个终端 · 没有在跑的会话"
+                                else "${space.agents} 个会话 · ${space.terminals} 个终端" + (space.hottest?.let { " · ${stateShort(it)}" } ?: ""),
                                 fontSize = 12.sp, color = C.T2, modifier = Modifier.padding(top = 3.dp),
                             )
                         }

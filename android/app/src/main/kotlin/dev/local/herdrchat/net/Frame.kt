@@ -27,6 +27,10 @@ sealed interface ServerFrame {
     data class AgentUpdate(val agent: Agent) : ServerFrame
 
     @Serializable
+    @SerialName("spaces")
+    data class Spaces(val rid: Long? = null, val spaces: List<Space> = emptyList()) : ServerFrame
+
+    @Serializable
     @SerialName("agent.gone")
     data class AgentGone(val terminal: String) : ServerFrame
 
@@ -75,6 +79,10 @@ sealed interface ClientFrame {
     @Serializable
     @SerialName("agents.list")
     data class AgentsList(val rid: Long) : ClientFrame
+
+    @Serializable
+    @SerialName("spaces.list")
+    data class SpacesList(val rid: Long) : ClientFrame
 
     @Serializable
     @SerialName("chat.open")
@@ -154,6 +162,14 @@ sealed interface Part {
         val result: ToolResult? = null,
     ) : Part
 }
+
+@Serializable
+data class Space(
+    val name: String,
+    val terminals: Long = 0,   // 该空间全部终端（含普通终端）
+    val agents: Long = 0,      // 其中可聊天的（上报过状态）
+    val hottest: String? = null,
+)
 
 @Serializable
 data class ToolResult(val ok: Boolean, val preview: String = "")

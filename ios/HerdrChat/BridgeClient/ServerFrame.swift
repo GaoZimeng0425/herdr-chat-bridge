@@ -7,6 +7,7 @@ enum ServerFrame: Decodable, Sendable {
     case authOk(bridgeVersion: String, hcVersion: String)
     case agents(rid: Int?, agents: [Agent])
     case agentUpdate(agent: Agent)
+    case spaces(rid: Int?, spaces: [SpaceInfo])
     case agentGone(terminal: String)
     case chatMessages(rid: Int, terminal: String, messages: [ChatMessage], hasMore: Bool)
     case chatAppend(terminal: String, message: ChatMessage)
@@ -16,7 +17,7 @@ enum ServerFrame: Decodable, Sendable {
     case ack(rid: Int, ok: Bool, error: AckError?)
 
     private enum CodingKeys: String, CodingKey {
-        case t, rid, agents, agent, terminal, message, messages, hasMore
+        case t, rid, agents, agent, terminal, message, messages, hasMore, spaces
         case bridgeVersion, hcVersion, screen, options, ok, error
     }
 
@@ -27,6 +28,10 @@ enum ServerFrame: Decodable, Sendable {
             self = .authOk(
                 bridgeVersion: try c.decode(String.self, forKey: .bridgeVersion),
                 hcVersion: try c.decode(String.self, forKey: .hcVersion))
+        case "spaces":
+            self = .spaces(
+                rid: try c.decodeIfPresent(Int.self, forKey: .rid),
+                spaces: try c.decode([SpaceInfo].self, forKey: .spaces))
         case "agents":
             self = .agents(
                 rid: try c.decodeIfPresent(Int.self, forKey: .rid),
@@ -93,6 +98,15 @@ struct Agent: Decodable, Equatable, Identifiable, Sendable {
         case location = "where"
         case stateSince
     }
+}
+
+/// 协议 v1.2 的 Space（含无 agent 的空间）。
+struct SpaceInfo: Decodable, Equatable, Identifiable, Sendable {
+    var id: String { name }
+    let name: String
+    let terminals: Int?
+    let agents: Int?
+    let hottest: String?
 }
 
 struct ChatMessage: Decodable, Equatable, Identifiable, Sendable {

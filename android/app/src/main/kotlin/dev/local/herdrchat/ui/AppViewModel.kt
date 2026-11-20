@@ -26,6 +26,7 @@ private val Context.prefs by preferencesDataStore("bridge")
 data class Snapshot(
     val connState: BridgeClient.State = BridgeClient.State.Disconnected,
     val agents: List<Agent> = emptyList(),
+    val spaces: List<dev.local.herdrchat.net.Space> = emptyList(),
     val openTerminal: String? = null,
     val messages: List<UiMessage> = emptyList(),
     val prompt: ServerFrame.Prompt? = null,
@@ -154,6 +155,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
         _snapshot.value = Snapshot(
             connState = connState,
             agents = store.agents,
+            spaces = store.spaces,
             openTerminal = store.openTerminal,
             messages = store.messages,
             prompt = store.prompt,

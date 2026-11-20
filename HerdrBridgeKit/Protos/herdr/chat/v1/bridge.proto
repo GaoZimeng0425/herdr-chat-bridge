@@ -1,0 +1,196 @@
+// herdr.chat.v1 — 手机 ↔ Mac bridge 契约（迁移自 WS v1.1，语义对齐 docs/protocol.md）。
+//
+// 协议改动 = 改本文件 + 跑 scripts/gen-proto.sh 重新生成 + 三端代码同步，三者同一个 commit。
+// （cutover 后本文件取代 docs/protocol.md 成为契约源头。）
+//
+// 传输：gRPC over plaintext h2c（Tailscale 链路已加密）；鉴权走每 RPC 的
+// `authorization` metadata（02 票接拦截器）。错误经 gRPC 状态码返回，不再有应用层 ack 帧。
+syntax = "proto3";
+
+package herdr.chat.v1;
+
+import "google/protobuf/empty.proto";
+
+// 会话流：Open/History/Send/Interrupt/AnswerPrompt/ReadScreen。
+service ChatService {
+  // 打开会话：首条事件必为快照（messages + has_more），随后 append/update/reset/prompt
+  // 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
+  // reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
+  rpc Open(OpenRequest) returns (stream ChatEvent);
+
+  // 往上翻页。before = 客户端当前持有的最旧消息 id（游标）；空串 = 取最新一页。
+  rpc History(HistoryRequest) returns (HistoryReply);
+
+  // 发一句话（透传 hc terminal.send）。ok（Empty 返回）= hc 收下，可能排队；
+  // 规范消息经后续 append 事件到达，客户端以同文本 user 消息对齐。
+  rpc Send(SendRequest) returns (google.protobuf.Empty);
+
+  // 打断（透传 hc terminal.interrupt）。
+  rpc Interrupt(InterruptRequest) returns (google.protobuf.Empty);
+
+  // 回答确认卡片（透传 hc terminal.keys；keys 语义 = 按键序列）。
+  rpc AnswerPrompt(AnswerPromptRequest) returns (google.protobuf.Empty);
+
+  // 读原始终端屏幕（步骤⑥实装读屏解析前，恒返回 UNIMPLEMENTED）。
+  rpc ReadScreen(ReadScreenRequest) returns (ReadScreenReply);
+}
+
+// Agent 视图流。
+service AgentsService {
+  // Watch：首条事件必为全量 agents 快照（整表替换），随后 updated/gone 增量。
+  rpc Watch(WatchRequest) returns (stream AgentEvent);
+
+  // 设置/删除自定义 label（透传 hc terminal.label；值传空串 = 删除该键，
+  // 与 hc key= 语义一致）。看板分类用 index 键；设置成功后 Watch 流会收到 updated。
+  rpc Label(LabelRequest) returns (google.protobuf.Empty);
+}
+
+message OpenRequest {
+  string terminal = 1;  // 终端 id，如 "t16y"
+  int32 limit = 2;      // 快照条数上限；0 = 服务端默认
+}
+
+message HistoryRequest {
+  string terminal = 1;
+  string before = 2;    // 游标：当前最旧消息 id；空串 = 取最新一页
+  int32 limit = 3;
+}
+
+message HistoryReply {
+  repeated ChatMessage messages = 1;  // 旧 → 新
+  bool has_more = 2;                  // 还有更早的可翻
+}
+
+message SendRequest {
+  string terminal = 1;
+  string text = 2;
+}
+
+message InterruptRequest {
+  string terminal = 1;
+}
+
+message AnswerPromptRequest {
+  string terminal = 1;
+  repeated string keys = 2;
+}
+
+message ReadScreenRequest {
+  string terminal = 1;
+  int32 lines = 2;  // 0 = 服务端默认
+}
+
+message ReadScreenReply {
+  string screen = 1;  // 原始屏幕文本
+}
+
+message WatchRequest {}
+
+message LabelRequest {
+  string terminal = 1;
+  map<string, string> labels = 2;  // 键值都为字符串；值空串 = 删除该键
+}
+
+// ── Open 流事件 ──────────────────────────────────────────────
+
+message ChatEvent {
+  oneof kind {
+    ChatSnapshot snapshot = 1;  // 首条（及 reset 后的新快照）
+    ChatMessage append = 2;     // 新消息
+    ChatMessage update = 3;     // 已有消息追加内容/工具结果：按 message.id 整条覆盖
+    ChatReset reset = 4;        // 会话切换：客户端清空，等新快照
+    ChatPrompt prompt = 5;      // agent 进入 blocked，确认卡片选项
+  }
+}
+
+message ChatSnapshot {
+  repeated ChatMessage messages = 1;  // 旧 → 新
+  bool has_more = 2;                  // 还有更早的可翻（History）
+}
+
+message ChatReset {}
+
+message ChatPrompt {
+  string screen = 1;  // 触发确认的屏幕原文
+  repeated PromptOption options = 2;
+}
+
+message PromptOption {
+  string label = 1;
+  repeated string keys = 2;
+}
+
+// ── Watch 流事件 ─────────────────────────────────────────────
+
+message AgentEvent {
+  oneof kind {
+    AgentSnapshot snapshot = 1;  // 首条：全量替换
+    Agent updated = 2;           // 按 terminal 覆盖单条
+    string gone = 3;             // 终端结束或被移除：terminal id
+  }
+}
+
+message AgentSnapshot {
+  repeated Agent agents = 1;
+}
+
+// ── 数据类型（对齐 WS v1.1 的 Agent/ChatMessage/Part） ────────
+
+message Agent {
+  string terminal = 1;
+  string title = 2;
+  string where = 3;   // labels.where，如 "MEETING / 2"（space 名 / tab 号）
+  string space = 4;   // labels["herdr.space"]（space id，分组用，重名也稳）
+  string cwd = 5;
+  string app = 6;     // 如 "claude-code"
+  AgentState state = 7;         // UNSPECIFIED = 无状态（WS 的 null）
+  int64 state_since = 8;        // hc status_ms（epoch 毫秒）
+  int32 turn = 9;
+  bool has_transcript = 10;
+  bool pinned = 11;             // labels["herdr.pinned"] == "1"（Herdr 置顶）
+  int32 helpers = 12;           // 子 agent 数（hc status.records）
+  int32 seen = 13;              // labels["herdr.seen"] 计数（已读游标）
+  optional string index = 14;   // 自定义看板分类（labels.index）；缺省 = 未分类（WS 的 null）
+}
+
+enum AgentState {
+  AGENT_STATE_UNSPECIFIED = 0;
+  AGENT_STATE_IDLE = 1;
+  AGENT_STATE_WORKING = 2;
+  AGENT_STATE_DONE = 3;
+  AGENT_STATE_BLOCKED = 4;
+  AGENT_STATE_ERROR = 5;
+}
+
+message ChatMessage {
+  string id = 1;       // 首条记录的 uuid（合并多行 block 的锚）
+  string terminal = 2;
+  Role role = 3;
+  string ts = 4;       // ISO 8601
+  repeated Part parts = 5;
+}
+
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_USER = 1;
+  ROLE_ASSISTANT = 2;
+}
+
+message Part {
+  oneof kind {
+    string text = 1;   // 文本块
+    ToolCall tool = 2; // 工具块
+  }
+}
+
+message ToolCall {
+  string tool_use_id = 1;
+  string name = 2;
+  string summary = 3;              // 工具行摘要（description）
+  optional ToolResult result = 4;  // 未回填时缺省
+}
+
+message ToolResult {
+  bool ok = 1;
+  string preview = 2;
+}

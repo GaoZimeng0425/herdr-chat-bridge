@@ -2,6 +2,7 @@ import { createServer, type Server as HttpServer } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { ClientFrame, type Agent, type ServerFrame } from "./frame";
 import { toAgent } from "./agentView";
+import { toSpaces } from "./spaceView";
 import type { ChatHub } from "./chatHub";
 import { resolveSession } from "../session/resolver";
 import type { HcTerminal } from "../hc/types";
@@ -184,6 +185,10 @@ export class WsServer {
         this.send(ws, { t: "agents", rid: f.rid, agents });
         return;
       }
+      case "spaces.list": {
+        this.send(ws, { t: "spaces", rid: f.rid, spaces: toSpaces(this.opts.hc.terminals()) });
+        return;
+      }
       case "chat.open": {
         const agent = this.requireAgent(ws, f.terminal, f.rid);
         if (!agent) return;
@@ -291,8 +296,11 @@ export class WsServer {
         .filter((t) => t.status !== null && AGENT_STATES.has(t.status?.state ?? ""))
         .map((t) => toAgent(t, this.hasTranscript(t)));
       this.broadcast({ t: "agents", agents });
+      this.lastSpacesJson = null;
+      this.maybePushSpaces();
       return;
     }
+    this.maybePushSpaces();
     for (const addr of addrs) {
       const t = this.opts.hc.get(addr);
       if (t && t.status !== null) {
@@ -303,6 +311,17 @@ export class WsServer {
         this.broadcast({ t: "agent.gone", terminal: addr });
       }
     }
+  }
+
+  private lastSpacesJson: string | null = null;
+
+  /** 空间聚合变化才推（created/removed/finished 会改终端数）。 */
+  private maybePushSpaces(): void {
+    const spaces = toSpaces(this.opts.hc.terminals());
+    const json = JSON.stringify(spaces);
+    if (json === this.lastSpacesJson) return;
+    this.lastSpacesJson = json;
+    this.broadcast({ t: "spaces", spaces });
   }
 
   private broadcast(frame: ServerFrame): void {

@@ -24,6 +24,8 @@ data class UiMessage(
 class ChatStore {
     var agents: List<Agent> = emptyList()
         private set
+    var spaces: List<dev.local.herdrchat.net.Space> = emptyList()
+        private set
     var authed: Boolean = false
         private set
     var openTerminal: String? = null
@@ -99,6 +101,7 @@ class ChatStore {
         when (frame) {
             is ServerFrame.AuthOk -> authed = true
             is ServerFrame.Agents -> agents = frame.agents
+            is ServerFrame.Spaces -> spaces = frame.spaces
             is ServerFrame.AgentUpdate -> {
                 val idx = agents.indexOfFirst { it.terminal == frame.agent.terminal }
                 agents = if (idx >= 0) agents.toMutableList().also { it[idx] = frame.agent } else agents + frame.agent

@@ -102,6 +102,7 @@ class BridgeClient(
                 if (frame is ServerFrame.AuthOk) {
                     scope.launch { onConnState(State.Authed) }
                     webSocket.send(json.encodeToString<ClientFrame>(ClientFrame.AgentsList(rid = 1)))
+                    webSocket.send(json.encodeToString<ClientFrame>(ClientFrame.SpacesList(rid = 2)))
                     onAuthed()
                 }
             }
