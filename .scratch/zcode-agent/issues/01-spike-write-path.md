@@ -8,9 +8,9 @@
 
 **Blocked by:** 无（可立即开工；与 swift-grpc-bridge 迁移并行无冲突，不碰产品码）
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] 三问各有明确结论（可行/不可行/条件可行），附最小复现命令与输出片段（token/密钥/对话内容打码）
-- [ ] 协议帧样例入档（方法名 + 负载形状，够写 provider 的程度）
-- [ ] 结论写回 `.scratch/zcode-agent/spec.md` Further Notes，并标注两个决策联动开关的状态：Q3 降级开关（完整确认/只通知/只读围观三级）、Q6 插话二期开关
-- [ ] 若凭据继承失败：per-turn `-p --resume` 退路的实测结论一并给出
+- [x] 三问各有明确结论（可行/不可行/条件可行），附最小复现命令与输出片段（token/密钥/对话内容打码）——见 spec.md「Spike 01 结论」与 samples/01、04
+- [x] 协议帧样例入档（方法名 + 负载形状，够写 provider 的程度）——samples/02（-p json/stream-json）、samples/03（app-server 全方法表+时序）
+- [x] 结论写回 `.scratch/zcode-agent/spec.md` Further Notes，并标注两个决策联动开关的状态：Q3 降级开关 = **完整远程确认（不降级）**、Q6 插话二期开关 = **有保留放行（排队机制现成，重叠窗口存在）**
+- [x] 若凭据继承失败：per-turn `-p --resume` 退路的实测结论一并给出——默认确实失败（feedback#907 复现）；四 env 配方下 `-p` 完整可用（真实模型回合成功）；app-server 对账号模型不可用（注册表 fail-closed，samples/01）
