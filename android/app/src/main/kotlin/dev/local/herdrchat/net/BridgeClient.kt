@@ -27,6 +27,10 @@ class BridgeClient(
 ) {
     enum class State { Disconnected, Connecting, Authed }
 
+    private companion object {
+        const val TAG = "BridgeClient"
+    }
+
     private val json = Json { ignoreUnknownKeys = true }
     private val http = OkHttpClient()
     private var ws: WebSocket? = null
@@ -61,34 +65,40 @@ class BridgeClient(
     }
 
     fun send(frame: ClientFrame): Boolean =
-        ws?.send(json.encodeToString(frame)) ?: false
+        ws?.send(json.encodeToString<ClientFrame>(frame)) ?: false
 
     private fun open() {
+        android.util.Log.i(TAG, "open() url=$url")
         onConnState(State.Connecting)
         val request = Request.Builder().url(url).build()
         ws = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(json.encodeToString(ClientFrame.Auth(token = token, client = "android/0.1.0")))
+                android.util.Log.i(TAG, "onOpen，发 auth")
+                webSocket.send(json.encodeToString<ClientFrame>(ClientFrame.Auth(token = token, client = "android/0.1.0")))
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
+                android.util.Log.i(TAG, "onMessage ${text.take(80)}")
                 val frame = runCatching { json.decodeFromString<ServerFrame>(text) }
                     .getOrElse { return } // 未知帧：忽略，不崩
                 if (frame is ServerFrame.AuthOk) attempt = 0
                 scope.launch { onFrame(frame) }
                 if (frame is ServerFrame.AuthOk) {
-                    webSocket.send(json.encodeToString(ClientFrame.AgentsList(rid = 1)))
+                    scope.launch { onConnState(State.Authed) }
+                    webSocket.send(json.encodeToString<ClientFrame>(ClientFrame.AgentsList(rid = 1)))
                     lastTerminal?.let { t ->
-                        webSocket.send(json.encodeToString(ClientFrame.ChatOpen(rid = 2, terminal = t)))
+                        webSocket.send(json.encodeToString<ClientFrame>(ClientFrame.ChatOpen(rid = 2, terminal = t)))
                     }
                 }
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                android.util.Log.w(TAG, "onFailure: $t resp=${response?.code}")
                 scheduleReconnect()
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                android.util.Log.i(TAG, "onClosed code=$code reason=$reason")
                 scheduleReconnect()
             }
         })

@@ -16,6 +16,7 @@
 | `chat.history` | `rid`, `terminal`, `before`, `limit` | 往上翻页（`before` = 当前最旧消息 id） |
 | `chat.close` | `terminal` | 停止推送该会话 |
 | `chat.send` | `rid`, `terminal`, `text` | 发一句话（→ hc `terminal.send`） |
+| `agent.label` | `rid`, `terminal`, `labels` | 设置/删除自定义 label（→ hc `terminal.label`；**value 传空串 = 删除该键**，与 hc `key=` 语义一致）。看板分类用 `index` 键 |
 | `agent.interrupt` | `rid`, `terminal` | 打断（→ hc `terminal.interrupt`） |
 | `prompt.answer` | `rid`, `terminal`, `keys` | 回答确认卡（→ hc `terminal.keys`） |
 | `screen.read` | `rid`, `terminal`, `lines?` | 读原始屏幕（兜底） |
@@ -41,13 +42,18 @@
 type Agent = {
   terminal: string        // "t16y"
   title: string           // hc title
-  where: string           // labels.where，如 "MEETING / 2"
+  where: string           // labels.where，如 "MEETING / 2"（space 名 / tab 号）
+  space: string           // labels["herdr.space"]（space id，分组用，重名也稳）
   cwd: string
   app: 'claude-code' | string
   state: 'idle' | 'working' | 'done' | 'blocked' | 'error' | null
   stateSince: number      // hc status_ms
   turn: number
   hasTranscript: boolean
+  pinned: boolean         // labels["herdr.pinned"] == "1"（Herdr 置顶）
+  helpers: number         // 子 agent 数（hc status.records）
+  seen: number            // labels["herdr.seen"] 计数（Herdr 的已读游标）
+  index: string | null    // 自定义看板分类（labels.index；null = 未分类）
 }
 
 type ChatMessage = {

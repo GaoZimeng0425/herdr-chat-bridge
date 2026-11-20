@@ -233,3 +233,18 @@ describe("WsServer 协议路由", () => {
     ws.close();
   });
 });
+
+describe("agent.label 透传", () => {
+  test("手机设置看板分类 → hc terminal.label（空串原样透传=删除）", async () => {
+    const { url, hc } = await makeServer();
+    const ws = await authedConn(url);
+    send(ws, { t: "agent.label", rid: 9, terminal: "tA", labels: { index: "waiting" } });
+    send(ws, { t: "agent.label", rid: 10, terminal: "tA", labels: { index: "" } });
+    const [ack1, ack2] = await frames(ws, 2);
+    expect(ack1).toMatchObject({ t: "ack", rid: 9, ok: true });
+    expect(ack2).toMatchObject({ t: "ack", rid: 10, ok: true });
+    expect(hc.requests).toContainEqual({ method: "terminal.label", params: { terminal: "tA", labels: { index: "waiting" } } });
+    expect(hc.requests).toContainEqual({ method: "terminal.label", params: { terminal: "tA", labels: { index: "" } } });
+    ws.close();
+  });
+});

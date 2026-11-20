@@ -87,6 +87,7 @@ export class WsServer {
   // —— 连接生命周期 ——
 
   private async onConnection(ws: WebSocket, ip: string): Promise<void> {
+    this.opts.log?.(`ws: 新连接来自 ${ip}`);
     const state: ConnState = { authed: false, subscriptions: new Map() };
     this.states.set(ws, state);
     ws.on("close", () => {
@@ -118,6 +119,7 @@ export class WsServer {
   }
 
   private async onMessage(ws: WebSocket, state: ConnState, raw: string): Promise<void> {
+    this.opts.log?.(`ws: 收帧 ${raw.slice(0, 300)}`);
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
@@ -128,6 +130,7 @@ export class WsServer {
     const frame = ClientFrame.safeParse(parsed);
     if (!frame.success) {
       if (!state.authed) {
+        this.opts.log?.(`ws: 首帧解析失败拒连: ${JSON.stringify(parsed)}`);
         ws.close(4401, "first frame must be auth");
         return;
       }
@@ -138,10 +141,12 @@ export class WsServer {
     if (f.t === "auth") {
       if (state.authed) return; // 重复 auth 忽略
       if (f.token !== this.opts.token) {
+        this.opts.log?.("ws: token 不对，close 4401");
         ws.close(4401, "bad token");
         return;
       }
       state.authed = true;
+      this.opts.log?.("ws: auth 通过，回 auth.ok");
       this.send(ws, { t: "auth.ok", bridgeVersion: this.opts.bridgeVersion, hcVersion: this.opts.hc.hcVersion() });
       return;
     }
@@ -206,6 +211,10 @@ export class WsServer {
         return;
       case "chat.send":
         await this.forwardToHc(ws, f.rid, f.terminal, "terminal.send", { terminal: f.terminal, text: f.text }, "send_failed");
+        return;
+      case "agent.label":
+        // 自定义 label（看板分类用 index 键）；value 空串 = 删除，与 hc `key=` 语义一致
+        await this.forwardToHc(ws, f.rid, f.terminal, "terminal.label", { terminal: f.terminal, labels: f.labels });
         return;
       case "agent.interrupt":
         await this.forwardToHc(ws, f.rid, f.terminal, "terminal.interrupt", { terminal: f.terminal });

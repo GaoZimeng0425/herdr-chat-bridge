@@ -96,6 +96,11 @@ class AppViewModel(private val context: Context) : ViewModel() {
         sendOrFakeFail(ClientFrame.ChatSend(rid = rid, terminal = terminal, text = text), rid)
     }
 
+    /** 看板分类：index 传 null = 清除（labels 空串即 hc 的删除语义）。 */
+    fun setIndex(terminal: String, index: String?) {
+        client.send(ClientFrame.AgentLabel(rid = store.takeRid(), terminal = terminal, labels = mapOf("index" to (index ?: ""))))
+    }
+
     fun answerPrompt(keys: List<String>) {
         val terminal = store.openTerminal ?: return
         client.send(ClientFrame.PromptAnswer(rid = store.takeRid(), terminal = terminal, keys = keys))

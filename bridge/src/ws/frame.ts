@@ -9,12 +9,17 @@ export const Agent = z.object({
   terminal: z.string(),
   title: z.string(),
   where: z.string(),
+  space: z.string(),
   cwd: z.string(),
   app: z.string(),
   state: z.enum(["idle", "working", "done", "blocked", "error"]).nullable(),
   stateSince: z.number(),
   turn: z.number(),
   hasTranscript: z.boolean(),
+  pinned: z.boolean(),
+  helpers: z.number(),
+  seen: z.number(),
+  index: z.string().nullable(),
 });
 export type Agent = z.infer<typeof Agent>;
 
@@ -28,6 +33,7 @@ export const ClientFrame = z.discriminatedUnion("t", [
   z.object({ t: z.literal("chat.history"), rid, terminal: z.string(), before: z.string(), limit: z.number().int().positive() }),
   z.object({ t: z.literal("chat.close"), terminal: z.string() }),
   z.object({ t: z.literal("chat.send"), rid, terminal: z.string(), text: z.string() }),
+  z.object({ t: z.literal("agent.label"), rid, terminal: z.string(), labels: z.record(z.string()) }),
   z.object({ t: z.literal("agent.interrupt"), rid, terminal: z.string() }),
   z.object({ t: z.literal("prompt.answer"), rid, terminal: z.string(), keys: z.array(z.string()) }),
   z.object({ t: z.literal("screen.read"), rid, terminal: z.string(), lines: z.number().int().nonnegative().optional() }),

@@ -92,6 +92,11 @@ sealed interface ClientFrame {
     @SerialName("chat.send")
     data class ChatSend(val rid: Long, val terminal: String, val text: String) : ClientFrame
 
+    /** 自定义 label（看板分类用 index 键）；value 空串 = 删除（与 hc `key=` 语义一致）。 */
+    @Serializable
+    @SerialName("agent.label")
+    data class AgentLabel(val rid: Long, val terminal: String, val labels: Map<String, String>) : ClientFrame
+
     @Serializable
     @SerialName("agent.interrupt")
     data class AgentInterrupt(val rid: Long, val terminal: String) : ClientFrame
@@ -109,13 +114,18 @@ sealed interface ClientFrame {
 data class Agent(
     val terminal: String,
     val title: String = "",
-    val where: String = "",
+    val where: String = "",       // "MEETING / 2"（space 名 / tab 号）
+    val space: String = "",       // herdr.space id
     val cwd: String = "",
     val app: String = "",
     val state: String? = null,
     val stateSince: Long = 0,
     val turn: Long = 0,
     val hasTranscript: Boolean = false,
+    val pinned: Boolean = false,  // herdr.pinned == "1"
+    val helpers: Long = 0,        // 子 agent 数（hc status.records）
+    val seen: Long = 0,           // herdr.seen 已读游标
+    val index: String? = null,    // 自定义看板分类（labels.index）
 )
 
 @Serializable

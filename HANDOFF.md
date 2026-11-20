@@ -13,7 +13,7 @@
 |---|---|---|
 | `bridge/` | config + hcClient + sessionResolver/transcriptReader + wsServer 全套；`--chat <t>` 子命令；`--status-json`（app 用状态行）；`bun build --compile` 出单文件二进制 | `bun test` 81/81；`tsc` 干净；真 hc/claude/websocat 实测（下节） |
 | `mac/` | **HerdrChatBridge.app**（SwiftUI MenuBarExtra，LSUIElement）：状态图标（hc up/重连/未运行）、启停 bridge、SMAppService 登录项开关、打开日志、退出；BridgeProcess 崩溃 1s→30s 退避自愈；`build.sh` 一键构建 | xcodebuild BUILD SUCCEEDED；swiftc harness 11/11；open .app 端到端全绿（下节） |
-| `android/` | **步骤⑤ UI 已实装**：`chat/ChatStore`（agents 归约+chat 会话+发送对账）、`net/BridgeClient`（auth→重连序列+退避，OkHttp）、`ui/`（Agents/Chat/Settings 三屏+ViewModel）、network_security_config 放行 100.119.43.15 明文 | `testDebugUnitTest` 12/12；`assembleDebug` 出包。**真机端到端待验**（见下） |
+| `android/` | **步骤⑤已真机验证通过**：三视图（Inbox=Pinned+状态分组 / Index=看板 / Spaces=空间分组）、长按设 index、helpers/置顶徽章、发送对账、重连 | `testDebugUnitTest` 17/17；真机全链路（见验证记录） |
 | `ios/` | xcodegen 工程 + SwiftUI；协议类型 `BridgeClient/ServerFrame.swift`；占位 UI | xcodebuild BUILD SUCCEEDED + swiftc 解码 6/6（本轮未动） |
 | `protocol/` | 6 个手写种子 fixtures，三端测试吃同一份文件 | 本轮未动 |
 
@@ -57,11 +57,17 @@ wsServer 要点：
 3. `docs/protocol.md` — WS v1 契约（改协议先改这里）
 4. `protocol/README.md` — fixtures 约定（bridge 已能产出全部 v1 帧，可以开始真实录制替换种子）
 
-## 下一步：真机验证步骤⑤ + iOS 端 + 步骤⑥
+## 下一步：步骤⑥ promptParser + iOS 端
 
-- **Android 真机验证（步骤⑤完成标准）**：手机装 Tailscale 加入 tailnet → 装 `android/app/build/outputs/apk/debug/app-debug.apk` → 设置页填 `ws://100.119.43.15:7790/v1` + token（`~/.config/herdr-chat-bridge/token`）→ agent 列表出现 → 进会话发一句话 → Claude 回复出现在气泡（发送中→已发出→回声替换的对账 UI 已实现）。Mac 侧 `HerdrChatBridge.app` 在 /Applications 已常驻。
 - 步骤⑥（确认卡片）：bridge 侧 screen.read + 读屏解析 promptParser（独立模块+测试，§6）；blocked → prompt 帧带选项 → Android 已有 PromptCard UI + prompt.answer 透传。bridge 只差 promptParser。
-- iOS 端照 Android 抄结构（ServerFrame.swift 已有）。
+- iOS 端照 Android 抄结构（ServerFrame.swift 协议类型已同步 v1.1）。
+
+## Herdr 概念透传（v1.1，2026-11-20 用户拍板）
+
+- Agent 加 `pinned`（herdr.pinned）/`space`（herdr.space id）/`helpers`（status.records 条数）/`seen`（herdr.seen）/`index`（自定义看板 label，null=未分类）。
+- 新帧 `agent.label`：设置/删除自定义 label（labels 值空串=删除，透传 hc `terminal.label`）。看板分类用 `index` 键；手机设置后 Mac 侧 `hc get` 能读到同一份（已实测）。
+- 手机端三视图（chat/Grouping.kt 纯函数）：Inbox（Pinned 置顶区+状态分组，pinned 条目不重复进状态组）、Index（按 index 分组+未分类兜底）、Spaces（按 where 前缀+tab 号数值序）。
+- herdr-app 手机端的 idea/waiting 概念查无实据（labels/commands/文档均无）——用自定义 index label 实现看板是用户拍板的替代方案。
 
 ## mac app 备注
 

@@ -158,3 +158,21 @@ describe("TerminalTable", () => {
     expect(table.applyEvent({ seq: 10199, terminal: "t47", type: "turn", data: { turn: 9 } })).toEqual([]);
   });
 });
+
+describe("TerminalTable helpers（子 agent 数）", () => {
+  test("status 事件带 records → helpers 存条目数；无 records → 0", () => {
+    const table = new TerminalTable();
+    table.applySnapshot(200, [{ ...snapTerm }]);
+    table.applyEvent({
+      seq: 201, terminal: "t47", type: "status",
+      data: { status: { app: "claude-code", state: "working" }, reported: true,
+              records: { bg8kqcrwl: { app: "claude-code", state: "working", title: "x" }, other: { app: "claude-code", state: "idle", title: "y" } } },
+    });
+    expect(table.get("t47")!.helpers).toBe(2);
+    table.applyEvent({
+      seq: 202, terminal: "t47", type: "status",
+      data: { status: { app: "claude-code", state: "idle" }, reported: true },
+    });
+    expect(table.get("t47")!.helpers).toBe(0);
+  });
+});

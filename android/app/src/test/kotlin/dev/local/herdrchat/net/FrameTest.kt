@@ -3,6 +3,7 @@ package dev.local.herdrchat.net
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -59,5 +60,16 @@ class FrameTest {
     fun `encode client auth frame uses t discriminator`() {
         val encoded = json.encodeToString<ClientFrame>(ClientFrame.Auth(token = "secret", client = "android/0.1.0"))
         assertTrue(encoded.contains(""""t":"auth""""))
+    }
+
+    @Test
+    fun `encode 静态接口类型带 t 直接传具体实例不带 t（kotlinx 坑，必须显式泛型）`() {
+        // 变量静态类型是 ClientFrame → 走 polymorphic，写 t
+        val staticTyped: ClientFrame = ClientFrame.Auth(token = "x", client = "y")
+        val s = json.encodeToString(staticTyped)
+        assertTrue("静态接口类型缺 t: $s", """"t":"auth"""" in s)
+        // 直接传具体实例 → reified T=具体类 → 不写 t（真机踩过的坑，BridgeClient 必须显式 <ClientFrame>）
+        val direct = json.encodeToString(ClientFrame.ChatSend(rid = 1, terminal = "tA", text = "hi"))
+        assertFalse("直接传实例竟带 t？", """"t":"chat.send"""" in direct)
     }
 }

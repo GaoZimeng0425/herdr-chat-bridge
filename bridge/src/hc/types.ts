@@ -33,6 +33,8 @@ export const HcTerminal = z
     cwd: z.string().nullable().optional(),
     name: z.string().nullable().optional(),
     foreground: HcForeground.nullable().optional(),
+    /** 子 agent 数（bridge 归约 status.records 得出，非 hc 原生字段） */
+    helpers: z.number().optional(),
   })
   .passthrough();
 export type HcTerminal = z.infer<typeof HcTerminal>;

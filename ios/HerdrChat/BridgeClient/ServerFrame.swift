@@ -81,9 +81,15 @@ struct Agent: Decodable, Equatable, Identifiable, Sendable {
     let stateSince: Int?
     let turn: Int?
     let hasTranscript: Bool?
+    // v1.1：Herdr 概念透传（pinned/space/seen 来自 herdr.* labels，helpers 来自 status.records，index 为自定义看板 label）
+    let pinned: Bool?
+    let space: String?
+    let helpers: Int?
+    let seen: Int?
+    let index: String?
 
     private enum CodingKeys: String, CodingKey {
-        case terminal, title, cwd, app, state, turn, hasTranscript
+        case terminal, title, cwd, app, state, turn, hasTranscript, pinned, space, helpers, seen, index
         case location = "where"
         case stateSince
     }

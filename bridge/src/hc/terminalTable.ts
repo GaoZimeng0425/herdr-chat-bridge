@@ -39,12 +39,14 @@ export class TerminalTable {
         });
         return [ev.terminal];
       case "status": {
-        const data = ev.data as { status?: unknown };
+        const data = ev.data as { status?: unknown; records?: unknown };
         this.rows.set(ev.terminal, {
           ...row,
           // hc 以后可能给 status 加字段，按已知形状放宽而不是拒收
           ...(data.status === undefined ? {} : { status: data.status as HcTerminal["status"] }),
           ...pick(ev.data, ["reported"]),
+          // records = 子 agent 表（键即个数）；没有就是 0（"2 helpers" 的数据源）
+          helpers: data.records && typeof data.records === "object" ? Object.keys(data.records as object).length : 0,
         });
         return [ev.terminal];
       }
