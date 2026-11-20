@@ -104,6 +104,24 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   running 带转圈；合并逻辑 = `chat/displayBlocks` 纯函数带测试）、ConfirmPanel（blocked 时
   覆盖 Composer）、StreamingCursor、ConnState。
 
+## 组件组织（对照 Now in Android 官方范式，2026-11-21 引入）
+
+官方样例 Now in Android 的 designsystem 分 `theme / component / icon` 三包，上一层
+core:ui 放跨 feature 组合件。映射到本仓（单 module）：
+
+1. **三层归位**：token（`ui/theme/Theme.kt`）→ 标准件（Common.kt / RowCard.kt）→
+   组合件（屏私有，如 ToolCluster/ConfirmPanel）。新件先归层再动手。
+2. **包装而非重绘**：新标准件优先包装 M3 官方组件（如 `Surface(onClick=…)` 自带
+   裁形与无障碍语义），保持官方 API 习惯面；官方没有的形态才用 Foundation 自绘，
+   自绘必须 `clip(shape)` 先于 `clickable`（总规矩 7）。存量自绘件补裁形即可，不重写。
+3. **图标集中**（= NIA 的 NiaIcons）：新建 `ui/Icons.kt` 收口全部图标，组合代码里
+   不散落 glyph 字符串；存量文字图标（✋/⋯）在下次动到所在屏时迁移。
+4. **标准件带 Preview**：每个标准件配 `@Preview` 变体（dim / identity 色 / 长文本）；
+   NIA 用 Paparazzi 截图测试钉组件，本仓规模以 Preview + 真机验收代之——组件改动
+   先看 Preview 再上真机。
+5. **拆 module 的触发条件**：标准件被第二个 app/模块消费（widget、未来桌面端）时
+   才抽独立 Gradle module（= NIA 的 core:designsystem）——现在不拆。
+
 ## 交互模式
 
 - **IA（定稿 B）**：底部三 Tab Inbox / Spaces / 设置；首启未配置 → 引导页；
