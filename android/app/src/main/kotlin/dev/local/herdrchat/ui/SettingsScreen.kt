@@ -26,8 +26,7 @@ import dev.local.herdrchat.ui.theme.C
 @Composable
 fun SettingsScreen(snapshot: Snapshot, onConnect: (String, String) -> Unit, onDisconnect: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        Text("设置", fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+        ScreenHeader("设置")
 
         SetRow {
             Box(Modifier.size(8.dp).background(when (snapshot.connState) {
@@ -67,7 +66,7 @@ fun SettingsScreen(snapshot: Snapshot, onConnect: (String, String) -> Unit, onDi
             Text("断开连接", fontSize = 14.5.sp, color = C.Err)
         }
 
-        Text("关于", fontSize = 11.5.sp, color = C.T3, modifier = Modifier.padding(start = 34.dp, top = 24.dp, bottom = 8.dp))
+        SectionHeader("关于")
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Text("herdr chat · 协议 v1.1", fontSize = 12.5.sp, color = C.T2)
         }

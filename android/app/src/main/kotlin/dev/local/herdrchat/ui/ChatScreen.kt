@@ -94,9 +94,8 @@ fun ChatScreen(
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
                     fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, color = C.T1)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 2.dp)) {
-                    Box(Modifier.size(6.5.dp).background(stateColor(agent?.state), RoundedCornerShape(4.dp)))
-                    Text(stateShort(agent?.state) + (agent?.index?.let { " · $it" } ?: ""), fontSize = 10.5.sp, color = C.T2)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                    DotLabel(stateColor(agent?.state), stateShort(agent?.state) + (agent?.index?.let { " · $it" } ?: ""), dotSize = 6)
                 }
             }
             Text("✋", fontSize = 17.sp, modifier = Modifier.clickable { onInterrupt() }.padding(6.dp))

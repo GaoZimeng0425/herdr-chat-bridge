@@ -51,14 +51,7 @@ fun InboxScreen(snapshot: Snapshot, onOpen: (String) -> Unit) {
     val groups = inboxGroups(filtered)
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Inbox", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-            ConnState(snapshot.connState)
-        }
+        ScreenHeader("Inbox") { ConnState(snapshot.connState) }
 
         // 看板筛选：单行横向滚动 + 右缘渐隐
         Box {
@@ -90,24 +83,13 @@ fun InboxScreen(snapshot: Snapshot, onOpen: (String) -> Unit) {
         }
 
         if (filtered.isEmpty()) {
-            Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text(
-                    if (snapshot.connState == BridgeClient.State.Authed) "暂无 agent（Herdr 里没有在跑的 Claude）"
-                    else "未连接",
-                    fontSize = 13.sp, color = C.T2,
-                )
-            }
+            EmptyState(if (snapshot.connState == BridgeClient.State.Authed) "暂无 agent（Herdr 里没有在跑的 Claude）" else "未连接")
         } else {
             LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
                 for (group in groups) {
                     val shown = group.agents
                     item(key = "h:${group.title}") {
-                        Text(
-                            group.title,
-                            fontSize = 11.5.sp,
-                            color = C.T3,
-                            modifier = Modifier.padding(start = 34.dp, top = 20.dp, bottom = 8.dp),
-                        )
+                        SectionHeader(group.title)
                     }
                     items(shown, key = { it.terminal }) { agent ->
                         AgentRow(agent, emphasized = group.title == "需要你" || group.title == "回复中" || group.title == "置顶", onClick = { onOpen(agent.terminal) })
@@ -159,32 +141,3 @@ fun AgentRow(agent: Agent, emphasized: Boolean = false, onClick: () -> Unit) {
     }
 }
 
-@Composable
-private fun Tag(text: String) {
-    Text(
-        text, fontSize = 10.5.sp, color = C.T2,
-        modifier = Modifier
-            .border(1.dp, Color(0xFF303036), RoundedCornerShape(7.dp))
-            .padding(horizontal = 6.dp, vertical = 1.dp),
-    )
-}
-
-fun stateShort(state: String?): String = when (state) {
-    "working" -> "回复中"; "idle" -> "空闲"; "done" -> "完成"
-    "blocked" -> "待确认"; "error" -> "出错"; else -> "—"
-}
-
-fun stateColor(state: String?): Color = when (state) {
-    "working" -> C.Tint; "idle", "done" -> C.Ok; "blocked", "error" -> C.Warn; else -> C.T3
-}
-
-fun relTime(ms: Long): String {
-    if (ms <= 0) return ""
-    val diff = System.currentTimeMillis() - ms
-    return when {
-        diff < 60_000 -> "刚刚"
-        diff < 3_600_000 -> "${diff / 60_000} 分钟前"
-        diff < 86_400_000 -> "${diff / 3_600_000} 小时前"
-        else -> "${diff / 86_400_000} 天前"
-    }
-}

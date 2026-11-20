@@ -25,3 +25,6 @@ mac/Resources/bridge-bin
 
 # bun build 临时产物
 bridge/.*.bun-build
+
+# SwiftPM
+HerdrBridgeKit/.build/

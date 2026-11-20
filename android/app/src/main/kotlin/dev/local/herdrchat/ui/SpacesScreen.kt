@@ -32,18 +32,9 @@ import dev.local.herdrchat.ui.theme.C
 fun SpacesScreen(snapshot: Snapshot, onOpen: (String) -> Unit, onOpenSpace: (String) -> Unit) {
     val spaces = snapshot.spaces.sortedByDescending { it.agents }
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Spaces", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-            Text("macbook-pro", fontSize = 11.5.sp, color = C.T2)
-        }
+        ScreenHeader("Spaces") { Text("macbook-pro", fontSize = 11.5.sp, color = C.T2) }
         if (spaces.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("暂无空间", fontSize = 13.sp, color = C.T2)
-            }
+            EmptyState("暂无空间")
         } else {
             LazyColumn {
                 items(spaces, key = { it.name }) { space ->
@@ -88,8 +79,7 @@ fun SpaceInnerScreen(snapshot: Snapshot, space: String, onBack: () -> Unit, onOp
         LazyColumn {
             for (group in groups) {
                 item(key = "h:${group.title}") {
-                    Text(group.title, fontSize = 11.5.sp, color = C.T3,
-                        modifier = Modifier.padding(start = 34.dp, top = 16.dp, bottom = 8.dp))
+                    SectionHeader(group.title)
                 }
                 items(group.agents, key = { it.terminal }) { agent ->
                     AgentRow(agent, emphasized = group.title == "需要你" || group.title == "回复中" || group.title == "置顶", onClick = { onOpen(agent.terminal) })
