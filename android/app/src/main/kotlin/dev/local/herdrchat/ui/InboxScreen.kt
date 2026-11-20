@@ -160,7 +160,6 @@ fun AgentRow(agent: Agent, emphasized: Boolean = false, onClick: () -> Unit) {
                 color = C.T1, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(top = 3.dp)) {
                 Text(agent.where, fontSize = 12.sp, color = C.T2)
-                if (agent.pinned) Tag("📌 置顶")
                 if (agent.helpers > 0) Tag("${agent.helpers} helper")
                 agent.index?.let { Tag(it) }
             }
