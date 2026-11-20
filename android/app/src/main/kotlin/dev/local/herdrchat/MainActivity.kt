@@ -3,6 +3,7 @@ package dev.local.herdrchat
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -20,6 +21,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -91,7 +93,10 @@ fun RootNav(vm: AppViewModel) {
     val configured = snapshot.url.isNotBlank() && snapshot.token.isNotBlank()
     val start = if (configured) "main" else "onboarding"
 
-    NavHost(navController = nav, startDestination = start) {
+    // 全局黑底：window 主题是 Light（白），Tab 页有 Scaffold 画底但 chat/space 路由没有，
+    // 在 NavHost 外统一画一层，避免未画背景的路由透出白底
+    Box(Modifier.fillMaxSize().background(C.Bg)) {
+        NavHost(navController = nav, startDestination = start) {
         composable("onboarding") {
             OnboardingScreen(snapshot = snapshot, onConnect = vm::connect)
         }
@@ -106,17 +111,21 @@ fun RootNav(vm: AppViewModel) {
         }
         composable("chat/{terminal}", enterTransition = noEnter, exitTransition = noExit, popEnterTransition = noEnter, popExitTransition = noExit) { entry ->
             val terminal = entry.arguments?.getString("terminal") ?: return@composable
-            vm.openChat(terminal)
+            // 只在进入/换会话时开一次：直接写在组合体里会随每次 snapshot 变化重跑，
+            // open() 清空 messages → 桥回新快照 → 又重组又重开，消息永远被清（曾表现为点开 session 空白）
+            LaunchedEffect(terminal) { vm.openChat(terminal) }
             ChatScreen(
                 snapshot = snapshot,
                 onBack = { nav.popBackStack() },
                 onSend = vm::sendText,
                 onRetry = vm::retrySend,
+                onReopen = vm::reopenChat,
                 onInterrupt = vm::interrupt,
                 onAnswer = vm::answerPrompt,
                 onSetIndex = vm::setIndex,
                 onLoadEarlier = vm::loadEarlier,
             )
+        }
         }
     }
 }

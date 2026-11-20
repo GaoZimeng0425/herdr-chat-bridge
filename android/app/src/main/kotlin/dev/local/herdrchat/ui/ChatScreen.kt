@@ -73,6 +73,7 @@ fun ChatScreen(
     onBack: () -> Unit,
     onSend: (String) -> Unit,
     onRetry: () -> Unit,
+    onReopen: () -> Unit,
     onInterrupt: () -> Unit,
     onAnswer: (List<String>) -> Unit,
     onSetIndex: (String, String?) -> Unit,
@@ -102,19 +103,35 @@ fun ChatScreen(
             Text("⋯", fontSize = 22.sp, color = C.T2, modifier = Modifier.clickable { menuOpen = true }.padding(horizontal = 8.dp, vertical = 2.dp))
         }
 
-        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 6.dp)) {
-            item(key = "earlier") {
-                Text("↑ 加载更早", fontSize = 12.5.sp, color = C.T3,
-                    modifier = Modifier.fillMaxWidth().clickable { onLoadEarlier() }.padding(vertical = 6.dp),
-                    textAlign = TextAlign.Center)
+        // 消息区三态：失败重试 > 加载中 > 空会话 > 消息列表（快照黑洞/断流时不再无声空白）
+        when {
+            snapshot.openFailed -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("会话加载失败", fontSize = 13.sp, color = C.T2)
+                    Text("重试", fontSize = 13.sp, color = C.Tint,
+                        modifier = Modifier.padding(top = 10.dp).clickable { onReopen() })
+                }
             }
-            items(snapshot.messages, key = { it.id }) { message ->
-                val isLast = message.id == snapshot.messages.lastOrNull()?.id
-                MessageBlock(
-                    message = message,
-                    streaming = isLast && message.role == "assistant" && agent?.state == "working",
-                    onRetry = onRetry,
-                )
+            snapshot.loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = C.Tint)
+            }
+            snapshot.messages.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text("空会话 · 从手机发第一句", fontSize = 13.sp, color = C.T3)
+            }
+            else -> LazyColumn(Modifier.weight(1f), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 6.dp)) {
+                item(key = "earlier") {
+                    Text("↑ 加载更早", fontSize = 12.5.sp, color = C.T3,
+                        modifier = Modifier.fillMaxWidth().clickable { onLoadEarlier() }.padding(vertical = 6.dp),
+                        textAlign = TextAlign.Center)
+                }
+                items(snapshot.messages, key = { it.id }) { message ->
+                    val isLast = message.id == snapshot.messages.lastOrNull()?.id
+                    MessageBlock(
+                        message = message,
+                        streaming = isLast && message.role == "assistant" && agent?.state == "working",
+                        onRetry = onRetry,
+                    )
+                }
             }
         }
 
