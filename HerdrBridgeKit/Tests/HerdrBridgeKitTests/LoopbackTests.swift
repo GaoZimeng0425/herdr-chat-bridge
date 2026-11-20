@@ -1,0 +1,351 @@
+import GRPCCore
+import GRPCNIOTransportHTTP2
+import HerdrBridgeKit
+import HerdrBridgeKitProto
+import SwiftProtobuf
+import Testing
+
+/// loopback 契约测试——整个迁移的最高测试 seam（对齐 WS 时代 bridge/test/ws/server.test.ts
+/// 的先例地位）：真 GRPCServer 起随机端口 + 真客户端进程内直连，内存假数据源驱动。
+/// 钉住 Watch/Open「首条 = 快照」契约、增量事件 oneof 形状、reset 语义与占位错误码。
+@Suite
+struct LoopbackContractTests {
+
+  // MARK: - Watch 流
+
+  @Test func watchFirstEventIsFullSnapshotThenUpdatedGone() async throws {
+    let fake = InMemoryAgentSource(agents: [agent("t1"), agent("t2")])
+    try await withServer(agents: fake) { server, _, _ in
+      try await withClient(server) { client in
+        let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: client)
+        let events = try await agents.watch(.init(), options: options) { stream in
+          var collected: [Herdr_Chat_V1_AgentEvent] = []
+          for try await event in stream.messages {
+            collected.append(event)
+            if collected.count == 1 {
+              // 快照已到，驱动假源变更
+              var t1 = agent("t1")
+              t1.title = "改题"
+              await fake.update(t1)
+              await fake.remove("t2")
+            }
+            if collected.count == 3 { break }
+          }
+          return collected
+        }
+        #expect(describe(events) == [
+          "snapshot:[t1, t2]",
+          "updated:t1 title=改题 index=nil",
+          "gone:t2",
+        ])
+      }
+    }
+  }
+
+  @Test func labelSetsAndDeletesIndexNotifyingWatchers() async throws {
+    let fake = InMemoryAgentSource(agents: [agent("t1")])
+    try await withServer(agents: fake) { server, _, _ in
+      try await withClient(server) { client in
+        let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: client)
+        let events = try await agents.watch(.init(), options: options) { stream in
+          var collected: [Herdr_Chat_V1_AgentEvent] = []
+          for try await event in stream.messages {
+            collected.append(event)
+            if collected.count == 1 {
+              _ = try await agents.label(
+                .with { $0.terminal = "t1"; $0.labels["index"] = "看板A" },
+                options: options
+              )
+            }
+            if collected.count == 2 {
+              // 空串 = 删除该键 → 回到未分类
+              _ = try await agents.label(
+                .with { $0.terminal = "t1"; $0.labels["index"] = "" },
+                options: options
+              )
+            }
+            if collected.count == 3 { break }
+          }
+          return collected
+        }
+        #expect(describe(events) == [
+          "snapshot:[t1]",
+          "updated:t1 title=标题 index='看板A'",
+          "updated:t1 title=标题 index=nil",
+        ])
+      }
+    }
+  }
+
+  // MARK: - Open 流
+
+  @Test func openFirstEventIsSnapshotThenAppendUpdate() async throws {
+    let fake = InMemoryChatSource()
+    await fake.seed(terminal: "t1", messages: [message("m1", .user, ["跑一下"]), message("m2", .assistant, ["好"])])
+    try await withServer(chat: fake) { server, _, _ in
+      try await withClient(server) { client in
+        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+        let events = try await chat.open(.with { $0.terminal = "t1"; $0.limit = 1 }, options: options) { stream in
+          var collected: [Herdr_Chat_V1_ChatEvent] = []
+          for try await event in stream.messages {
+            collected.append(event)
+            if collected.count == 1 {
+              // 快照已到，驱动假源增量
+              await fake.append(terminal: "t1", message: message("m3", .assistant, ["做完了"]))
+              var m2 = message("m2", .assistant, ["好"])
+              m2.parts.append(textPart("结果：0 处失败"))
+              await fake.update(terminal: "t1", message: m2)
+            }
+            if collected.count == 3 { break }
+          }
+          return collected
+        }
+        // 首条=快照（limit=1 只带最新一条，hasMore 指向更早）
+        // append=新消息；update=按 id 整条覆盖（含追加了 part 的新版本）
+        #expect(describe(events) == [
+          "snapshot:[m2] more=true",
+          "append:m3",
+          "update:m2 parts=2",
+        ])
+        if case .update(let m) = events[2].kind, let lastPart = m.parts.last,
+          case .text(let last) = lastPart.kind
+        {
+          #expect(last == "结果：0 处失败")
+        } else {
+          Issue.record("update 事件应携带整条覆盖的新消息，实际：\(events[2])")
+        }
+      }
+    }
+  }
+
+  @Test func openResetIsFollowedByFreshSnapshotOnSameStream() async throws {
+    let fake = InMemoryChatSource()
+    await fake.seed(terminal: "t1", messages: [message("m1", .user, ["旧会话"])])
+    try await withServer(chat: fake) { server, _, _ in
+      try await withClient(server) { client in
+        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+        let events = try await chat.open(.with { $0.terminal = "t1" }, options: options) { stream in
+          var collected: [Herdr_Chat_V1_ChatEvent] = []
+          for try await event in stream.messages {
+            collected.append(event)
+            if collected.count == 1 {
+              // 会话切换（/clear、/resume）：reset 后同流推新快照，客户端无需重开
+              await fake.reset(terminal: "t1", newMessages: [message("n1", .user, ["新会话"])])
+            }
+            if collected.count == 3 { break }
+          }
+          return collected
+        }
+        #expect(describe(events) == [
+          "snapshot:[m1] more=false",
+          "reset",
+          "snapshot:[n1] more=false",
+        ])
+      }
+    }
+  }
+
+  @Test func openUnknownTerminalReturnsNotFound() async throws {
+    try await withServer { server, _, _ in
+      try await withClient(server) { client in
+        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+        do {
+          _ = try await chat.open(.with { $0.terminal = "nope" }, options: options) { stream in
+            for try await _ in stream.messages {}
+          }
+          Issue.record("未知终端应返回 NOT_FOUND")
+        } catch let error as RPCError {
+          #expect(error.code == .notFound)
+        }
+      }
+    }
+  }
+
+  // MARK: - History
+
+  @Test func historyPagesBackwardWithBeforeCursor() async throws {
+    let fake = InMemoryChatSource()
+    await fake.seed(
+      terminal: "t1",
+      messages: (1...5).map { message("m\($0)", .user, ["第\($0)条"]) }
+    )
+    try await withServer(chat: fake) { server, _, _ in
+      try await withClient(server) { client in
+        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+        // 快照 limit 2 → [m4, m5]，hasMore
+        let opened = try await chat.open(.with { $0.terminal = "t1"; $0.limit = 2 }, options: options) { stream in
+          var first: Herdr_Chat_V1_ChatEvent?
+          for try await event in stream.messages {
+            first = event
+            break
+          }
+          return first
+        }
+        guard let opened, case .snapshot(let snap) = opened.kind else {
+          Issue.record("首条应为快照，实际：\(String(describing: opened))")
+          return
+        }
+        #expect(snap.messages.map(\.id) == ["m4", "m5"])
+        #expect(snap.hasMore)
+
+        let page1 = try await chat.history(
+          .with { $0.terminal = "t1"; $0.before = "m4"; $0.limit = 2 }, options: options
+        )
+        #expect(page1.messages.map(\.id) == ["m2", "m3"])
+        #expect(page1.hasMore)
+
+        let page2 = try await chat.history(
+          .with { $0.terminal = "t1"; $0.before = "m2"; $0.limit = 2 }, options: options
+        )
+        #expect(page2.messages.map(\.id) == ["m1"])
+        #expect(!page2.hasMore)
+      }
+    }
+  }
+
+  // MARK: - 写路径与占位
+
+  @Test func sendInterruptAnswerPromptAreAcceptedAndRecorded() async throws {
+    let fake = InMemoryChatSource()
+    await fake.seed(terminal: "t1", messages: [message("m1", .user, ["在"])])
+    try await withServer(chat: fake) { server, _, _ in
+      try await withClient(server) { client in
+        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+        _ = try await chat.send(.with { $0.terminal = "t1"; $0.text = "hi" }, options: options)
+        _ = try await chat.interrupt(.with { $0.terminal = "t1" }, options: options)
+        _ = try await chat.answerPrompt(
+          .with { $0.terminal = "t1"; $0.keys = ["down", "enter"] }, options: options
+        )
+        // 假源只记账（02/04 换真 hc 由那边对账）
+        #expect(await fake.sentTexts["t1"] == ["hi"])
+        #expect(await fake.interrupted == ["t1"])
+        #expect(await fake.answeredPrompts["t1"] == ["down", "enter"])
+      }
+    }
+  }
+
+  @Test func readScreenIsUnimplementedPlaceholder() async throws {
+    try await withServer { server, _, _ in
+      try await withClient(server) { client in
+        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+        do {
+          _ = try await chat.readScreen(.with { $0.terminal = "t1" }, options: options)
+          Issue.record("readScreen 占位应返回 UNIMPLEMENTED")
+        } catch let error as RPCError {
+          #expect(error.code == .unimplemented)
+        }
+      }
+    }
+  }
+}
+
+// MARK: - 测试脚手架
+
+extension LoopbackContractTests {
+
+  /// 每个调用 15s deadline：服务端黑洞时测试以超时失败而不是挂死。
+  var options: CallOptions {
+    var options = CallOptions.defaults
+    options.timeout = .seconds(15)
+    return options
+  }
+
+  func withServer(
+    agents: InMemoryAgentSource = .init(),
+    chat: InMemoryChatSource = .init(),
+    _ body: (BridgeServer, InMemoryAgentSource, InMemoryChatSource) async throws -> Void
+  ) async throws {
+    let server = try await BridgeServer.start(agents: agents, chat: chat)
+    do {
+      try await body(server, agents, chat)
+    } catch {
+      await server.stop()
+      throw error
+    }
+    await server.stop()
+  }
+
+  func withClient<R: Sendable>(
+    _ server: BridgeServer,
+    _ body: (GRPCClient) async throws -> R
+  ) async throws -> R {
+    try await withGRPCClient(
+      transport: .http2NIOPosix(
+        target: .ipv4(host: server.host, port: server.port),
+        transportSecurity: .plaintext
+      )
+    ) { (client: GRPCClient) in
+      try await body(client)
+    }
+  }
+
+  func agent(_ terminal: String, title: String = "标题") -> Herdr_Chat_V1_Agent {
+    .with {
+      $0.terminal = terminal
+      $0.title = title
+      $0.where = "MEETING / 2"
+      $0.space = "sp1"
+      $0.cwd = "/tmp"
+      $0.app = "claude-code"
+      $0.state = .idle
+      $0.stateSince = 100
+      $0.turn = 3
+      $0.hasTranscript = true
+      $0.pinned = false
+      $0.helpers = 1
+      $0.seen = 0
+    }
+  }
+
+  func textPart(_ text: String) -> Herdr_Chat_V1_Part {
+    .with { $0.text = text }
+  }
+
+  func message(
+    _ id: String, _ role: Herdr_Chat_V1_Role, _ texts: [String]
+  ) -> Herdr_Chat_V1_ChatMessage {
+    .with {
+      $0.id = id
+      $0.terminal = "t1"
+      $0.role = role
+      $0.ts = "2026-11-20T12:00:00Z"
+      $0.parts = texts.map(textPart)
+    }
+  }
+
+  /// 事件流的人读转写：断言读起来像规格说明，而不是逐字段比对实现细节。
+  func describe(_ events: [Herdr_Chat_V1_AgentEvent]) -> [String] {
+    events.map { event in
+      switch event.kind {
+      case .snapshot(let snapshot):
+        return "snapshot:[" + snapshot.agents.map(\.terminal).joined(separator: ", ") + "]"
+      case .updated(let agent):
+        return
+          "updated:\(agent.terminal) title=\(agent.title) index=\(agent.index.map { "'\($0)'" } ?? "nil")"
+      case .gone(let terminal):
+        return "gone:\(terminal)"
+      case nil:
+        return "nil"
+      }
+    }
+  }
+
+  func describe(_ events: [Herdr_Chat_V1_ChatEvent]) -> [String] {
+    events.map { event in
+      switch event.kind {
+      case .snapshot(let snapshot):
+        return "snapshot:[\(snapshot.messages.map(\.id).joined(separator: ", "))] more=\(snapshot.hasMore)"
+      case .append(let message):
+        return "append:\(message.id)"
+      case .update(let message):
+        return "update:\(message.id) parts=\(message.parts.count)"
+      case .reset:
+        return "reset"
+      case .prompt(let prompt):
+        return "prompt:\(prompt.options.map(\.label).joined(separator: "|"))"
+      case nil:
+        return "nil"
+      }
+    }
+  }
+}

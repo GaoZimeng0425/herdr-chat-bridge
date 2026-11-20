@@ -48,29 +48,25 @@ fun SpacesScreen(snapshot: Snapshot, onOpen: (String) -> Unit, onOpenSpace: (Str
             LazyColumn {
                 items(spaces, key = { it.name }) { space ->
                     val dim = space.agents == 0L
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                            .clickable { onOpenSpace(space.name) }
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(13.dp),
+                    RowCard(
+                        avatarText = space.name,
+                        onClick = { onOpenSpace(space.name) },
+                        dim = dim,
+                        trailing = {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (space.hottest != null) {
+                                    Box(Modifier.size(7.dp).background(stateColor(space.hottest), RoundedCornerShape(4.dp)))
+                                }
+                                Text("›", fontSize = 15.sp, color = C.T3)
+                            }
+                        },
                     ) {
-                        Box(Modifier.size(36.dp).background(C.Surf2, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                            Text(space.name.take(1).uppercase(), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = C.T2)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(space.name, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = if (dim) C.T2 else C.T1)
-                            Text(
-                                if (space.agents == 0L) "${space.terminals} 个终端 · 没有在跑的会话"
-                                else "${space.agents} 个会话 · ${space.terminals} 个终端" + (space.hottest?.let { " · ${stateShort(it)}" } ?: ""),
-                                fontSize = 12.sp, color = C.T2, modifier = Modifier.padding(top = 3.dp),
-                            )
-                        }
-                        if (space.hottest != null) {
-                            Box(Modifier.size(7.dp).background(stateColor(space.hottest), RoundedCornerShape(4.dp)))
-                        }
-                        Text("›", fontSize = 15.sp, color = C.T3)
+                        Text(space.name, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = if (dim) C.T2 else C.T1)
+                        Text(
+                            if (space.agents == 0L) "${space.terminals} 个终端 · 没有在跑的会话"
+                            else "${space.agents} 个会话 · ${space.terminals} 个终端" + (space.hottest?.let { " · ${stateShort(it)}" } ?: ""),
+                            fontSize = 12.sp, color = C.T2, modifier = Modifier.padding(top = 3.dp),
+                        )
                     }
                 }
             }

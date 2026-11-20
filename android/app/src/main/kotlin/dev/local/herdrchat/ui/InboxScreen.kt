@@ -136,26 +136,19 @@ private fun ConnState(state: BridgeClient.State) {
 /** 开放式行（无卡片框）；强调组给浅底。 */
 @Composable
 fun AgentRow(agent: Agent, emphasized: Boolean = false, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 3.dp)
-            .background(C.Surf, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(13.dp),
+    RowCard(
+        avatarText = agent.where.substringBefore(" /"),
+        onClick = onClick,
+        trailing = {
+            Column(horizontalAlignment = Alignment.End) {
+                Text(relTime(agent.stateSince), fontSize = 11.sp, color = C.T3)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 3.dp)) {
+                    Box(Modifier.size(6.5.dp).background(stateColor(agent.state), RoundedCornerShape(4.dp)))
+                    Text(stateShort(agent.state), fontSize = 10.5.sp, color = C.T3)
+                }
+            }
+        },
     ) {
-        Box(
-            Modifier.size(36.dp).background(C.Surf2, RoundedCornerShape(12.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                (agent.where.substringBefore(" /").ifBlank { "·" }).take(1).uppercase(),
-                fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = C.T2,
-            )
-        }
-        Column(Modifier.weight(1f)) {
             Text(agent.title.ifBlank { agent.cwd }, fontSize = 14.5.sp, fontWeight = FontWeight.Medium,
                 color = C.T1, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(top = 3.dp)) {
@@ -163,14 +156,6 @@ fun AgentRow(agent: Agent, emphasized: Boolean = false, onClick: () -> Unit) {
                 if (agent.helpers > 0) Tag("${agent.helpers} helper")
                 agent.index?.let { Tag(it) }
             }
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(relTime(agent.stateSince), fontSize = 11.sp, color = C.T3)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 3.dp)) {
-                Box(Modifier.size(6.5.dp).background(stateColor(agent.state), RoundedCornerShape(4.dp)))
-                Text(stateShort(agent.state), fontSize = 10.5.sp, color = C.T3)
-            }
-        }
     }
 }
 

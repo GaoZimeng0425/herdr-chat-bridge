@@ -100,8 +100,14 @@ public struct BridgeServer: Sendable {
   }
 
   /// 优雅停机（测试 teardown；05 票的 app 场景服务端随进程走）。
+  /// 有界等待：连接全关 serve() 才返回，超时 5s 先行返回（残留由进程退出收尾）。
   public func stop() async {
     transport.beginGracefulShutdown()
-    _ = try? await serveTask.value
+    await withTaskGroup(of: Void.self) { group in
+      group.addTask { _ = try? await self.serveTask.value }
+      group.addTask { try? await Task.sleep(for: .seconds(5)) }
+      await group.next()
+      group.cancelAll()
+    }
   }
 }
