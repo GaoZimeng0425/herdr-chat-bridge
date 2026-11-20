@@ -50,5 +50,10 @@ let package = Package(
         .copy("Fixtures/fake_tailscale.sh"),
       ]
     ),
+    // 对拍/排障小工具（工单 03 live 对拍用；05 票后也可当 dump 调试口）
+    .executableTarget(
+      name: "herdr-chat-dump",
+      dependencies: ["HerdrBridgeKit"]
+    ),
   ]
 )

@@ -1,0 +1,98 @@
+import Foundation
+import HerdrBridgeKit
+import Testing
+
+/// 归一化——逐条移植 bridge/test/transcript/normalize.test.ts（bun 版为规格）。
+/// fixture 复用 bridge 的 jsonl 样例（真实记录形状 claude 2.1.327 抓样，内容虚构）。
+@Suite
+struct NormalizeTests {
+
+  static let fixturePath = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent()  // NormalizeTests.swift
+    .deletingLastPathComponent()  // HerdrBridgeKitTests
+    .deletingLastPathComponent()  // Tests
+    .deletingLastPathComponent()  // HerdrBridgeKit
+    .appendingPathComponent("bridge/test/transcript/fixtures/session-sample.jsonl")
+
+  static let fixtureLines: [String] = {
+    guard let text = try? String(contentsOf: fixturePath, encoding: .utf8) else { return [] }
+    return text.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+  }()
+
+  let messages = normalizeRecords(Self.fixtureLines, terminal: "t16y")
+
+  private func textParts(_ m: ChatMsg) -> [String] {
+    m.parts.compactMap { if case .text(let t) = $0 { return t } else { return nil } }
+  }
+
+  private func allTexts(_ list: [ChatMsg]) -> [String] {
+    list.flatMap(textParts)
+  }
+
+  private func toolPart(_ m: ChatMsg) -> ChatToolCall? {
+    for part in m.parts {
+      if case .tool(let call) = part { return call }
+    }
+    return nil
+  }
+
+  @Test func overallFourMessagesInFileOrder() {
+    #expect(messages.map(\.role) == [.user, .assistant, .user, .assistant])
+  }
+
+  @Test func userStringContentBecomesBubble() {
+    let m = messages[0]
+    #expect(m.id == "u0001-0000-0000-0000-000000000001")
+    #expect(m.role == .user)
+    #expect(m.ts == "2026-11-20T10:00:01.000Z")
+    #expect(m.terminal == "t16y")
+    #expect(m.parts == [.text("帮我看下这个报错")])
+  }
+
+  @Test func sameMessageIdBlocksMergeInOrder() {
+    let a = messages[1]
+    #expect(a.id == "a0002-0000-0000-0000-000000000002")  // 首条记录的 uuid
+    #expect(a.ts == "2026-11-20T10:00:02.000Z")  // 首条记录的时间
+    #expect(a.parts.map { if case .text = $0 { return "text" } else { return "tool" } } == ["text", "tool", "text"])
+    #expect(textParts(a).first == "我来看下日志。")
+    #expect(textParts(a).last == "找到了，是 app.py 第 3 行的拼写问题。")
+  }
+
+  @Test func toolUseSummaryAndLateToolResultAttach() {
+    let tool = toolPart(messages[1])
+    #expect(tool?.toolUseId == "toolu_demo_01")
+    #expect(tool?.name == "Bash")
+    #expect(tool?.summary == "看日志末尾")  // Bash 优先 input.description
+    #expect(tool?.result == ChatToolResult(
+      ok: true,
+      preview: "Traceback (most recent call last):\n  File \"app.py\", line 3"
+    ))
+  }
+
+  @Test func editSummaryUsesFileNameAndArrayContentPreview() {
+    let tool = toolPart(messages[3])
+    #expect(tool?.name == "Edit")
+    #expect(tool?.summary == "app.py")
+    #expect(tool?.result == ChatToolResult(ok: false, preview: "The file /tmp/demo/app.py has been updated."))
+  }
+
+  @Test func userInputStripsSystemTags() {
+    #expect(messages[2].parts == [.text("那修一下吧")])
+  }
+
+  @Test func sidechainSubAgentSkipped() {
+    #expect(!allTexts(messages).joined(separator: "\n").contains("子 agent"))
+  }
+
+  @Test func unknownTypesAndInjectedTextBlocksSkipped() {
+    #expect(!allTexts(messages).joined(separator: "\n").contains("注入内容"))
+    #expect(!messages.contains { $0.id == "at0011-0000-0000-0000-000000000011" })
+  }
+
+  @Test func badJsonLinesAreSkippedSilently() {
+    let mixed = ["{\"garbage\":true}", "not even json"] + Self.fixtureLines
+    let again = normalizeRecords(mixed, terminal: "t16y")
+    #expect(again.count == 4)
+    #expect(again == messages)
+  }
+}

@@ -1,0 +1,294 @@
+import Foundation
+import GRPCCore
+import GRPCNIOTransportHTTP2
+import HerdrBridgeKit
+import HerdrBridgeKitProto
+import Testing
+
+/// HcChatSource 读路径集成——fake hc 子进程 + 临时 claude 目录驱动真
+/// resolver/reader/normalize 链路，经 loopback gRPC 验 Open/History 契约。
+@Suite
+struct HcChatSourceTests {
+
+  static let fakeHcPath = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent()
+    .appendingPathComponent("Fixtures/fake_hc.py")
+    .path
+
+  let pid: Int32 = 60_233
+
+  var options: CallOptions {
+    var options = CallOptions.defaults
+    options.timeout = .seconds(15)
+    return options
+  }
+
+  func userMsg(_ text: String, _ n: String) -> String {
+    let json: HcJSON = [
+      "type": .string("user"), "uuid": .string("u\(n)"),
+      "timestamp": .string("2026-11-20T13:00:0\(n.suffix(1)).000Z"), "isSidechain": false,
+      "message": ["role": .string("user"), "content": .string(text)],
+    ]
+    return String(decoding: json.encoded(), as: UTF8.self)
+  }
+
+  func makeWorld(lines: [String]) throws -> (claudeDir: URL, sessionId: String) {
+    let claudeDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("chatsrc-\(UUID().uuidString)")
+    let sessionId = "sess-\(UUID().uuidString.prefix(8))"
+    try FileManager.default.createDirectory(
+      at: claudeDir.appendingPathComponent("sessions"), withIntermediateDirectories: true
+    )
+    try FileManager.default.createDirectory(
+      at: claudeDir.appendingPathComponent("projects/-Users-demo"), withIntermediateDirectories: true
+    )
+    let pidJson: HcJSON = ["pid": .number(Double(pid)), "sessionId": .string(sessionId)]
+    try String(decoding: pidJson.encoded(), as: UTF8.self).write(
+      to: claudeDir.appendingPathComponent("sessions/\(pid).json"), atomically: true, encoding: .utf8
+    )
+    try (lines.joined(separator: "\n") + "\n").write(
+      to: claudeDir.appendingPathComponent("projects/-Users-demo/\(sessionId).jsonl"),
+      atomically: true, encoding: .utf8
+    )
+    return (claudeDir, sessionId)
+  }
+
+  /// fake hc 快照里的 agent 终端（status 上报 + foreground.pid 指向测试 pid）。
+  func agentTerm(_ address: String) -> HcJSON {
+    .object([
+      "address": .string(address), "state": .string("live"),
+      "status": .object(["app": .string("claude-code"), "state": .string("idle")]),
+      "status_ms": .number(1000), "turn": .number(1), "title": .string("题"),
+      "labels": .object([:]),
+      "foreground": .object(["pid": .number(Double(pid)), "name": .string("claude"), "cwd": .string("/tmp")]),
+    ])
+  }
+
+  func plainTerm(_ address: String) -> HcJSON {
+    .object([
+      "address": .string(address), "state": .string("live"),
+      "status": nil, "status_ms": nil, "turn": .number(0), "title": .string(""),
+    ])
+  }
+
+  func append(_ text: String, to url: URL) throws {
+    let handle = try FileHandle(forWritingTo: url)
+    defer { try? handle.close() }
+    _ = try handle.seekToEnd()
+    try handle.write(contentsOf: Data(text.utf8))
+  }
+
+  /// 起全套：fake hc + ChatHub(临时 claudeDir) + HcChatSource + BridgeServer。
+  func withServer<R: Sendable>(
+    extraTerminals: [HcJSON] = [],
+    lines: [String],
+    _ body: (BridgeServer, URL, String) async throws -> R
+  ) async throws -> R {
+    let (claudeDir, sessionId) = try makeWorld(lines: lines)
+    let snapshot: HcJSON = ["seq": .number(100), "terminals": .array([agentTerm("t1")] + extraTerminals)]
+    let hcClient = HcClient(options: .init(
+      command: ["/usr/bin/python3", Self.fakeHcPath],
+      env: ProcessInfo.processInfo.environment
+        .merging(["FAKE_SNAPSHOT": String(decoding: snapshot.encoded(), as: UTF8.self)]) { _, new in new },
+      heartbeatTimeout: .seconds(10),
+      requestTimeout: .seconds(2)
+    ))
+    let hub = ChatHub(options: .init(
+      claudeDir: claudeDir,
+      pollInterval: .milliseconds(40),
+      watchInterval: .milliseconds(60)
+    ))
+    let source = HcChatSource(hc: hcClient, hub: hub)
+    let agents = HcAgentSource(hc: hcClient)
+    await agents.start()
+    let server = try await BridgeServer.start(agents: agents, chat: source)
+    do {
+      let result = try await body(server, claudeDir, sessionId)
+      server.stop()
+      await hub.stop()
+      await agents.stop()
+      return result
+    } catch {
+      server.stop()
+      await hub.stop()
+      await agents.stop()
+      throw error
+    }
+  }
+
+  @Test func openSnapshotLimitMoreAndLiveAppendAndHistory() async throws {
+    try await withServer(
+      lines: [userMsg("第1句", "0001"), userMsg("第2句", "0002"), userMsg("第3句", "0003")]
+    ) { server, claudeDir, sessionId in
+      try await withGRPCClient(
+        transport: .http2NIOPosix(
+          target: .ipv4(host: server.host, port: server.port),
+          transportSecurity: .plaintext
+        )
+      ) { grpc in
+        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: grpc)
+        let jsonl = claudeDir.appendingPathComponent("projects/-Users-demo/\(sessionId).jsonl")
+
+        let events: [Herdr_Chat_V1_ChatEvent] = try await chat.open(
+          request: .init(message: .with { $0.terminal = "t1"; $0.limit = 2 }), options: options
+        ) { stream in
+          var collected: [Herdr_Chat_V1_ChatEvent] = []
+          for try await event in stream.messages {
+            collected.append(event)
+            if collected.count == 1 {
+              // 快照已到；往 jsonl 追加一条 → 等流上 append
+              try self.append(self.userMsg("第4句", "0004") + "\n", to: jsonl)
+            }
+            if case .append = event.kind {
+              return collected
+            }
+          }
+          return collected
+        }
+        let sawAppend: Bool
+        if case .append = events.last?.kind { sawAppend = true } else { sawAppend = false }
+        // 首条 = 快照：limit=2 截断 + more
+        guard case .snapshot(let snap) = events.first?.kind else {
+          Issue.record("首条应为快照，实际：\(String(describing: events.first))")
+          return
+        }
+        #expect(snap.messages.map { $0.parts.first?.text } == ["第2句", "第3句"])
+        #expect(snap.more)
+        #expect(sawAppend)
+        if case .append(let m) = events.last?.kind {
+          #expect(m.parts.first?.text == "第4句")
+        } else {
+          Issue.record("末条应为 append，实际：\(String(describing: events.last))")
+        }
+
+        // History 分页：before = 快照最旧那条（第2句），limit=1 → 第1句
+        let page = try await chat.history(
+          .with {
+            $0.terminal = "t1"
+            $0.before = snap.messages.first?.id ?? ""
+            $0.limit = 1
+          }, options: options
+        )
+        #expect(page.messages.map { $0.parts.first?.text } == ["第1句"])
+        #expect(!page.more)
+      }
+    }
+  }
+
+  @Test func sessionSwitchPushesResetThenFreshSnapshotOnSameStream() async throws {
+    try await withServer(
+      lines: [userMsg("旧1", "0001"), userMsg("旧2", "0002"), userMsg("旧3", "0003")]
+    ) { server, claudeDir, oldSessionId in
+      try await withGRPCClient(
+        transport: .http2NIOPosix(
+          target: .ipv4(host: server.host, port: server.port),
+          transportSecurity: .plaintext
+        )
+      ) { grpc in
+        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: grpc)
+        // 新会话文件 + pid 指到它（/clear 语义）
+        let newSessionId = "sess-\(UUID().uuidString.prefix(8))"
+        try (self.userMsg("新1", "0004") + "\n" + self.userMsg("新2", "0005") + "\n").write(
+          to: claudeDir.appendingPathComponent("projects/-Users-demo/\(newSessionId).jsonl"),
+          atomically: true, encoding: .utf8
+        )
+        let pidJson: HcJSON = ["pid": .number(Double(pid)), "sessionId": .string(newSessionId)]
+
+        let events: [Herdr_Chat_V1_ChatEvent] = try await chat.open(
+          request: .init(message: .with { $0.terminal = "t1"; $0.limit = 1 }), options: options
+        ) { stream in
+          var collected: [Herdr_Chat_V1_ChatEvent] = []
+          for try await event in stream.messages {
+            collected.append(event)
+            if collected.count == 1 {
+              // 快照已到，切换会话 → 同流 reset + 新快照（按 limit=1 截断）
+              try String(decoding: pidJson.encoded(), as: UTF8.self).write(
+                to: claudeDir.appendingPathComponent("sessions/\(self.pid).json"),
+                atomically: true, encoding: .utf8
+              )
+            }
+            if collected.count == 3 { return collected }
+          }
+          return collected
+        }
+        func describe(_ e: Herdr_Chat_V1_ChatEvent) -> String {
+          switch e.kind {
+          case .snapshot(let s): "snapshot[\(s.messages.map { $0.parts.first?.text ?? "" }.joined(separator: ","))] more=\(s.more)"
+          case .reset: "reset"
+          case .append(let m): "append:\(m.parts.first?.text ?? "")"
+          case .update: "update"
+          case .prompt: "prompt"
+          case nil: "nil"
+          }
+        }
+        #expect(events.map(describe) == [
+          "snapshot[旧3] more=true",
+          "reset",
+          "snapshot[新2] more=true",  // 按原 limit 同参截断
+        ])
+      }
+    }
+  }
+
+  @Test func agentWithoutTranscriptOpensEmptySession() async throws {
+    // jsonl 未落盘（claude 刚起没说过话）：空会话页而非 NOT_FOUND（对齐 bun page=null → messages []）
+    try await withServer(lines: []) { server, claudeDir, sessionId in
+      // 删掉 jsonl 模拟未落盘（保留 pid 文件 → sessionId 在）
+      try? FileManager.default.removeItem(
+        at: claudeDir.appendingPathComponent("projects/-Users-demo/\(sessionId).jsonl")
+      )
+      try await withGRPCClient(
+        transport: .http2NIOPosix(
+          target: .ipv4(host: server.host, port: server.port),
+          transportSecurity: .plaintext
+        )
+      ) { grpc in
+        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: grpc)
+        let first: Herdr_Chat_V1_ChatEvent? = try await chat.open(
+          request: .init(message: .with { $0.terminal = "t1" }), options: options
+        ) { stream in
+          var found: Herdr_Chat_V1_ChatEvent?
+          for try await event in stream.messages {
+            found = event
+            break
+          }
+          return found
+        }
+        guard case .snapshot(let snap) = first?.kind else {
+          Issue.record("应为空快照，实际：\(String(describing: first))")
+          return
+        }
+        #expect(snap.messages.isEmpty)
+        #expect(!snap.more)
+      }
+    }
+  }
+
+  @Test func unknownOrNonAgentTerminalIsNotFound() async throws {
+    try await withServer(
+      extraTerminals: [plainTerm("t9")],
+      lines: [userMsg("在", "0001")]
+    ) { server, _, _ in
+      try await withGRPCClient(
+        transport: .http2NIOPosix(
+          target: .ipv4(host: server.host, port: server.port),
+          transportSecurity: .plaintext
+        )
+      ) { grpc in
+        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: grpc)
+        for terminal in ["nope", "t9"] {  // 未知终端 / 无 status 的普通终端
+          do {
+            _ = try await chat.open(
+              request: .init(message: .with { $0.terminal = terminal }), options: options
+            ) { stream in
+              for try await _ in stream.messages {}  // 服务端拒 → 首次读消息时抛
+            }
+            Issue.record("\(terminal) 应返回 NOT_FOUND")
+          } catch let error as RPCError {
+            #expect(error.code == .notFound)
+          }
+        }
+      }
+    }
+  }
+}

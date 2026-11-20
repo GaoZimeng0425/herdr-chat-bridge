@@ -162,9 +162,9 @@ extension HcClientTests {
       await client.start()
       // 事件连接 + 请求连接各自 spawn（start 只等事件连接首订阅，请求连接并行起）
       #expect(try await pollUntil { self.happened(logPath, "connect") >= 2 })
-      try await Task.sleep(for: .milliseconds(1200))
-      #expect(happened(logPath, "connect") >= 4)  // 事件连接至少重连了一轮（+1 事件 +1 请求）
-      #expect(happened(logPath, "subscribe") >= 2)
+      // 满负载下子进程 spawn 有先后：重连完成度用轮询断言（判死 400ms + 退避 60ms 起）
+      try #expect(await pollUntil(timeout: .seconds(5)) { self.happened(logPath, "connect") >= 4 })
+      try #expect(await pollUntil(timeout: .seconds(5)) { self.happened(logPath, "subscribe") >= 2 })
       let hasT1 = await client.get("t1") != nil  // 重连后快照重新应用
       #expect(hasT1)
     }

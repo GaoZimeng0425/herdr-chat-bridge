@@ -11,8 +11,8 @@ public protocol ChatSource: Sendable {
   func open(terminal: String, limit: Int) async -> ChatSubscription?
 
   /// 往上翻页。before = 客户端持有的最旧消息 id；空串 = 取最新一页。
-  /// 返回 nil = 无此终端。
-  func history(terminal: String, before: String, limit: Int) async -> Herdr_Chat_V1_HistoryReply?
+  /// 返回 nil = 无此终端；会话未打开等可抛错（服务层映射状态码）。
+  func history(terminal: String, before: String, limit: Int) async throws -> Herdr_Chat_V1_HistoryReply?
 
   /// 发一句话（01 只记账；02/04 接 hc terminal.send）。
   func send(terminal: String, text: String) async throws
@@ -91,7 +91,7 @@ public actor InMemoryChatSource: ChatSource {
 
   public func history(
     terminal: String, before: String, limit: Int
-  ) async -> Herdr_Chat_V1_HistoryReply? {
+  ) async throws -> Herdr_Chat_V1_HistoryReply? {
     guard let all = messages[terminal] else { return nil }
     // all 旧 → 新；before 为空 = 最新一页
     let older: ArraySlice<Herdr_Chat_V1_ChatMessage>
