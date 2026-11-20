@@ -140,7 +140,7 @@ fun AgentRow(agent: Agent, emphasized: Boolean = false, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 3.dp)
-            .background(if (emphasized) C.Surf2 else C.Surf, RoundedCornerShape(16.dp))
+            .background(C.Surf, RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
