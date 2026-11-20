@@ -1,5 +1,5 @@
 ---
-version: 1.0
+version: 1.1
 name: herdr chat
 platforms: [android, ios(待开工)]
 source-of-truth: "android/app/src/main/kotlin/dev/local/herdrchat/ui/theme/Theme.kt 与本表同步修改"
@@ -33,9 +33,13 @@ typography:
   section-header: "11.5sp tertiary（分组标题）"
   tag: "10.5sp（描边小签：helpers/看板）"
   chip: "12.5sp（筛选胶囊）"
-  bubble-user: "14.5sp / 行高 21sp"
-  bubble-ai: "14.5sp / 行高 23sp（markdown）"
-  ai-label: "10.5sp tertiary 宽字距（CLAUDE 小标）"
+  bubble-user: "14.5sp / 行高 21sp（primary 色）"
+  bubble-ai: "14.5sp / 行高 23sp（markdown，secondary 色区分 AI——弃 CLAUDE 小标，2026-11-20 用户拍板）"
+  md-heading: "H1-H3 = 15.5/15/14.5sp semibold primary 色"
+  md-code-block: "12sp 等宽 surface-row 底 10dp 圆角 行高 18sp"
+  md-code-inline: "13sp 等宽 surface-row 底"
+  md-link: "tint 色 + 下划线"
+  md-spacing: "段距 7sp / 列表项距 4sp"
   tool-line: "12.5sp（簇内工具行）"
 rounded:
   row-card: 16dp
@@ -81,9 +85,9 @@ components:
 ## 风格依据
 
 Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输出无气泡容器
-（CLAUDE 小标 + 纯文本流）、仅用户消息有容器。定稿原型：`prototype/hifi-grok.html`
-（含落地对照表）；竞品参考：`prototype/refs-gallery.html`（R7 needs-you 分组、
-R9 扫码配对等结论）。
+（secondary 色纯文本流区分 AI，不用小标）、仅用户消息有容器。定稿原型：
+`prototype/hifi-grok.html`（含落地对照表）；竞品参考：`prototype/refs-gallery.html`
+（R7 needs-you 分组、R9 扫码配对等结论）。
 
 ## Components
 
@@ -93,7 +97,8 @@ R9 扫码配对等结论）。
 - **ScreenHeader / SectionHeader / DotLabel / Tag / EmptyState**（`ui/Common.kt`）：
   见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）。
 - **会话页私有**（单处使用，出现第二个调用方再抽）：ToolCluster（工具簇折叠卡，
-  默认折叠一行摘要 `Bash ×3 · Read ×1`，running 带转圈）、ConfirmPanel（blocked 时
+  **跨消息合并**：连续消息里的工具段合成一簇，默认折叠一行摘要 `Bash ×3 · Read ×1`，
+  running 带转圈；合并逻辑 = `chat/displayBlocks` 纯函数带测试）、ConfirmPanel（blocked 时
   覆盖 Composer）、StreamingCursor、ConnState。
 
 ## 交互模式
@@ -102,8 +107,9 @@ R9 扫码配对等结论）。
   Index 看板 = Inbox 顶部筛选 chips（单行横滚 + 右缘渐隐），不是独立视图。
 - **Inbox 分组序**：需要你（blocked/error，blocked 在前）→ 置顶 → 回复中 → 空闲 → 完成
   （全部直显，不折叠）。置顶条目不重复进状态组。
-- **会话页**：AI 无气泡；块级流（working 末条尾随光标）；工具簇默认折叠；
-  「↑ 加载更早」= chat.history；⋯ = 看板分类 bottom sheet（弃长按：不可发现）。
+- **会话页**：AI 无气泡（secondary 色文本流）；块级流（working 末条尾随光标）；
+  工具段跨消息合成一簇、默认折叠；「↑ 加载更早」= chat.history；
+  ⋯ = 看板分类 bottom sheet（弃长按：不可发现）。
 - **确认（blocked）**：ConfirmPanel **覆盖 Composer**——输入的地方变成做决定的地方；
   答完恢复输入栏。解析失败只显示屏幕原文 +「去 Mac 处理」。
 - **Spaces**：一列全部空间（含 0 agent，置灰沉底）；点进空间内列表（复用 Inbox

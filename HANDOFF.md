@@ -13,7 +13,7 @@
 |---|---|---|
 | `bridge/` | config + hcClient + sessionResolver/transcriptReader + wsServer 全套；`--chat <t>` 子命令；`--status-json`（app 用状态行）；`bun build --compile` 出单文件二进制 | `bun test` 81/81；`tsc` 干净；真 hc/claude/websocat 实测（下节） |
 | `mac/` | **HerdrChatBridge.app**（SwiftUI MenuBarExtra，LSUIElement）：状态图标（hc up/重连/未运行）、启停 bridge、SMAppService 登录项开关、打开日志、退出；BridgeProcess 崩溃 1s→30s 退避自愈；`build.sh` 一键构建 | xcodebuild BUILD SUCCEEDED；swiftc harness 11/11；open .app 端到端全绿（下节） |
-| `android/` | **UI v2（定稿 B·Grok 风）已装机**：底部三 Tab Inbox/Spaces/设置；Inbox=需要你→置顶→回复中→空闲→完成(折叠)+看板 chips 单行横滚；Spaces 一列+空间内列表；会话页 AI 无气泡(CLAUDE 标)+⋯sheet 看板+确认面板覆盖 Composer+加载更早(chat.history)；首启引导页 | `testDebugUnitTest` 28/28；真机验证布局生效 |
+| `android/` | **UI v2（定稿 B·Grok 风）已装机**：底部三 Tab Inbox/Spaces/设置；Inbox=需要你→置顶→回复中→空闲→完成(折叠)+看板 chips 单行横滚；Spaces 一列+空间内列表；会话页 AI 无气泡（secondary 色文本流，弃 CLAUDE 标）+工具段跨消息合成一簇+markdown 样式（码块底/链接 tint）+⋯sheet 看板+确认面板覆盖 Composer+加载更早(chat.history)；首启引导页 | `testDebugUnitTest` 33/33；真机验证布局生效 |
 | `ios/` | xcodegen 工程 + SwiftUI；协议类型 `BridgeClient/ServerFrame.swift`；占位 UI | xcodebuild BUILD SUCCEEDED + swiftc 解码 6/6（本轮未动） |
 | `protocol/` | 6 个手写种子 fixtures，三端测试吃同一份文件 | 本轮未动 |
 

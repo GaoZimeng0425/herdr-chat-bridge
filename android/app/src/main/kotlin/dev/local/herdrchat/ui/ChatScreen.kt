@@ -46,24 +46,34 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.halilibo.richtext.markdown.Markdown
+import com.halilibo.richtext.ui.CodeBlockStyle
+import com.halilibo.richtext.ui.ListStyle
+import com.halilibo.richtext.ui.RichTextStyle
 import com.halilibo.richtext.ui.material3.RichText
+import com.halilibo.richtext.ui.string.RichTextStringStyle
+import dev.local.herdrchat.chat.DisplayBlock
 import dev.local.herdrchat.chat.Segment
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.UiMessage
+import dev.local.herdrchat.chat.displayBlocks
 import dev.local.herdrchat.chat.running
 import dev.local.herdrchat.chat.segmentParts
 import dev.local.herdrchat.chat.summary
+import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.ui.theme.C
 
 /**
- * 会话页（定稿 B · Grok 风）：AI 回复无气泡（CLAUDE 小标 + markdown 文本流）；
- * 仅用户消息有容器；工具簇折叠卡；blocked 时确认面板覆盖 Composer；
+ * 会话页（定稿 B · Grok 风）：AI 回复无气泡（secondary 色文本流，无 CLAUDE 标）；
+ * 仅用户消息有容器；工具段跨消息合成一簇折叠卡；blocked 时确认面板覆盖 Composer；
  * ⋯ 菜单 = 看板分类 bottom sheet；顶部「加载更早」。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -83,9 +93,15 @@ fun ChatScreen(
     var input by remember { mutableStateOf("") }
     var menuOpen by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
-    val lastParts = snapshot.messages.lastOrNull()?.parts?.size ?: 0
-    LaunchedEffect(snapshot.messages.size, lastParts) {
-        if (snapshot.messages.isNotEmpty()) listState.animateScrollToItem(snapshot.messages.size - 1)
+    val blocks = remember(snapshot.messages) { displayBlocks(snapshot.messages) }
+    val lastAssistantId = snapshot.messages.lastOrNull { it.role == "assistant" }?.id
+    val lastSig = when (val last = blocks.lastOrNull()) {
+        is DisplayBlock.Rich -> last.text.length
+        is DisplayBlock.Tools -> last.tools.size
+        else -> 0
+    }
+    LaunchedEffect(blocks.size, lastSig) {
+        if (blocks.isNotEmpty()) listState.animateScrollToItem(blocks.size) // +1：首项是「加载更早」
     }
     val blocked = agent?.state == "blocked"
 
@@ -124,13 +140,15 @@ fun ChatScreen(
                         modifier = Modifier.fillMaxWidth().clickable { onLoadEarlier() }.padding(vertical = 6.dp),
                         textAlign = TextAlign.Center)
                 }
-                items(snapshot.messages, key = { it.id }) { message ->
-                    val isLast = message.id == snapshot.messages.lastOrNull()?.id
-                    MessageBlock(
-                        message = message,
-                        streaming = isLast && message.role == "assistant" && agent?.state == "working",
-                        onRetry = onRetry,
-                    )
+                items(blocks, key = { it.key }) { block ->
+                    when (block) {
+                        is DisplayBlock.User -> UserBubble(block.message, onRetry = onRetry)
+                        is DisplayBlock.Rich -> AiRich(
+                            text = block.text,
+                            streaming = block.messageId == lastAssistantId && agent?.state == "working",
+                        )
+                        is DisplayBlock.Tools -> ToolCluster(block.tools)
+                    }
                 }
             }
         }
@@ -196,45 +214,64 @@ fun ChatScreen(
     }
 }
 
-/** AI = 无容器文本流；用户 = 浅色容器右对齐。 */
+/** AI markdown 样式：正文色随 ProvideTextStyle（secondary）；码块 surface 底圆角；链接 tint。 */
+private val AiMarkdownStyle = RichTextStyle(
+    paragraphSpacing = 7.sp,
+    headingStyle = { level, style ->
+        style.copy(
+            fontSize = when (level) { 1 -> 15.5.sp; 2 -> 15.sp; else -> 14.5.sp },
+            fontWeight = FontWeight.SemiBold,
+            color = C.T1,
+        )
+    },
+    listStyle = ListStyle(itemSpacing = 4.sp),
+    codeBlockStyle = CodeBlockStyle(
+        textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 18.sp, color = C.T1),
+        modifier = Modifier.background(C.Surf, RoundedCornerShape(10.dp)),
+        padding = 12.sp,
+    ),
+    stringStyle = RichTextStringStyle(
+        linkStyle = SpanStyle(color = C.Tint, textDecoration = TextDecoration.Underline),
+        codeStyle = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = C.T1, background = C.Surf),
+    ),
+)
+
+/** AI = 无容器文本流，secondary 色与用户消息区分（弃 CLAUDE 小标，用户拍板）。 */
 @Composable
-private fun MessageBlock(message: UiMessage, streaming: Boolean, onRetry: () -> Unit) {
-    if (message.role == "user") {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Surface(color = C.Surf2, shape = RoundedCornerShape(22.dp, 22.dp, 7.dp, 22.dp)) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    for (seg in segmentParts(message.parts)) when (seg) {
-                        is Segment.Text -> Text(seg.text, fontSize = 14.5.sp, lineHeight = 21.sp, color = C.T1)
-                        is Segment.Tools -> ToolCluster(seg)
-                    }
-                    when (message.sendState) {
-                        SendState.Sending -> Text("发送中…", fontSize = 11.sp, color = C.T2, modifier = Modifier.padding(top = 3.dp))
-                        SendState.Failed -> Text("发送失败，点我重试", fontSize = 11.sp, color = C.Err,
-                            modifier = Modifier.padding(top = 3.dp).clickable { onRetry() })
-                        else -> {}
-                    }
-                }
-            }
+private fun AiRich(text: String, streaming: Boolean) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
+        ProvideTextStyle(TextStyle(fontSize = 14.5.sp, lineHeight = 23.sp, color = C.T2)) {
+            RichText(style = AiMarkdownStyle) { Markdown(text) }
         }
-    } else {
-        Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
-            Text("CLAUDE", fontSize = 10.5.sp, color = C.T3, letterSpacing = 0.4.sp, modifier = Modifier.padding(bottom = 6.dp))
-            for (seg in segmentParts(message.parts)) when (seg) {
-                is Segment.Text -> {
-                    ProvideTextStyle(androidx.compose.ui.text.TextStyle(fontSize = 14.5.sp, lineHeight = 23.sp, color = C.T1)) {
-                        RichText { Markdown(seg.text) }
-                    }
+        if (streaming) StreamingCursor()
+    }
+}
+
+/** 用户 = 浅色容器右对齐（含发送中/失败态）。 */
+@Composable
+private fun UserBubble(message: UiMessage, onRetry: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Surface(color = C.Surf2, shape = RoundedCornerShape(22.dp, 22.dp, 7.dp, 22.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                for (seg in segmentParts(message.parts)) when (seg) {
+                    is Segment.Text -> Text(seg.text, fontSize = 14.5.sp, lineHeight = 21.sp, color = C.T1)
+                    is Segment.Tools -> ToolCluster(seg.tools)
                 }
-                is Segment.Tools -> ToolCluster(seg)
+                when (message.sendState) {
+                    SendState.Sending -> Text("发送中…", fontSize = 11.sp, color = C.T2, modifier = Modifier.padding(top = 3.dp))
+                    SendState.Failed -> Text("发送失败，点我重试", fontSize = 11.sp, color = C.Err,
+                        modifier = Modifier.padding(top = 3.dp).clickable { onRetry() })
+                    else -> {}
+                }
             }
-            if (streaming) StreamingCursor()
         }
     }
 }
 
+/** 工具簇折叠卡：跨消息合并后的工具段一簇（默认折叠一行摘要，点击展开）。 */
 @Composable
-private fun ToolCluster(cluster: Segment.Tools) {
-    var expanded by rememberSaveable(cluster.tools.joinToString { it.toolUseId }) { mutableStateOf(false) }
+private fun ToolCluster(tools: List<Part.Tool>) {
+    var expanded by rememberSaveable(tools.joinToString { it.toolUseId }) { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp)
             .background(C.Surf, RoundedCornerShape(18.dp))
@@ -242,13 +279,13 @@ private fun ToolCluster(cluster: Segment.Tools) {
             .padding(horizontal = 15.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            if (cluster.running) CircularProgressIndicator(strokeWidth = 1.5.dp, modifier = Modifier.size(11.dp), color = C.Tint)
-            Text(cluster.summary(), fontSize = 13.sp, color = C.T2)
+            if (tools.running) CircularProgressIndicator(strokeWidth = 1.5.dp, modifier = Modifier.size(11.dp), color = C.Tint)
+            Text(tools.summary(), fontSize = 13.sp, color = C.T2)
             Box(Modifier.weight(1f))
             Text(if (expanded) "收起 ▴" else "展开 ▾", fontSize = 11.sp, color = C.T3)
         }
         if (expanded) {
-            for (tool in cluster.tools) {
+            for (tool in tools) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                     val mark = when {
                         tool.result == null -> null

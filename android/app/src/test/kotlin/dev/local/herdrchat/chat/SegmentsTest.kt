@@ -56,4 +56,64 @@ class SegmentsTest {
         assertTrue(segmentParts(emptyList()).isEmpty())
         assertEquals(1, segmentParts(listOf(text("hi"))).size)
     }
+
+    // —— displayBlocks：跨消息压平 ——
+
+    private fun ai(id: String, vararg parts: Part) = UiMessage(id = id, role = "assistant", ts = "", parts = parts.toList())
+    private fun user(id: String, t: String) = UiMessage(id = id, role = "user", ts = "", parts = listOf(text(t)))
+
+    @Test
+    fun `连续纯工具消息合成一簇`() {
+        val blocks = displayBlocks(listOf(
+            ai("m1", text("我来看下")),
+            ai("m2", tool("t1"), tool("t2")),
+            ai("m3", tool("t3")),
+        ))
+        assertEquals(2, blocks.size)
+        assertEquals("我来看下", (blocks[0] as DisplayBlock.Rich).text)
+        val group = blocks[1] as DisplayBlock.Tools
+        assertEquals(listOf("t1", "t2", "t3"), group.tools.map { it.toolUseId })
+    }
+
+    @Test
+    fun `消息尾部工具与下一条消息的工具相连也合并`() {
+        val blocks = displayBlocks(listOf(
+            ai("m1", text("查一下"), tool("t1")),
+            ai("m2", tool("t2")),
+            ai("m3", text("结果在这")),
+        ))
+        assertEquals(3, blocks.size)
+        assertEquals(listOf("t1", "t2"), (blocks[1] as DisplayBlock.Tools).tools.map { it.toolUseId })
+        assertEquals("结果在这", (blocks[2] as DisplayBlock.Rich).text)
+    }
+
+    @Test
+    fun `user 消息打断工具合并`() {
+        val blocks = displayBlocks(listOf(
+            ai("m1", tool("t1")),
+            user("u1", "停一下"),
+            ai("m2", tool("t2")),
+        ))
+        assertEquals(3, blocks.size)
+        assertTrue(blocks[0] is DisplayBlock.Tools && blocks[1] is DisplayBlock.User && blocks[2] is DisplayBlock.Tools)
+    }
+
+    @Test
+    fun `key 全局唯一 text 段带序号`() {
+        val blocks = displayBlocks(listOf(
+            ai("m1", text("a"), tool("t1"), text("b")),
+            ai("m2", text("c")),
+        ))
+        assertEquals(4, blocks.size)
+        assertEquals(blocks.size, blocks.map { it.key }.toSet().size)
+        assertEquals("m1:0", (blocks[0] as DisplayBlock.Rich).key)
+        assertEquals("m1:2", (blocks[2] as DisplayBlock.Rich).key)
+    }
+
+    @Test
+    fun `空列表与纯 user 消息`() {
+        assertTrue(displayBlocks(emptyList()).isEmpty())
+        val blocks = displayBlocks(listOf(user("u1", "hi")))
+        assertEquals("u1", (blocks[0] as DisplayBlock.User).message.id)
+    }
 }
