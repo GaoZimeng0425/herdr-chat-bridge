@@ -2,6 +2,7 @@ package dev.local.herdrchat
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.viewModels
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -51,15 +52,19 @@ import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 
 class MainActivity : ComponentActivity() {
+
+    private val vmFactory = object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel(applicationContext) as T
+    }
+
+    private val vm: AppViewModel by viewModels { vmFactory }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleDeepLink(intent)
         setContent {
             HerdrTheme {
-                val vm: AppViewModel = viewModel(factory = object : ViewModelProvider.Factory {
-                    @Suppress("UNCHECKED_CAST")
-                    override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                        AppViewModel(applicationContext) as T
-                })
                 // adb 配置直通：am start --es url … --es token …（免手机手输）
                 intent.getStringExtra("url")?.let { url ->
                     intent.getStringExtra("token")?.let { token ->
@@ -69,6 +74,20 @@ class MainActivity : ComponentActivity() {
                 }
                 RootNav(vm)
             }
+        }
+    }
+
+    /** widget 行点击（singleTop 下已运行也会走这里）。 */
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleDeepLink(intent)
+    }
+
+    private fun handleDeepLink(intent: android.content.Intent) {
+        intent.getStringExtra("terminal")?.let {
+            vm.pendingTerminal.value = it
+            intent.removeExtra("terminal")
         }
     }
 }
@@ -96,6 +115,14 @@ fun RootNav(vm: AppViewModel) {
     // 全局黑底：window 主题是 Light（白），Tab 页有 Scaffold 画底但 chat/space 路由没有，
     // 在 NavHost 外统一画一层，避免未画背景的路由透出白底
     Box(Modifier.fillMaxSize().background(C.Bg)) {
+        // widget deep link：配置就绪后开对应会话（未配对先攒着，onboarding 完成后到这里）
+        LaunchedEffect(snapshot.url, snapshot.token) {
+            val t = vm.pendingTerminal.value ?: return@LaunchedEffect
+            if (snapshot.url.isNotBlank() && snapshot.token.isNotBlank()) {
+                vm.pendingTerminal.value = null
+                nav.navigate("chat/$t")
+            }
+        }
         NavHost(navController = nav, startDestination = start) {
         composable("onboarding") {
             OnboardingScreen(snapshot = snapshot, onConnect = vm::connect)

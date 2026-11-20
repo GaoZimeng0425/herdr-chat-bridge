@@ -2,10 +2,11 @@ package dev.local.herdrchat.ui
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.local.herdrchat.bridgePrefs
+import dev.local.herdrchat.bridgeTokenKey
+import dev.local.herdrchat.bridgeUrlKey
 import dev.local.herdrchat.chat.ChatStore
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.UiMessage
@@ -23,8 +24,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-
-private val Context.prefs by preferencesDataStore("bridge")
 
 /** UI 快照：ChatStore 的不可变投影，Compose 直接订阅。 */
 data class Snapshot(
@@ -73,11 +72,14 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private val _snapshot = MutableStateFlow(Snapshot())
     val snapshot: StateFlow<Snapshot> = _snapshot
 
+    /** widget deep link 的待开会话：MainActivity 收 intent 填，RootNav 配置就绪后消费。 */
+    val pendingTerminal = MutableStateFlow<String?>(null)
+
     init {
         viewModelScope.launch {
-            context.prefs.data.collect { prefs ->
-                val url = prefs[stringPreferencesKey("url")].orEmpty()
-                val token = prefs[stringPreferencesKey("token")].orEmpty()
+            context.bridgePrefs.data.collect { prefs ->
+                val url = prefs[bridgeUrlKey].orEmpty()
+                val token = prefs[bridgeTokenKey].orEmpty()
                 val connected = url.isNotBlank() && token.isNotBlank()
                 if (connected && connState == BridgeClient.State.Disconnected) {
                     client.connect(url, token)
@@ -89,9 +91,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
     fun connect(url: String, token: String) {
         viewModelScope.launch {
-            context.prefs.edit {
-                it[stringPreferencesKey("url")] = url.trim()
-                it[stringPreferencesKey("token")] = token.trim()
+            context.bridgePrefs.edit {
+                it[bridgeUrlKey] = url.trim()
+                it[bridgeTokenKey] = token.trim()
             }
         }
         client.connect(url.trim(), token.trim())

@@ -1,0 +1,74 @@
+package dev.local.herdrchat.widget
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import androidx.glance.appwidget.updateAll
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import dev.local.herdrchat.bridgePrefs
+import dev.local.herdrchat.bridgeTokenKey
+import dev.local.herdrchat.bridgeUrlKey
+import dev.local.herdrchat.net.fetchAgents
+import kotlinx.coroutines.flow.first
+
+/**
+ * widget 刷新（通路 2）：expedited 一次性任务，短连接拉 agents → 写快照 → updateAll。
+ * 网络跑在 Worker 而非 Glance action 的 broadcast 窗口（防 ANR）。
+ */
+class RefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result {
+        val prefs = applicationContext.bridgePrefs.data.first()
+        val url = prefs[bridgeUrlKey].orEmpty()
+        val token = prefs[bridgeTokenKey].orEmpty()
+        if (url.isBlank() || token.isBlank()) return Result.success() // 未配对：不动快照（保持空态）
+
+        fetchAgents(url, token).fold(
+            onSuccess = { agents ->
+                applicationContext.writeWidgetState(
+                    WidgetState(online = true, snapshotAt = System.currentTimeMillis(), rows = widgetRows(agents)),
+                )
+            },
+            onFailure = {
+                // 拉取失败（离网等）：保留旧数据只标离线；snapshotAt 不动，数据年龄保持真实
+                val cur = applicationContext.readWidgetState() ?: WidgetState()
+                applicationContext.writeWidgetState(cur.copy(online = false))
+            },
+        )
+        StatusWidget().updateAll(applicationContext)
+        return Result.success()
+    }
+
+    /** API<31 expedited 落地为前台服务时需要。 */
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "小部件刷新", NotificationManager.IMPORTANCE_MIN),
+        )
+        val notification = Notification.Builder(applicationContext, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentText("正在刷新 Herdr 状态")
+            .build()
+        return ForegroundInfo(NOTIFICATION_ID, notification)
+    }
+
+    companion object {
+        private const val CHANNEL_ID = "widget-refresh"
+        private const val NOTIFICATION_ID = 2001
+
+        fun enqueue(context: Context) {
+            val request = OneTimeWorkRequestBuilder<RefreshWorker>()
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .build()
+            WorkManager.getInstance(context)
+                .enqueueUniqueWork("widget-refresh", ExistingWorkPolicy.REPLACE, request)
+        }
+    }
+}

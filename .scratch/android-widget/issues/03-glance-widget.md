@@ -1,6 +1,6 @@
 # 03 Glance widget 实装
 
-Status: ready-for-agent
+Status: code-done（2026-11-20，feature/android-widget；APK 已出，真机验证清单见下，待手机连接）
 Blocked by: 01, 02
 
 把 01 的快照 + 02 的短连接拼成桌面 widget，真机验证。
