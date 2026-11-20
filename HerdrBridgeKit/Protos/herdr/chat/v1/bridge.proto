@@ -13,7 +13,7 @@ import "google/protobuf/empty.proto";
 
 // 会话流：Open/History/Send/Interrupt/AnswerPrompt/ReadScreen。
 service ChatService {
-  // 打开会话：首条事件必为快照（messages + has_more），随后 append/update/reset/prompt
+  // 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt
   // 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
   // reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
   rpc Open(OpenRequest) returns (stream ChatEvent);
@@ -58,7 +58,7 @@ message HistoryRequest {
 
 message HistoryReply {
   repeated ChatMessage messages = 1;  // 旧 → 新
-  bool has_more = 2;                  // 还有更早的可翻
+  bool more = 2;                  // 还有更早的可翻
 }
 
 message SendRequest {
@@ -105,7 +105,7 @@ message ChatEvent {
 
 message ChatSnapshot {
   repeated ChatMessage messages = 1;  // 旧 → 新
-  bool has_more = 2;                  // 还有更早的可翻（History）
+  bool more = 2;                  // 还有更早的可翻（History）
 }
 
 message ChatReset {}

@@ -32,8 +32,7 @@ struct AgentsService: Herdr_Chat_V1_AgentsService.SimpleServiceProtocol {
     context: ServerContext
   ) async throws -> Google_Protobuf_Empty {
     guard
-      await source.setLabel(terminal: request.terminal, labels: Dictionary(request.labels))
-        != nil
+      await source.setLabel(terminal: request.terminal, labels: request.labels) != nil
     else {
       throw RPCError(code: .notFound, message: "no_such_terminal: \(request.terminal)")
     }

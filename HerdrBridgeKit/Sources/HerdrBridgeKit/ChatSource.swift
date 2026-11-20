@@ -1,3 +1,4 @@
+import Foundation
 import HerdrBridgeKitProto
 
 /// 会话数据后端 seam。
@@ -66,7 +67,7 @@ public actor InMemoryChatSource: ChatSource {
     let taken = limit > 0 ? all.suffix(limit) : all[...]
     let snapshot = Herdr_Chat_V1_ChatSnapshot.with {
       $0.messages = Array(taken)
-      $0.hasMore = taken.count < all.count
+      $0.more = taken.count < all.count
     }
     let id = UUID()
     let (stream, continuation) = AsyncStream.makeStream(
@@ -95,7 +96,7 @@ public actor InMemoryChatSource: ChatSource {
     let page = limit > 0 ? older.suffix(limit) : older[...]
     return Herdr_Chat_V1_HistoryReply.with {
       $0.messages = Array(page)
-      $0.hasMore = page.count < older.count
+      $0.more = page.count < older.count
     }
   }
 

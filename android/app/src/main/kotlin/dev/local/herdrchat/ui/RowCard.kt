@@ -29,6 +29,7 @@ fun RowCard(
     avatarText: String,
     onClick: () -> Unit,
     dim: Boolean = false,
+    avatarColor: Color? = null,
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
@@ -42,11 +43,11 @@ fun RowCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
-        Box(Modifier.size(36.dp).background(C.Surf2, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).background(avatarColor ?: C.Surf2, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
             Text(
                 avatarText.take(1).uppercase().ifBlank { "·" },
                 fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                color = if (dim) C.T3 else C.T2,
+                color = if (avatarColor != null) Color(0xFFF4F4F5) else if (dim) C.T3 else C.T2,
             )
         }
         Column(Modifier.weight(1f), content = content)

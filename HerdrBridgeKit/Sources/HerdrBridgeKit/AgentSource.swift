@@ -1,3 +1,4 @@
+import Foundation
 import HerdrBridgeKitProto
 
 /// Agent 视图的数据后端 seam。
@@ -25,7 +26,8 @@ public actor InMemoryAgentSource: AgentSource {
 
   public init(agents: [Herdr_Chat_V1_Agent] = []) {
     for agent in agents {
-      insert(agent)
+      self.agents[agent.terminal] = agent
+      self.order.append(agent.terminal)
     }
   }
 
@@ -48,7 +50,11 @@ public actor InMemoryAgentSource: AgentSource {
   public func setLabel(terminal: String, labels: [String: String]) async -> Herdr_Chat_V1_Agent? {
     guard var agent = agents[terminal] else { return nil }
     if let index = labels["index"] {
-      agent.index = index.isEmpty ? nil : index
+      if index.isEmpty {
+        agent.clearIndex()  // 空串 = 删除该键 → 未分类
+      } else {
+        agent.index = index
+      }
     }
     await update(agent)
     return agent

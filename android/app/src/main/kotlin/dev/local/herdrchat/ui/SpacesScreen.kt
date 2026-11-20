@@ -41,6 +41,7 @@ fun SpacesScreen(snapshot: Snapshot, onOpen: (String) -> Unit, onOpenSpace: (Str
                     val dim = space.agents == 0L
                     RowCard(
                         avatarText = space.name,
+                        avatarColor = spaceIdentityColor(space.name),
                         onClick = { onOpenSpace(space.name) },
                         dim = dim,
                         trailing = {

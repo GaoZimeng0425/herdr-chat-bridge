@@ -77,7 +77,7 @@ public struct BridgeServer: Sendable {
     )
     let serveTask = Task { try await server.serve() }
     guard let address = try await server.listeningAddress, let ipv4 = address.ipv4 else {
-      throw RPCError(code: .internal, message: "bridge 未拿到监听地址（serve 失败？）")
+      throw RPCError(code: .internalError, message: "bridge 未拿到监听地址（serve 失败？）")
     }
     return BridgeServer(
       host: ipv4.host,

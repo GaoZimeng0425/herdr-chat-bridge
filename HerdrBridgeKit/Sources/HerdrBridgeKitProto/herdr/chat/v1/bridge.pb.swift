@@ -158,7 +158,7 @@ public nonisolated struct Herdr_Chat_V1_HistoryReply: Sendable {
   public var messages: [Herdr_Chat_V1_ChatMessage] = []
 
   /// 还有更早的可翻
-  public var hasMore_p: Bool = false
+  public var more: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -338,7 +338,7 @@ public nonisolated struct Herdr_Chat_V1_ChatSnapshot: Sendable {
   public var messages: [Herdr_Chat_V1_ChatMessage] = []
 
   /// 还有更早的可翻（History）
-  public var hasMore_p: Bool = false
+  public var more: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -693,7 +693,7 @@ nonisolated extension Herdr_Chat_V1_HistoryRequest: SwiftProtobuf.Message, Swift
 
 nonisolated extension Herdr_Chat_V1_HistoryReply: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".HistoryReply"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}messages\0\u{3}has_more\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}messages\0\u{1}more\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -702,7 +702,7 @@ nonisolated extension Herdr_Chat_V1_HistoryReply: SwiftProtobuf.Message, SwiftPr
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeRepeatedMessageField(value: &self.messages) }()
-      case 2: try { try decoder.decodeSingularBoolField(value: &self.hasMore_p) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.more) }()
       default: break
       }
     }
@@ -712,15 +712,15 @@ nonisolated extension Herdr_Chat_V1_HistoryReply: SwiftProtobuf.Message, SwiftPr
     if !self.messages.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.messages, fieldNumber: 1)
     }
-    if self.hasMore_p != false {
-      try visitor.visitSingularBoolField(value: self.hasMore_p, fieldNumber: 2)
+    if self.more != false {
+      try visitor.visitSingularBoolField(value: self.more, fieldNumber: 2)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Herdr_Chat_V1_HistoryReply, rhs: Herdr_Chat_V1_HistoryReply) -> Bool {
     if lhs.messages != rhs.messages {return false}
-    if lhs.hasMore_p != rhs.hasMore_p {return false}
+    if lhs.more != rhs.more {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1065,7 +1065,7 @@ nonisolated extension Herdr_Chat_V1_ChatEvent: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Herdr_Chat_V1_ChatSnapshot: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ChatSnapshot"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}messages\0\u{3}has_more\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}messages\0\u{1}more\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1074,7 +1074,7 @@ nonisolated extension Herdr_Chat_V1_ChatSnapshot: SwiftProtobuf.Message, SwiftPr
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeRepeatedMessageField(value: &self.messages) }()
-      case 2: try { try decoder.decodeSingularBoolField(value: &self.hasMore_p) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.more) }()
       default: break
       }
     }
@@ -1084,15 +1084,15 @@ nonisolated extension Herdr_Chat_V1_ChatSnapshot: SwiftProtobuf.Message, SwiftPr
     if !self.messages.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.messages, fieldNumber: 1)
     }
-    if self.hasMore_p != false {
-      try visitor.visitSingularBoolField(value: self.hasMore_p, fieldNumber: 2)
+    if self.more != false {
+      try visitor.visitSingularBoolField(value: self.more, fieldNumber: 2)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Herdr_Chat_V1_ChatSnapshot, rhs: Herdr_Chat_V1_ChatSnapshot) -> Bool {
     if lhs.messages != rhs.messages {return false}
-    if lhs.hasMore_p != rhs.hasMore_p {return false}
+    if lhs.more != rhs.more {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

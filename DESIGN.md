@@ -17,6 +17,15 @@ colors:
   text-tertiary: "#5F5F66"       # 分组标题/占位/时间
   button-primary: "#F4F4F5"      # 主按钮/发送键 = 浅底黑字（Grok 标志）
   on-button-primary: "#000000"
+identity-palette:               # space 身份色（识别实体，非状态）：按 space 名 hash 稳定取色
+  - "#2E6E7E"                   # 青
+  - "#3D5A99"                   # 蓝
+  - "#3E7D4E"                   # 绿
+  - "#8C5A2E"                   # 橙
+  - "#8C4A6B"                   # 粉
+  - "#6B4A8C"                   # 紫
+  - "#994A44"                   # 红
+  - "#6E7A2E"                   # 黄绿
 typography:
   screen-title: "19sp semibold"
   row-title: "14.5sp medium（行名称，层级靠字重不靠字号）"
@@ -66,6 +75,8 @@ components:
 3. **不用分割线**——分组靠留白 + SectionHeader。
 4. **tint 只做点缀**（光标/勾/spinner/链接），不大面积铺；大面积动作按钮一律浅底黑字。
 5. 状态色只出现在 ≤7dp 的小点上。
+6. **身份色**（identity-palette）只用于 space 头像底——区分实体用的稳定色
+   （同名同色，hash 取色），不是状态色；配白字。
 
 ## 风格依据
 

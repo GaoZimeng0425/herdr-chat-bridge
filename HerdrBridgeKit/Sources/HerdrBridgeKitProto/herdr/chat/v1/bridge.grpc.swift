@@ -149,7 +149,7 @@ extension Herdr_Chat_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 打开会话：首条事件必为快照（messages + has_more），随后 append/update/reset/prompt
+        /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt
         /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
         /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
         ///
@@ -273,7 +273,7 @@ extension Herdr_Chat_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 打开会话：首条事件必为快照（messages + has_more），随后 append/update/reset/prompt
+        /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt
         /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
         /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
         ///
@@ -395,7 +395,7 @@ extension Herdr_Chat_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 打开会话：首条事件必为快照（messages + has_more），随后 append/update/reset/prompt
+        /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt
         /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
         /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
         ///
@@ -751,7 +751,7 @@ extension Herdr_Chat_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 打开会话：首条事件必为快照（messages + has_more），随后 append/update/reset/prompt
+        /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt
         /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
         /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
         ///
@@ -913,7 +913,7 @@ extension Herdr_Chat_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 打开会话：首条事件必为快照（messages + has_more），随后 append/update/reset/prompt
+        /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt
         /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
         /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
         ///
@@ -1123,7 +1123,7 @@ extension Herdr_Chat_V1_ChatService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 打开会话：首条事件必为快照（messages + has_more），随后 append/update/reset/prompt
+    /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt
     /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
     /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
     ///
@@ -1302,7 +1302,7 @@ extension Herdr_Chat_V1_ChatService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 打开会话：首条事件必为快照（messages + has_more），随后 append/update/reset/prompt
+    /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt
     /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
     /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
     ///

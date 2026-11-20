@@ -120,6 +120,7 @@ private fun ConnState(state: BridgeClient.State) {
 fun AgentRow(agent: Agent, emphasized: Boolean = false, onClick: () -> Unit) {
     RowCard(
         avatarText = agent.where.substringBefore(" /"),
+        avatarColor = spaceIdentityColor(agent.where.substringBefore(" /")),
         onClick = onClick,
         trailing = {
             Column(horizontalAlignment = Alignment.End) {

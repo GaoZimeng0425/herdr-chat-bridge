@@ -73,6 +73,16 @@ fun EmptyState(text: String) {
     }
 }
 
+// —— space 身份色（DESIGN.md identity-palette，同名稳定） ——
+
+private val IdentityPalette = listOf(
+    Color(0xFF2E6E7E), Color(0xFF3D5A99), Color(0xFF3E7D4E), Color(0xFF8C5A2E),
+    Color(0xFF8C4A6B), Color(0xFF6B4A8C), Color(0xFF994A44), Color(0xFF6E7A2E),
+)
+
+fun spaceIdentityColor(spaceName: String): Color =
+    IdentityPalette[spaceName.sumOf { it.code } % IdentityPalette.size]
+
 // —— 状态与时间的共享映射 ——
 
 fun stateShort(state: String?): String = when (state) {

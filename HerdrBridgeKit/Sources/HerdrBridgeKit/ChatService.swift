@@ -51,7 +51,7 @@ struct ChatService: Herdr_Chat_V1_ChatService.SimpleServiceProtocol {
     request: Herdr_Chat_V1_SendRequest,
     context: ServerContext
   ) async throws -> Google_Protobuf_Empty {
-    try mapError {
+    try await mapError {
       try await source.send(terminal: request.terminal, text: request.text)
     }
   }
@@ -60,7 +60,7 @@ struct ChatService: Herdr_Chat_V1_ChatService.SimpleServiceProtocol {
     request: Herdr_Chat_V1_InterruptRequest,
     context: ServerContext
   ) async throws -> Google_Protobuf_Empty {
-    try mapError {
+    try await mapError {
       try await source.interrupt(terminal: request.terminal)
     }
   }
@@ -69,7 +69,7 @@ struct ChatService: Herdr_Chat_V1_ChatService.SimpleServiceProtocol {
     request: Herdr_Chat_V1_AnswerPromptRequest,
     context: ServerContext
   ) async throws -> Google_Protobuf_Empty {
-    try mapError {
+    try await mapError {
       try await source.answerPrompt(terminal: request.terminal, keys: Array(request.keys))
     }
   }

@@ -100,7 +100,7 @@ struct LoopbackContractTests {
           }
           return collected
         }
-        // 首条=快照（limit=1 只带最新一条，hasMore 指向更早）
+        // 首条=快照（limit=1 只带最新一条，more 指向更早）
         // append=新消息；update=按 id 整条覆盖（含追加了 part 的新版本）
         #expect(describe(events) == [
           "snapshot:[m2] more=true",
@@ -172,7 +172,7 @@ struct LoopbackContractTests {
     try await withServer(chat: fake) { server, _, _ in
       try await withClient(server) { client in
         let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
-        // 快照 limit 2 → [m4, m5]，hasMore
+        // 快照 limit 2 → [m4, m5]，more
         let opened = try await chat.open(.with { $0.terminal = "t1"; $0.limit = 2 }, options: options) { stream in
           var first: Herdr_Chat_V1_ChatEvent?
           for try await event in stream.messages {
@@ -186,19 +186,19 @@ struct LoopbackContractTests {
           return
         }
         #expect(snap.messages.map(\.id) == ["m4", "m5"])
-        #expect(snap.hasMore)
+        #expect(snap.more)
 
         let page1 = try await chat.history(
           .with { $0.terminal = "t1"; $0.before = "m4"; $0.limit = 2 }, options: options
         )
         #expect(page1.messages.map(\.id) == ["m2", "m3"])
-        #expect(page1.hasMore)
+        #expect(page1.more)
 
         let page2 = try await chat.history(
           .with { $0.terminal = "t1"; $0.before = "m2"; $0.limit = 2 }, options: options
         )
         #expect(page2.messages.map(\.id) == ["m1"])
-        #expect(!page2.hasMore)
+        #expect(!page2.more)
       }
     }
   }
@@ -267,14 +267,14 @@ extension LoopbackContractTests {
 
   func withClient<R: Sendable>(
     _ server: BridgeServer,
-    _ body: (GRPCClient) async throws -> R
+    _ body: (GRPCClient<HTTP2ClientTransport.Posix>) async throws -> R
   ) async throws -> R {
     try await withGRPCClient(
       transport: .http2NIOPosix(
         target: .ipv4(host: server.host, port: server.port),
         transportSecurity: .plaintext
       )
-    ) { (client: GRPCClient) in
+    ) { client in
       try await body(client)
     }
   }
@@ -320,8 +320,8 @@ extension LoopbackContractTests {
       case .snapshot(let snapshot):
         return "snapshot:[" + snapshot.agents.map(\.terminal).joined(separator: ", ") + "]"
       case .updated(let agent):
-        return
-          "updated:\(agent.terminal) title=\(agent.title) index=\(agent.index.map { "'\($0)'" } ?? "nil")"
+        let index = agent.hasIndex ? "'\(agent.index)'" : "nil"
+        return "updated:\(agent.terminal) title=\(agent.title) index=\(index)"
       case .gone(let terminal):
         return "gone:\(terminal)"
       case nil:
@@ -334,7 +334,7 @@ extension LoopbackContractTests {
     events.map { event in
       switch event.kind {
       case .snapshot(let snapshot):
-        return "snapshot:[\(snapshot.messages.map(\.id).joined(separator: ", "))] more=\(snapshot.hasMore)"
+        return "snapshot:[\(snapshot.messages.map(\.id).joined(separator: ", "))] more=\(snapshot.more)"
       case .append(let message):
         return "append:\(message.id)"
       case .update(let message):
