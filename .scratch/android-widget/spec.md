@@ -63,8 +63,10 @@ widget 不是常驻进程，用不了 `BridgeClient` 的长连接 + 重连模型
 
 首批真机验证暴露 5 处 + 1 次重设计，全部落 widget 分支：
 
-1. 真机返修：「打开 app 完成配对」文案误导（快照 null≠未配对）；空态整幅可点（h-100%）；按压蓝色块（app 主题 Light 的 colorControlHighlight → receiver 挂暗主题）；添加后不自动拉取（onEnabled enqueue）；前台写快照不触发重绘（补 push）。
+1. 真机返修：「打开 app 完成配对」文案误导（快照 null≠未配对）；空态整幅可点（h-100%，修为仅空态文案行可点开 app）；按压蓝色块（app 主题 Light 的 colorControlHighlight → receiver 挂暗主题）；添加后不自动拉取（onEnabled enqueue）；前台写快照不触发重绘（补 push）。
 2. **实时性分层**（用户问「怎么实时」）：app 存活 = WS 推送秒级（前台写快照→push）+ 15min 周期兜底（PeriodicWork，仅 widget 存在时排）+ 手点刷新；FCM 维持排除。前台写加守护：连不上且本地无 agent 时不冲掉最后已知好数据（对齐 Worker 失败路径语义）。
 3. **重设计（4×2 · 方案 A「同构 Inbox」· 无组头）**：原型三方案见 `prototype/widget-mockup.html`，用户选 A 并去掉「需要你」类组头（色点+排序即分组）、不要 4×1。**Glance 行内元素做不了圆角 → 渲染层换经典 RemoteViews**（行卡=shape drawable 16dp 圆角、色值镜像 DESIGN.md token、Glance 依赖整体摘除）；未展示行折叠为底部计数摘要。
 4. **顶栏三态**：未连接（无快照）/ 离线（有历史数据拉取失败，数据保留+真实年龄）/ 在线（绿点+年龄）；0 agent 在线=「全部安好」。
 5. 遗留验证：blocked 黄点置顶未真机过（断网），映射一行事风险低；4×1 不做。
+
+6. 评审二轮修复（2026-11-21 晚）：行卡按压=bounded ripple+圆角 mask（总规矩 7，弃主题方案——remote views 由 launcher 按宿主主题 inflate，receiver 主题管不到）；root 补 45% 黑 16dp 容器（方案 A 原型 .wg.wash）；onDisabled 取消周期；dotOf 未知态→灰对齐 stateColor；where/summary 字号对齐 typography 表（12sp secondary / 11.5sp tertiary）；RowIds 收编四 when；goAsync 协程 runCatching；红测试断言随天分支更新。
