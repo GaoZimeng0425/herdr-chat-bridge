@@ -116,9 +116,10 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
    自绘必须 `clip(shape)` 先于 `clickable`（总规矩 7）。存量自绘件补裁形即可，不重写。
 3. **图标集中**（= NIA 的 NiaIcons）：新建 `ui/Icons.kt` 收口全部图标，组合代码里
    不散落 glyph 字符串；存量文字图标（✋/⋯）在下次动到所在屏时迁移。
-4. **标准件带 Preview**：每个标准件配 `@Preview` 变体（dim / identity 色 / 长文本）；
-   NIA 用 Paparazzi 截图测试钉组件，本仓规模以 Preview + 真机验收代之——组件改动
-   先看 Preview 再上真机。
+4. **标准件带 Preview + 截图回归**（2026-11-21 起升级）：每个标准件配 `@Preview` 变体
+   （dim / identity 色 / 长文本），Roborazzi 把 Preview 自动变截图测试——基线入仓
+   `app/src/test/resources/roborazzi/`，`testDebugUnitTest` 默认 verify（改坏即红）；
+   重录 = 删对应 png 后跑 `recordRoborazziDebug`。（取代此前「以 Preview + 真机代之」表述）
 5. **拆 module 的触发条件**：标准件被第二个 app/模块消费（widget、未来桌面端）时
    才抽独立 Gradle module（= NIA 的 core:designsystem）——现在不拆。
 
@@ -151,6 +152,8 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 ## 已知偏差（重构时收编，不新增）
 
 - `AgentRow(emphasized)` 参数已无视觉作用（底色统一后），待删
+- BridgeClient.State→色 的 when 映射在 InboxScreen 与 SettingsScreen 各一份（2026-11-21 review 发现，重构时收 Common.kt）
+- RowCard 头像白字 `0xFFF4F4F5`（=C.T1）与 Tag 边框 `0xFF303036` 未走 token 表（同上，收编时机：下次动到时）
 - `EmptyState` 内多余的一层 Column（无害，顺手清）
 - ConnState 可改为 DotLabel 变体（颜色映射不同，暂保留）
 - iOS 端尚未按本表实现（ServerFrame.swift 协议已同步 v1.2）

@@ -15,8 +15,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.net.BridgeClient
@@ -29,11 +27,16 @@ fun SettingsScreen(snapshot: Snapshot, onConnect: (String, String) -> Unit, onDi
         ScreenHeader("设置")
 
         SetRow {
-            Box(Modifier.size(8.dp).background(when (snapshot.connState) {
-                BridgeClient.State.Authed -> C.Ok
-                BridgeClient.State.Connecting -> C.Warn
-                BridgeClient.State.Disconnected -> C.Err
-            }, RoundedCornerShape(4.dp)))
+            Box(
+                Modifier.size(8.dp).background(
+                    when (snapshot.connState) {
+                        BridgeClient.State.Authed -> C.Ok
+                        BridgeClient.State.Connecting -> C.Warn
+                        BridgeClient.State.Disconnected -> C.Err
+                    },
+                    RoundedCornerShape(4.dp),
+                ),
+            )
             Text("连接状态", fontSize = 14.5.sp, color = C.T1, modifier = Modifier.padding(start = 12.dp))
             Box(Modifier.weight(1f))
             Text(
@@ -42,7 +45,8 @@ fun SettingsScreen(snapshot: Snapshot, onConnect: (String, String) -> Unit, onDi
                     BridgeClient.State.Connecting -> "连接中…"
                     BridgeClient.State.Disconnected -> "未连接"
                 },
-                fontSize = 12.5.sp, color = C.T2,
+                fontSize = 12.5.sp,
+                color = C.T2,
             )
         }
         SetRow {

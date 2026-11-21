@@ -46,8 +46,15 @@ fun RowCard(
         Box(Modifier.size(36.dp).background(avatarColor ?: C.Surf2, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
             Text(
                 avatarText.take(1).uppercase().ifBlank { "·" },
-                fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                color = if (avatarColor != null) Color(0xFFF4F4F5) else if (dim) C.T3 else C.T2,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (avatarColor != null) {
+                    Color(0xFFF4F4F5)
+                } else if (dim) {
+                    C.T3
+                } else {
+                    C.T2
+                },
             )
         }
         Column(Modifier.weight(1f), content = content)

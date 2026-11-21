@@ -38,7 +38,9 @@ fun ScreenHeader(title: String, trailing: (@Composable () -> Unit)? = null) {
 @Composable
 fun SectionHeader(title: String) {
     Text(
-        title, fontSize = 11.5.sp, color = C.T3,
+        title,
+        fontSize = 11.5.sp,
+        color = C.T3,
         modifier = Modifier.padding(start = 34.dp, top = 18.dp, bottom = 8.dp),
     )
 }
@@ -56,7 +58,9 @@ fun DotLabel(color: Color, text: String, dotSize: Int = 7) {
 @Composable
 fun Tag(text: String) {
     Text(
-        text, fontSize = 10.5.sp, color = C.T2,
+        text,
+        fontSize = 10.5.sp,
+        color = C.T2,
         modifier = Modifier
             .border(1.dp, Color(0xFF303036), RoundedCornerShape(7.dp))
             .padding(horizontal = 6.dp, vertical = 1.dp),
@@ -76,8 +80,14 @@ fun EmptyState(text: String) {
 // —— space 身份色（DESIGN.md identity-palette，同名稳定） ——
 
 private val IdentityPalette = listOf(
-    Color(0xFF2E6E7E), Color(0xFF3D5A99), Color(0xFF3E7D4E), Color(0xFF8C5A2E),
-    Color(0xFF8C4A6B), Color(0xFF6B4A8C), Color(0xFF994A44), Color(0xFF6E7A2E),
+    Color(0xFF2E6E7E),
+    Color(0xFF3D5A99),
+    Color(0xFF3E7D4E),
+    Color(0xFF8C5A2E),
+    Color(0xFF8C4A6B),
+    Color(0xFF6B4A8C),
+    Color(0xFF994A44),
+    Color(0xFF6E7A2E),
 )
 
 fun spaceIdentityColor(spaceName: String): Color =
@@ -86,12 +96,19 @@ fun spaceIdentityColor(spaceName: String): Color =
 // —— 状态与时间的共享映射 ——
 
 fun stateShort(state: String?): String = when (state) {
-    "working" -> "回复中"; "idle" -> "空闲"; "done" -> "完成"
-    "blocked" -> "待确认"; "error" -> "出错"; else -> "—"
+    "working" -> "回复中"
+    "idle" -> "空闲"
+    "done" -> "完成"
+    "blocked" -> "待确认"
+    "error" -> "出错"
+    else -> "—"
 }
 
 fun stateColor(state: String?): Color = when (state) {
-    "working" -> C.Tint; "idle", "done" -> C.Ok; "blocked", "error" -> C.Warn; else -> C.T3
+    "working" -> C.Tint
+    "idle", "done" -> C.Ok
+    "blocked", "error" -> C.Warn
+    else -> C.T3
 }
 
 fun relTime(ms: Long): String {

@@ -122,18 +122,24 @@ sealed interface ClientFrame {
 data class Agent(
     val terminal: String,
     val title: String = "",
-    val where: String = "",       // "MEETING / 2"（space 名 / tab 号）
-    val space: String = "",       // herdr.space id
+    // "MEETING / 2"（space 名 / tab 号）
+    val where: String = "",
+    // herdr.space id
+    val space: String = "",
     val cwd: String = "",
     val app: String = "",
     val state: String? = null,
     val stateSince: Long = 0,
     val turn: Long = 0,
     val hasTranscript: Boolean = false,
-    val pinned: Boolean = false,  // herdr.pinned == "1"
-    val helpers: Long = 0,        // 子 agent 数（hc status.records）
-    val seen: Long = 0,           // herdr.seen 已读游标
-    val index: String? = null,    // 自定义看板分类（labels.index）
+    // herdr.pinned == "1"
+    val pinned: Boolean = false,
+    // 子 agent 数（hc status.records）
+    val helpers: Long = 0,
+    // herdr.seen 已读游标
+    val seen: Long = 0,
+    // 自定义看板分类（labels.index）
+    val index: String? = null,
 )
 
 @Serializable
@@ -166,8 +172,10 @@ sealed interface Part {
 @Serializable
 data class Space(
     val name: String,
-    val terminals: Long = 0,   // 该空间全部终端（含普通终端）
-    val agents: Long = 0,      // 其中可聊天的（上报过状态）
+    // 该空间全部终端（含普通终端）
+    val terminals: Long = 0,
+    // 其中可聊天的（上报过状态）
+    val agents: Long = 0,
     val hottest: String? = null,
 )
 

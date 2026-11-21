@@ -128,8 +128,11 @@ class ChatStore {
                     pendingByRid.remove(pending.key)
                     // 用规范消息替换本地占位（按文本找到那条）
                     messages = messages.map {
-                        if (it.sendState != null && textOf(it.parts) == pending.value.text) it.copy(id = frame.message.id, ts = frame.message.ts, sendState = null)
-                        else it
+                        if (it.sendState != null && textOf(it.parts) == pending.value.text) {
+                            it.copy(id = frame.message.id, ts = frame.message.ts, sendState = null)
+                        } else {
+                            it
+                        }
                     }
                 } else {
                     messages = messages + frame.message.toUi()
