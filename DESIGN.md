@@ -2,7 +2,7 @@
 version: 1.1
 name: herdr chat
 platforms: [android, ios(待开工)]
-source-of-truth: "android/app/src/main/kotlin/dev/local/herdrchat/ui/theme/Theme.kt 与本表同步修改"
+source-of-truth: "android/app/src/main/kotlin/dev/local/herdrchat/ui/theme/Theme.kt、ios/HerdrChat/App/Theme.swift 与本表同步修改"
 colors:
   bg: "#000000"                  # 纯黑底（Grok 风，无分割线，留白分组）
   surface-row: "#17171B"         # 行卡片 / 工具簇 / 确认面板
@@ -156,4 +156,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 - RowCard 头像白字 `0xFFF4F4F5`（=C.T1）与 Tag 边框 `0xFF303036` 未走 token 表（同上，收编时机：下次动到时）
 - `EmptyState` 内多余的一层 Column（无害，顺手清）
 - ConnState 可改为 DotLabel 变体（颜色映射不同，暂保留）
-- iOS 端尚未按本表实现（ServerFrame.swift 协议已同步 v1.2）
+- iOS 端（07 票）接入 **token 层**：ios/HerdrChat/App/Theme.swift（颜色/圆角/
+  状态点映射，纯黑底 Grok 风）；**排版刻度（sp→pt 映射）与组件细节（row-card
+  骨架、描边小签全参数、气泡收角）留 UI 完整票**——07 是协议迁移最小闭环，
+  token 之外的不完整遵循以本条豁免，完整对齐立票后删本行

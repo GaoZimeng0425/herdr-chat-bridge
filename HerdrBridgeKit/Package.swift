@@ -12,6 +12,9 @@ let package = Package(
     .library(name: "HerdrBridgeKit", targets: ["HerdrBridgeKit"]),
     // proto 生成代码独立模块：iOS 客户端只 import 这份，不带服务端实现（07 票）
     .library(name: "HerdrBridgeKitProto", targets: ["HerdrBridgeKitProto"]),
+    // 手机客户端连接层（07 票）：放同一包内换 swift-test-on-macos 可测性（本机无
+    // iOS 模拟器 runtime），ios/ app 只 link 这份，不带服务端实现
+    .library(name: "HerdrChatClient", targets: ["HerdrChatClient"]),
   ],
   dependencies: [
     .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.0"),
@@ -37,6 +40,15 @@ let package = Package(
         .product(name: "GRPCProtobuf", package: "grpc-swift-protobuf"),
       ]
     ),
+    .target(
+      name: "HerdrChatClient",
+      dependencies: [
+        "HerdrBridgeKitProto",
+        .product(name: "GRPCCore", package: "grpc-swift-2"),
+        .product(name: "GRPCNIOTransportHTTP2", package: "grpc-swift-nio-transport"),
+        .product(name: "GRPCProtobuf", package: "grpc-swift-protobuf"),
+      ]
+    ),
     .testTarget(
       name: "HerdrBridgeKitTests",
       dependencies: [
@@ -48,6 +60,16 @@ let package = Package(
       resources: [
         .copy("Fixtures/fake_hc.py"),
         .copy("Fixtures/fake_tailscale.sh"),
+      ]
+    ),
+    .testTarget(
+      name: "HerdrChatClientTests",
+      dependencies: [
+        "HerdrChatClient",
+        // 恢复纪律测试要起真服务端（BridgeServer）走全链路（InMemory source，无子进程）
+        "HerdrBridgeKit",
+        .product(name: "GRPCCore", package: "grpc-swift-2"),
+        .product(name: "GRPCNIOTransportHTTP2", package: "grpc-swift-nio-transport"),
       ]
     ),
     // 对拍/排障小工具（工单 03 live 对拍用；05 票后也可当 dump 调试口）
