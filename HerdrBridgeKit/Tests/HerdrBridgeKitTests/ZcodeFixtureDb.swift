@@ -122,15 +122,18 @@ struct ZcodeFixtureDb {
       """)
   }
 
-  /// 插一条消息（role = user/assistant），返回自增 sequence 供排序断言。
+  /// 插一条消息（role = user/assistant；finish 非空写入 data.finish——
+  /// assistant 流式中为 NULL，收尾后 stop/completed/interrupted/…）。
   @discardableResult
   func insertMessage(
-    id: String, sessionId: String, role: String, timeCreated: Int64, sequence: Int64
+    id: String, sessionId: String, role: String, timeCreated: Int64, sequence: Int64,
+    finish: String? = nil
   ) -> Int64 {
+    let finishJson = finish.map { ",\"finish\":\"\($0)\"" } ?? ""
     exec("""
       INSERT INTO message (id, session_id, time_created, time_updated, data, sequence)
       VALUES ('\(id)', '\(sessionId)', \(timeCreated), \(timeCreated),
-        '{"role":"\(role)"}', \(sequence))
+        '{"role":"\(role)"\(finishJson)}', \(sequence))
       """)
     return sequence
   }

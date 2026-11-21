@@ -100,6 +100,28 @@ public struct ZcodeDb: Sendable {
     }
   }
 
+  /// 每会话最后一条消息的 (role, finish)——回合在途判定的数据源。首见即最新：
+  /// rowid 倒序 ≈ 自增 sequence 倒序（隐式 rowid 索引可早停，3.4GB 真库实测
+  /// 0.3s；`ORDER BY sequence` 无索引要全表扫 2.9s，不可用）。rowCap 之外的
+  /// 老会话按不在途处理——深过两万条消息没动，必然不在途。
+  public func lastMessageSignals(rowCap: Int = 20_000) throws -> [String: (role: String, finish: String?)] {
+    try withOpen { db in
+      let rows: [(sessionId: String, role: String, finish: String?)] = try query(
+        db,
+        """
+        SELECT session_id, json_extract(data, '$.role'), json_extract(data, '$.finish')
+        FROM message ORDER BY rowid DESC LIMIT \(rowCap)
+        """,
+        map: { ($0.text(0), $0.text(1), $0.textOrNull(2)) }
+      )
+      var first: [String: (role: String, finish: String?)] = [:]
+      for row in rows where first[row.sessionId] == nil {
+        first[row.sessionId] = (role: row.role, finish: row.finish)
+      }
+      return first
+    }
+  }
+
   /// agent.turn 的替身：user 消息条数（一次分组查询喂全部活跃会话）。
   func userMessageCounts(sessionIds: [String]) throws -> [String: Int] {
     guard !sessionIds.isEmpty else { return [:] }

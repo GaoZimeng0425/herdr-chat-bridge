@@ -9,30 +9,33 @@ import HerdrBridgeKitProto
 /// 无 presence 的看 7 天内更新（spec US9）。
 public let zcodeListWindowMs: Int64 = 7 * 24 * 3600 * 1000
 
-/// working 判定的近期活动窗口：session.time_updated 是回合级时间戳（流式期间
-/// 不逐 part 刷新，实测本会话流式中 time_updated 停在回合起点附近），5 分钟
-/// 足以覆盖长回合；03 票增量落地后可换 part 级精确信号。
-public let zcodeActivityWindowMs: Int64 = 5 * 60 * 1000
+/// 回合在途判定（2026-11-21 活体验证，替代时间窗近似——UI 的流式光标/停止键
+/// 跟着 working 走，窗口判定让结束后的会话最多误亮 5 分钟被用户抓包）：
+/// 最后一条消息是 user = 已提交在途（并发写排队，spike 04 结论）；assistant 且
+/// `data.finish` 未落（NULL）= 正在流式；`finish == "tool-calls"` = 回合中工具
+/// 间隙；其余 finish 值（stop/completed/interrupted/length/skipped/…）= 已收尾。
+public func zcodeTurnInFlight(lastRole: String?, lastFinish: String?) -> Bool {
+  switch lastRole {
+  case "user": return true
+  case "assistant": return lastFinish == nil || lastFinish == "tool-calls"
+  default: return false
+  }
+}
 
-/// 状态派生（spec 拍板）：presence 有活进程 + 近期活动 = working；
+/// 状态派生（spec 拍板）：presence 有活进程 + 回合在途 = working；
 /// permission 待确认 = blocked；presence 退场 = done/idle 按 last_outcome。
 /// pendingPermission 02 票恒 false——真库无 pending 标记（permission 表存的是
 /// 项目级模式配置，tool state.status 只有 completed/error/running），05 票做
 /// 权限时用 build 模式活体观察补齐。
 public func deriveZcodeState(
   presence: Bool,
-  lastActivityMs: Int64?,
-  nowMs: Int64,
+  turnInFlight: Bool,
   lastOutcome: String?,
-  pendingPermission: Bool = false,
-  activityWindowMs: Int64 = zcodeActivityWindowMs
+  pendingPermission: Bool = false
 ) -> Herdr_Chat_V1_AgentState {
   if pendingPermission, presence { return .blocked }
   if presence {
-    if let last = lastActivityMs, nowMs - last < activityWindowMs {
-      return .working
-    }
-    return .idle
+    return turnInFlight ? .working : .idle
   }
   switch lastOutcome {
   case "completed", "interrupted": return .done
