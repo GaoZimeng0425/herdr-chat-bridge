@@ -48,4 +48,23 @@ struct ZcodeLiveTests {
     let presence = try db.presenceSessionIds()
     #expect(!presence.isEmpty, "Desktop 在跑却查不到 presence（WAL 只读坏了吗）")
   }
+
+  /// 03 票验收：真库上轮询空转开销量级 + 两拍批次健康（无变更→空批次）。
+  @Test func realDbPollerIdleCost() async throws {
+    let poller = ZcodePoller(dbPath: ZcodeDb.defaultPath(), interval: .seconds(3600))
+    let sink = BatchSink()
+    _ = await poller.addListener(sink)
+
+    let started = Date()
+    await poller.pollOnce()  // 基线（含一次 lastMessageSignals 全量信号）
+    let primeMs = Date().timeIntervalSince(started) * 1000
+
+    let idleStart = Date()
+    for _ in 0..<10 { await poller.pollOnce() }
+    let idleMsPerTick = Date().timeIntervalSince(idleStart) * 1000 / 10
+    let batch = await sink.last
+    print("zcode 真库轮询：基线拍 \(String(format: "%.0f", primeMs))ms（含 lastMessageSignals），空转 \(String(format: "%.1f", idleMsPerTick))ms/拍（含 presence+maxRowids+session 表重读+finish 盯梢 ×presence 会话数）")
+    #expect(idleMsPerTick < 100, "空转开销超出秒级轮询预算")
+    _ = batch  // 本会话自身在写库，批次非空属正常；量级才是验收点
+  }
 }

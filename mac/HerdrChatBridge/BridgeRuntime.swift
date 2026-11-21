@@ -78,13 +78,19 @@ final class BridgeRuntime: ObservableObject {
         resolveSession(pid: pid)?.transcriptPath != nil
       })
       let chat = HcChatSource(hc: hc, hub: hub)
-      // zcode 第二来源（zcode-agent 票 02）：读路径快照 + schema 守卫；
+      // zcode 第二来源（zcode-agent 票 02 快照 + 03 增量轮询）：rowid 游标 +
+      // UPDATE 盯梢（空转 ~10ms/2s）；首个订阅者起拍、全退订停拍；
       // 禁用只影响 zcode 侧（日志一行 + 菜单栏提示），hc 侧零变化
-      let zcodeAgents = ZcodeAgentSource(
+      let zcodePoller = ZcodePoller(
         dbPath: ZcodeDb.defaultPath(), log: { LogSink.shared.write($0) }
       )
+      let zcodeAgents = ZcodeAgentSource(
+        dbPath: ZcodeDb.defaultPath(), log: { LogSink.shared.write($0) },
+        poller: zcodePoller
+      )
       let zcodeChat = ZcodeChatSource(
-        dbPath: ZcodeDb.defaultPath(), log: { LogSink.shared.write($0) }
+        dbPath: ZcodeDb.defaultPath(), log: { LogSink.shared.write($0) },
+        poller: zcodePoller
       )
 
       // 状态回流：hc up/down + 终端计数（回调在 HcClient 的执行上下文，跳回主演员）

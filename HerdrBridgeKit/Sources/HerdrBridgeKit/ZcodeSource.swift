@@ -2,12 +2,13 @@ import Foundation
 import GRPCCore
 import HerdrBridgeKitProto
 
-/// AgentSource 的 ZCode 实现（zcode-agent 票 02）：会话库只读快照。
-/// 02 票为纯快照源——subscribe() 返回空流（03 票上 sequence 轮询增量），
-/// setLabel 返回 nil（zcode db 只读，label 持久化没设计，服务层报 NOT_FOUND）。
+/// AgentSource 的 ZCode 实现（02 票快照 + 03 票增量）。
+/// 有 poller 时 subscribe() 返回活流：轮询批次 → 重导出活跃列表 → diff 出
+/// updated/gone；空间聚合变化推 snapshot（整表替换语义，MultiAgentSource 会
+/// 重合并）。setLabel 恒 nil（zcode db 只读，服务层 NOT_FOUND）。
 /// schema 不认识/库打不开 → 源自禁用（快照变空 + ``disabledReason`` + log 一次），
 /// Claude 侧零影响（US12）。
-public actor ZcodeAgentSource: AgentSource {
+public actor ZcodeAgentSource: AgentSource, ZcodePollListener {
 
   public private(set) var disabledReason: String?
 
@@ -16,14 +17,24 @@ public actor ZcodeAgentSource: AgentSource {
   private let log: @Sendable (String) -> Void
   private var notified = false
 
+  private let poller: ZcodePoller?
+  private var subscribers: [UUID: AsyncStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind>.Continuation] = [:]
+  private var pollerDrop: (@Sendable () async -> Void)?
+  /// 增量维护的列表态（首轮 handle 或 snapshot 建基线）
+  private var lastAgents: [String: Herdr_Chat_V1_Agent] = [:]
+  private var lastSpacesKey: String?
+  private var turnCounts: [String: Int] = [:]
+
   public init(
     dbPath: String = ZcodeDb.defaultPath(),
     now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
-    log: @escaping @Sendable (String) -> Void = { _ in }
+    log: @escaping @Sendable (String) -> Void = { _ in },
+    poller: ZcodePoller? = nil
   ) {
     self.db = ZcodeDb(path: dbPath)
     self.now = now
     self.log = log
+    self.poller = poller
   }
 
   public func snapshot() async -> AgentView {
@@ -45,6 +56,10 @@ public actor ZcodeAgentSource: AgentSource {
       let spaces = zcodeSpaces(
         agents.map { ($0.space, $0.state) }
       )
+      // 快照顺带校准增量基线（turnCounts 增量维护的锚点）
+      turnCounts = turns
+      lastAgents = Dictionary(uniqueKeysWithValues: agents.map { ($0.terminal, $0) })
+      lastSpacesKey = spacesKey(spaces)
       disabledReason = nil
       notified = false  // 恢复后复位：下次禁用（可能是新原因）再通知一次
       return AgentView(agents: agents, spaces: spaces)
@@ -61,14 +76,102 @@ public actor ZcodeAgentSource: AgentSource {
     let (stream, continuation) = AsyncStream.makeStream(
       of: Herdr_Chat_V1_AgentEvent.OneOf_Kind.self
     )
-    continuation.finish()
-    return CancellableEventStream(stream: stream) {}
+    guard let poller else {
+      continuation.finish()  // 无轮询器（测试/02 形态）：纯快照源
+      return CancellableEventStream(stream: stream) {}
+    }
+    let id = UUID()
+    continuation.onTermination = { [weak self] _ in
+      Task { await self?.dropSubscriber(id) }
+    }
+    subscribers[id] = continuation
+    if pollerDrop == nil {
+      pollerDrop = await poller.addListener(self)
+      await poller.primeNow()  // 立即基线：缩短订阅↔基线间隙（列表侧全量重导出，无丢行风险）
+    }
+    return CancellableEventStream(stream: stream) { continuation.finish() }
   }
 
   public func setLabel(
     terminal: String, labels: [String: String]
   ) async throws -> Herdr_Chat_V1_Agent? {
     nil
+  }
+
+  // MARK: - 03 票：轮询批次 → 列表 diff
+
+  public func handleZcodeChanges(_ batch: ZcodeChangeBatch) async {
+    guard !subscribers.isEmpty else { return }
+    do {
+      let nowMs = now()
+      // 批次里新 user 消息 → turn 先 +1（评审 P2-3：新会话 burst 时 session 行
+      // 与首条 user 消息同拍到达——先 +1 再对仍 nil 的会话全量补数，避免双计）
+      for entry in batch.newMessages where entry.row.role == "user" {
+        turnCounts[entry.row.sessionId, default: 0] += 1
+      }
+      let sessions = try db.activeSessions(nowMs: nowMs)  // session 表小表全读，含 lastOutcome 更新
+      var agents: [Herdr_Chat_V1_Agent] = []
+      agents.reserveCapacity(sessions.count)
+      for session in sessions {
+        // 本拍没有 user 增量的新会话补一次全量计数（message 无索引只能扫，稀疏事件）
+        if turnCounts[session.id] == nil {
+          turnCounts[session.id] = (try? db.userMessageCounts(sessionIds: [session.id]))?[session.id] ?? 0
+        }
+        let signal = batch.signals[session.id]
+        let state = deriveZcodeState(
+          presence: batch.presence.contains(session.id),
+          turnInFlight: zcodeTurnInFlight(lastRole: signal?.role, lastFinish: signal?.finish),
+          lastOutcome: session.lastOutcome
+        )
+        agents.append(toZcodeAgent(session, state: state, turnCount: turnCounts[session.id] ?? 0))
+      }
+
+      let fresh = Dictionary(uniqueKeysWithValues: agents.map { ($0.terminal, $0) })
+      // 先推 updated（含新出现），再推 gone（从活跃列表消失）
+      for agent in agents {
+        if let old = lastAgents[agent.terminal], old == agent { continue }
+        broadcast(.updated(agent))
+      }
+      for (terminal, _) in lastAgents where fresh[terminal] == nil {
+        broadcast(.gone(terminal))
+      }
+      // 空间聚合变化 → snapshot（客户端整表替换 zcode 侧；Multi 层会与 hc 重合并）
+      let spaces = zcodeSpaces(agents.map { ($0.space, $0.state) })
+      let key = spacesKey(spaces)
+      if key != lastSpacesKey {
+        lastSpacesKey = key
+        broadcast(
+          .snapshot(.with {
+            $0.agents = agents
+            $0.spaces = spaces
+          })
+        )
+      }
+      lastAgents = fresh
+    } catch {
+      log("zcode 增量重导出失败(跳过本拍): \(error)")
+    }
+  }
+
+  private func broadcast(_ event: Herdr_Chat_V1_AgentEvent.OneOf_Kind) {
+    for continuation in subscribers.values {
+      continuation.yield(event)
+    }
+  }
+
+  private func dropSubscriber(_ id: UUID) {
+    subscribers[id] = nil
+    if subscribers.isEmpty, let drop = pollerDrop {
+      Task { await drop() }
+      pollerDrop = nil
+      lastAgents = [:]  // 下个订阅周期重建基线
+      lastSpacesKey = nil
+    }
+  }
+
+  private func spacesKey(_ spaces: [Herdr_Chat_V1_Space]) -> String {
+    spaces.map { "\($0.name)|\($0.terminals)|\($0.agents)|\($0.hottest)" }
+      .joined(separator: ";")
   }
 
   /// 禁用状态可见性（菜单栏通知/测试断言用）：原因只在变化时 log 一次，
@@ -85,35 +188,77 @@ public actor ZcodeAgentSource: AgentSource {
   }
 }
 
-/// ChatSource 的 ZCode 实现（票 02 读路径）：open/history 全量查库出快照，
-/// 事件流为空（03 票增量）；写路径未实现（04 票 `-p --resume`），UNIMPLEMENTED。
-public actor ZcodeChatSource: ChatSource {
+/// ChatSource 的 ZCode 实现（02 快照 + 03 增量）：open 仍全量快照（带 rowid
+/// 的 parts 入缓存），此后轮询批次 → 该会话的 append/update 事件；running
+/// 工具行登记盯梢，结果回填（UPDATE）触发 update 重推。写路径 04 票，
+/// UNIMPLEMENTED 占位。
+public actor ZcodeChatSource: ChatSource, ZcodePollListener {
+
+  /// 一个打开的会话订阅：事件流 + 增量缓存（已推消息集 / parts 累积）。
+  private struct Watch {
+    let continuation: AsyncStream<Herdr_Chat_V1_ChatEvent.OneOf_Kind>.Continuation
+    let owner: UUID
+    var emitted: Set<String> = []
+    var messages: [String: ZcMessageRow] = [:]
+    var partsByMessage: [String: [ZcPartRow]] = [:]
+  }
 
   private let db: ZcodeDb
   private let log: @Sendable (String) -> Void
+  private let poller: ZcodePoller?
+
+  private var watches: [String: [UUID: Watch]] = [:]
+  private var pollerDrop: (@Sendable () async -> Void)?
 
   public init(
     dbPath: String = ZcodeDb.defaultPath(),
-    log: @escaping @Sendable (String) -> Void = { _ in }
+    log: @escaping @Sendable (String) -> Void = { _ in },
+    poller: ZcodePoller? = nil
   ) {
     self.db = ZcodeDb(path: dbPath)
     self.log = log
+    self.poller = poller
   }
 
   public func open(terminal: String, limit: Int) async throws -> ChatSubscription? {
     // 库打不开（schema 守卫）按「无此会话」处理：源已禁用，路由层落到 NOT_FOUND
     guard (try? db.session(id: terminal)) != nil else { return nil }
+    // 增量基线锚点先于快照读取取 max（评审 P1）：快照与基线拍之间插入的行
+    // 会以增量送达（快照已含的重叠行按 update 幂等重推，不丢不重）
+    let baseline = (try? db.maxRowids()) ?? nil
     let page = readPage(sessionId: terminal, before: nil, limit: limit)
     let parts = readParts(for: page.messages)
     let messages = normalizeZcodeMessages(page.messages, partsByMessage: parts, terminal: terminal)
+
     let (stream, continuation) = AsyncStream.makeStream(of: Herdr_Chat_V1_ChatEvent.OneOf_Kind.self)
-    continuation.finish()
+    if let poller {
+      // 活订阅：缓存窗口内消息与 parts（带 rowid），后续批次只发增量
+      let owner = UUID()
+      continuation.onTermination = { [weak self] _ in
+        Task { await self?.dropWatch(terminal: terminal, owner: owner) }
+      }
+      var watch = Watch(continuation: continuation, owner: owner)
+      for row in page.messages {
+        watch.messages[row.id] = row
+        watch.emitted.insert(row.id)  // 窗口内已随快照推过
+      }
+      watch.partsByMessage = parts
+      watches[terminal, default: [:]][owner] = watch
+      if pollerDrop == nil {
+        pollerDrop = await poller.addListener(self)
+      }
+      await poller.primeNow(upTo: baseline)
+      // 窗口内还有 running 工具的行登记盯梢（结果落定触发 update）
+      await registerUnsettled(for: page.messages.map(\.id), terminal: terminal)
+    } else {
+      continuation.finish()  // 无轮询器：02 形态纯快照
+    }
     return ChatSubscription(
       snapshot: .with {
         $0.messages = messages.map(zcodeToProto)
         $0.more = page.hasMore
       },
-      events: CancellableEventStream(stream: stream) {}
+      events: CancellableEventStream(stream: stream) { continuation.finish() }
     )
   }
 
@@ -128,6 +273,143 @@ public actor ZcodeChatSource: ChatSource {
     return .with {
       $0.messages = messages.map(zcodeToProto)
       $0.more = page.hasMore
+    }
+  }
+
+  // MARK: - 03 票：轮询批次 → 会话增量
+
+  public func handleZcodeChanges(_ batch: ZcodeChangeBatch) async {
+    guard !watches.isEmpty else { return }
+    let incoming = batch.newParts + batch.updatedParts.map { ($0.rowid, $0.row) }
+    for (terminal, subs) in watches {
+      for owner in subs.keys {
+        var mergeMessages: [String: ZcMessageRow] = [:]
+        var mergeParts: [String: [ZcPartRow]] = [:]
+        for entry in batch.newMessages where entry.row.sessionId == terminal {
+          mergeMessages[entry.row.id] = entry.row
+        }
+        for entry in incoming where entry.row.sessionId == terminal {
+          mergeParts[entry.row.messageId, default: []].append(entry.row)
+        }
+        guard !mergeMessages.isEmpty || !mergeParts.isEmpty else { continue }
+        await emitIncremental(
+          terminal: terminal, owner: owner,
+          mergeMessages: mergeMessages, mergeParts: mergeParts
+        )
+      }
+    }
+  }
+
+  /// 把本拍相关的消息/部件合进订阅缓存并按 append/update 推送。
+  private func emitIncremental(
+    terminal: String,
+    owner: UUID,
+    mergeMessages: [String: ZcMessageRow],
+    mergeParts: [String: [ZcPartRow]]
+  ) async {
+    guard var watch = watches[terminal]?[owner] else { return }
+    for (id, row) in mergeMessages {
+      watch.messages[id] = row
+    }
+    for (messageId, newParts) in mergeParts {
+      var existing = watch.partsByMessage[messageId] ?? []
+      for part in newParts {
+        if let index = existing.firstIndex(where: { $0.id == part.id }) {
+          existing[index] = part  // 回填 = 整行覆盖
+        } else {
+          existing.append(part)
+        }
+      }
+      existing.sort { $0.sequence < $1.sequence }
+      watch.partsByMessage[messageId] = existing
+    }
+
+    let messageIds = mergeMessages.keys
+      + mergeParts.keys.filter { mergeMessages[$0] == nil }
+    // 按 sequence 排序推送（同拍多消息保持会话序）；窗口外老消息补一次主键读
+    // ——失败 log 可见（不静默丢该消息的增量），读不到归属也按串台防住
+    let ordered = messageIds
+      .compactMap { id -> (seq: Int64, id: String)? in
+        let row: ZcMessageRow?
+        if let cached = watch.messages[id] {
+          row = cached
+        } else {
+          do {
+            row = try db.message(id: id)
+          } catch {
+            log("zcode 消息补读失败(\(id)): \(error)")
+            return nil
+          }
+        }
+        guard let row, row.sessionId == terminal else { return nil }
+        watch.messages[id] = row
+        return (row.sequence, id)
+      }
+      .sorted { $0.seq < $1.seq }
+    for (_, id) in ordered {
+      guard let row = watch.messages[id] else { continue }
+      let normalized = normalizeZcodeMessages(
+        [row], partsByMessage: [id: watch.partsByMessage[id] ?? []], terminal: terminal
+      )
+      guard let message = normalized.first else {
+        continue  // 空/全坏 JSON：暂不标记已发——后续 part 到齐再 append
+      }
+      let kind: Herdr_Chat_V1_ChatEvent.OneOf_Kind = watch.emitted.contains(id) ? .update(zcodeToProto(message)) : .append(zcodeToProto(message))
+      watch.emitted.insert(id)
+      watch.continuation.yield(kind)
+    }
+    watches[terminal]?[owner] = watch
+
+    // running 工具行登记盯梢；已落定的旧登记不续（本拍重建盯梢集合）
+    await registerUnsettled(for: Array(mergeMessages.keys) + Array(mergeParts.keys), terminal: terminal)
+  }
+
+  /// 收敛该会话所有订阅的盯梢集合：全部 parts 里 running 的行登记，
+  /// 其余（含已落定）注销。同步 await——登记必须在本拍返回前落定，
+  /// 否则紧随的回填 UPDATE 拍会漏（Task 异步跳曾致此竞态）。
+  private func registerUnsettled(for messageIds: [String], terminal: String) async {
+    guard let poller, let subs = watches[terminal] else { return }
+    for (_, watch) in subs {
+      var keep: [Int64] = []
+      var drop: [Int64] = []
+      for id in messageIds {
+        for part in watch.partsByMessage[id] ?? [] {
+          guard let rowid = part.rowid else { continue }
+          if zcodePartUnsettled(part.data) {
+            keep.append(rowid)
+          } else {
+            drop.append(rowid)
+          }
+        }
+      }
+      guard !keep.isEmpty || !drop.isEmpty else { continue }
+      if !keep.isEmpty { await poller.watchParts(keep, owner: watch.owner) }
+      if !drop.isEmpty { await poller.unwatchParts(drop, owner: watch.owner) }
+    }
+  }
+
+  private func dropWatch(terminal: String, owner: UUID) {
+    guard let watch = watches[terminal]?[owner] else { return }
+    // 注销该订阅登记过的全部盯梢行（保守：重算当前缓存中 running 行之外的全拆）
+    if let poller {
+      var rowids: [Int64] = []
+      for parts in watch.partsByMessage.values {
+        for part in parts {
+          if let rowid = part.rowid {
+            rowids.append(rowid)  // 订阅没了，它登记过的行一锅端（多订阅共行由 owner 集合保护）
+          }
+        }
+      }
+      let owner = watch.owner
+      Task { await poller.unwatchParts(rowids, owner: owner) }
+    }
+    watches[terminal]?[owner] = nil
+    if watches[terminal]?.isEmpty == true {
+      watches[terminal] = nil
+    }
+    if watches.isEmpty, let drop = pollerDrop {
+      Task { await drop() }
+      pollerDrop = nil
     }
   }
 
@@ -168,6 +450,14 @@ public actor ZcodeChatSource: ChatSource {
   private func writeUnsupported() -> RPCError {
     RPCError(code: .unimplemented, message: "zcode 写路径未实现（zcode-agent 04 票）")
   }
+}
+
+/// 工具 part 是否还在跑（盯梢登记的判据；与 normalize 的 result 回填同源语义）。
+func zcodePartUnsettled(_ data: String) -> Bool {
+  guard let parsed = HcJSON.parse(Data(data.utf8))?.object,
+    parsed["type"]?.string == "tool"
+  else { return false }
+  return parsed["state"]?.object?["status"]?.string == "running"
 }
 
 /// zcode 会话消息的 proto 映射（source 字段与 hc 的 ``toProto(_:)`` 分叉点）。

@@ -104,21 +104,120 @@ public struct ZcodeDb: Sendable {
   /// rowid 倒序 ≈ 自增 sequence 倒序（隐式 rowid 索引可早停，3.4GB 真库实测
   /// 0.3s；`ORDER BY sequence` 无索引要全表扫 2.9s，不可用）。rowCap 之外的
   /// 老会话按不在途处理——深过两万条消息没动，必然不在途。
-  public func lastMessageSignals(rowCap: Int = 20_000) throws -> [String: (role: String, finish: String?)] {
+  /// 03 票附带 lastRowid：finish 落笔是 UPDATE（rowid 不变），轮询要拿它做
+  /// O(1) 复读盯梢。
+  public func lastMessageSignals(rowCap: Int = 20_000) throws -> [String: (role: String, finish: String?, lastRowid: Int64)] {
     try withOpen { db in
-      let rows: [(sessionId: String, role: String, finish: String?)] = try query(
+      let rows: [(sessionId: String, role: String, finish: String?, rowid: Int64)] = try query(
         db,
         """
-        SELECT session_id, json_extract(data, '$.role'), json_extract(data, '$.finish')
+        SELECT session_id, json_extract(data, '$.role'), json_extract(data, '$.finish'), rowid
         FROM message ORDER BY rowid DESC LIMIT \(rowCap)
         """,
-        map: { ($0.text(0), $0.text(1), $0.textOrNull(2)) }
+        map: { ($0.text(0), $0.text(1), $0.textOrNull(2), $0.int64(3)) }
       )
-      var first: [String: (role: String, finish: String?)] = [:]
+      var first: [String: (role: String, finish: String?, lastRowid: Int64)] = [:]
       for row in rows where first[row.sessionId] == nil {
-        first[row.sessionId] = (role: row.role, finish: row.finish)
+        first[row.sessionId] = (role: row.role, finish: row.finish, lastRowid: row.rowid)
       }
       return first
+    }
+  }
+
+  // MARK: - 03 票：增量原语（全部 rowid 驱动——sequence/session_id 均无索引，
+  // 任何非 rowid 条件都是全表扫；rowid 走隐式索引，范围窄查/单点复读 O(log n)）
+
+  public func maxRowids() throws -> (message: Int64, part: Int64) {
+    try withOpen { db in
+      let row: (Int64, Int64) = try query(
+        db,
+        "SELECT (SELECT max(rowid) FROM message), (SELECT max(rowid) FROM part)",
+        map: { ($0.int64(0), $0.int64(1)) }
+      ).first ?? (0, 0)
+      return row
+    }
+  }
+
+  public func messagesAfter(rowid: Int64, limit: Int = 500) throws -> [(rowid: Int64, row: ZcMessageRow, finish: String?)] {
+    try withOpen { db in
+      try query(
+        db,
+        """
+        SELECT rowid, id, session_id, time_created, sequence,
+          json_extract(data, '$.role'), json_extract(data, '$.finish')
+        FROM message WHERE rowid > ? ORDER BY rowid LIMIT \(limit)
+        """,
+        bind: [.int64(rowid)]
+      ) { row in
+        (
+          rowid: row.int64(0),
+          row: ZcMessageRow(
+            id: row.text(1), sessionId: row.text(2), timeCreated: row.int64(3),
+            sequence: row.int64(4), role: row.text(5)
+          ),
+          finish: row.textOrNull(6)
+        )
+      }
+    }
+  }
+
+  public func partsAfter(rowid: Int64, limit: Int = 2_000) throws -> [(rowid: Int64, row: ZcPartRow)] {
+    try withOpen { db in
+      try query(
+        db,
+        """
+        SELECT rowid, id, message_id, session_id, sequence, data
+        FROM part WHERE rowid > ? ORDER BY rowid LIMIT \(limit)
+        """,
+        bind: [.int64(rowid)]
+      ) { row in
+        (
+          rowid: row.int64(0),
+          row: ZcPartRow(
+            id: row.text(1), messageId: row.text(2), sequence: row.int64(4),
+            data: row.text(5), sessionId: row.textOrNull(3), rowid: row.int64(0)
+          )
+        )
+      }
+    }
+  }
+
+  /// 单点复读已知 rowid 的消息（finish 盯梢；O(1) 主键读）。
+  public func messageSignal(atRowid rowid: Int64) throws -> (role: String, finish: String?)? {
+    try withOpen { db in
+      try query(
+        db,
+        "SELECT json_extract(data, '$.role'), json_extract(data, '$.finish') FROM message WHERE rowid = ?",
+        bind: [.int64(rowid)]
+      ) { ($0.text(0), $0.textOrNull(1)) }.first
+    }
+  }
+
+  /// 批量复读被盯梢的 part 行（工具结果回填是 UPDATE；rowid IN 走主键）。
+  public func parts(atRowids rowids: [Int64]) throws -> [(rowid: Int64, row: ZcPartRow)] {
+    guard !rowids.isEmpty else { return [] }
+    return try withOpen { db in
+      var out: [(rowid: Int64, row: ZcPartRow)] = []
+      for chunk in rowids.chunked(into: 100) {
+        let placeholders = chunk.map { _ in "?" }.joined(separator: ",")
+        out += try query(
+          db,
+          """
+          SELECT rowid, id, message_id, session_id, sequence, data
+          FROM part WHERE rowid IN (\(placeholders)) ORDER BY rowid
+          """,
+          bind: chunk.map { .int64($0) }
+        ) { row in
+          (
+            rowid: row.int64(0),
+            row: ZcPartRow(
+              id: row.text(1), messageId: row.text(2), sequence: row.int64(4),
+              data: row.text(5), sessionId: row.textOrNull(3), rowid: row.int64(0)
+            )
+          )
+        }
+      }
+      return out
     }
   }
 
@@ -209,7 +308,7 @@ public struct ZcodeDb: Sendable {
     return (Array(rows.prefix(limit > 0 ? limit : rows.count).reversed()), hasMore)
   }
 
-  /// 一批消息的 parts（messageId → 按 sequence 升序）。
+  /// 一批消息的 parts（messageId → 按 sequence 升序；带 rowid 供 03 票盯梢）。
   func parts(messageIds: [String]) throws -> [String: [ZcPartRow]] {
     guard !messageIds.isEmpty else { return [:] }
     return try withOpen { db in
@@ -219,19 +318,41 @@ public struct ZcodeDb: Sendable {
         let rows: [ZcPartRow] = try query(
           db,
           """
-          SELECT id, message_id, sequence, data
+          SELECT id, message_id, sequence, data, rowid
           FROM part WHERE message_id IN (\(placeholders))
           ORDER BY sequence
           """,
           bind: chunk.map { .text($0) }
         ) { row in
-          ZcPartRow(id: row.text(0), messageId: row.text(1), sequence: row.int64(2), data: row.text(3))
+          ZcPartRow(
+            id: row.text(0), messageId: row.text(1), sequence: row.int64(2),
+            data: row.text(3), rowid: row.int64(4)
+          )
         }
         for part in rows {
           byMessage[part.messageId, default: []].append(part)
         }
       }
       return byMessage
+    }
+  }
+
+  /// 按主键取消息行（增量路径收到窗口外 part 时补消息上下文，O(1)）。
+  func message(id: String) throws -> ZcMessageRow? {
+    try withOpen { db in
+      try query(
+        db,
+        """
+        SELECT id, session_id, time_created, sequence, json_extract(data, '$.role')
+        FROM message WHERE id = ?
+        """,
+        bind: [.text(id)]
+      ) { row in
+        ZcMessageRow(
+          id: row.text(0), sessionId: row.text(1), timeCreated: row.int64(2),
+          sequence: row.int64(3), role: row.text(4)
+        )
+      }.first
     }
   }
 

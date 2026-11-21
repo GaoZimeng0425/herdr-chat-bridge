@@ -53,12 +53,21 @@ public struct ZcPartRow: Equatable, Sendable {
   public let sequence: Int64
   /// part.data 原文（JSON 字符串，归一化时才解析）
   public let data: String
+  /// 03 票：增量路由用（part 表自带 session_id 列；02 时代快照路径不填）
+  public let sessionId: String?
+  /// 03 票：工具回填盯梢用（快照老接口 parts(messageIds:) 也回填；仅构造缺省时为 nil）
+  public let rowid: Int64?
 
-  public init(id: String, messageId: String, sequence: Int64, data: String) {
+  public init(
+    id: String, messageId: String, sequence: Int64, data: String,
+    sessionId: String? = nil, rowid: Int64? = nil
+  ) {
     self.id = id
     self.messageId = messageId
     self.sequence = sequence
     self.data = data
+    self.sessionId = sessionId
+    self.rowid = rowid
   }
 }
 

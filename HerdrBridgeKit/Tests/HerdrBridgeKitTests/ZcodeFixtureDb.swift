@@ -147,6 +147,37 @@ struct ZcodeFixtureDb {
       """)
   }
 
+  /// UPDATE 语义的驱动口（finish 落笔/工具回填都是 UPDATE——rowid 不变，
+  /// 03 票盯梢机制的测试依据）。
+  func updateMessageData(id: String, role: String, finish: String?) {
+    let finishValue = finish.map { "\"\($0)\"" } ?? "null"
+    exec("UPDATE message SET data = '{\"role\":\"\(role)\",\"finish\":\(finishValue)}' WHERE id = '\(id)'")
+  }
+
+  func updatePartData(id: String, data: String) {
+    exec("UPDATE part SET data = '\(data.escaped)' WHERE id = '\(id)'")
+  }
+
+  func markSessionDeleted(id: String) {
+    exec("UPDATE session SET time_deleted = 999 WHERE id = '\(id)'")
+  }
+
+  func removePresence(sessionId: String) {
+    exec("DELETE FROM session_runtime_presence WHERE session_id = '\(sessionId)'")
+  }
+
+  /// 诊断口：message 表 data 列原样。
+  func dumpMessages() -> [String] {
+    var out: [String] = []
+    var stmt: OpaquePointer?
+    sqlite3_prepare_v2(db, "SELECT id, data FROM message", -1, &stmt, nil)
+    while sqlite3_step(stmt) == SQLITE_ROW {
+      out.append("\(String(cString: sqlite3_column_text(stmt, 0))): \(String(cString: sqlite3_column_text(stmt, 1)))")
+    }
+    sqlite3_finalize(stmt)
+    return out
+  }
+
   func remove() {
     try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent)
   }
