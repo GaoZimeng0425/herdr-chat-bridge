@@ -1,6 +1,6 @@
 import Foundation
 import CryptoKit
-import Security
+
 
 // zcode-agent 票 04：写路径的四 env 凭据配方（spike 01 结论 + make-creds.mjs 移植）。
 // 密文形状 enc:v2:<os|env>:<keyId>:<nonce_b64u>.<tag_b64u>.<ct_b64u>（AES-256-GCM，
@@ -187,23 +187,27 @@ struct ZcEncPrefix {
 public enum ZcodeKeychain {
 
   /// 登录钥匙串条目 `ZCode Credential Encryption` 的密钥（base64url 的 32B）。
-  /// 外部进程免弹窗可读（spike 01 已验）；读失败即嗅探守卫的禁用条件。
+  /// 走 `/usr/bin/security` CLI 读取：spike 01 实测免弹窗；进程内
+  /// SecItemCopyMatching 对无稳定签名身份的宿主（测试 runner 等）会挂死在
+  /// 授权弹窗上（04 票 live 测试踩坑实测），CLI 是唯一各宿主通吃的路径。
   public static func readCredentialEncryptionKey(
     service: String = "ZCode Credential Encryption"
   ) throws -> Data {
-    let query: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: service,
-      kSecReturnData as String: true,
-    ]
-    var item: CFTypeRef?
-    let status = SecItemCopyMatching(query as CFDictionary, &item)
-    guard status == errSecSuccess, let data = item as? Data,
-      let text = String(data: data, encoding: .utf8),
-      let key = ZcCrypto.fromBase64Url(text.trimmingCharacters(in: .whitespacesAndNewlines)),
-      key.count == 32
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+    process.arguments = ["find-generic-password", "-s", service, "-w"]
+    let stdout = Pipe()
+    process.standardOutput = stdout
+    process.standardError = Pipe()
+    try process.run()
+    let data = stdout.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    guard process.terminationStatus == 0,
+      let text = String(data: data, encoding: .utf8)?
+        .trimmingCharacters(in: .whitespacesAndNewlines),
+      let key = ZcCrypto.fromBase64Url(text), key.count == 32
     else {
-      throw ZcodeCredentialError("钥匙串读不到 zcode 凭据密钥 (status=\(status))")
+      throw ZcodeCredentialError("钥匙串读不到 zcode 凭据密钥 (exit=\(process.terminationStatus))")
     }
     return key
   }

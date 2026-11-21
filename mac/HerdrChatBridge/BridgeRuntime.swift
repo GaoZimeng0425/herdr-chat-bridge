@@ -92,7 +92,7 @@ final class BridgeRuntime: ObservableObject {
         dbPath: ZcodeDb.defaultPath(), log: { LogSink.shared.write($0) },
         poller: zcodePoller
       )
-      let zcodeWriter = Self.makeZcodeWriter(onDisabled: { [weak self] reason in
+      let zcodeWriter = await Self.makeZcodeWriter(onDisabled: { [weak self] reason in
         Task { @MainActor in self?.zcodeWriteDisabled = reason }
       })
       let zcodeChat = ZcodeChatSource(
@@ -158,12 +158,6 @@ final class BridgeRuntime: ObservableObject {
     zcodeDisabled = nil
     zcodeWriteDisabled = nil
   }
-    } catch {
-      startupError = "启动失败：\(error)"
-      log.write(startupError!)
-      await teardown()
-    }
-  }
 
   private func teardown() async {
     server?.stop()
@@ -193,7 +187,7 @@ final class BridgeRuntime: ObservableObject {
       .appendingPathComponent("HerdrChatBridge/zcode-write", isDirectory: true)
     let writer = ZcodeWriter(config: .init(
       command: [node, ZcodeCliLocator.cliPath],
-      envFactory: ZcodeTurnEnvFactory(deps: .liveDeps(supportDirectory: support)),
+      envFactory: ZcodeTurnEnvFactory(deps: ZcodeTurnEnvFactory.liveDeps(supportDirectory: support)),
       log: { LogSink.shared.write($0) }
     ))
     await writer.setOnDisabled(onDisabled)

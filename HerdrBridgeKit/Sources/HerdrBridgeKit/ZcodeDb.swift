@@ -255,7 +255,7 @@ public struct ZcodeDb: Sendable {
     }
   }
 
-  func session(id: String) throws -> ZcSessionRow? {
+  public func session(id: String) throws -> ZcSessionRow? {
     try withOpen { db in
       try query(
         db,
