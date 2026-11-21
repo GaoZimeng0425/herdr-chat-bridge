@@ -93,6 +93,17 @@
     无模拟器 runtime）——VM 粘合逻辑靠 loopback 服务层测试 + 真机眼验覆盖；
     编排下沉可测层留后续票。P3-10（非本票责任）：HerdrBridgeKitTests 旧 target
     间歇崩溃先于本票存在（父提交 3/3 复现）→ 立票 09 排查。
+  - **Spec 轴复审（8e8179e）：改判 pass（APPROVED）**——P1 双管处置验证通过
+    （含「健康流每轮必有快照首事件」的服务端保障核证：AgentsService 进 handler
+    无条件先推快照）；零事件判定顺带补上「服务端死透 + waitForReady 挂住无错」
+    场景永不降级的缺口。复审新抓 3×P3 已处置（提交 4c8d915）：
+    - P3-c（记录与实现不符，**勘误**）：首批处置脚本在 P2-2 断言处中断，
+      FACT-1 基线断言 / 9MB 注释 / 未连接文案三项未落盘而上条提交信息误称已做
+      ——三项补齐 + 本条如实留痕。
+    - P3-a：状态点色接入即跨端漂移（iOS working→warn / error→err vs Android
+      working→tint / error→warn）——iOS 对齐 Android Common.kt 映射。
+    - P3-b：零事件降级路径补直接测试（连死端口→整轮零事件→degraded→服务端
+      起→onReady 恢复联动，6.5s 用例）。
   - 评审确认的可取面（Standards 原文）：FirstEventGate/RecoveryFlag 手工同步无双
     resume；取消传播链完整无僵尸任务；widenPayload 有 9MB 全链路测试钉住；
     ChatStoreTests 覆盖同文连发对账与快照合并保占位等真易碎边界。
