@@ -140,7 +140,6 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
                     onReopen = vm::reopenChat,
                     onInterrupt = vm::interrupt,
                     onAnswer = vm::answerPrompt,
-                    onSetIndex = vm::setIndex,
                     onLoadEarlier = vm::loadEarlier,
                 )
             }

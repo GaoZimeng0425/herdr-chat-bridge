@@ -157,11 +157,6 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     }
 
-    /** 看板分类：index 传 null = 清除（labels 空串即 hc 的删除语义）。 */
-    fun setIndex(terminal: String, index: String?) {
-        launchUnary("label") { client.setIndex(terminal, index) }
-    }
-
     fun answerPrompt(keys: List<String>) {
         val terminal = store.openTerminal ?: return
         launchUnary("answerPrompt") { client.answerPrompt(terminal, keys) }
