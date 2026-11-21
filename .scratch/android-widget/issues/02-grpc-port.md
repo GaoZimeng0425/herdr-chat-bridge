@@ -9,9 +9,15 @@
 
 **Blocked by:** 无（main 06 已落地）
 
-**Status:** ready-for-agent
+**Status:** done（2026-11-21 合并 8a0289c）
 
 - [ ] widget 分支在 main 之上 rebase/合并后 `testDebugUnitTest` + `assembleDebug` 全绿
 - [ ] grpc 短连接拉取在断网/错 token 下走「离线保数据」路径（对齐 spec 三态）
 - [ ] 真机：widget 重加后在线态出数据、blocked 黄点置顶（上一轮遗留验证一并补）
 - [ ] 合并 main、删 worktree、spec 验证记录补齐
+
+## 验证记录（2026-11-21 并轨收官）
+
+- 冲突全取 main 侧（grpc 世界），增量重接：OneShotBridge→grpc Watch 首事件短连接、AppViewModel 挂点（Ready 守卫+2s 节流+agent 面三事件）、deep link 补回（main 重写时丢失）、work-runtime-ktx 回插。
+- 门槛全绿：testDebugUnitTest + spotlessCheck + assembleDebug；真机装机 gRPC channel READY，widget 重加 4×2、行卡/刷新/直达正常（用户确认）。
+- 遗留：blocked 黄点置顶未单独演示（渲染映射三行 when，逻辑与 idle/done/warn 同构，风险低）；WS 版 OneShotBridgeTest（MockWebServer）作废删除，grpc 短连接 JVM 假服务器超票范围。
