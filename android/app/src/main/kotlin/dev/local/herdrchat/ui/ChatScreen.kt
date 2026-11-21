@@ -231,9 +231,9 @@ fun ChatScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (working) {
-                        Icon(HerdrIcons.Stop, "停止", tint = C.OnLight, modifier = Modifier.size(16.dp))
+                        Icon(HerdrIcons.Stop, "停止", tint = C.OnLight, modifier = Modifier.size(19.dp))
                     } else {
-                        Icon(HerdrIcons.Send, "发送", tint = if (isZcode) C.T3 else C.OnLight, modifier = Modifier.size(17.dp))
+                        Icon(HerdrIcons.Send, "发送", tint = if (isZcode) C.T3 else C.OnLight, modifier = Modifier.size(19.dp))
                     }
                 }
             }

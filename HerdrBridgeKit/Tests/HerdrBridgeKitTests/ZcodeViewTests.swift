@@ -9,46 +9,46 @@ struct ZcodeViewTests {
 
   // MARK: - 状态派生
 
-  @Test func stateWorkingWhenPresenceAndRecentActivity() {
+  @Test func turnInFlightSignal() {
+    // user 收尾 = 已提交在途（并发写排队）；assistant 无 finish = 流式中；
+    // tool-calls = 回合中工具间隙；stop/completed/interrupted/… = 已收尾
+    #expect(zcodeTurnInFlight(lastRole: "user", lastFinish: nil))
+    #expect(zcodeTurnInFlight(lastRole: "assistant", lastFinish: nil))
+    #expect(zcodeTurnInFlight(lastRole: "assistant", lastFinish: "tool-calls"))
+    #expect(!zcodeTurnInFlight(lastRole: "assistant", lastFinish: "stop"))
+    #expect(!zcodeTurnInFlight(lastRole: "assistant", lastFinish: "completed"))
+    #expect(!zcodeTurnInFlight(lastRole: "assistant", lastFinish: "interrupted"))
+    #expect(!zcodeTurnInFlight(lastRole: nil, lastFinish: nil))  // 无消息
+  }
+
+  @Test func stateWorkingWhenPresenceAndTurnInFlight() {
     #expect(
-      deriveZcodeState(
-        presence: true, lastActivityMs: 1_000_000, nowMs: 1_000_000 + 60_000,
-        lastOutcome: "completed"
-      ) == .working
+      deriveZcodeState(presence: true, turnInFlight: true, lastOutcome: "completed") == .working
     )
   }
 
-  @Test func stateIdleWhenPresenceButStale() {
+  @Test func stateIdleWhenPresenceButTurnEnded() {
+    // 回合结束即 idle——不再有时间窗滞留（真机反馈：结束后光标/停止键误亮 5 分钟）
     #expect(
-      deriveZcodeState(
-        presence: true, lastActivityMs: 1_000_000, nowMs: 1_000_000 + 10 * 60_000,
-        lastOutcome: nil
-      ) == .idle
+      deriveZcodeState(presence: true, turnInFlight: false, lastOutcome: nil) == .idle
     )
   }
 
   @Test func stateBlockedOnlyWithPresence() {
     // 待确认优先于 working/idle；无 presence 的 pendingPermission 不算 blocked
     #expect(
-      deriveZcodeState(
-        presence: true, lastActivityMs: 1_000_000, nowMs: 1_000_000, lastOutcome: nil,
-        pendingPermission: true
-      ) == .blocked
+      deriveZcodeState(presence: true, turnInFlight: true, lastOutcome: nil, pendingPermission: true) == .blocked
     )
     #expect(
-      deriveZcodeState(
-        presence: false, lastActivityMs: nil, nowMs: 1_000_000, lastOutcome: "completed",
-        pendingPermission: true
-      ) == .done
+      deriveZcodeState(presence: false, turnInFlight: false, lastOutcome: "completed", pendingPermission: true) == .done
     )
   }
 
   @Test func stateByOutcomeWithoutPresence() {
-    let base: Int64 = 1_000_000
-    #expect(deriveZcodeState(presence: false, lastActivityMs: nil, nowMs: base, lastOutcome: "completed") == .done)
-    #expect(deriveZcodeState(presence: false, lastActivityMs: nil, nowMs: base, lastOutcome: "interrupted") == .done)
-    #expect(deriveZcodeState(presence: false, lastActivityMs: nil, nowMs: base, lastOutcome: "error") == .error)
-    #expect(deriveZcodeState(presence: false, lastActivityMs: nil, nowMs: base, lastOutcome: nil) == .idle)
+    #expect(deriveZcodeState(presence: false, turnInFlight: false, lastOutcome: "completed") == .done)
+    #expect(deriveZcodeState(presence: false, turnInFlight: false, lastOutcome: "interrupted") == .done)
+    #expect(deriveZcodeState(presence: false, turnInFlight: false, lastOutcome: "error") == .error)
+    #expect(deriveZcodeState(presence: false, turnInFlight: false, lastOutcome: nil) == .idle)
   }
 
   // MARK: - Agent 映射

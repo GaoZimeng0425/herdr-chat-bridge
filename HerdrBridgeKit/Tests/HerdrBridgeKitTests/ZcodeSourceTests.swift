@@ -14,16 +14,23 @@ struct ZcodeSourceTests {
   private func buildFixture() -> ZcodeFixtureDb {
     let db = ZcodeFixtureDb.create()
     let day: Int64 = 24 * 3600 * 1000
-    // working：presence + 刚更新
+    // working：presence + 最后一条 assistant 流式中（finish 未落）——在途消息由
+    // 快照测试自种（chat 测试对 sess_working 另种对话，别混）
     db.insertSession(
       id: "sess_working", directory: "/Users/x/work/alpha", title: "正在跑",
       timeCreated: nowMs - day, timeUpdated: nowMs - 30_000, lastOutcome: "completed"
     )
     db.insertPresence(sessionId: "sess_working")
-    // idle：presence + 半天没动
+    // queued（也判 working）：presence + 最后一条是 user（并发写排队，spike 04）
+    db.insertSession(
+      id: "sess_queued", directory: "/Users/x/work/alpha", title: "排队的",
+      timeCreated: nowMs - 60_000, timeUpdated: nowMs - 30_000, lastOutcome: nil
+    )
+    db.insertPresence(sessionId: "sess_queued")
+    // idle：presence + 回合已收尾（finish=stop）
     db.insertSession(
       id: "sess_idle", directory: "/Users/x/work/alpha", title: "开着没动",
-      timeCreated: nowMs - day, timeUpdated: nowMs - 6 * 3600 * 1000, lastOutcome: nil
+      timeCreated: nowMs - day, timeUpdated: nowMs - 30_000, lastOutcome: nil
     )
     db.insertPresence(sessionId: "sess_idle")
     // done：无 presence，3 天前完成
@@ -69,26 +76,33 @@ struct ZcodeSourceTests {
   @Test func snapshotListsActiveSessionsWithDerivedStates() async {
     let fixture = buildFixture()
     defer { fixture.remove() }
+    // 在途信号消息：working=assistant 流式中、queued=最后一条 user、idle=已收尾
+    fixture.insertMessage(id: "msg_w1", sessionId: "sess_working", role: "user", timeCreated: 1, sequence: 1)
+    fixture.insertMessage(id: "msg_w2", sessionId: "sess_working", role: "assistant", timeCreated: 2, sequence: 2, finish: nil)
+    fixture.insertMessage(id: "msg_q1", sessionId: "sess_queued", role: "user", timeCreated: 1, sequence: 1)
+    fixture.insertMessage(id: "msg_i1", sessionId: "sess_idle", role: "user", timeCreated: 1, sequence: 1)
+    fixture.insertMessage(id: "msg_i2", sessionId: "sess_idle", role: "assistant", timeCreated: 2, sequence: 2, finish: "stop")
     let source = ZcodeAgentSource(dbPath: fixture.path, now: { nowMs })
     let view = await source.snapshot()
 
     let byId = Dictionary(uniqueKeysWithValues: view.agents.map { ($0.terminal, $0) })
     #expect(Set(byId.keys) == [
-      "sess_working", "sess_idle", "sess_done", "sess_error", "sess_presence_old",
+      "sess_working", "sess_queued", "sess_idle", "sess_done", "sess_error", "sess_presence_old",
     ])
-    #expect(byId["sess_working"]?.state == .working)
-    #expect(byId["sess_idle"]?.state == .idle)
+    #expect(byId["sess_working"]?.state == .working)   // assistant 流式中（finish 未落）
+    #expect(byId["sess_queued"]?.state == .working)    // 最后一条 user = 排队在途
+    #expect(byId["sess_idle"]?.state == .idle)         // presence 在但回合已收尾
     #expect(byId["sess_done"]?.state == .done)
     #expect(byId["sess_error"]?.state == .error)
-    #expect(byId["sess_presence_old"]?.state == .idle)
+    #expect(byId["sess_presence_old"]?.state == .idle) // 无消息 = 不在途
     #expect(byId["sess_working"]?.source == .zcode)
     #expect(byId["sess_working"]?.where == "alpha")
 
     let spaces = Dictionary(uniqueKeysWithValues: view.spaces.map { ($0.name, $0) })
     #expect(Set(spaces.keys) == ["alpha", "beta", "gamma"])
-    #expect(spaces["alpha"]?.hottest == .working)   // working/idle 同目录，取更热
-    #expect(spaces["alpha"]?.terminals == 2)        // working+idle 两个活跃会话
-    #expect(spaces["alpha"]?.agents == 2)
+    #expect(spaces["alpha"]?.hottest == .working)   // working×2/idle 同目录，取更热
+    #expect(spaces["alpha"]?.terminals == 3)        // working+queued+idle
+    #expect(spaces["alpha"]?.agents == 3)
     // done 先于 error（hc hotOrder 同序：blocked>working>idle>done>error）
     #expect(spaces["beta"]?.hottest == .done)
     #expect(spaces["beta"]?.terminals == 2)         // done+error 两个

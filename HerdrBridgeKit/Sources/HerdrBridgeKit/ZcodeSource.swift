@@ -31,12 +31,13 @@ public actor ZcodeAgentSource: AgentSource {
       let nowMs = now()
       let sessions = try db.activeSessions(nowMs: nowMs)
       let presence = try db.presenceSessionIds()
+      let signals = try db.lastMessageSignals()
       let turns = try db.userMessageCounts(sessionIds: sessions.map(\.id))
       let agents = sessions.map { session -> Herdr_Chat_V1_Agent in
+        let signal = signals[session.id]
         let state = deriveZcodeState(
           presence: presence.contains(session.id),
-          lastActivityMs: session.timeUpdated,
-          nowMs: nowMs,
+          turnInFlight: zcodeTurnInFlight(lastRole: signal?.role, lastFinish: signal?.finish),
           lastOutcome: session.lastOutcome
         )
         return toZcodeAgent(session, state: state, turnCount: turns[session.id] ?? 0)
