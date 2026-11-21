@@ -81,6 +81,9 @@ components:
 5. 状态色只出现在 ≤7dp 的小点上。
 6. **身份色**（identity-palette）只用于 space 头像底——区分实体用的稳定色
    （同名同色，hash 取色），不是状态色；配白字。
+7. **交互态裁形**（2026-11-21 用户拍板）：按压/涟漪/选中的反馈必须裁进组件圆角——
+   可点组件 `clip(shape)` 先于 `background`/`clickable`（或直接用 `Surface(onClick=…)` /
+   标准件，自带裁形）；直角反馈盖在圆角卡上 = 违规。
 
 ## 风格依据
 
@@ -100,6 +103,25 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   **跨消息合并**：连续消息里的工具段合成一簇，默认折叠一行摘要 `Bash ×3 · Read ×1`，
   running 带转圈；合并逻辑 = `chat/displayBlocks` 纯函数带测试）、ConfirmPanel（blocked 时
   覆盖 Composer）、StreamingCursor、ConnState。
+
+## 组件组织（对照 Now in Android 官方范式，2026-11-21 引入）
+
+官方样例 Now in Android 的 designsystem 分 `theme / component / icon` 三包，上一层
+core:ui 放跨 feature 组合件。映射到本仓（单 module）：
+
+1. **三层归位**：token（`ui/theme/Theme.kt`）→ 标准件（Common.kt / RowCard.kt）→
+   组合件（屏私有，如 ToolCluster/ConfirmPanel）。新件先归层再动手。
+2. **包装而非重绘**：新标准件优先包装 M3 官方组件（如 `Surface(onClick=…)` 自带
+   裁形与无障碍语义），保持官方 API 习惯面；官方没有的形态才用 Foundation 自绘，
+   自绘必须 `clip(shape)` 先于 `clickable`（总规矩 7）。存量自绘件补裁形即可，不重写。
+3. **图标集中**（= NIA 的 NiaIcons）：新建 `ui/Icons.kt` 收口全部图标，组合代码里
+   不散落 glyph 字符串；存量文字图标（✋/⋯）在下次动到所在屏时迁移。
+4. **标准件带 Preview + 截图回归**（2026-11-21 起升级）：每个标准件配 `@Preview` 变体
+   （dim / identity 色 / 长文本），Roborazzi 把 Preview 自动变截图测试——基线入仓
+   `app/src/test/resources/roborazzi/`，`testDebugUnitTest` 默认 verify（改坏即红）；
+   重录 = 删对应 png 后跑 `recordRoborazziDebug`。（取代此前「以 Preview + 真机代之」表述）
+5. **拆 module 的触发条件**：标准件被第二个 app/模块消费（widget、未来桌面端）时
+   才抽独立 Gradle module（= NIA 的 core:designsystem）——现在不拆。
 
 ## 交互模式
 
@@ -125,10 +147,13 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
 - ✅ 未知/无值安静留空；❌ 不写「未知 / —」占位
 - ✅ 主按钮浅底黑字；❌ 蓝底大按钮（tint 沉淀给系统层）
 - ❌ 不加分割线、不给强调组换底色（2026-11-20 两次拍板否决）
+- ✅ 按压/涟漪被圆角裁住（clip 先于 clickable / 用标准件）；❌ 直角反馈盖圆角卡（2026-11-21）
 
 ## 已知偏差（重构时收编，不新增）
 
 - `AgentRow(emphasized)` 参数已无视觉作用（底色统一后），待删
+- BridgeClient.State→色 的 when 映射在 InboxScreen 与 SettingsScreen 各一份（2026-11-21 review 发现，重构时收 Common.kt）
+- RowCard 头像白字 `0xFFF4F4F5`（=C.T1）与 Tag 边框 `0xFF303036` 未走 token 表（同上，收编时机：下次动到时）
 - `EmptyState` 内多余的一层 Column（无害，顺手清）
 - ConnState 可改为 DotLabel 变体（颜色映射不同，暂保留）
 - iOS 端尚未按本表实现（ServerFrame.swift 协议已同步 v1.2）

@@ -1,0 +1,88 @@
+import Foundation
+import HerdrBridgeKitProto
+
+/// 归一化聊天消息（移植 bridge/src/transcript/types.ts，bridge 内部形态；
+/// 推给手机前再映射成 proto 的 ChatMessage——见 ``toProto(_:)``）。
+public enum ChatRole: String, Equatable, Sendable {
+  case user
+  case assistant
+}
+
+public struct ChatToolResult: Equatable, Sendable {
+  public var ok: Bool
+  public var preview: String
+
+  public init(ok: Bool, preview: String) {
+    self.ok = ok
+    self.preview = preview
+  }
+}
+
+public struct ChatToolCall: Equatable, Sendable {
+  public var toolUseId: String
+  public var name: String
+  public var summary: String
+  /// tool_result 事后挂回（未回填时缺省）
+  public var result: ChatToolResult?
+
+  public init(toolUseId: String, name: String, summary: String, result: ChatToolResult? = nil) {
+    self.toolUseId = toolUseId
+    self.name = name
+    self.summary = summary
+    self.result = result
+  }
+}
+
+public enum ChatPart: Equatable, Sendable {
+  case text(String)
+  case tool(ChatToolCall)
+}
+
+public struct ChatMsg: Equatable, Sendable {
+  /// 首条记录的 uuid（assistant 按 message.id 合并后取最早一条）
+  public var id: String
+  public var terminal: String
+  public var role: ChatRole
+  /// ISO 时间，取首条记录的 timestamp
+  public var ts: String
+  public var parts: [ChatPart]
+
+  public init(id: String, terminal: String, role: ChatRole, ts: String, parts: [ChatPart]) {
+    self.id = id
+    self.terminal = terminal
+    self.role = role
+    self.ts = ts
+    self.parts = parts
+  }
+}
+
+/// 内部归一化消息 → 协议 ChatMessage（字段映射单点）。
+public func toProto(_ m: ChatMsg) -> Herdr_Chat_V1_ChatMessage {
+  .with {
+    $0.id = m.id
+    $0.terminal = m.terminal
+    $0.role = m.role == .user ? .user : .assistant
+    $0.ts = m.ts
+    $0.parts = m.parts.map { part in
+      switch part {
+      case .text(let text):
+        return .with { $0.text = text }
+      case .tool(let call):
+        return .with {
+          $0.tool = .with {
+            $0.toolUseID = call.toolUseId
+            $0.name = call.name
+            $0.summary = call.summary
+            if let result = call.result {
+              $0.result = .with {
+                $0.ok = result.ok
+                $0.preview = result.preview
+              }
+            }
+          }
+        }
+      }
+    }
+    $0.source = .claudeCode
+  }
+}

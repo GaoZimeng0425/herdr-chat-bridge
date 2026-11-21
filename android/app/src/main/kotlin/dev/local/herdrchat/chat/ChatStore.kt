@@ -1,11 +1,12 @@
 package dev.local.herdrchat.chat
 
 import dev.local.herdrchat.net.Agent
+import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.ChatMessage
 import dev.local.herdrchat.net.Part
-import dev.local.herdrchat.net.ServerFrame
+import dev.local.herdrchat.net.Prompt
 
-/** 本地占位气泡的发送状态（protocol.md 客户端契约：发送中 → 已发出 → 回声替换）。 */
+/** 本地占位气泡的发送状态（客户端契约：发送中 → 已发出 → 回声替换）。 */
 enum class SendState { Sending, Sent, Failed }
 
 /** 渲染用消息：服务端消息 sendState=null；本地占位带发送状态。 */
@@ -18,142 +19,125 @@ data class UiMessage(
 )
 
 /**
- * 客户端状态归约：agent 列表 + 当前打开的会话 + 发送对账。
- * 纯逻辑不碰网络，UI 用 StateFlow 包它，网络层（BridgeClient）只喂 onFrame。
+ * 客户端状态归约：agent 列表 + 当前打开的会话 + 发送占位。
+ * 纯逻辑不碰网络，UI 用 StateFlow 包它，网络层（GrpcBridgeClient）只喂
+ * [BridgeEvent]（06 票：rid 簿记与 ack 对账删除——unary 调用结果即回执，
+ * 由 VM 调 markSendResult；loading/failed/reopen 的 UX 语义原样保留）。
  */
 class ChatStore {
     var agents: List<Agent> = emptyList()
         private set
     var spaces: List<dev.local.herdrchat.net.Space> = emptyList()
         private set
-    var authed: Boolean = false
-        private set
     var openTerminal: String? = null
         private set
     var messages: List<UiMessage> = emptyList()
         private set
-    var prompt: ServerFrame.Prompt? = null
+    var prompt: Prompt? = null
         private set
 
-    /** 快照请求进行中（UI 转圈）；chat.messages(rid 匹配) 或失败清除。 */
+    /** 快照请求进行中（UI 转圈）；快照事件或失败清除。 */
     var loading: Boolean = false
         private set
 
-    /** 快照没回来（发送失败/错误 ack/超时）——UI 给错误 + 重试入口。 */
+    /** 快照没回来（超时/被拒/断流）——UI 给错误 + 重试入口。 */
     var openFailed: Boolean = false
         private set
 
-    private var openRid = -1L
-    private var historyRid = -1L
-    private var nextRid = 1L
-    private val pendingByRid = mutableMapOf<Long, PendingSend>()
+    private var localSeq = 0L
 
-    private class PendingSend(val text: String)
-
-    /** 打开会话：记录 rid 供 ChatMessages(rid) 匹配；返回 rid 供网络层发 chat.open。 */
-    fun open(terminal: String, rid: Long = takeRid()): Long {
+    /** 打开会话：清屏转圈；快照事件（ChatSnapshot）落地即解除。 */
+    fun open(terminal: String) {
         openTerminal = terminal
-        openRid = rid
         messages = emptyList()
         prompt = null
         loading = true
         openFailed = false
-        return rid
     }
 
-    /** 快照没回来（发送失败/超时）：停转圈，UI 出错误 + 重试。 */
+    /** 快照没回来（超时/流错误）：停转圈，UI 出错误 + 重试。 */
     fun markOpenFailed() {
         if (!loading) return
         loading = false
         openFailed = true
     }
 
-    /** 本地占位一条 sending 气泡；返回 rid，等 Ack 对账。 */
-    fun send(text: String, rid: Long = takeRid()): Long {
-        val terminal = openTerminal ?: return rid
-        pendingByRid[rid] = PendingSend(text)
+    /** 本地占位一条 sending 气泡；unary 回执经 [markSendResult] 落状态。 */
+    fun send(text: String) {
+        val terminal = openTerminal ?: return
+        localSeq += 1
         messages = messages + UiMessage(
-            id = "local:$rid",
+            id = "local:$localSeq",
             role = "user",
             ts = "",
             parts = listOf(Part.Text(text)),
             sendState = SendState.Sending,
         )
-        return rid
     }
 
     /** 失败重发：清掉 failed 占位重新走 send。 */
-    fun retry(text: String): Long {
+    fun retry(text: String) {
         messages = messages.filterNot { it.sendState == SendState.Failed }
-        return send(text)
+        send(text)
     }
 
-    fun takeRid(): Long = nextRid++
-
-    /** 请求往更早翻页：返回 (rid, 当前最旧消息 id)，无消息时 null。 */
-    fun requestHistory(): Pair<Long, String>? {
-        val oldest = messages.firstOrNull()?.id ?: return null
-        historyRid = takeRid()
-        return historyRid to oldest
+    /** unary 回执：Sending → Sent（等流上的 canonical 回声替换）/ Failed（UI 出重试）。
+     *  同文本占位只动最早一条（文本对账的歧义边界——连发两条相同文本不连坐）。 */
+    fun markSendResult(text: String, ok: Boolean) {
+        val state = if (ok) SendState.Sent else SendState.Failed
+        val idx = messages.indexOfFirst { it.sendState == SendState.Sending && textOf(it.parts) == text }
+        if (idx < 0) return
+        messages = messages.toMutableList().also { it[idx] = it[idx].copy(sendState = state) }
     }
 
-    fun onFrame(frame: ServerFrame) {
-        when (frame) {
-            is ServerFrame.AuthOk -> authed = true
-            is ServerFrame.Agents -> agents = frame.agents
-            is ServerFrame.Spaces -> spaces = frame.spaces
-            is ServerFrame.AgentUpdate -> {
-                val idx = agents.indexOfFirst { it.terminal == frame.agent.terminal }
-                agents = if (idx >= 0) agents.toMutableList().also { it[idx] = frame.agent } else agents + frame.agent
+    /** 往更早翻页：返回当前最旧消息 id（游标），无消息时 null。 */
+    fun oldestMessageId(): String? = messages.firstOrNull()?.id
+
+    fun onEvent(event: BridgeEvent) {
+        when (event) {
+            is BridgeEvent.AgentsSnapshot -> {
+                agents = event.agents
+                spaces = event.spaces
             }
-            is ServerFrame.AgentGone -> agents = agents.filterNot { it.terminal == frame.terminal }
-            is ServerFrame.ChatMessages -> when (frame.rid) {
-                openRid -> {
-                    messages = frame.messages.map { it.toUi() }
-                    loading = false
-                    openFailed = false
-                }
-                historyRid -> {
-                    val older = frame.messages.map { it.toUi() }
-                    val existingIds = messages.map { it.id }.toSet()
-                    messages = older.filter { it.id !in existingIds } + messages
-                }
+            is BridgeEvent.AgentUpdated -> {
+                val idx = agents.indexOfFirst { it.terminal == event.agent.terminal }
+                agents = if (idx >= 0) agents.toMutableList().also { it[idx] = event.agent } else agents + event.agent
             }
-            is ServerFrame.ChatAppend -> {
-                if (frame.terminal != openTerminal) return
-                val pending = pendingByRid.entries.firstOrNull { (_, p) ->
-                    frame.message.role == "user" && textOf(frame.message.parts) == p.text
-                }
-                if (pending != null && frame.message.role == "user") {
-                    pendingByRid.remove(pending.key)
-                    // 用规范消息替换本地占位（按文本找到那条）
-                    messages = messages.map {
-                        if (it.sendState != null && textOf(it.parts) == pending.value.text) it.copy(id = frame.message.id, ts = frame.message.ts, sendState = null)
-                        else it
+            is BridgeEvent.AgentGone -> agents = agents.filterNot { it.terminal == event.terminal }
+            is BridgeEvent.ChatSnapshot -> if (event.terminal == openTerminal) {
+                messages = event.messages.map { it.toUi() }
+                loading = false
+                openFailed = false
+            }
+            is BridgeEvent.HistoryPage -> if (event.terminal == openTerminal) {
+                val older = event.messages.map { it.toUi() }
+                val existingIds = messages.map { it.id }.toSet()
+                messages = older.filter { it.id !in existingIds } + messages
+            }
+            is BridgeEvent.ChatAppended -> {
+                if (event.terminal != openTerminal) return
+                val msg = event.message
+                val text = textOf(msg.parts)
+                // canonical 回声：替换最早一条同文本占位（连发相同文本不批量连坐）
+                val idx = messages.indexOfFirst { it.sendState != null && textOf(it.parts) == text }
+                messages = if (msg.role == "user" && idx >= 0) {
+                    messages.toMutableList().also {
+                        it[idx] = it[idx].copy(id = msg.id, ts = msg.ts, sendState = null)
                     }
                 } else {
-                    messages = messages + frame.message.toUi()
+                    messages + msg.toUi()
                 }
             }
-            is ServerFrame.ChatUpdate -> {
-                if (frame.terminal != openTerminal) return
-                val idx = messages.indexOfFirst { it.id == frame.message.id }
-                if (idx >= 0) messages = messages.toMutableList().also { it[idx] = frame.message.toUi() }
+            is BridgeEvent.ChatUpdated -> {
+                if (event.terminal != openTerminal) return
+                val idx = messages.indexOfFirst { it.id == event.message.id }
+                if (idx >= 0) messages = messages.toMutableList().also { it[idx] = event.message.toUi() }
             }
-            is ServerFrame.ChatReset -> if (frame.terminal == openTerminal) {
+            is BridgeEvent.ChatReset -> if (event.terminal == openTerminal) {
                 messages = emptyList()
                 prompt = null
             }
-            is ServerFrame.Prompt -> if (frame.terminal == openTerminal) prompt = frame
-            is ServerFrame.Ack -> {
-                // chat.open 被服务端拒（no_such_terminal 等）：立即失败，不等超时
-                if (frame.rid == openRid && !frame.ok) markOpenFailed()
-                val pending = pendingByRid[frame.rid] ?: return
-                val state = if (frame.ok) SendState.Sent else SendState.Failed
-                messages = messages.map {
-                    if (it.id == "local:${frame.rid}") it.copy(sendState = state) else it
-                }
-            }
+            is BridgeEvent.PromptShown -> if (event.prompt.terminal == openTerminal) prompt = event.prompt
         }
     }
 
@@ -163,5 +147,5 @@ class ChatStore {
     private fun ChatMessage.toUi() = UiMessage(id = id, role = role, ts = ts, parts = parts)
 }
 
-/** 重连退避：1s 起、翻倍、封顶 30s（protocol.md 客户端契约）。 */
+/** 重连退避：1s 起、翻倍、封顶 30s（客户端契约；gRPC 内建重连外的流级重开节奏）。 */
 fun backoffMs(attempt: Int): Long = minOf(1000L shl attempt.coerceIn(0, 5), 30_000L)

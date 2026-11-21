@@ -46,8 +46,9 @@ public protocol AgentSource: Sendable {
   func subscribe() async -> CancellableEventStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind>
 
   /// 设置/删除自定义 label（值空串 = 删除该键；Agent 视图只物化 index 键）。
-  /// 返回更新后的 agent；未知终端返回 nil。
-  func setLabel(terminal: String, labels: [String: String]) async -> Herdr_Chat_V1_Agent?
+  /// 返回更新后的 agent；未知终端返回 nil（服务层映射 NOT_FOUND）。
+  /// 数据后端不可用等错误直接抛（服务层映射状态码，如 hc 断线 → UNAVAILABLE）。
+  func setLabel(terminal: String, labels: [String: String]) async throws -> Herdr_Chat_V1_Agent?
 }
 
 /// 内存假 agent 源：loopback 测试与本地起服务端的演示数据。
@@ -85,7 +86,7 @@ public actor InMemoryAgentSource: AgentSource {
     return CancellableEventStream(stream: stream) { continuation.finish() }
   }
 
-  public func setLabel(terminal: String, labels: [String: String]) async -> Herdr_Chat_V1_Agent? {
+  public func setLabel(terminal: String, labels: [String: String]) async throws -> Herdr_Chat_V1_Agent? {
     guard var agent = agents[terminal] else { return nil }
     if let index = labels["index"] {
       if index.isEmpty {

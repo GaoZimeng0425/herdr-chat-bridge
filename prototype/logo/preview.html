@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>herdr chat · logo concepts</title>
+<style>
+  :root{
+    --bg:#000000; --fg:#F4F4F5; --fg2:#9B9BA3; --tint:#7AB6FF;
+    --surface-row:#17171B;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html{background:var(--bg);}
+  body{
+    background:var(--bg); color:var(--fg);
+    font-family:"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+    padding:56px 48px 120px; max-width:920px; margin:0 auto;
+    -webkit-font-smoothing:antialiased;
+  }
+  h1{font-size:20px;font-weight:600;letter-spacing:-0.02em;}
+  .sub{color:var(--fg2);font-size:13px;line-height:1.85;margin-top:12px;max-width:74ch;}
+  .sub b{color:var(--fg);font-weight:600;}
+  .swatches{display:flex;gap:16px;margin-top:20px;flex-wrap:wrap;align-items:center;}
+  .sw{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--fg2);}
+  .sw i{width:14px;height:14px;border-radius:5px;display:inline-block;box-shadow:0 0 0 1px rgba(255,255,255,.12);}
+  .sw.off{opacity:.4;text-decoration:line-through;}
+
+  .summary{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:40px;}
+  .scard{background:var(--surface-row);border-radius:18px;padding:16px;}
+  .scard .sid{color:var(--tint);font-size:11px;letter-spacing:.08em;}
+  .scard .sname{display:block;color:var(--fg);font-size:13px;font-weight:600;margin-top:4px;}
+  .scard p{color:var(--fg2);font-size:11.5px;line-height:1.65;margin-top:8px;}
+
+  section.concept{margin-top:96px;}
+  .chead{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;}
+  .chead h2{font-size:15px;font-weight:600;letter-spacing:-0.01em;}
+  .chead .file{font-size:11px;color:var(--fg2);}
+  .logic{color:var(--tint);font-size:12.5px;line-height:1.7;margin-top:8px;}
+
+  .row{display:flex;gap:32px;margin-top:32px;align-items:flex-start;}
+  .side{display:flex;flex-direction:column;gap:24px;}
+  .cell .cap{font-size:11px;color:var(--fg2);line-height:1.6;margin-top:12px;max-width:34ch;}
+  .tile{border-radius:22px;overflow:hidden;}
+  .tile-black{background:#000000;box-shadow:0 0 0 1px #1F1F24;}
+  .tile-white{background:#F4F4F5;box-shadow:0 0 0 1px rgba(0,0,0,.06);}
+  .t512{width:512px;height:512px;}
+  .t512 svg{width:100%;height:100%;display:block;}
+  .launcher{width:48px;height:48px;border-radius:50%;overflow:hidden;}
+  .launcher svg{display:block;}
+  .chips{display:flex;gap:12px;}
+  .chip{width:64px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;}
+  .chip-light{background:#E9E9EB;}
+  .chip-dark{background:var(--surface-row);}
+  .chip svg{display:block;}
+
+  footer{margin-top:112px;border-top:none;}
+  footer h3{font-size:13px;font-weight:600;}
+  footer ul{list-style:none;margin-top:16px;}
+  footer li{color:var(--fg2);font-size:12px;line-height:1.9;padding-left:16px;position:relative;}
+  footer li::before{content:"·";position:absolute;left:4px;color:var(--tint);}
+  footer .files{color:var(--fg2);font-size:11.5px;line-height:1.8;margin-top:16px;}
+
+  @media (max-width:820px){
+    body{padding:40px 24px 80px;}
+    .summary{grid-template-columns:repeat(2,1fr);}
+    .row{flex-direction:column;}
+    .t512{width:320px;height:320px;}
+  }
+</style>
+</head>
+<body>
+
+<h1>herdr chat · logo concepts</h1>
+<p class="sub">手机聊天界面遥控 Mac 上跑的 Claude Code。四个互斥方向共享同一套纪律:纯黑底、扁平几何无渐变,<b>浅色结构体(反用主按钮「浅底黑字」的标志语言)+ 一颗 tint 点</b>;状态色刻意不入标。全部主体收在 Android adaptive icon 中央 r=33 安全圆内(512 主图以虚线可视化)。</p>
+<div class="swatches">
+  <span class="sw"><i style="background:#000000"></i>#000000 底</span>
+  <span class="sw"><i style="background:#F4F4F5"></i>#F4F4F5 结构</span>
+  <span class="sw"><i style="background:#7AB6FF"></i>#7AB6FF tint</span>
+  <span class="sw off"><i style="background:#4ADE80"></i>状态色不入标</span>
+</div>
+
+<section class="summary" id="summary"></section>
+<main id="root"></main>
+
+<footer>
+  <h3>工艺合规</h3>
+  <ul>
+    <li>安全区:主体最远点 A 32.25 / B 30.7 / C 32.0 / D 30.1,全部 &lt; 33(108 画布中央直径 66)</li>
+    <li>最小特征 ≥ 2/108:A 梁带 8 · B 塔宽 9 · C 柱宽 10、点 r5 · D 尾中段 ≥ 4.8</li>
+    <li>mono 剪影一层 path:A(evenodd)· B/C(子路径并集)· D(nonzero 并集)→ concepts/mono/</li>
+    <li>无渐变、无描边主体、无插画、无文字主体;H 为唯一字母例外</li>
+    <li>白底反色规则:#F4F4F5 ↔ #000000 对调,tint #7AB6FF 不变</li>
+    <li>状态色(#4ADE80/#FBBF24/#F87171)不入标:状态语义留在 app 内 ≤7dp 小点</li>
+  </ul>
+  <p class="files">文件:concepts/{a-bubble-bridge, b-h-monogram, c-herd, d-signal-dots}.svg + concepts/mono/*-mono.svg · 设计说明见 README.md</p>
+</footer>
+
+<script>
+var FG = '#F4F4F5', BG = '#000000', TINT = '#7AB6FF';
+
+/* path 数据与 concepts/*.svg 逐字一致 */
+var P = {
+  aMain: "M26 50Q26 38 38 38H70Q82 38 82 50V63L75 70H38Q26 70 26 58Z M41 70V59A13 13 0 0 1 67 59V70Z",
+  bBody: "M31 35.5A4.5 4.5 0 0 1 40 35.5L40 72.5A4.5 4.5 0 0 1 31 72.5Z M68 35.5A4.5 4.5 0 0 1 77 35.5L77 72.5A4.5 4.5 0 0 1 68 72.5Z M39 54A4.5 4.5 0 1 1 48 54A4.5 4.5 0 1 1 39 54Z M60 54A4.5 4.5 0 1 1 69 54A4.5 4.5 0 1 1 60 54Z",
+  cBody: "M36 39A5 5 0 0 1 46 39L46 69A5 5 0 0 1 36 69Z M62 39A5 5 0 0 1 72 39L72 69A5 5 0 0 1 62 69Z M22 54A5 5 0 1 1 32 54A5 5 0 1 1 22 54Z M76 54A5 5 0 1 1 86 54A5 5 0 1 1 76 54Z",
+  cDot:  "M49 54A5 5 0 1 1 59 54A5 5 0 1 1 49 54Z",
+  dTail: "M33 75C42.5 66 51.5 56.5 60 47L59 39C50 50 41 62 33 75Z",
+  dDot:  "M56 40A11 11 0 1 1 78 40A11 11 0 1 1 56 40Z"
+};
+
+var CONCEPTS = [
+  {
+    id: 'A', slug: 'a-bubble-bridge', name: 'bubble-bridge',
+    logic: '气泡负形挖出桥拱,梁上光点 = 消息正在过桥',
+    colored: function(fg, tint) {
+      return '<path d="' + P.aMain + '" fill="' + fg + '" fill-rule="evenodd"/><circle cx="54" cy="42" r="3" fill="' + tint + '"/>';
+    },
+    mono: function(color) {
+      return '<path d="' + P.aMain + '" fill="' + color + '" fill-rule="evenodd"/>';
+    }
+  },
+  {
+    id: 'B', slug: 'b-h-monogram', name: 'h-monogram',
+    logic: 'H 即吊桥正视图:双塔横梁,断口光点渡桥',
+    colored: function(fg, tint) {
+      return '<path d="' + P.bBody + '" fill="' + fg + '"/><circle cx="54" cy="54" r="3" fill="' + tint + '"/>';
+    },
+    mono: function(color) {
+      return '<path d="' + P.bBody + '" fill="' + color + '"/>';
+    }
+  },
+  {
+    id: 'C', slug: 'c-herd', name: 'herd',
+    logic: '围栏闸门放行群点:队列被引导,秩序即牧',
+    colored: function(fg, tint) {
+      return '<path d="' + P.cBody + '" fill="' + fg + '"/><circle cx="54" cy="54" r="5" fill="' + tint + '"/>';
+    },
+    mono: function(color) {
+      return '<path d="' + P.cBody + P.cDot + '" fill="' + color + '"/>';
+    }
+  },
+  {
+    id: 'D', slug: 'd-signal-dots', name: 'signal-dots',
+    logic: '一颗亮点拖出轨迹——远处的 agent 活着',
+    colored: function(fg, tint) {
+      return '<path d="' + P.dTail + '" fill="' + fg + '"/><circle cx="67" cy="40" r="11" fill="' + tint + '"/>';
+    },
+    mono: function(color) {
+      return '<path d="' + P.dTail + P.dDot + '" fill="' + color + '"/>';
+    }
+  }
+];
+
+function glyph(size, body, safe, dash) {
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="' + size + '" height="' + size + '" aria-hidden="true">'
+    + (safe ? '<circle cx="54" cy="54" r="33" fill="none" stroke="' + dash + '" stroke-width="0.8" stroke-dasharray="3 3"/>' : '')
+    + body + '</svg>';
+}
+
+function row(c, mode) {
+  var black = (mode === 'black');
+  var fg = black ? FG : BG;               /* 彩色版前景结构色 */
+  var tileClass = black ? 'tile-black' : 'tile-white';
+  var dash = black ? 'rgba(255,255,255,.38)' : 'rgba(0,0,0,.32)';
+  var mainCap = black
+    ? '512 · 黑底主图 + r33 安全圈(虚线)'
+    : '512 · 白底反色(#F4F4F5↔#000000,tint 不变)';
+  return '<div class="row">'
+    + '<div class="cell">'
+    +   '<div class="tile t512 ' + tileClass + '">' + glyph(512, c.colored(fg, TINT), true, dash) + '</div>'
+    +   '<div class="cap">' + mainCap + '</div>'
+    + '</div>'
+    + '<div class="side">'
+    +   '<div class="cell">'
+    +     '<div class="launcher ' + tileClass + '">' + glyph(48, c.colored(fg, TINT), false, '') + '</div>'
+    +     '<div class="cap">48 · launcher(圆遮罩)</div>'
+    +   '</div>'
+    +   '<div class="cell">'
+    +     '<div class="chips">'
+    +       '<div class="chip chip-light">' + glyph(24, c.mono('#000000'), false, '') + '</div>'
+    +       '<div class="chip chip-dark">' + glyph(24, c.mono('#F4F4F5'), false, '') + '</div>'
+    +     '</div>'
+    +     '<div class="cap">24 · menu bar template(亮 / 暗栏)</div>'
+    +   '</div>'
+    + '</div>'
+    + '</div>';
+}
+
+document.getElementById('summary').innerHTML = CONCEPTS.map(function(c) {
+  return '<div class="scard"><span class="sid">' + c.id + '</span><span class="sname">' + c.name + '</span><p>' + c.logic + '</p></div>';
+}).join('');
+
+document.getElementById('root').innerHTML = CONCEPTS.map(function(c) {
+  return '<section class="concept">'
+    + '<div class="chead"><h2>' + c.id + ' · ' + c.name + '</h2><span class="file">concepts/' + c.slug + '.svg</span></div>'
+    + '<p class="logic">' + c.logic + '</p>'
+    + row(c, 'black')
+    + row(c, 'white')
+    + '</section>';
+}).join('');
+</script>
+</body>
+</html>

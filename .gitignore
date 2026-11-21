@@ -21,7 +21,7 @@ bridge/dist/
 
 # mac app
 mac/build/
-mac/Resources/bridge-bin
+mac/.build/
 
 # bun build 临时产物
 bridge/.*.bun-build

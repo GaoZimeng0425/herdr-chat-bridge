@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512">
+  <title>herdr chat · D · signal-dots</title>
+  <!-- Android adaptive 前景层:主体收在中央 r=33 安全圆内(最远点 30.1);
+       背景层 = 纯 #000000 单色铺满。白底反色版:#F4F4F5→#000000,tint 不变。 -->
+  <!-- app 自己的状态点语言放大成主体:一颗 tint 亮点(=streaming cursor 同族色,
+       远处的 agent 活着)拖出锥形轨迹,自左下向右上飞行。tint 面积 ≈ 画布 3%,守纪律。 -->
+  <path fill="#F4F4F5" d="M33 75C42.5 66 51.5 56.5 60 47L59 39C50 50 41 62 33 75Z"/>
+  <circle cx="67" cy="40" r="11" fill="#7AB6FF"/>
+</svg>

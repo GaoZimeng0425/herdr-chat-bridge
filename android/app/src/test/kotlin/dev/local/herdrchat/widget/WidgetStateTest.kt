@@ -10,16 +10,23 @@ import org.junit.Test
 class WidgetStateTest {
 
     private fun a(
-        t: String, state: String? = "idle", pinned: Boolean = false,
-        where: String = "MEETING / 1", title: String = t, stateSince: Long = 0,
+        t: String,
+        state: String? = "idle",
+        pinned: Boolean = false,
+        where: String = "MEETING / 1",
+        title: String = t,
+        stateSince: Long = 0,
     ) = Agent(terminal = t, title = title, where = where, state = state, pinned = pinned, stateSince = stateSince)
 
     @Test
     fun `widgetRows 复用 Inbox 序 需要你置顶 title 空回退 where`() {
         val agents = listOf(
-            a("t1", state = "idle"), a("t2", state = "working"),
-            a("t3", state = "idle", pinned = true), a("t4", state = "done"),
-            a("t5", state = "blocked"), a("t6", state = "error"),
+            a("t1", state = "idle"),
+            a("t2", state = "working"),
+            a("t3", state = "idle", pinned = true),
+            a("t4", state = "done"),
+            a("t5", state = "blocked"),
+            a("t6", state = "error"),
             a("t7", state = "working", title = "", where = "SPACE7 / 2"),
         )
         val rows = widgetRows(agents)

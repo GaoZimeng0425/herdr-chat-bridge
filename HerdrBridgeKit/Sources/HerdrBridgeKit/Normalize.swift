@@ -1,0 +1,146 @@
+import Foundation
+
+/// tool_use 摘要与 tool_result 预览的生成规则（移植 summarize.ts，技术方案 §4.2）。
+let summaryLimit = 80
+let previewLimit = 500
+
+/// 一行可折叠的工具摘要：Bash 取 description/command，文件类工具取文件名，其余用工具名。
+func toolSummary(name: String, input: HcJSON?) -> String {
+  let inp = input ?? .object([:])
+  if name == "Bash" {
+    let picked = inp["description"]?.string ?? inp["command"]?.string
+    return truncate(picked ?? name, limit: summaryLimit)
+  }
+  if let filePath = inp["file_path"]?.string ?? inp["path"]?.string ?? inp["notebook_path"]?.string {
+    return filePath.split(separator: "/").last.map(String.init) ?? filePath
+  }
+  return name
+}
+
+/// tool_result.content（字符串或 [{type:"text",text}] 数组）→ 前 500 字符预览。
+func resultPreview(content: HcJSON?) -> String {
+  let text: String
+  switch content {
+  case .string(let s): text = s
+  case .array(let blocks):
+    text = blocks.map { block in
+      block["type"]?.string == "text" ? (block["text"]?.string ?? "") : ""
+    }.joined(separator: "\n")
+  default: text = ""
+  }
+  return truncate(text, limit: previewLimit)
+}
+
+private func truncate(_ s: String, limit: Int) -> String {
+  s.count > limit ? String(s.prefix(limit)) + "…" : s
+}
+
+/// Claude 会话 jsonl 记录 → 归一化 ChatMsg（移植 normalize.ts，技术方案 §4.2）。
+/// 独立易碎模块：格式没有公开约定，未知记录类型一律静默跳过，永不抛错。
+///
+/// 规则：
+/// - user 且 content 是字符串 → user 气泡（剥离 command-name/system-reminder 等系统标签）
+/// - user 数组里的 tool_result → 挂回对应 tool_use（按 tool_use_id）；数组里的 text 块是
+///   系统注入（skill 展开等），跳过
+/// - assistant 按 message.id 合并多行 block（thinking 跳过），消息 id 取首条记录 uuid
+/// - isSidechain 子 agent 对话、未知 type（attachment/mode/ai-title/…）全部跳过
+public func normalizeRecords(_ lines: [String], terminal: String) -> [ChatMsg] {
+  var messages: [ChatMsg] = []
+  var messageIndexById: [String: Int] = [:]  // message.id → messages 下标
+  var partIndexByToolUseId: [String: (msg: Int, part: Int)] = [:]
+
+  for line in lines {
+    guard let r = HcJSON.parse(Data(line.utf8))?.object else {
+      continue  // 坏行（含半行写入）静默跳过
+    }
+    if r["isSidechain"]?.bool == true { continue }
+    let type = r["type"]?.string
+    let message = r["message"]
+
+    if type == "user", let message {
+      if case .string(let content)? = message["content"] {
+        let text = stripSystemTags(content)
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+          messages.append(ChatMsg(
+            id: r["uuid"]?.string ?? UUID().uuidString,
+            terminal: terminal,
+            role: .user,
+            ts: r["timestamp"]?.string ?? "",
+            parts: [.text(text)]
+          ))
+        }
+      } else if case .array(let blocks)? = message["content"] {
+        for block in blocks {
+          attachToolResult(block, partIndexByToolUseId: &partIndexByToolUseId, messages: &messages)
+        }
+      }
+      continue
+    }
+
+    if type == "assistant", let message, case .array(let content)? = message["content"] {
+      let key = message["id"]?.string ?? r["uuid"]?.string ?? UUID().uuidString
+      var index = messageIndexById[key]
+      if index == nil {
+        messages.append(ChatMsg(
+          id: r["uuid"]?.string ?? UUID().uuidString,
+          terminal: terminal,
+          role: .assistant,
+          ts: r["timestamp"]?.string ?? "",
+          parts: []
+        ))
+        index = messages.count - 1
+        messageIndexById[key] = index
+      }
+      for block in content {
+        let blockType = block["type"]?.string
+        if blockType == "text" {
+          messages[index!].parts.append(.text(block["text"]?.string ?? ""))
+        } else if blockType == "tool_use" {
+          let call = ChatToolCall(
+            toolUseId: block["id"]?.string ?? UUID().uuidString,
+            name: block["name"]?.string ?? "?",
+            summary: toolSummary(name: block["name"]?.string ?? "?", input: block["input"])
+          )
+          messages[index!].parts.append(.tool(call))
+          partIndexByToolUseId[call.toolUseId] = (index!, messages[index!].parts.count - 1)
+        }
+        // thinking 等其他 block：跳过
+      }
+    }
+    // 未知 type：跳过
+  }
+  return messages
+}
+
+private func attachToolResult(
+  _ block: HcJSON,
+  partIndexByToolUseId: inout [String: (msg: Int, part: Int)],
+  messages: inout [ChatMsg]
+) {
+  guard block["type"]?.string == "tool_result",
+    let toolUseId = block["tool_use_id"]?.string,
+    let target = partIndexByToolUseId[toolUseId]
+  else {
+    return  // 非 tool_result / 结果先于调用（或来自被过滤的 sidechain）：跳过
+  }
+  guard case .tool(var call) = messages[target.msg].parts[target.part] else { return }
+  call.result = ChatToolResult(
+    ok: block["is_error"]?.bool != true,
+    preview: resultPreview(content: block["content"])
+  )
+  messages[target.msg].parts[target.part] = .tool(call)
+}
+
+/// 剥离系统注入标签块，余下内容 trim。
+public func stripSystemTags(_ text: String) -> String {
+  let regex = try? NSRegularExpression(
+    pattern: #"<(command-name|command-message|system-reminder|local-command-stdout)>[\s\S]*?</\1>"#
+  )
+  var result = text
+  if let regex {
+    result = regex.stringByReplacingMatches(
+      in: result, range: NSRange(result.startIndex..., in: result), withTemplate: ""
+    )
+  }
+  return result.trimmingCharacters(in: .whitespacesAndNewlines)
+}

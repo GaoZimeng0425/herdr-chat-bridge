@@ -1,0 +1,296 @@
+import Foundation
+
+/// hc 协议 JSON 值（事件 data 是随类型变化的任意形状，测试也用字面量直接拼）。
+/// 对应 bun 版的 `unknown` + zod 局部解析：先整体拿到 JSON 值，再按需取字段。
+public enum HcJSON: Sendable, Equatable {
+  case null
+  case bool(Bool)
+  case number(Double)
+  case string(String)
+  case array([HcJSON])
+  case object([String: HcJSON])
+
+  /// 从 Encodable 值构造（测试里把 HcTerminal 塞进事件 data 用）。
+  public init(encoding value: some Encodable) {
+    if let data = try? JSONEncoder().encode(value), let parsed = HcJSON.parse(data) {
+      self = parsed
+    } else {
+      self = .null
+    }
+  }
+
+  public static func parse(_ data: Data) -> HcJSON? {
+    guard let obj = try? JSONSerialization.jsonObject(with: data) else { return nil }
+    return HcJSON(any: obj)
+  }
+
+  init(any: Any) {
+    switch any {
+    case is NSNull: self = .null
+    case let n as NSNumber:
+      // bool 在 JSONSerialization 里也是 NSNumber，先用 ObjC 类型区分
+      if CFGetTypeID(n) == CFBooleanGetTypeID() { self = .bool(n.boolValue) } else { self = .number(n.doubleValue) }
+    case let s as String: self = .string(s)
+    case let a as [Any]: self = .array(a.map(HcJSON.init(any:)))
+    case let o as [String: Any]: self = .object(o.mapValues(HcJSON.init(any:)))
+    default: self = .null
+    }
+  }
+
+  public var object: [String: HcJSON]? {
+    if case .object(let o) = self { return o }
+    return nil
+  }
+
+  public var array: [HcJSON]? {
+    if case .array(let a) = self { return a }
+    return nil
+  }
+
+  public var string: String? {
+    if case .string(let s) = self { return s }
+    return nil
+  }
+
+  public var bool: Bool? {
+    if case .bool(let b) = self { return b }
+    return nil
+  }
+
+  /// 整数值（浮点但积分为整的也算；status_ms 这类大数在 Double 精度内）。
+  public var int64: Int64? {
+    switch self {
+    case .number(let d):
+      let t = d.rounded(.towardZero)
+      return t == d ? Int64(exactly: t) : nil
+    default: return nil
+    }
+  }
+
+  public var double: Double? {
+    if case .number(let d) = self { return d }
+    return nil
+  }
+
+  public subscript(key: String) -> HcJSON? {
+    object?[key]
+  }
+
+  /// 序列化回 NDJSON 行的载荷（不含换行）。
+  public func encoded() -> Data {
+    var out = ""
+    append(to: &out)
+    return Data(out.utf8)
+  }
+
+  private func append(to out: inout String) {
+    switch self {
+    case .null: out += "null"
+    case .bool(let b): out += b ? "true" : "false"
+    case .number(let d):
+      if d.rounded() == d, abs(d) < 1e15 {
+        out += String(format: "%.0f", d)
+      } else {
+        out += String(d)
+      }
+    case .string(let s):
+      let data = (try? JSONSerialization.data(withJSONObject: [s])) ?? Data("[]".utf8)
+      let s2 = String(data: data, encoding: .utf8) ?? "[]"
+      out += String(s2.dropFirst().dropLast())  // 借数组容器做字符串转义
+    case .array(let a):
+      out += "["
+      for (i, v) in a.enumerated() {
+        if i > 0 { out += "," }
+        v.append(to: &out)
+      }
+      out += "]"
+    case .object(let o):
+      out += "{"
+      for (i, k) in o.keys.sorted().enumerated() {
+        if i > 0 { out += "," }
+        let key = HcJSON.string(k)
+        key.append(to: &out)
+        out += ":"
+        o[k]!.append(to: &out)
+      }
+      out += "}"
+    }
+  }
+}
+
+extension HcJSON:
+  ExpressibleByNilLiteral, ExpressibleByBooleanLiteral, ExpressibleByIntegerLiteral,
+  ExpressibleByFloatLiteral, ExpressibleByStringLiteral, ExpressibleByArrayLiteral,
+  ExpressibleByDictionaryLiteral
+{
+  public init(nilLiteral: ()) { self = .null }
+  public init(booleanLiteral value: Bool) { self = .bool(value) }
+  public init(integerLiteral value: Int64) { self = .number(Double(value)) }
+  public init(floatLiteral value: Double) { self = .number(value) }
+  public init(stringLiteral value: String) { self = .string(value) }
+  public init(arrayLiteral elements: HcJSON...) { self = .array(elements) }
+  public init(dictionaryLiteral elements: (String, HcJSON)...) {
+    self = .object(Dictionary(elements, uniquingKeysWith: { _, last in last }))
+  }
+}
+
+// MARK: - hc 协议类型子集
+
+/// agent 上报状态（实测形状：{app, state, msg?}）。
+public struct HcStatus: Sendable, Equatable, Codable {
+  public var app: String
+  public var state: String
+  public var msg: String?
+
+  public init(app: String, state: String, msg: String? = nil) {
+    self.app = app
+    self.state = state
+    self.msg = msg
+  }
+
+  init?(json: HcJSON) {
+    guard let app = json["app"]?.string, let state = json["state"]?.string else { return nil }
+    self.init(app: app, state: state, msg: json["msg"]?.string)
+  }
+}
+
+/// 前台进程（实测形状：{argv, cwd, name, pid}，字段都可空）。
+public struct HcForeground: Sendable, Equatable, Codable {
+  public var argv: [String]?
+  public var cwd: String?
+  public var name: String?
+  public var pid: Int32?
+
+  public init(argv: [String]? = nil, cwd: String? = nil, name: String? = nil, pid: Int32? = nil) {
+    self.argv = argv
+    self.cwd = cwd
+    self.name = name
+    self.pid = pid
+  }
+
+  init(json: HcJSON) {
+    self.init(
+      argv: json["argv"]?.array?.compactMap(\.string),
+      cwd: json["cwd"]?.string,
+      name: json["name"]?.string,
+      pid: json["pid"]?.int64.flatMap { Int32(exactly: $0) }
+    )
+  }
+}
+
+/// hc 终端（bridge 视角的全量字段，宽松解码：未知字段忽略、字段缺失不致命——
+/// hc 加新字段不能让 bridge 死）。
+/// 有意不保留（下游不消费，03+ 票读路径需要时再补）：快照行里的退出字段
+/// （exit_code/finished_ms/reason/signal——由 finished 事件归约进 row）、
+/// status 事件的 reported、foreground 事件里四已知键之外的附加键（bun 是扁平合并任意键）。
+/// helpers/退出字段是 bridge 归约产物，非 hc 原生。
+public struct HcTerminal: Sendable, Equatable, Codable {
+  public var address: String
+  public var state: String  // "live" / "finished"
+  public var status: HcStatus?
+  public var statusMs: Int64?
+  public var turn: Int
+  public var title: String?
+  public var labels: [String: String]
+  public var cwd: String?
+  public var name: String?
+  public var foreground: HcForeground?
+  /// 子 agent 数（status 事件 records 的键数）。
+  public var helpers: Int?
+  // finished 事件带上
+  public var exitCode: Int?
+  public var finishedMs: Int64?
+  public var reason: String?
+  public var signal: String?
+
+  public init(
+    address: String,
+    state: String = "live",
+    status: HcStatus? = nil,
+    statusMs: Int64? = nil,
+    turn: Int = 0,
+    title: String? = nil,
+    labels: [String: String] = [:],
+    cwd: String? = nil,
+    name: String? = nil,
+    foreground: HcForeground? = nil,
+    helpers: Int? = nil,
+    exitCode: Int? = nil,
+    finishedMs: Int64? = nil,
+    reason: String? = nil,
+    signal: String? = nil
+  ) {
+    self.address = address
+    self.state = state
+    self.status = status
+    self.statusMs = statusMs
+    self.turn = turn
+    self.title = title
+    self.labels = labels
+    self.cwd = cwd
+    self.name = name
+    self.foreground = foreground
+    self.helpers = helpers
+    self.exitCode = exitCode
+    self.finishedMs = finishedMs
+    self.reason = reason
+    self.signal = signal
+  }
+
+  enum CodingKeys: String, CodingKey {
+    case address, state, status, turn, title, labels, cwd, name, foreground, helpers
+    case statusMs = "status_ms"
+    case exitCode = "exit_code"
+    case finishedMs = "finished_ms"
+    case reason, signal
+  }
+
+  /// 宽松解码：字段按已知形状取，缺了就用缺省（events.subscribe 快照行、created 事件 data）。
+  public init?(json: HcJSON, fallbackAddress: String? = nil) {
+    guard let address = json["address"]?.string ?? fallbackAddress, !address.isEmpty else { return nil }
+    self.init(
+      address: address,
+      state: json["state"]?.string ?? "live",
+      status: json["status"].flatMap(HcStatus.init(json:)),
+      statusMs: json["status_ms"]?.int64,
+      turn: json["turn"]?.int64.map(Int.init) ?? 0,
+      title: json["title"]?.string,
+      labels: json["labels"]?.object?.compactMapValues(\.string) ?? [:],
+      cwd: json["cwd"]?.string,
+      name: json["name"]?.string,
+      foreground: json["foreground"].map(HcForeground.init(json:))
+    )
+  }
+}
+
+/// `method:"event"` 通知的 params。
+public struct HcEvent: Sendable, Equatable {
+  public var seq: Int64
+  public var terminal: String
+  public var type: String
+  public var data: HcJSON
+
+  public init(seq: Int64, terminal: String, type: String, data: HcJSON) {
+    self.seq = seq
+    self.terminal = terminal
+    self.type = type
+    self.data = data
+  }
+}
+
+/// events.subscribe 结果与 `missed` 通知的载荷（一份新快照）。
+public struct HcSnapshot: Sendable, Equatable {
+  public var seq: Int64
+  public var terminals: [HcTerminal]
+
+  public init(seq: Int64, terminals: [HcTerminal]) {
+    self.seq = seq
+    self.terminals = terminals
+  }
+
+  /// 宽松解码：坏行跳过（AGENTS.md 易碎逻辑纪律），seq 缺了视为 0。
+  public init(json: HcJSON) {
+    self.seq = json["seq"]?.int64 ?? 0
+    self.terminals = (json["terminals"]?.array ?? []).compactMap { HcTerminal(json: $0) }
+  }
+}

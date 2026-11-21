@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512">
+  <title>herdr chat · A · bubble-bridge</title>
+  <!-- Android adaptive 前景层:主体收在中央 r=33 安全圆内(最远角点 32.25);
+       背景层 = 纯 #000000 单色铺满。白底反色版:#F4F4F5→#000000,tint 不变。 -->
+  <!-- 对话气泡(浅底=主按钮语言,右下 7 单位收角=user-bubble 签名)的负形是一座桥拱:
+       拱下通道=连接,梁上 tint 点=消息/agent 正在过桥。 -->
+  <path fill="#F4F4F5" fill-rule="evenodd" d="M26 50Q26 38 38 38H70Q82 38 82 50V63L75 70H38Q26 70 26 58Z M41 70V59A13 13 0 0 1 67 59V70Z"/>
+  <circle cx="54" cy="42" r="3" fill="#7AB6FF"/>
+</svg>

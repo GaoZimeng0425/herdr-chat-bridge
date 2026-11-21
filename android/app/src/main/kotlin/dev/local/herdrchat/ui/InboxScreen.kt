@@ -1,16 +1,12 @@
 package dev.local.herdrchat.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,18 +22,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.local.herdrchat.chat.AgentGroup
 import dev.local.herdrchat.chat.filterByIndex
 import dev.local.herdrchat.chat.inboxGroups
 import dev.local.herdrchat.net.Agent
-import dev.local.herdrchat.net.BridgeClient
+import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.ui.theme.C
 
 /**
@@ -83,7 +78,7 @@ fun InboxScreen(snapshot: Snapshot, onOpen: (String) -> Unit) {
         }
 
         if (filtered.isEmpty()) {
-            EmptyState(if (snapshot.connState == BridgeClient.State.Authed) "暂无 agent（Herdr 里没有在跑的 Claude）" else "未连接")
+            EmptyState(if (snapshot.connState == BridgeState.Ready) "暂无 agent（Herdr 里没有在跑的 Claude）" else "未连接")
         } else {
             LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
                 for (group in groups) {
@@ -103,16 +98,26 @@ fun InboxScreen(snapshot: Snapshot, onOpen: (String) -> Unit) {
 }
 
 @Composable
-private fun ConnState(state: BridgeClient.State) {
+private fun ConnState(state: BridgeState) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Box(Modifier.size(7.dp).background(when (state) {
-            BridgeClient.State.Authed -> C.Ok
-            BridgeClient.State.Connecting -> C.Warn
-            BridgeClient.State.Disconnected -> C.Err
-        }, RoundedCornerShape(4.dp)))
+        Box(
+            Modifier.size(7.dp).background(
+                when (state) {
+                    BridgeState.Ready -> C.Ok
+                    BridgeState.Connecting -> C.Warn
+                    BridgeState.Disconnected -> C.Err
+                },
+                RoundedCornerShape(4.dp),
+            ),
+        )
         Text(
-            when (state) { BridgeClient.State.Authed -> "已连接"; BridgeClient.State.Connecting -> "连接中"; BridgeClient.State.Disconnected -> "未连接" },
-            fontSize = 11.5.sp, color = C.T2,
+            when (state) {
+                BridgeState.Ready -> "已连接"
+                BridgeState.Connecting -> "连接中"
+                BridgeState.Disconnected -> "未连接"
+            },
+            fontSize = 11.5.sp,
+            color = C.T2,
         )
     }
 }
@@ -134,13 +139,18 @@ fun AgentRow(agent: Agent, emphasized: Boolean = false, onClick: () -> Unit) {
             }
         },
     ) {
-            Text(agent.title.ifBlank { agent.cwd }, fontSize = 14.5.sp, fontWeight = FontWeight.Medium,
-                color = C.T1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(top = 3.dp)) {
-                Text(agent.where, fontSize = 12.sp, color = C.T2)
-                if (agent.helpers > 0) Tag("${agent.helpers} helper")
-                agent.index?.let { Tag(it) }
-            }
+        Text(
+            agent.title.ifBlank { agent.cwd },
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = C.T1,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(top = 3.dp)) {
+            Text(agent.where, fontSize = 12.sp, color = C.T2)
+            if (agent.helpers > 0) Tag("${agent.helpers} helper")
+            agent.index?.let { Tag(it) }
+        }
     }
 }
-

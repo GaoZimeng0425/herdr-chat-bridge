@@ -1,0 +1,88 @@
+import Foundation
+
+/// 终端 → Claude 会话文件的映射（移植 bridge/src/session/resolver.ts，技术方案 §4.1）：
+///   foreground.pid → sessions/<pid>.json 拿 sessionId，
+///   再在 projects 的每个目录下找 <sessionId>.jsonl（glob，不拼目录名）。
+/// 目录名是 cwd 编码出来的且非公开约定，所以只 glob 不拼路径。
+public struct ResolvedSession: Equatable, Sendable {
+  public var pid: Int32
+  public var sessionId: String
+  /// jsonl 尚未落盘时为 nil（只显示状态不显示聊天）
+  public var transcriptPath: URL?
+
+  public init(pid: Int32, sessionId: String, transcriptPath: URL?) {
+    self.pid = pid
+    self.sessionId = sessionId
+    self.transcriptPath = transcriptPath
+  }
+}
+
+public func defaultClaudeDir() -> URL {
+  FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude")
+}
+
+public func resolveSession(pid: Int32, claudeDir: URL? = nil) -> ResolvedSession? {
+  let dir = claudeDir ?? defaultClaudeDir()
+  let pidFile = dir.appendingPathComponent("sessions/\(pid).json")
+  guard let data = try? Data(contentsOf: pidFile) else { return nil }
+  guard
+    let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+    let sessionId = json["sessionId"] as? String,
+    !sessionId.isEmpty
+  else {
+    return nil  // 坏文件：当没起来
+  }
+  return ResolvedSession(pid: pid, sessionId: sessionId, transcriptPath: findTranscript(claudeDir: dir, sessionId: sessionId))
+}
+
+private func findTranscript(claudeDir: URL, sessionId: String) -> URL? {
+  let projectsDir = claudeDir.appendingPathComponent("projects")
+  guard let entries = try? FileManager.default.contentsOfDirectory(atPath: projectsDir.path) else {
+    return nil
+  }
+  for dir in entries {
+    let candidate = projectsDir.appendingPathComponent(dir).appendingPathComponent("\(sessionId).jsonl")
+    if FileManager.default.fileExists(atPath: candidate.path) {
+      return candidate
+    }
+  }
+  return nil
+}
+
+/// watchSession 的停止句柄。
+public final class SessionWatcher: @unchecked Sendable {
+  let task: Task<Void, Never>
+  init(task: Task<Void, Never>) {
+    self.task = task
+  }
+
+  public func stop() {
+    task.cancel()
+  }
+}
+
+/// 监听 sessions/<pid>.json 变化（sessionId 变了 = /clear 或 /resume，调用方推 chat.reset）。
+/// 初次注册立即回调一次当前值；pid 文件消失时回调 nil。bun watchFile 是 stat 轮询，
+/// 这里同构：按 interval 轮询 + key 去重（间隔即防抖）。
+public func watchSession(
+  pid: Int32,
+  claudeDir: URL? = nil,
+  interval: Duration = .milliseconds(500),
+  onChange: @escaping @Sendable (ResolvedSession?) async -> Void
+) -> SessionWatcher {
+  let dir = claudeDir ?? defaultClaudeDir()
+  let pollInterval = max(interval, .milliseconds(200))
+  let task = Task {
+    var lastKey = "\u{0}init"
+    while !Task.isCancelled {
+      let resolved = resolveSession(pid: pid, claudeDir: dir)
+      let key = resolved.map { "\($0.sessionId):\($0.transcriptPath?.path ?? "-")" } ?? "null"
+      if key != lastKey {
+        lastKey = key
+        await onChange(resolved)
+      }
+      try? await Task.sleep(for: pollInterval)
+    }
+  }
+  return SessionWatcher(task: task)
+}

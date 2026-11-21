@@ -10,6 +10,7 @@
 		043A0A2815A697917244E3EF /* FrameDecodingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48E43A962F20C197EAA6E051 /* FrameDecodingTests.swift */; };
 		1E2CB72070132095BEDC942D /* AgentListScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68E55AA9083C581A07D45336 /* AgentListScreen.swift */; };
 		5257287CF0C1EFB2A43712EE /* ServerFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3947133B27ABB21E8F44C9B /* ServerFrame.swift */; };
+		7C32E9F66E2F8C1756536FA9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8977D2F0F61A301CF69022E0 /* Assets.xcassets */; };
 		8CC92884FD7BF648A2FB3BA2 /* HerdrChatApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09F815CF3956D4B3240636A7 /* HerdrChatApp.swift */; };
 /* End PBXBuildFile section */
 
@@ -28,6 +29,7 @@
 		48E43A962F20C197EAA6E051 /* FrameDecodingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameDecodingTests.swift; sourceTree = "<group>"; };
 		68E55AA9083C581A07D45336 /* AgentListScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentListScreen.swift; sourceTree = "<group>"; };
 		73D8602354E8AB201713B15A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		8977D2F0F61A301CF69022E0 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		DB1532D6605B7811861A5907 /* HerdrChatTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HerdrChatTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		E3947133B27ABB21E8F44C9B /* ServerFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerFrame.swift; sourceTree = "<group>"; };
 		F0C8B867DA2FC9C374152D18 /* HerdrChat.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = HerdrChat.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -45,6 +47,7 @@
 		289A9FE4C20BBD85F8375767 /* HerdrChat */ = {
 			isa = PBXGroup;
 			children = (
+				8977D2F0F61A301CF69022E0 /* Assets.xcassets */,
 				73D8602354E8AB201713B15A /* Info.plist */,
 				DCB00D74FBF842F17038D8E2 /* App */,
 				E640608BF55FF0DD3365D45B /* BridgeClient */,
@@ -103,6 +106,7 @@
 			buildConfigurationList = 81CC7530505E9B3C27631638 /* Build configuration list for PBXNativeTarget "HerdrChat" */;
 			buildPhases = (
 				4514630823888CD999E4A975 /* Sources */,
+				08FA24777E2C0A3F5FCCE8DE /* Resources */,
 			);
 			buildRules = (
 			);
@@ -171,6 +175,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		08FA24777E2C0A3F5FCCE8DE /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7C32E9F66E2F8C1756536FA9 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		10CBD4A67BA85FBD6659E9B2 /* Sources */ = {

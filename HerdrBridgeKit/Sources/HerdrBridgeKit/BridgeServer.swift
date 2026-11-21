@@ -11,34 +11,53 @@ public struct BridgeServer: Sendable {
     public var host: String
     public var port: Int  // 0 = 随机端口（测试用）
     public var keepalive: Keepalive
+    /// 收方向（客户端→服务端）最大消息字节（05 票验收：显式配置，防默认 ~4MB
+    /// 掐掉大 Send；发送方向的上限由各客户端自己的收向配置决定，06/07 票同款）。
+    public var maxRequestPayloadBytes: Int
+    /// nil = 不鉴权（01 票契约测试用）；05 票 mac app 恒配 token + whois。
+    public var auth: AuthServerInterceptor.Config?
 
     public init(
       host: String = "127.0.0.1",
       port: Int = 0,
-      keepalive: Keepalive = Keepalive()
+      keepalive: Keepalive = Keepalive(),
+      maxRequestPayloadBytes: Int = 32 * 1024 * 1024,
+      auth: AuthServerInterceptor.Config? = nil
     ) {
       self.host = host
       self.port = port
       self.keepalive = keepalive
+      self.maxRequestPayloadBytes = maxRequestPayloadBytes
+      self.auth = auth
     }
   }
 
   public struct Keepalive: Sendable {
     /// 服务端 PING 周期（读空闲后）。
     public var pingInterval: Duration
-    /// PING 无响应的判死超时。
+    /// PING 无响应的判死超时。注意 grpc-swift-2 的实现是「判死 → GOAWAY + 等对端
+    /// ACK 关停 PING」——黑洞对端回不了 ACK，**不会硬关 TCP**（库源码核实：
+    /// keepalive timeout / maxIdle / maxAge 三条超时路径全部走 graceful，唯一
+    /// 硬关是 too_many_pings 的 enhance-your-calm）。残留代价与兜底见 05 票工单。
     public var pingTimeout: Duration
-    /// 允许客户端无调用 PING 的最小间隔（低于此计 strike）。
+    /// 允许客户端无调用 PING 的最小间隔（低于此计 strike；手机端 15s keepalive
+    /// 因此配 10s 放宽，不触发断连 churn——对应验收有正反两条测试钉住）。
     public var minClientPingInterval: Duration
+    /// 无打开流的连接的空闲回收时限（连接建立/最后一个流关闭起算；打开流即取消，
+    /// 手机端 Watch 流常开不受影响）。同样只走 graceful：对会回 ACK 的正常空闲
+    /// 连接完成回收；黑洞连接不硬关（TCP 兜底）。
+    public var maxIdleTime: Duration?
 
     public init(
       pingInterval: Duration = .seconds(30),
       pingTimeout: Duration = .seconds(20),
-      minClientPingInterval: Duration = .seconds(10)
+      minClientPingInterval: Duration = .seconds(10),
+      maxIdleTime: Duration? = .seconds(60)
     ) {
       self.pingInterval = pingInterval
       self.pingTimeout = pingTimeout
       self.minClientPingInterval = minClientPingInterval
+      self.maxIdleTime = maxIdleTime
     }
   }
 
@@ -66,6 +85,8 @@ public struct BridgeServer: Sendable {
             allowWithoutCalls: true
           )
         )
+        transportConfig.connection.maxIdleTime = config.keepalive.maxIdleTime
+        transportConfig.rpc.maxRequestPayloadSize = config.maxRequestPayloadBytes
       }
     )
     let server = GRPCServer(
@@ -73,7 +94,8 @@ public struct BridgeServer: Sendable {
       services: [
         ChatService(source: chat),
         AgentsService(source: agents),
-      ]
+      ],
+      interceptors: config.auth.map { [AuthServerInterceptor(config: $0)] } ?? []
     )
     let serveTask = Task { try await server.serve() }
     guard let address = try await server.listeningAddress, let ipv4 = address.ipv4 else {

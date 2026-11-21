@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512">
+  <title>herdr chat · B · h-monogram · mono template</title>
+  <!-- mac 菜单栏 template icon / Android 13 themed icon 用:
+       双塔 + 横梁圆点合并为一条 path;断口保留(24px 下自然并拢读作纯 H),
+       tint 点在单色变体中省略。 -->
+  <path fill="#000000" d="M31 35.5A4.5 4.5 0 0 1 40 35.5L40 72.5A4.5 4.5 0 0 1 31 72.5Z M68 35.5A4.5 4.5 0 0 1 77 35.5L77 72.5A4.5 4.5 0 0 1 68 72.5Z M39 54A4.5 4.5 0 1 1 48 54A4.5 4.5 0 1 1 39 54Z M60 54A4.5 4.5 0 1 1 69 54A4.5 4.5 0 1 1 60 54Z"/>
+</svg>

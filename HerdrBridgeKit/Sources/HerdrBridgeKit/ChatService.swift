@@ -16,12 +16,19 @@ struct ChatService: Herdr_Chat_V1_ChatService.SimpleServiceProtocol {
     response: RPCWriter<Herdr_Chat_V1_ChatEvent>,
     context: ServerContext
   ) async throws {
-    guard
-      let subscription = await source.open(
+    // proto int32 表达不了「未传」：limit<=0 时取服务端默认（对齐 bun historyLimit=50，
+    // 防长会话全量首推——spec Further Notes 的 4MB 风险）
+    let limit = request.limit > 0 ? Int(request.limit) : 50
+    let subscription: ChatSubscription?
+    do {
+      subscription = try await source.open(
         terminal: request.terminal,
-        limit: Int(request.limit)
+        limit: limit
       )
-    else {
+    } catch ChatSourceError.notAnAgent(let terminal) {
+      throw RPCError(code: .failedPrecondition, message: "not_an_agent: \(terminal)")
+    }
+    guard let subscription else {
       throw RPCError(code: .notFound, message: "no_such_terminal: \(request.terminal)")
     }
     // 首条必为快照；open() 已原子取快照+订阅，此处事件已在缓冲中排队
@@ -40,11 +47,12 @@ struct ChatService: Herdr_Chat_V1_ChatService.SimpleServiceProtocol {
     request: Herdr_Chat_V1_HistoryRequest,
     context: ServerContext
   ) async throws -> Herdr_Chat_V1_HistoryReply {
+    let limit = request.limit > 0 ? Int(request.limit) : 50
     guard
-      let reply = await source.history(
+      let reply = try await source.history(
         terminal: request.terminal,
         before: request.before,
-        limit: Int(request.limit)
+        limit: limit
       )
     else {
       throw RPCError(code: .notFound, message: "no_such_terminal: \(request.terminal)")
@@ -93,6 +101,8 @@ struct ChatService: Herdr_Chat_V1_ChatService.SimpleServiceProtocol {
       return Google_Protobuf_Empty()
     } catch ChatSourceError.noSuchTerminal(let terminal) {
       throw RPCError(code: .notFound, message: "no_such_terminal: \(terminal)")
+    } catch ChatSourceError.notAnAgent(let terminal) {
+      throw RPCError(code: .failedPrecondition, message: "not_an_agent: \(terminal)")
     }
   }
 }

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512">
+  <title>herdr chat · A · bubble-bridge · mono template</title>
+  <!-- mac 菜单栏 template icon / Android 13 themed icon 用:
+       单层 path 剪影(fill-rule=evenodd),tint 点在单色变体中省略。
+       模板渲染时 fill 换 currentColor / template 色即可。 -->
+  <path fill="#000000" fill-rule="evenodd" d="M26 50Q26 38 38 38H70Q82 38 82 50V63L75 70H38Q26 70 26 58Z M41 70V59A13 13 0 0 1 67 59V70Z"/>
+</svg>

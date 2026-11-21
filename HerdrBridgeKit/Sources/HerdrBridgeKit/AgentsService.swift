@@ -41,10 +41,14 @@ struct AgentsService: Herdr_Chat_V1_AgentsService.SimpleServiceProtocol {
     request: Herdr_Chat_V1_LabelRequest,
     context: ServerContext
   ) async throws -> Google_Protobuf_Empty {
-    guard
-      await source.setLabel(terminal: request.terminal, labels: request.labels) != nil
-    else {
-      throw RPCError(code: .notFound, message: "no_such_terminal: \(request.terminal)")
+    do {
+      guard
+        try await source.setLabel(terminal: request.terminal, labels: request.labels) != nil
+      else {
+        throw RPCError(code: .notFound, message: "no_such_terminal: \(request.terminal)")
+      }
+    } catch ChatSourceError.notAnAgent(let terminal) {
+      throw RPCError(code: .failedPrecondition, message: "not_an_agent: \(terminal)")
     }
     return Google_Protobuf_Empty()
   }

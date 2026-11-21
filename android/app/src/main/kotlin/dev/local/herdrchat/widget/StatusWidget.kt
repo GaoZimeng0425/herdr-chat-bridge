@@ -7,11 +7,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
+import dev.local.herdrchat.MainActivity
+import dev.local.herdrchat.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import dev.local.herdrchat.MainActivity
-import dev.local.herdrchat.R
 
 /**
  * 桌面状态小部件（4×2，方案 A「同构 Inbox」：黑底多卡、无组头——色点+排序即分组，
@@ -42,8 +42,11 @@ class StatusWidgetReceiver : AppWidgetProvider() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == ACTION_REFRESH) RefreshWorker.enqueue(context)
-        else super.onReceive(context, intent)
+        if (intent.action == ACTION_REFRESH) {
+            RefreshWorker.enqueue(context)
+        } else {
+            super.onReceive(context, intent)
+        }
     }
 
     companion object {

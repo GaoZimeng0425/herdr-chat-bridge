@@ -37,7 +37,9 @@ fun OnboardingScreen(snapshot: Snapshot, onConnect: (String, String) -> Unit) {
         Text("连接你的 Mac", fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Text(
             "手机装 Tailscale 登录同账号，\nMac 启动菜单栏 HerdrChatBridge，\n然后粘贴地址与 token。",
-            fontSize = 13.5.sp, color = C.T2, lineHeight = 24.sp,
+            fontSize = 13.5.sp,
+            color = C.T2,
+            lineHeight = 24.sp,
             modifier = Modifier.padding(top = 10.dp),
         )
         Spacer(Modifier.height(28.dp))
@@ -47,7 +49,9 @@ fun OnboardingScreen(snapshot: Snapshot, onConnect: (String, String) -> Unit) {
         Spacer(Modifier.height(18.dp))
         Text(
             "连接",
-            fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = C.OnLight,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = C.OnLight,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier
                 .fillMaxWidth()
@@ -56,7 +60,7 @@ fun OnboardingScreen(snapshot: Snapshot, onConnect: (String, String) -> Unit) {
                 .padding(vertical = 15.dp),
         )
         Spacer(Modifier.height(14.dp))
-        if (snapshot.connState == dev.local.herdrchat.net.BridgeClient.State.Disconnected && snapshot.url.isNotBlank()) {
+        if (snapshot.connState == dev.local.herdrchat.net.BridgeState.Disconnected && snapshot.url.isNotBlank()) {
             Text("连接失败：检查 Tailscale VPN 是否开启、token 是否正确", fontSize = 12.sp, color = C.Err)
         }
     }
@@ -72,12 +76,13 @@ private fun GhostField(value: String, hint: String, secret: Boolean = false, onC
         placeholder = { Text(hint, fontSize = 12.sp, color = C.T3, maxLines = 1) },
         keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Uri),
         colors = TextFieldDefaults.colors(
-            focusedContainerColor = C.Surf, unfocusedContainerColor = C.Surf,
-            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+            focusedContainerColor = C.Surf,
+            unfocusedContainerColor = C.Surf,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
             cursorColor = C.Tint,
         ),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth(),
     )
 }
-

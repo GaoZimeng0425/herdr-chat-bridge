@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- C · herd 前景层：双柱围栏闸门 + 点群穿闸（中央 tint 点正过闸）。
+     108 网格，主体最远点 32.0 &lt; 33（r=33 安全区）；结构体 #F4F4F5 + 一颗 tint 点 #7AB6FF，
+     状态色刻意不入标（DESIGN.md「tint 只点缀」纪律）。源形 prototype/logo/concepts/c-herd.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#F4F4F5"
+        android:pathData="M36,39a5,5 0 0,1 10,0v30a5,5 0 0,1 -10,0Z M62,39a5,5 0 0,1 10,0v30a5,5 0 0,1 -10,0Z M22,54a5,5 0 1,1 10,0a5,5 0 1,1 -10,0Z M76,54a5,5 0 1,1 10,0a5,5 0 1,1 -10,0Z"/>
+    <path
+        android:fillColor="#7AB6FF"
+        android:pathData="M49,54a5,5 0 1,1 10,0a5,5 0 1,1 -10,0Z"/>
+</vector>

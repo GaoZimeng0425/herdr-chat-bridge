@@ -1,9 +1,12 @@
 package dev.local.herdrchat.chat
 
-import dev.local.herdrchat.net.AckError
 import dev.local.herdrchat.net.Agent
+import dev.local.herdrchat.net.BridgeEvent
+import dev.local.herdrchat.net.ChatMessage
 import dev.local.herdrchat.net.Part
-import dev.local.herdrchat.net.ServerFrame
+import dev.local.herdrchat.net.Prompt
+import dev.local.herdrchat.net.PromptOption
+import dev.local.herdrchat.net.Space
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -11,147 +14,163 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * ChatStore 归约测试：agents 列表、chat 会话、发送对账（protocol.md 客户端契约）。
+ * ChatStore 归约测试（06 票 gRPC 事件模型版）：agents/spaces 列表、会话快照/增量/
+ * reset、发送占位对账（unary 回执 + canonical 回声替换）、loading/failed/reopen
+ * 状态机——后者是 WS 时代空白 bug 修出的 UX 语义，必须钉住。
  */
 class ChatStoreTest {
 
     private fun agent(t: String, state: String? = "idle") =
         Agent(terminal = t, title = "标题$t", where = "UI / 1", state = state, turn = 1)
 
-    private fun msg(id: String, role: String, text: String) = dev.local.herdrchat.net.ChatMessage(
-        id = id, terminal = "tA", role = role, ts = "2026-11-20T12:00:00Z",
+    private fun msg(id: String, role: String, text: String, terminal: String = "tA") = ChatMessage(
+        id = id,
+        terminal = terminal,
+        role = role,
+        ts = "2026-11-20T12:00:00Z",
         parts = listOf(Part.Text(text)),
     )
 
+    private fun snapshot(vararg messages: ChatMessage, terminal: String = "tA", more: Boolean = false) =
+        BridgeEvent.ChatSnapshot(terminal = terminal, messages = messages.toList(), more = more)
+
     @Test
-    fun `agents 帧全量替换本地列表`() {
+    fun `watch 快照全量替换 agents 与 spaces`() {
         val store = ChatStore()
-        store.onFrame(ServerFrame.Agents(agents = listOf(agent("tA"), agent("tB"))))
+        store.onEvent(BridgeEvent.AgentsSnapshot(listOf(agent("tA"), agent("tB")), listOf(Space("UI"))))
         assertEquals(listOf("tA", "tB"), store.agents.map { it.terminal })
-        store.onFrame(ServerFrame.Agents(agents = listOf(agent("tC"))))
+        assertEquals(listOf("UI"), store.spaces.map { it.name })
+        store.onEvent(BridgeEvent.AgentsSnapshot(listOf(agent("tC")), emptyList()))
         assertEquals(listOf("tC"), store.agents.map { it.terminal })
+        assertTrue(store.spaces.isEmpty())
     }
 
     @Test
-    fun `agent_update 覆盖单条 gone 移除`() {
+    fun `agent_updated 覆盖单条 gone 移除`() {
         val store = ChatStore()
-        store.onFrame(ServerFrame.Agents(agents = listOf(agent("tA"), agent("tB"))))
-        store.onFrame(ServerFrame.AgentUpdate(agent("tA", state = "working")))
+        store.onEvent(BridgeEvent.AgentsSnapshot(listOf(agent("tA"), agent("tB")), emptyList()))
+        store.onEvent(BridgeEvent.AgentUpdated(agent("tA", state = "working")))
         assertEquals("working", store.agents.first { it.terminal == "tA" }.state)
-        store.onFrame(ServerFrame.AgentGone(terminal = "tB"))
+        store.onEvent(BridgeEvent.AgentGone(terminal = "tB"))
         assertEquals(listOf("tA"), store.agents.map { it.terminal })
     }
 
     @Test
-    fun `chat open 后 messages 替换 append 追加 update 覆盖 reset 清空`() {
+    fun `打开后 loading 转圈 快照落地解除 markOpenFailed 后可重开`() {
         val store = ChatStore()
-        store.open("tA", rid = 7)
-        store.onFrame(ServerFrame.ChatMessages(rid = 7, terminal = "tA", messages = listOf(msg("m1", "user", "问题"), msg("m2", "assistant", "回答"))))
-        assertEquals(2, store.messages.size)
-
-        store.onFrame(ServerFrame.ChatAppend(terminal = "tA", message = msg("m3", "assistant", "补充")))
-        assertEquals(3, store.messages.size)
-
-        store.onFrame(ServerFrame.ChatUpdate(terminal = "tA", message = msg("m2", "assistant", "回答(带工具结果)")))
-        assertEquals("回答(带工具结果)", (store.messages[1].parts[0] as Part.Text).text)
-
-        store.onFrame(ServerFrame.ChatReset(terminal = "tA"))
-        assertTrue(store.messages.isEmpty())
-    }
-
-    @Test
-    fun `发送对账 sending 到 sent 到回声替换`() {
-        val store = ChatStore()
-        store.open("tA", rid = 7)
-        store.onFrame(ServerFrame.ChatMessages(rid = 7, terminal = "tA", messages = listOf(msg("m1", "assistant", "在"))))
-        val rid = store.send("手机发的话") // 本地占位：sending
-        assertEquals(2, store.messages.size)
-        val local = store.messages.last()
-        assertEquals(SendState.Sending, local.sendState)
-        assertEquals("手机发的话", (local.parts[0] as Part.Text).text)
-
-        store.onFrame(ServerFrame.Ack(rid = rid, ok = true)) // → sent
-        assertEquals(SendState.Sent, store.messages.last().sendState)
-
-        // 同文本 user 回声到达 → 用规范消息替换占位
-        store.onFrame(ServerFrame.ChatAppend(terminal = "tA", message = msg("srv-1", "user", "手机发的话")))
-        assertEquals(2, store.messages.size)
-        assertEquals("srv-1", store.messages.last().id)
-        assertNull(store.messages.last().sendState)
-    }
-
-    @Test
-    fun `ack 失败标 failed 可重试`() {
-        val store = ChatStore()
-        store.open("tA", rid = 7)
-        store.onFrame(ServerFrame.ChatMessages(rid = 7, terminal = "tA", messages = emptyList()))
-        val rid = store.send("发不出去的话")
-        store.onFrame(ServerFrame.Ack(rid = rid, ok = false))
-        assertEquals(SendState.Failed, store.messages.last().sendState)
-    }
-
-    @Test
-    fun `append 的 assistant 回复跟在占位后面 不误吞`() {
-        val store = ChatStore()
-        store.open("tA", rid = 7)
-        val rid = store.send("问一句")
-        store.onFrame(ServerFrame.Ack(rid = rid, ok = true))
-        // 服务端回声还没到，assistant 先回（顺序防御）
-        store.onFrame(ServerFrame.ChatAppend(terminal = "tA", message = msg("srv-a", "assistant", "回复")))
-        assertEquals(2, store.messages.size)
-        store.onFrame(ServerFrame.ChatAppend(terminal = "tA", message = msg("srv-1", "user", "问一句")))
-        assertEquals(2, store.messages.size) // 占位被规范 user 替换，assistant 保留
-        assertEquals("srv-a", store.messages.last().id)
-    }
-
-    @Test
-    fun `open 置 loading 快照到达清除`() {
-        val store = ChatStore()
-        store.open("tA", rid = 7)
+        store.open("tA")
         assertTrue(store.loading)
-        store.onFrame(ServerFrame.ChatMessages(rid = 7, terminal = "tA", messages = listOf(msg("m1", "user", "问"))))
-        assertFalse(store.loading)
-    }
-
-    @Test
-    fun `超时或发送失败置 openFailed 重开复位`() {
-        val store = ChatStore()
-        store.open("tA", rid = 7)
+        assertFalse(store.openFailed)
+        // 快照没回来（超时/断流）：错误态 + 重试入口
         store.markOpenFailed()
         assertFalse(store.loading)
         assertTrue(store.openFailed)
-        store.open("tA", rid = 8)
+        // 重开：再次转圈、清失败态
+        store.open("tA")
         assertTrue(store.loading)
+        assertFalse(store.openFailed)
+        store.onEvent(snapshot(msg("m1", "user", "问")))
+        assertFalse(store.loading)
+        assertEquals(1, store.messages.size)
+        // 晚到的失败清除在快照之后不再生效（markOpenFailed 只在 loading 中生效）
+        store.markOpenFailed()
         assertFalse(store.openFailed)
     }
 
     @Test
-    fun `chat open 的错误 ack 立即置失败`() {
+    fun `会话流事件按 terminal 归属 其他终端不串台`() {
         val store = ChatStore()
-        store.open("tA", rid = 7)
-        store.onFrame(ServerFrame.Ack(rid = 7, ok = false, error = AckError(code = "no_such_terminal")))
-        assertTrue(store.openFailed)
-        assertFalse(store.loading)
+        store.open("tA")
+        store.onEvent(snapshot(msg("m1", "user", "问")))
+        store.onEvent(snapshot(msg("x1", "user", "别的终端"), terminal = "tB"))
+        assertEquals(1, store.messages.size)
+        store.onEvent(BridgeEvent.ChatAppended("tB", msg("x2", "assistant", "回")))
+        assertEquals(1, store.messages.size)
+        store.onEvent(BridgeEvent.ChatAppended("tA", msg("m2", "assistant", "答")))
+        assertEquals(2, store.messages.size)
     }
 
     @Test
-    fun `rid 不匹配的快照不清 loading`() {
+    fun `append 追加 update 按 id 覆盖 reset 清空并带走 prompt`() {
         val store = ChatStore()
-        store.open("tA", rid = 7)
-        // 旧连接/旧一次 open 的快照（rid 对不上）不得当成这次 open 的回包
-        store.onFrame(ServerFrame.ChatMessages(rid = 2, terminal = "tA", messages = listOf(msg("m1", "user", "旧的"))))
-        assertTrue(store.loading)
+        store.open("tA")
+        store.onEvent(snapshot(msg("m1", "user", "问"), msg("m2", "assistant", "答")))
+        store.onEvent(
+            BridgeEvent.PromptShown(
+                Prompt(terminal = "tA", screen = "确认？", options = listOf(PromptOption("允许", listOf("enter")))),
+            ),
+        )
+        assertEquals("确认？", store.prompt?.screen)
+        store.onEvent(BridgeEvent.ChatReset("tA"))
         assertTrue(store.messages.isEmpty())
+        assertNull(store.prompt)
+        // reset 后同流新快照（会话切换）照常落地
+        store.onEvent(snapshot(msg("n1", "user", "新会话")))
+        assertEquals(listOf("n1"), store.messages.map { it.id })
     }
 
     @Test
-    fun `退避 1s 起翻倍封顶 30s`() {
-        assertEquals(1000L, backoffMs(0))
-        assertEquals(2000L, backoffMs(1))
-        assertEquals(4000L, backoffMs(2))
-        assertEquals(8000L, backoffMs(3))
-        assertEquals(16000L, backoffMs(4))
-        assertEquals(30000L, backoffMs(5))
-        assertEquals(30000L, backoffMs(9))
+    fun `发送占位对账 sending 到 sent canonical 回声替换为服务端消息`() {
+        val store = ChatStore()
+        store.open("tA")
+        store.onEvent(snapshot(msg("m1", "assistant", "答")))
+        store.send("新消息")
+        val placeholder = store.messages.last()
+        assertEquals(SendState.Sending, placeholder.sendState)
+        assertTrue(placeholder.id.startsWith("local:"))
+        // unary 成功回执
+        store.markSendResult("新消息", ok = true)
+        assertEquals(SendState.Sent, store.messages.last().sendState)
+        // 流上的 canonical 回声替换占位（同文本）
+        store.onEvent(BridgeEvent.ChatAppended("tA", msg("m9", "user", "新消息")))
+        val replaced = store.messages.last()
+        assertEquals("m9", replaced.id)
+        assertNull(replaced.sendState)
+        assertEquals("2026-11-20T12:00:00Z", replaced.ts)
+    }
+
+    @Test
+    fun `发送失败出 failed 占位 retry 重新进入 sending`() {
+        val store = ChatStore()
+        store.open("tA")
+        store.send("会失败")
+        store.markSendResult("会失败", ok = false)
+        assertEquals(SendState.Failed, store.messages.last().sendState)
+        store.retry("会失败")
+        assertEquals(SendState.Sending, store.messages.last().sendState)
+        assertEquals(1, store.messages.size) // failed 占位被清掉重开，不叠加
+    }
+
+    @Test
+    fun `同文本双发只对账最早一条占位`() {
+        val store = ChatStore()
+        store.open("tA")
+        store.send("一样的话")
+        store.send("一样的话")
+        // 第一条的 unary 回执：只有最早占位转 Sent，第二条保持 Sending
+        store.markSendResult("一样的话", ok = true)
+        assertEquals(SendState.Sent, store.messages[0].sendState)
+        assertEquals(SendState.Sending, store.messages[1].sendState)
+        // 第一条的 canonical 回声：只替换最早占位，第二条原样
+        store.onEvent(BridgeEvent.ChatAppended("tA", msg("m9", "user", "一样的话")))
+        assertEquals("m9", store.messages[0].id)
+        assertNull(store.messages[0].sendState)
+        assertEquals(SendState.Sending, store.messages[1].sendState)
+    }
+
+    @Test
+    fun `history 前插去重 hasMore 不落地也安全`() {
+        val store = ChatStore()
+        store.open("tA")
+        store.onEvent(snapshot(msg("m3", "user", "3"), msg("m4", "user", "4")))
+        assertEquals("m3", store.oldestMessageId())
+        store.onEvent(
+            BridgeEvent.HistoryPage(
+                terminal = "tA",
+                messages = listOf(msg("m2", "user", "2"), msg("m3", "user", "3")),
+                more = true,
+            ),
+        )
+        assertEquals(listOf("m2", "m3", "m4"), store.messages.map { it.id })
     }
 }

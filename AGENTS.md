@@ -9,13 +9,14 @@
 - 新会话先读 `HANDOFF.md`（现状、下一步、当期环境），按它指的路走。
 - 写 hc 相关代码前读 `docs/技术方案.md` **第 2 节**（hc 协议实测细节）；动手前读 **第 10 节**（步骤与完成标准）。
 - 改 WS 协议：先改 `docs/protocol.md`，重录 `protocol/fixtures/`，三端代码同步改，三者同一个 commit。
-- 改 UI（颜色/字号/圆角/间距/新组件）：先看 `DESIGN.md`——token 单点，与 `ui/theme/Theme.kt` 同 commit；新件先补表再造，不私开同义新件。
 
 ## 硬规则
 
 - bridge 一律 bun（`bun test`、`bun run`），不配 tsx。对接 hc 前先加载 herdr-core skill（`~/.agents/skills/herdr-core`），`hc` 在 `~/.local/bin/hc`。
 - fixtures 是三端测试的共同输入，别只改一端。
 - git 提交身份：`-c user.name=GaoZimeng0425 -c user.email=gaozimeng0425@gmail.com`（个人仓库惯例，不改全局配置）。
+- 代码实施一律在 **worktree** 分支隔离，完成后合并回 main：worktree 建在仓库同级目录、按 `herdr-<slug>` 命名（分支 `feature/<slug>`；throwaway spike 可短名），多线并行互不踩；spec/工单/文档改动直接在 main。合并条件 = 该票验收标准过 + `/code-review` 过；合并后删 worktree 和分支。
+- 改 UI 一律遵循 **`DESIGN.md`**（单点规范：token + 总规矩 + 交互态裁形 + Do's/Don'ts 全在表里）：token 改动与 `ui/theme/Theme.kt` 同 commit；标准件（Common/RowCard）覆盖不了的形态先补表再造，不私开同义新件；按压/涟漪/选中底必须裁进组件圆角（`DESIGN.md` 总规矩 7）。
 - CLI 跑 gradle：`JAVA_HOME=/opt/homebrew/opt/openjdk@17` + `ANDROID_HOME=~/Library/Android/sdk`（Android Studio 不受影响）。
 - 本机无 iOS 模拟器 runtime：`xcodebuild test` 跑不了，逻辑验证用 swiftc 编临时 harness；`ios/` 改 `project.yml` 后要 `xcodegen generate`，产物 `.xcodeproj` 提交进仓。
 - 易碎逻辑（transcriptReader 解析 jsonl、promptParser 读屏解析）各自独立模块 + 测试，未知格式跳过不报错。

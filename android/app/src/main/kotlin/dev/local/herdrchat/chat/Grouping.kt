@@ -29,7 +29,9 @@ fun inboxGroups(agents: List<Agent>): List<AgentGroup> {
         if (inGroup.isEmpty()) continue
         val sorted = if (states.first() == "blocked") {
             inGroup.sortedBy { if (it.state == "blocked") 0 else 1 } // blocked 在 error 前
-        } else inGroup
+        } else {
+            inGroup
+        }
         groups += AgentGroup(title, sorted)
     }
     // 置顶区固定在「需要你」之后（需要你不存在则居首）

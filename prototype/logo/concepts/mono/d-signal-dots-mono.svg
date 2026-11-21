@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512">
+  <title>herdr chat · D · signal-dots · mono template</title>
+  <!-- mac 菜单栏 template icon / Android 13 themed icon 用:
+       亮点 + 锥形尾两条子路径合并为一条 path(nonzero 并集),成"逗号/彗星"剪影。 -->
+  <path fill="#000000" d="M33 75C42.5 66 51.5 56.5 60 47L59 39C50 50 41 62 33 75Z M56 40A11 11 0 1 1 78 40A11 11 0 1 1 56 40Z"/>
+</svg>

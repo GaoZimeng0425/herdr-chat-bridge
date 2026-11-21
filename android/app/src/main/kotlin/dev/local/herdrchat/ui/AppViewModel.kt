@@ -1,39 +1,41 @@
 package dev.local.herdrchat.ui
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dev.local.herdrchat.bridgePrefs
-import dev.local.herdrchat.bridgeTokenKey
-import dev.local.herdrchat.bridgeUrlKey
 import dev.local.herdrchat.chat.ChatStore
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.net.Agent
-import dev.local.herdrchat.net.BridgeClient
-import dev.local.herdrchat.net.ClientFrame
+import dev.local.herdrchat.net.BridgeEvent
+import dev.local.herdrchat.net.BridgeState
+import dev.local.herdrchat.net.GrpcBridgeClient
 import dev.local.herdrchat.net.Part
-import dev.local.herdrchat.net.ServerFrame
-import dev.local.herdrchat.widget.WidgetState
+import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.widget.WidgetRenderer
-import dev.local.herdrchat.widget.writeWidgetState
+import dev.local.herdrchat.widget.WidgetState
 import dev.local.herdrchat.widget.widgetRows
+import dev.local.herdrchat.widget.writeWidgetState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
+private val Context.prefs by preferencesDataStore("bridge")
+
 /** UI 快照：ChatStore 的不可变投影，Compose 直接订阅。 */
 data class Snapshot(
-    val connState: BridgeClient.State = BridgeClient.State.Disconnected,
+    val connState: BridgeState = BridgeState.Disconnected,
     val agents: List<Agent> = emptyList(),
     val spaces: List<dev.local.herdrchat.net.Space> = emptyList(),
     val openTerminal: String? = null,
     val messages: List<UiMessage> = emptyList(),
-    val prompt: ServerFrame.Prompt? = null,
+    val prompt: Prompt? = null,
     val loading: Boolean = false,
     val openFailed: Boolean = false,
     val url: String = "",
@@ -42,50 +44,42 @@ data class Snapshot(
 
 class AppViewModel(private val context: Context) : ViewModel() {
     private companion object {
-        /** chat.open 快照超时（实测断流后回包可黑洞 20s+；超时给错误 + 重试，晚到的快照仍会被采纳） */
-        const val OPEN_TIMEOUT_MS = 15_000L
-
-        /** widget 落盘节流：widget 不是实时 UI，1 档/秒足够 */
-        const val WIDGET_WRITE_INTERVAL_MS = 1_000L
+        const val TAG = "AppViewModel"
     }
 
-    private var lastWidgetWriteAt = 0L
-    private var widgetTailWrite: Job? = null
-
     private val store = ChatStore()
-    private var connState = BridgeClient.State.Disconnected
-    private var openTimeoutJob: Job? = null
-    private val client = BridgeClient(
+    private var connState = BridgeState.Disconnected
+    private var openJob: Job? = null
+    private val client = GrpcBridgeClient(
         viewModelScope,
-        onFrame = { frame ->
-            store.onFrame(frame)
+        onEvent = { event ->
+            store.onEvent(event)
+            if (event is BridgeEvent.AgentsSnapshot || event is BridgeEvent.AgentUpdated ||
+                event is BridgeEvent.AgentGone
+            ) {
+                writeWidgetSnapshot()
+            }
             publish()
         },
-        onConnState = { state ->
+        onState = { state ->
             connState = state
             publish()
         },
-        onAuthed = {
-            // 重连成功：用新 rid 重开当前会话（快照回来前 UI 转圈）
-            viewModelScope.launch { store.openTerminal?.let(::openChat) }
+        onReady = {
+            // 重连成功：自动重开当前会话（快照回来前 UI 转圈——弱网恢复语义）
+            store.openTerminal?.let(::openChat)
         },
     )
 
     private val _snapshot = MutableStateFlow(Snapshot())
     val snapshot: StateFlow<Snapshot> = _snapshot
 
-    /** widget deep link 的待开会话：MainActivity 收 intent 填，RootNav 配置就绪后消费。 */
-    val pendingTerminal = MutableStateFlow<String?>(null)
-
     init {
         viewModelScope.launch {
-            context.bridgePrefs.data.collect { prefs ->
-                val url = prefs[bridgeUrlKey].orEmpty()
-                val token = prefs[bridgeTokenKey].orEmpty()
-                val connected = url.isNotBlank() && token.isNotBlank()
-                if (connected && connState == BridgeClient.State.Disconnected) {
-                    client.connect(url, token)
-                }
+            context.prefs.data.collect { prefs ->
+                val url = prefs[stringPreferencesKey("url")].orEmpty()
+                val token = prefs[stringPreferencesKey("token")].orEmpty()
+                if (url.isNotBlank() && token.isNotBlank()) client.connect(url, token)
                 publish(url = url, token = token)
             }
         }
@@ -93,9 +87,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
     fun connect(url: String, token: String) {
         viewModelScope.launch {
-            context.bridgePrefs.edit {
-                it[bridgeUrlKey] = url.trim()
-                it[bridgeTokenKey] = token.trim()
+            context.prefs.edit {
+                it[stringPreferencesKey("url")] = url.trim()
+                it[stringPreferencesKey("token")] = token.trim()
             }
         }
         client.connect(url.trim(), token.trim())
@@ -103,17 +97,23 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
     fun disconnect() = client.disconnect()
 
+    /** 打开会话：Open 流挂起到断开为止（首快照 15s 不到 → 错误态 + 重试）。 */
     fun openChat(terminal: String) {
-        val rid = store.open(terminal)
-        openTimeoutJob?.cancel()
-        if (!client.send(ClientFrame.ChatOpen(rid = rid, terminal = terminal))) {
-            store.markOpenFailed() // 没有活动连接：立即给错误态而不是无声空白
-        } else {
-            openTimeoutJob = viewModelScope.launch {
-                delay(OPEN_TIMEOUT_MS)
-                store.markOpenFailed() // 快照已到则内部无操作；晚到的快照仍会清掉失败态
-                publish()
+        store.open(terminal)
+        openJob?.cancel()
+        openJob = viewModelScope.launch {
+            try {
+                client.openSession(terminal) // 事件经 onEvent 回流 store
+                // 正常返回 = 服务端收流。快照到过就只是流结束（等 onReady 重开）；
+                // 仍在 loading 说明一个事件都没来——给错误态而不是无声转圈
+                if (store.loading) store.markOpenFailed()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "会话流断开/失败: ${e.message}")
+                store.markOpenFailed()
             }
+            publish()
         }
         publish()
     }
@@ -125,43 +125,89 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
     fun sendText(text: String) {
         val terminal = store.openTerminal ?: return
-        val rid = store.send(text)
-        sendOrFakeFail(ClientFrame.ChatSend(rid = rid, terminal = terminal, text = text), rid)
+        store.send(text)
+        sendAndReconcile(terminal, text)
     }
 
     fun retrySend() {
         val failed = store.messages.lastOrNull { it.sendState == SendState.Failed } ?: return
         val text = (failed.parts.firstOrNull() as? Part.Text)?.text ?: return
+        store.retry(text)
         val terminal = store.openTerminal ?: return
-        val rid = store.retry(text)
-        sendOrFakeFail(ClientFrame.ChatSend(rid = rid, terminal = terminal, text = text), rid)
+        sendAndReconcile(terminal, text)
     }
 
-    /** 往更早翻一页（chat.history）。 */
+    /** 发送占位与 unary 回执对账：成功 Sending→Sent，失败 →Failed（UI 出重试）。 */
+    private fun sendAndReconcile(terminal: String, text: String) {
+        launchUnary(
+            "send",
+            onFail = { store.markSendResult(text, ok = false) },
+        ) {
+            client.sendText(terminal, text)
+            store.markSendResult(text, ok = true)
+        }
+    }
+
+    /** 往更早翻一页（History unary；失败静默——列表不动即可，下次再翻）。 */
     fun loadEarlier() {
         val terminal = store.openTerminal ?: return
-        val (rid, before) = store.requestHistory() ?: return
-        client.send(ClientFrame.ChatHistory(rid = rid, terminal = terminal, before = before, limit = 30))
+        val before = store.oldestMessageId() ?: return
+        launchUnary("history") {
+            store.onEvent(client.history(terminal, before))
+        }
     }
 
     /** 看板分类：index 传 null = 清除（labels 空串即 hc 的删除语义）。 */
     fun setIndex(terminal: String, index: String?) {
-        client.send(ClientFrame.AgentLabel(rid = store.takeRid(), terminal = terminal, labels = mapOf("index" to (index ?: ""))))
+        launchUnary("label") { client.setIndex(terminal, index) }
     }
 
     fun answerPrompt(keys: List<String>) {
         val terminal = store.openTerminal ?: return
-        client.send(ClientFrame.PromptAnswer(rid = store.takeRid(), terminal = terminal, keys = keys))
+        launchUnary("answerPrompt") { client.answerPrompt(terminal, keys) }
     }
 
     fun interrupt() {
         val terminal = store.openTerminal ?: return
-        client.send(ClientFrame.AgentInterrupt(rid = store.takeRid(), terminal = terminal))
+        launchUnary("interrupt") { client.interrupt(terminal) }
     }
 
-    private fun sendOrFakeFail(frame: ClientFrame, rid: Long) {
-        if (!client.send(frame)) store.onFrame(ServerFrame.Ack(rid = rid, ok = false))
-        publish()
+    /** unary 调用：快败（deadline 已在客户端配好），失败记日志 + 可选回执处理，不打断 UI。 */
+    private fun launchUnary(
+        what: String,
+        onFail: (Exception) -> Unit = {},
+        block: suspend () -> Unit,
+    ) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "$what 失败: ${e.message}")
+                onFail(e)
+            }
+            publish()
+        }
+    }
+
+    private var lastWidgetWrite = 0L
+
+    /** agent 面变化 → 写 widget 快照并推送重绘（2s 节流；连不上且无数据时不冲掉最后好数据）。 */
+    private fun writeWidgetSnapshot() {
+        val now = System.currentTimeMillis()
+        if (now - lastWidgetWrite < 2_000) return
+        if (connState != BridgeState.Ready && store.agents.isEmpty()) return
+        lastWidgetWrite = now
+        val state = WidgetState(
+            online = connState == BridgeState.Ready,
+            snapshotAt = now,
+            rows = widgetRows(store.agents),
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            context.writeWidgetState(state)
+            WidgetRenderer.push(context) // app 存活期推送秒级刷 widget
+        }
     }
 
     private fun publish(url: String? = null, token: String? = null) {
@@ -177,37 +223,5 @@ class AppViewModel(private val context: Context) : ViewModel() {
             url = url ?: _snapshot.value.url,
             token = token ?: _snapshot.value.token,
         )
-        maybeWriteWidget()
-    }
-
-    /** widget 快照落盘（通路 1）：节流 + 尾帧补写（窗口内最后一帧不丢，如 blocked 刚落定）。 */
-    private fun maybeWriteWidget() {
-        val now = System.currentTimeMillis()
-        val since = now - lastWidgetWriteAt
-        if (since >= WIDGET_WRITE_INTERVAL_MS) {
-            lastWidgetWriteAt = now
-            writeWidgetSnapshot()
-        } else {
-            widgetTailWrite?.cancel()
-            widgetTailWrite = viewModelScope.launch {
-                delay(WIDGET_WRITE_INTERVAL_MS - since)
-                lastWidgetWriteAt = System.currentTimeMillis()
-                writeWidgetSnapshot()
-            }
-        }
-    }
-
-    private fun writeWidgetSnapshot() {
-        // 对齐 Worker 失败路径的语义：连不上且本地无 agent 时，不把最后已知好数据冲掉
-        if (connState != BridgeClient.State.Authed && store.agents.isEmpty()) return
-        val state = WidgetState(
-            online = connState == BridgeClient.State.Authed,
-            snapshotAt = System.currentTimeMillis(),
-            rows = widgetRows(store.agents),
-        )
-        viewModelScope.launch(Dispatchers.IO) {
-            context.writeWidgetState(state)
-            WidgetRenderer.push(context) // app 存活期 WS 推送秒级刷 widget（真机返修）
-        }
     }
 }

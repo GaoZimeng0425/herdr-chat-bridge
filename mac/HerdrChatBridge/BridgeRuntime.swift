@@ -1,0 +1,208 @@
+import Foundation
+import HerdrBridgeKit
+import SwiftUI
+
+/// 单进程 bridge 运行时（05 票收编）：HcClient + ChatHub + Agent/Chat source +
+/// gRPC 服务端全在 app 进程内，随菜单启停。替代 BridgeProcess 的「壳 + 子进程
+/// 自愈」体系——崩溃面缩到本进程；hc 连接层的死亡重连由 HcClient 自己监督。
+@MainActor
+final class BridgeRuntime: ObservableObject {
+
+  /// hc 连接状态：nil = 未启动；true/false = up/down（菜单栏图标与文案驱动）。
+  @Published private(set) var hcUp: Bool?
+  @Published private(set) var agentsCount = 0
+  @Published private(set) var terminalsCount = 0
+  @Published private(set) var listen: String?
+  @Published private(set) var startupError: String?
+  @Published private(set) var hcVersionText = ""
+
+  private(set) var bridgeVersion: String = {
+    Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+  }()
+
+  private var hcClient: HcClient?
+  private var hub: ChatHub?
+  private var agentsSource: HcAgentSource?
+  private var server: BridgeServer?
+  private var dropHcState: (@Sendable () async -> Void)?
+  private var dropHcChange: (@Sendable () async -> Void)?
+  private let log = LogSink.shared
+
+  var running: Bool { server != nil }
+
+  var hcLabel: String {
+    if let startupError { return startupError }
+    guard running else { return "未运行" }
+    guard let hcUp else { return "连接中…" }
+    if hcUp {
+      return hcVersionText.isEmpty ? "已连接 hc" : "已连接 hc \(hcVersionText)"
+    }
+    return "hc 重连中…"
+  }
+
+  // MARK: - 启停
+
+  func start() async {
+    guard server == nil else { return }
+    startupError = nil
+    let config = BridgeConfig.load()
+    let host = config.listenHost
+
+    // 非 loopback 监听地址必须等于本机 Tailscale IP（02 票 checkListenHost 语义；
+    // GUI 进程的 PATH 很短，tailscale 先解析成绝对路径）
+    let tailscale = Self.resolveBinary("tailscale", extra: [
+      "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale",
+    ])
+    let ips: @Sendable () async throws -> [String] = {
+      try await tailscaleIPv4(binary: tailscale)
+    }
+    if !(await checkListenHost(host, ips: ips)) {
+      startupError = "监听 \(host) 不是本机 Tailscale IPv4（tailscale ip -4），拒绝启动"
+      log.write(startupError!)
+      return
+    }
+
+    do {
+      let token = try TokenStore.ensureToken()
+      let hc = HcClient(options: .init(
+        command: config.hcCommand,
+        log: { LogSink.shared.write($0) }
+      ))
+      let hub = ChatHub(options: .init(log: { LogSink.shared.write($0) }))
+      let agents = HcAgentSource(hc: hc, hasTranscript: { pid in
+        resolveSession(pid: pid)?.transcriptPath != nil
+      })
+      let chat = HcChatSource(hc: hc, hub: hub)
+
+      // 状态回流：hc up/down + 终端计数（回调在 HcClient 的执行上下文，跳回主演员）
+      dropHcState = await hc.onHcState { [weak self] state in
+        await self?.hcStateChanged(state == .up)
+      }
+      dropHcChange = await hc.onChange { [weak self, weak hc] _, _ in
+        guard let hc else { return }
+        let (agents, terminals) = await Self.counts(of: hc)
+        await self?.countsChanged(agents: agents, terminals: terminals)
+      }
+
+      await agents.start()
+      let auth = AuthServerInterceptor.Config(
+        token: token,
+        peerVerify: WhoisVerifier(
+          command: [tailscale, "whois"], expectedUser: config.tailnetUser
+        ).verify
+      )
+      // 先登记再起服务端：agents.start() 已 spawn hc 子进程并起了监督任务，
+      // 若 BridgeServer.start 抛错（端口被占等），catch 里的 teardown 必须
+      // 能抓到这套东西，否则每失败重试一次就叠一组 hc 连接（05 票评审 P1）
+      hcClient = hc
+      self.hub = hub
+      agentsSource = agents
+      let started = try await BridgeServer.start(
+        agents: agents,
+        chat: chat,
+        config: .init(host: host, port: config.listenPort, auth: auth)
+      )
+      server = started
+      listen = "\(started.host):\(started.port)"
+      let (a, t) = await Self.counts(of: hc)
+      countsChanged(agents: a, terminals: t)
+      log.write("bridge 启动：\(started.host):\(started.port)（hc \(config.hcCommand.first ?? "")）")
+    } catch {
+      startupError = "启动失败：\(error)"
+      log.write(startupError!)
+      await teardown()
+    }
+  }
+
+  func stop() async {
+    log.write("bridge 停止")
+    await teardown()
+    hcUp = nil
+    listen = nil
+  }
+
+  private func teardown() async {
+    server?.stop()
+    server = nil
+    if let drop = dropHcState { await drop(); dropHcState = nil }
+    if let drop = dropHcChange { await drop(); dropHcChange = nil }
+    if let agents = agentsSource { await agents.stop() }  // 内含 hc.stop()（杀两条连接）
+    if let hub { await hub.stop() }
+    agentsSource = nil
+    hcClient = nil
+    self.hub = nil
+  }
+
+  // MARK: - 内部
+
+  private func hcStateChanged(_ up: Bool) {
+    hcUp = up
+    if up, let hcClient {
+      Task { hcVersionText = await hcClient.hcVersion() }
+    }
+  }
+
+  private func countsChanged(agents: Int, terminals: Int) {
+    agentsCount = agents
+    terminalsCount = terminals
+  }
+
+  private static func counts(of hc: HcClient) async -> (agents: Int, terminals: Int) {
+    let terminals = await hc.terminals()
+    let agents = terminals.filter { $0.status != nil }.count
+    return (agents, terminals.count)
+  }
+
+  private static func logLine(_ line: String) {
+    LogSink.shared.write(line)
+  }
+
+  /// GUI app 的 PATH 很短（launchd）：先按字面名在常规位置找绝对路径，
+  /// 找不到就退回字面名（runProcess 直连时会失败并如实上报）。
+  static func resolveBinary(_ name: String, extra: [String]) -> String {
+    let home = FileManager.default.homeDirectoryForCurrentUser.path
+    var candidates = extra + ["\(home)/.local/bin/\(name)"]
+    if let path = ProcessInfo.processInfo.environment["PATH"] {
+      candidates += path.split(separator: ":").map { "\($0)/\(name)" }
+    }
+    for candidate in candidates
+    where FileManager.default.isExecutableFile(atPath: candidate) {
+      return candidate
+    }
+    return name
+  }
+}
+
+/// 服务端/连接层日志落到 ~/Library/Logs/herdr-chat-bridge.log（沿袭 BridgeProcess
+/// 的 stderr 落盘路径，菜单「打开日志」同款入口）。串行队列追加写。
+final class LogSink: @unchecked Sendable {
+  static let shared = LogSink()
+
+  private let queue = DispatchQueue(label: "herdr-chat-bridge.log")
+  private let formatter: ISO8601DateFormatter = {
+    let f = ISO8601DateFormatter()
+    f.formatOptions = [.withInternetDateTime]
+    return f
+  }()
+
+  private var handle: FileHandle?
+
+  private init() {
+    let url = FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent("Library/Logs/herdr-chat-bridge.log")
+    try? FileManager.default.createDirectory(
+      at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    if !FileManager.default.fileExists(atPath: url.path) {
+      FileManager.default.createFile(atPath: url.path, contents: nil)
+    }
+    handle = FileHandle(forWritingAtPath: url.path)
+  }
+
+  func write(_ line: String) {
+    let stamped = "[\(formatter.string(from: Date()))] \(line)\n"
+    queue.async { [handle] in
+      handle?.seekToEndOfFile()
+      handle?.write(Data(stamped.utf8))
+    }
+  }
+}
