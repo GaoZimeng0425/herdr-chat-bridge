@@ -69,6 +69,7 @@ import dev.local.herdrchat.chat.running
 import dev.local.herdrchat.chat.segmentParts
 import dev.local.herdrchat.chat.summary
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.ui.theme.C
 
 /**
@@ -354,7 +355,7 @@ private fun StreamingCursor() {
 
 /** blocked 时的 Composer 覆盖层（定稿 B ⑤）。 */
 @Composable
-private fun ConfirmPanel(prompt: dev.local.herdrchat.net.ServerFrame.Prompt, onAnswer: (List<String>) -> Unit) {
+private fun ConfirmPanel(prompt: Prompt, onAnswer: (List<String>) -> Unit) {
     Column(
         Modifier.fillMaxWidth().background(C.Sheet, RoundedCornerShape(26.dp, 26.dp, 0.dp, 0.dp))
             .padding(horizontal = 18.dp, vertical = 16.dp),

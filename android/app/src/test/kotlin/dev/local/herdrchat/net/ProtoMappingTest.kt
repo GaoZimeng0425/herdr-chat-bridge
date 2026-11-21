@@ -1,0 +1,121 @@
+package dev.local.herdrchat.net
+
+import herdr.chat.v1.Bridge
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** proto → 渲染模型换算（06 票）：枚举字符串化、UNSPECIFIED→null、事件形状分发。 */
+class ProtoMappingTest {
+
+    private fun protoAgent(state: Bridge.AgentState = Bridge.AgentState.AGENT_STATE_WORKING) =
+        Bridge.Agent.newBuilder()
+            .setTerminal("tA")
+            .setWhere("UI / 1")
+            .setState(state)
+            .setStateSince(123)
+            .setTurn(2)
+            .setWithTranscript(true)
+            .setPinned(true)
+            .setHelpers(3)
+            .setSeen(4)
+            .setIndex("idea")
+            .build()
+
+    @Test
+    fun `agent 字段与状态字符串逐一映射 UNSPECIFIED 归 null`() {
+        val mapped = ProtoMapping.agent(protoAgent())
+        assertEquals("tA", mapped.terminal)
+        assertEquals("working", mapped.state)
+        assertEquals(123L, mapped.stateSince)
+        assertEquals(2L, mapped.turn)
+        assertTrue(mapped.hasTranscript)
+        assertTrue(mapped.pinned)
+        assertEquals(3L, mapped.helpers)
+        assertEquals(4L, mapped.seen)
+        assertEquals("idea", mapped.index)
+        assertNull(ProtoMapping.agent(protoAgent(Bridge.AgentState.AGENT_STATE_UNSPECIFIED)).state)
+        assertEquals("blocked", ProtoMapping.agent(protoAgent(Bridge.AgentState.AGENT_STATE_BLOCKED)).state)
+    }
+
+    @Test
+    fun `chat 消息 text 与 tool 双形态`() {
+        val text = Bridge.ChatMessage.newBuilder()
+            .setId("m1").setRole(Bridge.Role.ROLE_USER).setTs("t")
+            .addParts(Bridge.Part.newBuilder().setText("你好"))
+            .build()
+        val mapped = ProtoMapping.chatMessage(text)
+        assertEquals("user", mapped.role)
+        assertEquals(listOf(Part.Text("你好")), mapped.parts)
+
+        val tool = Bridge.ChatMessage.newBuilder()
+            .setId("m2").setRole(Bridge.Role.ROLE_ASSISTANT)
+            .addParts(
+                Bridge.Part.newBuilder().setTool(
+                    Bridge.ToolCall.newBuilder()
+                        .setToolUseId("u1").setName("Bash").setSummary("ls")
+                        .setResult(Bridge.ToolResult.newBuilder().setOk(true).setPreview("done")),
+                ),
+            )
+            .build()
+        val mappedTool = ProtoMapping.chatMessage(tool)
+        assertEquals("assistant", mappedTool.role)
+        val part = mappedTool.parts.single() as Part.Tool
+        assertEquals("Bash", part.name)
+        assertEquals(true, part.result?.ok)
+    }
+
+    @Test
+    fun `watch 事件分发 快照带 agents 与 spaces`() {
+        val snapshot = Bridge.AgentEvent.newBuilder()
+            .setSnapshot(
+                Bridge.AgentSnapshot.newBuilder()
+                    .addAgents(protoAgent())
+                    .addSpaces(Bridge.Space.newBuilder().setName("UI").setTerminals(2).setAgents(1)),
+            )
+            .build()
+        val ev = ProtoMapping.watchEvent(snapshot) as BridgeEvent.AgentsSnapshot
+        assertEquals(listOf("tA"), ev.agents.map { it.terminal })
+        assertEquals(listOf("UI"), ev.spaces.map { it.name })
+        assertEquals(1L, ev.spaces.first().agents)
+
+        val updated = Bridge.AgentEvent.newBuilder().setUpdated(protoAgent()).build()
+        assertTrue(ProtoMapping.watchEvent(updated) is BridgeEvent.AgentUpdated)
+        val gone = Bridge.AgentEvent.newBuilder().setGone("tA").build()
+        assertEquals(BridgeEvent.AgentGone("tA"), ProtoMapping.watchEvent(gone))
+    }
+
+    @Test
+    fun `chat 事件分发 terminal 由流上下文提供`() {
+        val snap = Bridge.ChatEvent.newBuilder()
+            .setSnapshot(Bridge.ChatSnapshot.newBuilder().setMore(true).addMessages(Bridge.ChatMessage.newBuilder().setId("m1")))
+            .build()
+        val ev = ProtoMapping.chatEvent(snap, "tA") as BridgeEvent.ChatSnapshot
+        assertEquals("tA", ev.terminal)
+        assertTrue(ev.more)
+        assertEquals(listOf("m1"), ev.messages.map { it.id })
+
+        val reset = Bridge.ChatEvent.newBuilder().setReset(Bridge.ChatReset.getDefaultInstance()).build()
+        assertEquals(BridgeEvent.ChatReset("tA"), ProtoMapping.chatEvent(reset, "tA"))
+
+        val prompt = Bridge.ChatEvent.newBuilder()
+            .setPrompt(Bridge.ChatPrompt.newBuilder().setScreen("S").addOptions(Bridge.PromptOption.newBuilder().setLabel("ok").addKeys("enter")))
+            .build()
+        val mapped = ProtoMapping.chatEvent(prompt, "tA") as BridgeEvent.PromptShown
+        assertEquals("S", mapped.prompt.screen)
+        assertEquals(listOf("enter"), mapped.prompt.options.single().keys)
+    }
+
+    @Test
+    fun `未知格式跳过不报错 UNRECOGNIZED 状态与空事件归 null`() {
+        // 前向兼容纪律：proto 未知枚举值（对端升过版本）不崩，按无状态处理
+        val unrecognized = Bridge.Agent.newBuilder().setTerminal("tA")
+            .setStateValue(99) // UNRECOGNIZED
+            .build()
+        assertNull(ProtoMapping.agent(unrecognized).state)
+
+        assertNull(ProtoMapping.watchEvent(Bridge.AgentEvent.getDefaultInstance())) // 未设 oneof
+        assertNull(ProtoMapping.chatEvent(Bridge.ChatEvent.getDefaultInstance(), "tA"))
+    }
+}

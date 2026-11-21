@@ -1,0 +1,283 @@
+package dev.local.herdrchat.net
+
+import android.util.Log
+import dev.local.herdrchat.chat.backoffMs
+import herdr.chat.v1.AgentsServiceGrpcKt
+import herdr.chat.v1.Bridge
+import herdr.chat.v1.ChatServiceGrpcKt
+import io.grpc.CallOptions
+import io.grpc.Channel
+import io.grpc.ManagedChannel
+import io.grpc.Metadata
+import io.grpc.Status
+import io.grpc.StatusException
+import io.grpc.okhttp.OkHttpChannelBuilder
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+
+/** Open 流首事件超时（黑洞链路 15s 内出错误态，替代 WS 时代的手写超时 job）。 */
+class OpenTimeoutException(val terminal: String) :
+    Exception("打开会话超时（15s 无快照）：$terminal")
+
+/**
+ * bridge 的 gRPC 客户端（06 票，替代 OkHttp WS 版 BridgeClient）。
+ *
+ * channel 卫生（对应「无 socket 并存」验收）：任何时刻只有一条 ManagedChannel——
+ * url/token 变更时先 shutdown 旧的再建新的；断线重连由 gRPC 内建（指数退避），
+ * 流式调用配 waitForReady 挂住等恢复，unary 快败快重试（调用方决定）。
+ *
+ * keepalive 15s + keepAliveWithoutCalls（服务端已放宽 min ping 到 10s，
+ * 见 mac 侧 05 票）；收方向 32MiB（长会话快照可超默认 4MB）。
+ */
+class GrpcBridgeClient(
+    private val scope: CoroutineScope,
+    private val onEvent: (BridgeEvent) -> Unit,
+    private val onState: (BridgeState) -> Unit,
+    /** channel 转就绪：上层重开当前会话（原 WS onAuthed 的重开语义）。 */
+    private val onReady: () -> Unit = {},
+) {
+    private companion object {
+        const val TAG = "GrpcBridge"
+        const val KEEPALIVE_SECONDS = 15L
+        const val MAX_INBOUND_BYTES = 32 * 1024 * 1024
+        const val OPEN_FIRST_EVENT_TIMEOUT_MS = 15_000L
+        const val UNARY_DEADLINE_SECONDS = 10L
+        const val HISTORY_DEADLINE_SECONDS = 15L
+    }
+
+    @Volatile private var url: String = ""
+
+    @Volatile private var token: String = ""
+
+    private var channel: ManagedChannel? = null
+    private var watchJob: Job? = null
+    private var stateJob: Job? = null
+    private var wantConnected = false
+    private var streamAttempt = 0
+
+    /** 连接（同 url+token 重复调用为幂等 no-op）。解析不了 url 直接给断开态。 */
+    fun connect(url: String, token: String) {
+        val target = parseTarget(url)
+        if (target == null) {
+            Log.w(TAG, "地址解析失败: $url")
+            disconnect()
+            return
+        }
+        if (this.url == url && this.token == token && wantConnected) return
+        this.url = url
+        this.token = token
+        wantConnected = true
+        streamAttempt = 0
+        shutdownChannel("connect 换目标")
+        val ch = OkHttpChannelBuilder.forAddress(target.first, target.second)
+            .usePlaintext()
+            .keepAliveTime(KEEPALIVE_SECONDS, TimeUnit.SECONDS)
+            .keepAliveTimeout(10, TimeUnit.SECONDS)
+            .keepAliveWithoutCalls(true)
+            .maxInboundMessageSize(MAX_INBOUND_BYTES)
+            .build()
+        channel = ch
+        watchState(ch)
+        startWatch()
+    }
+
+    fun disconnect() {
+        wantConnected = false
+        url = ""
+        token = ""
+        watchJob?.cancel()
+        stateJob?.cancel()
+        shutdownChannel("disconnect")
+        hop { onState(BridgeState.Disconnected) }
+    }
+
+    /**
+     * 打开会话流：首事件（快照）15s 内不到抛 [OpenTimeoutException]，调用方转
+     * 错误态 + 重试入口。真正的 gRPC deadline 不适用于长寿流（15s 会杀健康流），
+     * 首事件闸门用结构化超时——超时取消级联取消底层 RPC，语义等同 deadline。
+     * 流中断（断线/服务端关停）以异常冒出；正常返回只发生在服务端收流。
+     */
+    suspend fun openSession(terminal: String, firstEventTimeoutMs: Long = OPEN_FIRST_EVENT_TIMEOUT_MS) {
+        val ch = requireChannel()
+        val request = Bridge.OpenRequest.newBuilder().setTerminal(terminal).build()
+        val flow = streamStub(ch).open(request, authMetadata())
+        coroutineScope {
+            val first = CompletableDeferred<Unit>()
+            val collectJob = launch {
+                flow.collect { ev ->
+                    first.complete(Unit)
+                    ProtoMapping.chatEvent(ev, terminal)?.let(::dispatch)
+                }
+            }
+            if (withTimeoutOrNull(firstEventTimeoutMs) { first.await() } == null) {
+                throw OpenTimeoutException(terminal) // scope 退出取消 collectJob → RPC 取消
+            }
+            collectJob.join() // 长寿：流断开/结束才返回（异常由子协程向 scope 传播）
+        }
+    }
+
+    /** 发一句话（unary，10s deadline）。成功 = hc 收下；canonical 消息经流上的 append 到达。 */
+    suspend fun sendText(terminal: String, text: String) {
+        val ch = requireChannel()
+        unaryStub(ch).send(
+            Bridge.SendRequest.newBuilder().setTerminal(terminal).setText(text).build(),
+            authMetadata(),
+        )
+    }
+
+    /** 往更早翻页（unary，15s deadline）。 */
+    suspend fun history(terminal: String, before: String, limit: Int = 30): BridgeEvent.HistoryPage {
+        val ch = requireChannel()
+        val reply = unaryStub(ch, HISTORY_DEADLINE_SECONDS).history(
+            Bridge.HistoryRequest.newBuilder()
+                .setTerminal(terminal).setBefore(before).setLimit(limit)
+                .build(),
+            authMetadata(),
+        )
+        return BridgeEvent.HistoryPage(
+            terminal = terminal,
+            messages = reply.messagesList.map(ProtoMapping::chatMessage),
+            more = reply.more,
+        )
+    }
+
+    /** 看板分类（unary；index 传 null = 删除——labels 空串即 hc 的删除语义）。 */
+    suspend fun setIndex(terminal: String, index: String?) {
+        val ch = requireChannel()
+        AgentsServiceGrpcKt.AgentsServiceCoroutineStub(
+            ch,
+            CallOptions.DEFAULT.withDeadlineAfter(UNARY_DEADLINE_SECONDS, TimeUnit.SECONDS),
+        ).label(
+            Bridge.LabelRequest.newBuilder()
+                .setTerminal(terminal).putLabels("index", index ?: "")
+                .build(),
+            authMetadata(),
+        )
+    }
+
+    suspend fun interrupt(terminal: String) {
+        val ch = requireChannel()
+        unaryStub(ch).interrupt(
+            Bridge.InterruptRequest.newBuilder().setTerminal(terminal).build(),
+            authMetadata(),
+        )
+    }
+
+    suspend fun answerPrompt(terminal: String, keys: List<String>) {
+        val ch = requireChannel()
+        unaryStub(ch).answerPrompt(
+            Bridge.AnswerPromptRequest.newBuilder()
+                .setTerminal(terminal).addAllKeys(keys)
+                .build(),
+            authMetadata(),
+        )
+    }
+
+    // —— 内部 ——
+
+    private fun requireChannel(): Channel =
+        channel ?: throw StatusException(Status.UNAVAILABLE.withDescription("未连接"))
+
+    private fun authMetadata(): Metadata = Metadata().apply {
+        put(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER), token)
+    }
+
+    /** 流式 stub：waitForReady、无 deadline（断线挂住等恢复——长寿流不吃超时）。 */
+    private fun streamStub(ch: Channel): ChatServiceGrpcKt.ChatServiceCoroutineStub =
+        ChatServiceGrpcKt.ChatServiceCoroutineStub(ch, CallOptions.DEFAULT.withWaitForReady())
+
+    /** unary stub：快败——显式 deadline、不 waitForReady（黑洞链路超时出错误，
+     *  调用方回执占位转 Failed；spec Further Notes #5 的重连语义分工）。 */
+    private fun unaryStub(
+        ch: Channel,
+        deadlineSeconds: Long = UNARY_DEADLINE_SECONDS,
+    ): ChatServiceGrpcKt.ChatServiceCoroutineStub =
+        ChatServiceGrpcKt.ChatServiceCoroutineStub(
+            ch,
+            CallOptions.DEFAULT.withDeadlineAfter(deadlineSeconds, TimeUnit.SECONDS),
+        )
+
+    private fun startWatch() {
+        val ch = channel ?: return
+        watchJob?.cancel()
+        watchJob = scope.launch {
+            val stub = AgentsServiceGrpcKt.AgentsServiceCoroutineStub(
+                ch,
+                CallOptions.DEFAULT.withWaitForReady(),
+            )
+            while (wantConnected && isActive) {
+                try {
+                    stub.watch(Bridge.WatchRequest.getDefaultInstance(), authMetadata()).collect { ev ->
+                        ProtoMapping.watchEvent(ev)?.let(::dispatch)
+                    }
+                    // 正常收流（服务端关停）：退避后重开
+                    Log.i(TAG, "Watch 流正常结束，退避重开")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Watch 流断开: ${e.message}")
+                }
+                delay(backoffMs(streamAttempt++))
+            }
+        }
+    }
+
+    /** channel 状态 → UI 三态（回调线程不定，统一切主线程）。状态迁移留痕：
+     *  keepalive churn / 重连风暴 / channel 并存都从这段日志判。 */
+    private fun watchState(ch: ManagedChannel) {
+        stateJob?.cancel()
+        stateJob = scope.launch {
+            var last: io.grpc.ConnectivityState? = null
+            while (isActive && !ch.isShutdown) {
+                val state = ch.getState(false)
+                if (state != last) Log.i(TAG, "channel $state")
+                last = state
+                hop {
+                    when (state) {
+                        io.grpc.ConnectivityState.READY -> {
+                            streamAttempt = 0
+                            onState(BridgeState.Ready)
+                            onReady()
+                        }
+                        io.grpc.ConnectivityState.SHUTDOWN -> onState(BridgeState.Disconnected)
+                        else -> onState(BridgeState.Connecting)
+                    }
+                }
+                suspendCancellableCoroutine { cont ->
+                    ch.notifyWhenStateChanged(state) {
+                        if (cont.isActive) cont.resume(Unit)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun dispatch(event: BridgeEvent) {
+        hop { onEvent(event) }
+    }
+
+    private inline fun hop(crossinline body: () -> Unit) {
+        // scope 是 VM 的 Main 作用域；net 线程的回调统一切过去喂 store/UI
+        scope.launch { body() }
+    }
+
+    private fun shutdownChannel(why: String) {
+        channel?.let {
+            Log.i(TAG, "channel shutdown（$why）")
+            // shutdownNow 立即拆 TCP：graceful 会让新旧 socket 在收尾窗口内并存，
+            // 违反「无 socket 并存」的字面验收；换目标后 VM 会全量重开，无需优雅收尾
+            it.shutdownNow()
+        }
+        channel = null
+    }
+}

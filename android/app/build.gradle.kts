@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.spotless)
     alias(libs.plugins.roborazzi)
+    alias(libs.plugins.protobuf)
 }
 
 android {
@@ -24,8 +25,13 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.systemProperties["robolectric.pixelCopyRenderMode"] = "hardware"
-                // 截图回归守门：默认 verify（基线不符即红）。重录基线 = 删旧 png 后跑 recordRoborazziDebug
+                // 截图回归守门：默认 verify（基线不符即红）。重录基线 = 删旧 png 后跑 recordRoborazziDebug。
+                // 规则从 roborazzi.output.dir 找基线（roborazzi{} 的 outputDir 只作用于
+                // record/verify 两个 task，不注入单测 JVM——漏了这条守门会静默变假绿）
                 it.systemProperties["roborazzi.test.verify"] = "true"
+                it.systemProperties["roborazzi.output.dir"] =
+                    project.layout.projectDirectory
+                        .dir("src/test/resources/roborazzi").asFile.absolutePath
             }
         }
     }
@@ -43,6 +49,38 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+    }
+}
+
+// grpc-kotlin 桩生成（06 票）：java 消息 + kotlin DSL + gRPC 双桩。
+// 依赖由 protobuf 插件从 maven 拉（protoc / grpc 插件 jar），改 proto 后直接 assemble 即重生成。
+// proto 单一源：app/src/main/proto 是指向仓库根 HerdrBridgeKit/Protos 的符号链接
+// （本仓 Mac-only 开发；Windows checkout 会把 symlink 降级成普通文本文件——届时改用
+// sourceSets srcDir 指向仓库根即可，生成逻辑不动）。
+protobuf {
+    protoc {
+        artifact = "com.google.protobuf:protoc:${libs.versions.protobuf.get()}"
+    }
+    plugins {
+        // java 服务端点 stub（unary 挂起扩展由 grpc-kotlin 提供）
+        create("grpc") {
+            artifact = "io.grpc:protoc-gen-grpc-java:${libs.versions.grpc.get()}"
+        }
+        create("grpckt") {
+            artifact = "io.grpc:protoc-gen-grpc-kotlin:${libs.versions.grpcKotlin.get()}:jdk8@jar"
+        }
+    }
+    generateProtoTasks {
+        all().forEach { task ->
+            task.builtins {
+                create("java")
+                create("kotlin")
+            }
+            task.plugins {
+                create("grpc")
+                create("grpckt")
+            }
+        }
     }
 }
 
@@ -82,7 +120,11 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.serialization.json)
-    implementation(libs.okhttp)
+    implementation(libs.grpc.kotlin.stub)
+    implementation(libs.grpc.okhttp)
+    implementation(libs.grpc.protobuf)
+    implementation(libs.protobuf.kotlin)
+    implementation(libs.javax.annotation)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)

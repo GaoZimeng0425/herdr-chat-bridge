@@ -1,0 +1,37 @@
+package dev.local.herdrchat.net
+
+/**
+ * ChatStore 的输入事件（gRPC 视图）：Watch 流与 Open 流的 proto 事件经
+ * ProtoMapping 映射后的形态。对比 WS 时代：rid 簿记与 ack 对账全部消失——
+ * unary 调用结果即回执，流事件按 terminal 归属。
+ */
+sealed interface BridgeEvent {
+    /** Watch 全量快照（首条与 hc 重建重推）：agents 与 spaces 一起整表替换。 */
+    data class AgentsSnapshot(val agents: List<Agent>, val spaces: List<Space>) : BridgeEvent
+
+    data class AgentUpdated(val agent: Agent) : BridgeEvent
+
+    data class AgentGone(val terminal: String) : BridgeEvent
+
+    /** Open 流首条（及 reset 后同流新快照）：整表替换该终端的消息。 */
+    data class ChatSnapshot(
+        val terminal: String,
+        val messages: List<ChatMessage>,
+        val more: Boolean = false,
+    ) : BridgeEvent
+
+    /** History 分页结果：往更早方向的前插页。 */
+    data class HistoryPage(
+        val terminal: String,
+        val messages: List<ChatMessage>,
+        val more: Boolean = false,
+    ) : BridgeEvent
+
+    data class ChatAppended(val terminal: String, val message: ChatMessage) : BridgeEvent
+
+    data class ChatUpdated(val terminal: String, val message: ChatMessage) : BridgeEvent
+
+    data class ChatReset(val terminal: String) : BridgeEvent
+
+    data class PromptShown(val prompt: Prompt) : BridgeEvent
+}

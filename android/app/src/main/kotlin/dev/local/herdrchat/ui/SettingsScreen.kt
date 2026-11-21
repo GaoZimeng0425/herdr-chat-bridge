@@ -17,7 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.local.herdrchat.net.BridgeClient
+import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.ui.theme.C
 
 /** 设置（定稿 B ⑧）：无线分组、开放行；断开 = 浅底红字行。 */
@@ -30,9 +30,9 @@ fun SettingsScreen(snapshot: Snapshot, onConnect: (String, String) -> Unit, onDi
             Box(
                 Modifier.size(8.dp).background(
                     when (snapshot.connState) {
-                        BridgeClient.State.Authed -> C.Ok
-                        BridgeClient.State.Connecting -> C.Warn
-                        BridgeClient.State.Disconnected -> C.Err
+                        BridgeState.Ready -> C.Ok
+                        BridgeState.Connecting -> C.Warn
+                        BridgeState.Disconnected -> C.Err
                     },
                     RoundedCornerShape(4.dp),
                 ),
@@ -41,9 +41,9 @@ fun SettingsScreen(snapshot: Snapshot, onConnect: (String, String) -> Unit, onDi
             Box(Modifier.weight(1f))
             Text(
                 when (snapshot.connState) {
-                    BridgeClient.State.Authed -> "已连接"
-                    BridgeClient.State.Connecting -> "连接中…"
-                    BridgeClient.State.Disconnected -> "未连接"
+                    BridgeState.Ready -> "已连接"
+                    BridgeState.Connecting -> "连接中…"
+                    BridgeState.Disconnected -> "未连接"
                 },
                 fontSize = 12.5.sp,
                 color = C.T2,

@@ -60,7 +60,7 @@ fun OnboardingScreen(snapshot: Snapshot, onConnect: (String, String) -> Unit) {
                 .padding(vertical = 15.dp),
         )
         Spacer(Modifier.height(14.dp))
-        if (snapshot.connState == dev.local.herdrchat.net.BridgeClient.State.Disconnected && snapshot.url.isNotBlank()) {
+        if (snapshot.connState == dev.local.herdrchat.net.BridgeState.Disconnected && snapshot.url.isNotBlank()) {
             Text("连接失败：检查 Tailscale VPN 是否开启、token 是否正确", fontSize = 12.sp, color = C.Err)
         }
     }

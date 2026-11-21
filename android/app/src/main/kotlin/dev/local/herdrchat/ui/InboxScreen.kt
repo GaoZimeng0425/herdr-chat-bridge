@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.chat.filterByIndex
 import dev.local.herdrchat.chat.inboxGroups
 import dev.local.herdrchat.net.Agent
-import dev.local.herdrchat.net.BridgeClient
+import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.ui.theme.C
 
 /**
@@ -78,7 +78,7 @@ fun InboxScreen(snapshot: Snapshot, onOpen: (String) -> Unit) {
         }
 
         if (filtered.isEmpty()) {
-            EmptyState(if (snapshot.connState == BridgeClient.State.Authed) "暂无 agent（Herdr 里没有在跑的 Claude）" else "未连接")
+            EmptyState(if (snapshot.connState == BridgeState.Ready) "暂无 agent（Herdr 里没有在跑的 Claude）" else "未连接")
         } else {
             LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
                 for (group in groups) {
@@ -98,23 +98,23 @@ fun InboxScreen(snapshot: Snapshot, onOpen: (String) -> Unit) {
 }
 
 @Composable
-private fun ConnState(state: BridgeClient.State) {
+private fun ConnState(state: BridgeState) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(
             Modifier.size(7.dp).background(
                 when (state) {
-                    BridgeClient.State.Authed -> C.Ok
-                    BridgeClient.State.Connecting -> C.Warn
-                    BridgeClient.State.Disconnected -> C.Err
+                    BridgeState.Ready -> C.Ok
+                    BridgeState.Connecting -> C.Warn
+                    BridgeState.Disconnected -> C.Err
                 },
                 RoundedCornerShape(4.dp),
             ),
         )
         Text(
             when (state) {
-                BridgeClient.State.Authed -> "已连接"
-                BridgeClient.State.Connecting -> "连接中"
-                BridgeClient.State.Disconnected -> "未连接"
+                BridgeState.Ready -> "已连接"
+                BridgeState.Connecting -> "连接中"
+                BridgeState.Disconnected -> "未连接"
             },
             fontSize = 11.5.sp,
             color = C.T2,
