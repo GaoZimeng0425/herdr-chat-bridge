@@ -241,6 +241,8 @@ class GrpcBridgeClient(
             while (isActive && !ch.isShutdown) {
                 val state = ch.getState(false)
                 if (state != last) Log.i(TAG, "channel $state")
+                val leftReady = last == io.grpc.ConnectivityState.READY &&
+                    state != io.grpc.ConnectivityState.READY
                 last = state
                 hop {
                     when (state) {
@@ -252,6 +254,12 @@ class GrpcBridgeClient(
                         io.grpc.ConnectivityState.SHUTDOWN -> onState(BridgeState.Disconnected)
                         else -> onState(BridgeState.Connecting)
                     }
+                    // 真机踩坑（06 票后）：服务端优雅停机发 GOAWAY 后，已在流的 RPC 停在
+                    // 已排空的传输上永远不终止，channel 落进 IDLE 又只被新 RPC 唤醒——
+                    // 没人重发 RPC 就永远「连接中」。脱离 READY 即重启 Watch：僵尸 RPC
+                    // 的取消同时解除服务端 handler 挂起（旧连接随之排空关闭），新 RPC
+                    // 驱动 channel 重连，恢复后 onReady 重开会话。
+                    if (leftReady && wantConnected) restartWatch()
                 }
                 suspendCancellableCoroutine { cont ->
                     ch.notifyWhenStateChanged(state) {
@@ -260,6 +268,11 @@ class GrpcBridgeClient(
                 }
             }
         }
+    }
+
+    private fun restartWatch() {
+        Log.i(TAG, "脱离 READY，重启 Watch（清僵尸流 + 驱动重连）")
+        startWatch()
     }
 
     private fun dispatch(event: BridgeEvent) {

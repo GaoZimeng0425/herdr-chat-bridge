@@ -83,3 +83,13 @@
     无正确性影响）。
   - 记录性处置：grpc-kotlin 流取消是否真发 RST_STREAM 未抓包（结构推断：scope
     取消 → collect 取消 → ClientCall.cancel，grpc-kotlin 标准语义）。
+- **2026-11-21 用户真机暴露恢复缺陷（提交后 hotfix）**：菜单「停止→启动 bridge」后
+  手机永远「连接中」。根因是三头死锁：服务端优雅停机发 GOAWAY 但**不杀已在流**
+  → 手机 Watch RPC 活在已排空的传输上永不终止（无重试日志佐证）→ channel 落进
+  IDLE，而 grpc-java 的 IDLE **只被新 RPC 唤醒**——没人再发 RPC 就永久卡死，
+  僵尸 TCP 挂着（ss 实证 ESTAB 残留）。修复：channel 状态机监测「脱离 READY」
+  （READY→IDLE/TF）即重启 Watch——取消僵尸 RPC（同时解除服务端 handler 挂起，
+  旧连接排空关闭）+ 新 RPC 驱动重连，恢复后 onReady 自动重开会话。真机全链路
+  复验（AppleScript 驱动菜单）：停止→1ms 内重启 Watch→TF→僵尸连接清；启动→
+  ~11s（grpc 内建重连退避）恢复 READY→新连接。**07 票 iOS 客户端必须同款纪律：
+  状态机驱动流重启，不能只靠流自身终止。**
