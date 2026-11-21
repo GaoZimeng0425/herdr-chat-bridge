@@ -63,3 +63,36 @@
 - 真机装机（用户侧一步）：ios/HerdrChat.xcodeproj 用 Xcode 打开 → Signing 选个人
   team（本机有 Apple Development 身份）→ iPhone 连上 Run。模拟器/真机 sdk 无签名
   编译均已在 CLI 验证（BUILD SUCCEEDED）。
+- **2026-11-21 两轴 code-review（并行 sub-agent，均亲跑全量 + live）**：Spec 轴
+  **fail**（1×P1 + 1×P2 + 5×P3）、Standards 轴 **mixed**（3×P2 + 7×P3）——发现
+  全部处置（处置提交 8e8179e，回归 31+105 三绿 + APP_LIVE 120s 稳定窗 + 双 sdk）：
+  - **P1 / P2-2（两轴同指，本票最重要的评审产出）**：GOAWAY 僵尸场景下
+    watchDegraded 只在错误路径置位 → onReady 不触发 → 会话流只能等 chatLease
+    300s（5 分钟静默，无事件无错误无自动重开），与 Android ~11s 差一个量级；且
+    该权衡此前只在提交信息「拍板」未入工单未获用户确认。**处置（双管）**：
+    ① chatLease 300s→45s（与 watch 同参）；② watchOnce 增「整轮零事件 = 僵尸
+    嫌疑」判定（健康流每轮至少有自己的快照首事件）→ 置 degraded → 下轮快照
+    即 onReady → VM 重开会话。菜单停/启场景恢复时效拉回 Android 量级带。
+  - **P2-1（Standards）**：openChat 的 catch 不区分 CancellationError——切换/重开
+    时旧流被取消，错误态误标到**新**会话（loading 是新会话的）。补
+    `catch is CancellationError { return }` + 两处 `openTerminal == terminal` 守卫
+    （Android 重抛纪律补回）。
+  - **P2（Spec）DESIGN.md 未遵循**：UI 全系统默认样式违反硬规则。处置＝**token
+    层接入**：Theme.swift（纯黑底 Grok 风 / tint #7AB6FF / 状态色 / 圆角）+ 四屏
+    换肤；DESIGN.md 表内落 iOS 实现位（source-of-truth 加 Theme.swift，同 commit）。
+    **排版刻度（sp→pt）与组件细节留 UI 完整票**，以 DESIGN.md 尾注豁免（完整
+    对齐立票后删该行）。
+  - **P2-3 / P3-1**：ZombieFacts 探针零断言（假绿面）——FACT-1 基线
+    `#expect(waitUntil...)` + FACT-2 支柱 `#expect(gotSecond)` 均落硬断言（库
+    升级若改变「新 RPC 自发换新连接」行为会先红在这里）。
+  - P3-2：看板分类挂会话页 ⋯ 菜单（IA ④，setIndex 不再无挂点）；P3-3：连接层
+    失败回显（onNotice 通道，IA ① 红字）；P3-4/5：teardown 不 await 与租约竞态
+    盲区落注释记录；P3-6：watchFirstEvent 直排去 fire-and-forget（与 disconnect
+    的状态序不乱）；P3-8/9：9MB 注释勘误、disconnected「未连接」文案。
+  - **P3-7（记录不修）**：AppModel 编排层无自动化测试（ios/ 无测试 target、本机
+    无模拟器 runtime）——VM 粘合逻辑靠 loopback 服务层测试 + 真机眼验覆盖；
+    编排下沉可测层留后续票。P3-10（非本票责任）：HerdrBridgeKitTests 旧 target
+    间歇崩溃先于本票存在（父提交 3/3 复现）→ 立票 09 排查。
+  - 评审确认的可取面（Standards 原文）：FirstEventGate/RecoveryFlag 手工同步无双
+    resume；取消传播链完整无僵尸任务；widenPayload 有 9MB 全链路测试钉住；
+    ChatStoreTests 覆盖同文连发对账与快照合并保占位等真易碎边界。
