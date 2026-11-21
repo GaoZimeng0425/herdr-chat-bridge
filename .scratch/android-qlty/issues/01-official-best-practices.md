@@ -9,7 +9,7 @@
 
 **Blocked by:** 无（可与 `ui-press-state/01` 同 worktree 开工，同属 UI 质量批次）
 
-**Status:** ready-for-agent
+**Status:** done（2026-11-21 合并 2e2389a）
 
 - [ ] 全工程无 `collectAsState(`（非 WithLifecycle）残留
 - [ ] 路由为 `@Serializable` 对象；删改路由编译期报错（演示一次）；导航/返回行为与现状一致（真机冒烟三屏+会话页返回）
@@ -23,4 +23,4 @@
 - 截图红绿闭环：RowCard 圆角 16→4dp → `testDebugUnitTest` failures=2（RowCardPreview/RowCardLongTextPreview）→ 还原后 failures=0。
 - 全量：testDebugUnitTest（40 用例含 7 截图 verify）+ spotlessCheck + assembleDebug 三绿（AGP 8.9.1 下全量重跑）。
 - code-review 两轴：Standards=approve（P2 文档脱节已修：DESIGN.md 第4条同步）；Spec=fix-first（P1 格式化已拆独立提交 d2405a3，树级与评审版零差异；P2 升级说明已入提交信息）。
-- **待办：真机冒烟（三屏+会话页返回）——手机断连未跑，重连后补**；通过后合并 main、删 worktree。
+- 真机冒烟 ✅（2026-11-21）：Tailscale 未开时经 adb reverse+本机中继冒烟（本地临时改 network config 放行 127.0.0.1，未入史，测毕还原）；Inbox 空态→起临时会话→行点击进 Chat→返回→Spaces→空间内页→返回，全程 0 FATAL。已合并 main（2e2389a），worktree/分支已删。
