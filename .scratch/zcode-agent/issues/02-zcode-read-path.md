@@ -12,9 +12,19 @@
 
 **Blocked by:** swift-grpc-bridge 05（mac app 收编；外部流程闸——proto 的 source 枚举与 source 抽象其实已随迁移 01–03 落地，等 05 是「新架构成为部署现实」的拍板）
 
-**Status:** ready-for-agent
+**Status:** code-done（2026-11-21，feature/zcode-read-path，worktree herdr-zcode-read）
 
-- [ ] 假 SQLite fixture 库（真实 schema 采样、虚构内容）驱动：agents.list 混排出 zcode 会话、chat.open 出完整快照、状态派生纯函数全绿（swiftc harness 惯例）
-- [ ] 列表过滤正确：无 presence 且 7 天外更新的会话不出现；Spaces 按 cwd 分组正确
-- [ ] 嗅探守卫：构造「未来 schema」fixture → 源禁用 + 通知可见，Claude 源行为零变化
-- [ ] 真库冒烟：对 3.4GB 真库只读快照成功且 Desktop 在跑时无扰动（WAL）；本机 spike 遗留测试会话（/tmp/zcode-spike workspace）可作冒烟对象
+- [x] 假 SQLite fixture 库（真实 schema 采样、虚构内容）驱动：agents.list 混排出 zcode 会话、chat.open 出完整快照、状态派生纯函数全绿（swift-testing 套件 ZcodeViewTests/ZcodeSourceTests/MultiSourceTests，26 条）
+- [x] 列表过滤正确：无 presence 且 7 天外更新的会话不出现；Spaces 按 cwd 分组正确
+- [x] 嗅探守卫：构造「未来 schema」fixture → 源禁用 + 通知可见，Claude 源行为零变化
+- [x] 真库冒烟：`ZCODE_LIVE=1 swift test --filter ZcodeLiveTests`——71 个活跃会话、13 空间、spike 遗留会话（/private/tmp/zcode-spike/proj）开 14 条消息、presence 读取后 Desktop 无扰动（2026-11-21）
+
+## 实现记录（2026-11-21）
+
+- **复合层**：`MultiAgentSource`/`MultiChatSource` 包在 BridgeServer 前（`mac/HerdrChatBridge/BridgeRuntime.swift` 接线）。关键点：子源 snapshot 事件是整表替换语义，必须拦下重合并再发（直接转发会把手机端另一侧的行洗掉，回归测试钉住）；Chat 路由 = hc 先问、nil 再问 zcode（终端 id 空间不相交：hc 地址 vs `sess_<uuid>`），hc 报 notAnAgent 原样上抛不落到 zcode。
+- **状态派生**（`ZcodeView.deriveZcodeState`）：pendingPermission 参数保留但 02 恒 false——真库无 pending 标记（permission 表实为空、语义是项目级模式配置；tool state.status 只有 completed/error/running；CLI bundle 里 pending 只属 workflow 机器），blocked 检测留给 05 票 build 模式活体观察。working 用 session.time_updated 近 5 分钟窗口（回合级时间戳的近似，03 票增量可精化）。
+- **列表过滤**：`task_type='interactive'` 且未删未归档，presence 或 7 天窗口。subagent_child（真库 919/1460 条）不滤会淹列表——票面没写，按 US9「活跃会话」语义拍板滤掉。
+- **schema 守卫**：必需表/列清单（`zcodeRequiredSchema`）逐表 PRAGMA 校验；列新增不炸、删改才禁用。禁用 = 空快照 + disabledReason + log 一次 + mac 菜单栏橙字；恢复自动清状态（有测试）。
+- **fixture 坑**（真 schema 虚构内容、运行时建库不入仓）：SQL 单引号串里反斜杠是字面量——JSON 的 `"` 不能转义成 `\"`（首版全库 JSON 因此解析全败、消息被静默跳过，症状是「按 id 查得到会话但快照 0 条」）；SQL 转义只需翻倍 `'`。
+- ticket 原文的 `providerID/modelID` 坑与现实不符：真库 message.data 实测是 `providerId`/`modelId`（camelCase）；本票不动模型字段，ZcodeModels.swift 已备忘。
+- 写路径占位：send/interrupt/answerPrompt 抛 UNIMPLEMENTED（04 票 `-p --resume`）；setLabel 返回 nil（zcode db 只读，label 持久化未设计，服务层 NOT_FOUND）。

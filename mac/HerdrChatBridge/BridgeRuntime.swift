@@ -15,6 +15,8 @@ final class BridgeRuntime: ObservableObject {
   @Published private(set) var listen: String?
   @Published private(set) var startupError: String?
   @Published private(set) var hcVersionText = ""
+  /// zcode 源禁用原因（US12 通知）：nil = 正常。Claude 侧不受它影响。
+  @Published private(set) var zcodeDisabled: String?
 
   private(set) var bridgeVersion: String = {
     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
@@ -73,6 +75,12 @@ final class BridgeRuntime: ObservableObject {
         resolveSession(pid: pid)?.transcriptPath != nil
       })
       let chat = HcChatSource(hc: hc, hub: hub)
+      // zcode 第二来源（zcode-agent 票 02）：读路径快照 + schema 守卫；
+      // 禁用只影响 zcode 侧（日志一行 + 菜单栏提示），hc 侧零变化
+      let zcodeAgents = ZcodeAgentSource(
+        dbPath: ZcodeDb.defaultPath(), log: { LogSink.shared.write($0) }
+      )
+      let zcodeChat = ZcodeChatSource(dbPath: ZcodeDb.defaultPath())
 
       // 状态回流：hc up/down + 终端计数（回调在 HcClient 的执行上下文，跳回主演员）
       dropHcState = await hc.onHcState { [weak self] state in
@@ -98,14 +106,17 @@ final class BridgeRuntime: ObservableObject {
       self.hub = hub
       agentsSource = agents
       let started = try await BridgeServer.start(
-        agents: agents,
-        chat: chat,
+        agents: MultiAgentSource(primary: agents, secondary: zcodeAgents),
+        chat: MultiChatSource(primary: chat, secondary: zcodeChat),
         config: .init(host: host, port: config.listenPort, auth: auth)
       )
       server = started
       listen = "\(started.host):\(started.port)"
       let (a, t) = await Self.counts(of: hc)
       countsChanged(agents: a, terminals: t)
+      // 启动即探一次 zcode 库（无客户端 Watch 也让守卫红起来进菜单）
+      _ = await zcodeAgents.snapshot()
+      zcodeDisabled = await zcodeAgents.disabledReason
       log.write("bridge 启动：\(started.host):\(started.port)（hc \(config.hcCommand.first ?? "")）")
     } catch {
       startupError = "启动失败：\(error)"
@@ -119,6 +130,7 @@ final class BridgeRuntime: ObservableObject {
     await teardown()
     hcUp = nil
     listen = nil
+    zcodeDisabled = nil
   }
 
   private func teardown() async {

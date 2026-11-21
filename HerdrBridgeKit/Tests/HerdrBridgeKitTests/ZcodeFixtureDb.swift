@@ -1,0 +1,189 @@
+import Foundation
+import SQLite3
+
+/// 测试用 ZCode 会话库 fixture：真 schema（2026-11-21 对 3.19.1 真库采样）
+/// + 虚构内容，建在临时目录（照 transcript fixtures「真实形状+虚构内容」先例，
+/// 但 sqlite 是二进制所以运行时建库，不入仓）。
+struct ZcodeFixtureDb {
+  let path: String
+  private let db: OpaquePointer?
+
+  static func create() -> ZcodeFixtureDb {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("zcode-fixture-\(UUID().uuidString)")
+    try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let path = dir.appendingPathComponent("db.sqlite").path
+    var db: OpaquePointer?
+    sqlite3_open(path, &db)
+    precondition(db != nil)
+    let fixture = ZcodeFixtureDb(path: path, db: db)
+    fixture.exec("""
+      CREATE TABLE session (
+        id text primary key,
+        project_id text not null,
+        workspace_id text,
+        parent_id text,
+        slug text not null,
+        directory text not null,
+        path text,
+        title text not null,
+        version text not null,
+        share_url text,
+        summary_additions integer,
+        summary_deletions integer,
+        summary_files integer,
+        summary_diffs text,
+        revert text,
+        permission text,
+        time_created integer not null,
+        time_updated integer not null,
+        time_compacting integer,
+        time_archived integer
+      , task_type text not null default 'interactive', title_source text not null default 'first_input'
+        check(title_source in ('default', 'first_input', 'generated', 'custom')), title_message_id text, time_title_updated integer, trace_id text, time_deleted integer, last_outcome text)
+      """)
+    fixture.exec("""
+      CREATE TABLE message (
+        id text primary key,
+        session_id text not null references session(id) on delete cascade,
+        time_created integer not null,
+        time_updated integer not null,
+        data text not null
+      , sequence integer)
+      """)
+    fixture.exec("""
+      CREATE TABLE part (
+        id text primary key,
+        message_id text not null references message(id) on delete cascade,
+        session_id text not null,
+        time_created integer not null,
+        time_updated integer not null,
+        data text not null
+      , sequence integer)
+      """)
+    fixture.exec("""
+      CREATE TABLE session_runtime_presence (
+        session_id text not null,
+        owner_id text not null,
+        process_id integer not null,
+        primary key(session_id, owner_id)
+      )
+      """)
+    fixture.exec("""
+      CREATE TABLE permission (
+        project_id text primary key,
+        time_created integer not null,
+        time_updated integer not null,
+        data text not null
+      )
+      """)
+    return fixture
+  }
+
+  /// 「未来 schema」：守卫测试用——message 表没有 sequence 列。
+  static func createFutureSchema() -> ZcodeFixtureDb {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("zcode-fixture-\(UUID().uuidString)")
+    try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let path = dir.appendingPathComponent("db.sqlite").path
+    var db: OpaquePointer?
+    sqlite3_open(path, &db)
+    precondition(db != nil)
+    let fixture = ZcodeFixtureDb(path: path, db: db)
+    fixture.exec("CREATE TABLE session (id text primary key, directory text, title text)")
+    fixture.exec("CREATE TABLE message (id text primary key, session_id text, data text)")
+    return fixture
+  }
+
+  func insertSession(
+    id: String,
+    directory: String,
+    title: String,
+    taskType: String = "interactive",
+    timeCreated: Int64,
+    timeUpdated: Int64,
+    lastOutcome: String? = nil,
+    timeDeleted: Int64? = nil,
+    timeArchived: Int64? = nil
+  ) {
+    exec("""
+      INSERT INTO session (id, project_id, slug, directory, title, version, time_created,
+        time_updated, task_type, last_outcome, time_deleted, time_archived)
+      VALUES ('\(id)', 'proj', '\(id)', '\(directory)', '\(title)', '0.18.0', \(timeCreated),
+        \(timeUpdated), '\(taskType)', \(lastOutcome.map { "'\($0)'" } ?? "NULL"),
+        \(timeDeleted.map { "\($0)" } ?? "NULL"), \(timeArchived.map { "\($0)" } ?? "NULL"))
+      """)
+  }
+
+  func insertPresence(sessionId: String, processId: Int64 = 999) {
+    exec("""
+      INSERT INTO session_runtime_presence (session_id, owner_id, process_id)
+      VALUES ('\(sessionId)', '999:abc', \(processId))
+      """)
+  }
+
+  /// 插一条消息（role = user/assistant），返回自增 sequence 供排序断言。
+  @discardableResult
+  func insertMessage(
+    id: String, sessionId: String, role: String, timeCreated: Int64, sequence: Int64
+  ) -> Int64 {
+    exec("""
+      INSERT INTO message (id, session_id, time_created, time_updated, data, sequence)
+      VALUES ('\(id)', '\(sessionId)', \(timeCreated), \(timeCreated),
+        '{"role":"\(role)"}', \(sequence))
+      """)
+    return sequence
+  }
+
+  func insertPart(
+    id: String, messageId: String, sessionId: String, sequence: Int64, data: String
+  ) {
+    exec("""
+      INSERT INTO part (id, message_id, session_id, time_created, time_updated, data, sequence)
+      VALUES ('\(id)', '\(messageId)', '\(sessionId)', 0, 0, '\(data.escaped)', \(sequence))
+      """)
+  }
+
+  func remove() {
+    try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent)
+  }
+
+  private func exec(_ sql: String) {
+    var error: UnsafeMutablePointer<CChar>?
+    sqlite3_exec(db, sql, nil, nil, &error)
+    if let error {
+      fatalError("fixture SQL 失败: \(String(cString: error)) — \(sql)")
+    }
+  }
+}
+
+private extension String {
+  /// SQL 单引号字面量转义：只需翻倍单引号——反斜杠在 SQL 里是字面量，
+  /// JSON 的双引号原样保留（先前误转义成 \" 导致存库 JSON 全坏、解析全跳过）。
+  var escaped: String {
+    replacingOccurrences(of: "'", with: "''")
+  }
+}
+
+/// @Sendable log 闭包的收集盒（Swift 6 严格并发下可变捕获要显式隔离）。
+final class LogBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var lines: [String] = []
+
+  func append(_ line: String) {
+    lock.lock()
+    lines.append(line)
+    lock.unlock()
+  }
+
+  var all: [String] {
+    lock.lock()
+    defer { lock.unlock() }
+    return lines
+  }
+}
+
+/// 轻量 JSON 字面量（fixture part.data 用；值只进简单字符串）。
+func jobj(_ fields: (String, String)...) -> String {
+  "{" + fields.map { "\"\($0.0)\":\"\($0.1)\"" }.joined(separator: ",") + "}"
+}
