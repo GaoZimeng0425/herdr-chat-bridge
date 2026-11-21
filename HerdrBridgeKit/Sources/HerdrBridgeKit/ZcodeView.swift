@@ -1,0 +1,207 @@
+import Foundation
+import HerdrBridgeKitProto
+
+// zcode-agent 票 02：ZCode 会话 → Agent/Space/消息视图的纯函数层。
+// 规则出处 .scratch/zcode-agent/spec.md「Implementation Decisions」；快照语义，
+// 增量（sequence 游标轮询）是 03 票。
+
+/// 列表/状态派生的活跃窗口：presence 存在的会话无条件进列表；
+/// 无 presence 的看 7 天内更新（spec US9）。
+public let zcodeListWindowMs: Int64 = 7 * 24 * 3600 * 1000
+
+/// working 判定的近期活动窗口：session.time_updated 是回合级时间戳（流式期间
+/// 不逐 part 刷新，实测本会话流式中 time_updated 停在回合起点附近），5 分钟
+/// 足以覆盖长回合；03 票增量落地后可换 part 级精确信号。
+public let zcodeActivityWindowMs: Int64 = 5 * 60 * 1000
+
+/// 状态派生（spec 拍板）：presence 有活进程 + 近期活动 = working；
+/// permission 待确认 = blocked；presence 退场 = done/idle 按 last_outcome。
+/// pendingPermission 02 票恒 false——真库无 pending 标记（permission 表存的是
+/// 项目级模式配置，tool state.status 只有 completed/error/running），05 票做
+/// 权限时用 build 模式活体观察补齐。
+public func deriveZcodeState(
+  presence: Bool,
+  lastActivityMs: Int64?,
+  nowMs: Int64,
+  lastOutcome: String?,
+  pendingPermission: Bool = false,
+  activityWindowMs: Int64 = zcodeActivityWindowMs
+) -> Herdr_Chat_V1_AgentState {
+  if pendingPermission, presence { return .blocked }
+  if presence {
+    if let last = lastActivityMs, nowMs - last < activityWindowMs {
+      return .working
+    }
+    return .idle
+  }
+  switch lastOutcome {
+  case "completed", "interrupted": return .done
+  case "error": return .error
+  default: return .idle
+  }
+}
+
+/// ZCode 会话 → 协议 Agent（字段对照 ``toAgent(_:hasTranscript:)`` 的 hc 侧）。
+/// where/space 取 directory 尾段（hc 的 where 是人读短标签，全路径太长）；
+/// turn 用 user 消息数替身；transcript 恒可读（同一 db）。
+public func toZcodeAgent(
+  _ s: ZcSessionRow,
+  state: Herdr_Chat_V1_AgentState,
+  turnCount: Int
+) -> Herdr_Chat_V1_Agent {
+  let short = s.directory.split(separator: "/").last.map(String.init) ?? ""
+  let name = short.isEmpty ? "—" : short
+  return .with {
+    $0.terminal = s.id
+    $0.title = s.title
+    $0.where = name
+    $0.space = name
+    $0.cwd = s.directory
+    $0.app = "zcode"
+    $0.state = state
+    $0.stateSince = s.timeUpdated
+    $0.turn = Int32(turnCount)
+    $0.withTranscript = true
+    $0.source = .zcode
+  }
+}
+
+/// zcode 侧空间聚合（按 cwd 尾段分组；spec「ZCode 会话按其 cwd 进 Spaces 分组」）。
+/// 语义对齐 ``toSpaces(_:)``：hottest 按 blocked > working > idle > done > error；
+/// 会话即终端——空间计数 = 落进该目录的活跃会话数。
+public func zcodeSpaces(_ entries: [(name: String, state: Herdr_Chat_V1_AgentState)]) -> [Herdr_Chat_V1_Space] {
+  let rank: [Herdr_Chat_V1_AgentState] = [.blocked, .working, .idle, .done, .error]
+  func hotter(_ a: Herdr_Chat_V1_AgentState, _ b: Herdr_Chat_V1_AgentState) -> Herdr_Chat_V1_AgentState {
+    let ra = rank.firstIndex(of: a) ?? rank.count
+    let rb = rank.firstIndex(of: b) ?? rank.count
+    return ra <= rb ? a : b
+  }
+
+  var order: [String] = []
+  var byName: [String: (count: Int32, hottest: Herdr_Chat_V1_AgentState)] = [:]
+  for (name, state) in entries {
+    if byName[name] == nil { order.append(name) }
+    var entry = byName[name] ?? (count: 0, hottest: .unspecified)
+    entry.count += 1
+    entry.hottest = entry.hottest == .unspecified ? state : hotter(entry.hottest, state)
+    byName[name] = entry
+  }
+  return order.map { name in
+    let entry = byName[name]!
+    return .with {
+      $0.name = name
+      $0.terminals = entry.count
+      $0.agents = entry.count
+      $0.hottest = entry.hottest
+    }
+  }
+}
+
+/// 合并两侧空间视图（MultiAgentSource 用）：同名空间计数相加、hottest 取更热；
+/// 顺序 = 主侧（hc）序在前，次侧新名追加。hc 与 zcode 指向同一目录时归并为
+/// 一个空间——用户心智里空间=目录。
+public func mergeSpaces(
+  _ primary: [Herdr_Chat_V1_Space], _ secondary: [Herdr_Chat_V1_Space]
+) -> [Herdr_Chat_V1_Space] {
+  let rank: [Herdr_Chat_V1_AgentState] = [.blocked, .working, .idle, .done, .error]
+  func hotter(_ a: Herdr_Chat_V1_AgentState, _ b: Herdr_Chat_V1_AgentState) -> Herdr_Chat_V1_AgentState {
+    if a == .unspecified { return b }
+    if b == .unspecified { return a }
+    let ra = rank.firstIndex(of: a) ?? rank.count
+    let rb = rank.firstIndex(of: b) ?? rank.count
+    return ra <= rb ? a : b
+  }
+
+  var merged: [String: Herdr_Chat_V1_Space] = [:]
+  var order: [String] = []
+  for space in primary + secondary {
+    if merged[space.name] == nil { order.append(space.name) }
+    if var existing = merged[space.name] {
+      existing.terminals += space.terminals
+      existing.agents += space.agents
+      existing.hottest = hotter(existing.hottest, space.hottest)
+      merged[space.name] = existing
+    } else {
+      merged[space.name] = space
+    }
+  }
+  return order.compactMap { merged[$0] }
+}
+
+/// ZCode 库消息 → 归一化 ChatMsg（易碎模块纪律：未知 part 类型静默跳过不抛错）。
+/// text → 文本块（空白跳过）；tool → 工具块（state.status completed/error 回填
+/// result，running/其它不回填）；reasoning/step-*/timeline/compaction/file 跳过。
+/// 零有效 part 的消息整条跳过（如纯 reasoning 的过渡消息）。
+public func normalizeZcodeMessages(
+  _ messages: [ZcMessageRow],
+  partsByMessage: [String: [ZcPartRow]],
+  terminal: String
+) -> [ChatMsg] {
+  var out: [ChatMsg] = []
+  for message in messages {
+    guard let role = message.role == "user" ? ChatRole.user : message.role == "assistant" ? ChatRole.assistant : nil
+    else { continue }
+    var parts: [ChatPart] = []
+    for part in partsByMessage[message.id] ?? [] {
+      guard let data = HcJSON.parse(Data(part.data.utf8))?.object else { continue }
+      switch data["type"]?.string {
+      case "text":
+        let text = data["text"]?.string ?? ""
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+          parts.append(.text(text))
+        }
+      case "tool":
+        parts.append(.tool(toolCall(data)))
+      default:
+        continue
+      }
+    }
+    if !parts.isEmpty {
+      out.append(ChatMsg(
+        id: message.id,
+        terminal: terminal,
+        role: role,
+        ts: zcodeIsoTs(message.timeCreated),
+        parts: parts
+      ))
+    }
+  }
+  return out
+}
+
+/// tool part.data → ChatToolCall。summary 优先 state.title（ZCode 自带的工具行
+/// 标题），preview 截 500（对齐 ``resultPreview(_:)`` 的额度）。
+private func toolCall(_ data: [String: HcJSON]) -> ChatToolCall {
+  let state = data["state"]?.object ?? [:]
+  let status = state["status"]?.string
+  var result: ChatToolResult?
+  if status == "completed" {
+    result = ChatToolResult(ok: true, preview: zcodePreview(state["output"]))
+  } else if status == "error" {
+    result = ChatToolResult(ok: false, preview: zcodePreview(state["error"]))
+  }
+  return ChatToolCall(
+    toolUseId: data["callID"]?.string ?? "",
+    name: data["tool"]?.string ?? "",
+    summary: truncateZcode(state["title"]?.string ?? data["tool"]?.string ?? "", limit: 80),
+    result: result
+  )
+}
+
+private func zcodePreview(_ content: HcJSON?) -> String {
+  let text = content?.string ?? ""
+  return truncateZcode(text, limit: 500)
+}
+
+private func truncateZcode(_ s: String, limit: Int) -> String {
+  s.count > limit ? String(s.prefix(limit)) + "…" : s
+}
+
+/// epoch 毫秒 → ISO 8601（毫秒精度，对齐 Claude jsonl 的 timestamp 形状）。
+public func zcodeIsoTs(_ ms: Int64) -> String {
+  let seconds = Double(ms) / 1000
+  let date = Date(timeIntervalSince1970: seconds)
+  let formatter = ISO8601DateFormatter()
+  formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+  return formatter.string(from: date)
+}
