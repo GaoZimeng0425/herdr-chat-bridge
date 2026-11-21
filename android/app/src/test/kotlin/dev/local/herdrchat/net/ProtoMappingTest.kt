@@ -40,6 +40,14 @@ class ProtoMappingTest {
     }
 
     @Test
+    fun `source 枚举映射 zcode 归 zcode 缺省与 claude 归 claude`() {
+        val zcode = Bridge.Agent.newBuilder().setTerminal("sess_x").setSource(Bridge.Source.SOURCE_ZCODE).build()
+        assertEquals("zcode", ProtoMapping.agent(zcode).source)
+        val unspecified = Bridge.Agent.newBuilder().setTerminal("tB").build()
+        assertEquals("claude", ProtoMapping.agent(unspecified).source) // proto 契约：UNSPECIFIED 按 claude 处理
+    }
+
+    @Test
     fun `chat 消息 text 与 tool 双形态`() {
         val text = Bridge.ChatMessage.newBuilder()
             .setId("m1").setRole(Bridge.Role.ROLE_USER).setTs("t")

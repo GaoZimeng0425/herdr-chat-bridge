@@ -23,9 +23,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -52,6 +49,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.halilibo.richtext.markdown.Markdown
@@ -105,24 +103,35 @@ fun ChatScreen(
         if (blocks.isNotEmpty()) listState.animateScrollToItem(blocks.size) // +1：首项是「加载更早」
     }
     val blocked = agent?.state == "blocked"
+    // zcode 围观模式（02 快照期）：无增量事件（光标会假闪）、写路径未开（04 票）、
+    // label 持久化未设计——光标/打断/看板分类/发送全部按来源收起
+    val isZcode = agent?.source == "zcode"
 
     Column(Modifier.fillMaxSize().imePadding()) {
+        // 头部单行（2026-11-21 真机反馈拍板）：返回 + 标题 + 来源签 + 打断（仅
+        // claude 且 working）+ ⋯（仅 claude）；状态行移除——列表已有状态点
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = C.T2) }
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    color = C.T1,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                    DotLabel(stateColor(agent?.state), stateShort(agent?.state) + (agent?.index?.let { " · $it" } ?: ""), dotSize = 6)
+            IconButton(onClick = onBack) { Icon(HerdrIcons.Back, "返回", tint = C.T2) }
+            Text(
+                agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = C.T1,
+                modifier = Modifier.weight(1f),
+            )
+            SourceBadge(agent?.source ?: "claude")
+            if (!isZcode && agent?.state == "working") {
+                IconButton(onClick = onInterrupt, modifier = Modifier.size(38.dp)) {
+                    Icon(HerdrIcons.Interrupt, "打断", tint = C.T2, modifier = Modifier.size(18.dp))
                 }
             }
-            Text("✋", fontSize = 17.sp, modifier = Modifier.clickable { onInterrupt() }.padding(6.dp))
-            Text("⋯", fontSize = 22.sp, color = C.T2, modifier = Modifier.clickable { menuOpen = true }.padding(horizontal = 8.dp, vertical = 2.dp))
+            if (!isZcode) {
+                IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(38.dp)) {
+                    Icon(HerdrIcons.More, "看板分类", tint = C.T2, modifier = Modifier.size(19.dp))
+                }
+            }
         }
 
         // 消息区三态：失败重试 > 加载中 > 空会话 > 消息列表（快照黑洞/断流时不再无声空白）
@@ -142,7 +151,7 @@ fun ChatScreen(
                 CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = C.Tint)
             }
             snapshot.messages.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("空会话 · 从手机发第一句", fontSize = 13.sp, color = C.T3)
+                Text(if (isZcode) "空会话" else "空会话 · 从手机发第一句", fontSize = 13.sp, color = C.T3)
             }
             else -> LazyColumn(Modifier.weight(1f), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 6.dp)) {
                 item(key = "earlier") {
@@ -159,7 +168,7 @@ fun ChatScreen(
                         is DisplayBlock.User -> UserBubble(block.message, onRetry = onRetry)
                         is DisplayBlock.Rich -> AiRich(
                             text = block.text,
-                            streaming = block.messageId == lastAssistantId && agent?.state == "working",
+                            streaming = block.messageId == lastAssistantId && agent?.state == "working" && !isZcode,
                         )
                         is DisplayBlock.Tools -> ToolCluster(block.tools)
                     }
@@ -169,6 +178,16 @@ fun ChatScreen(
 
         if (blocked && snapshot.prompt != null) {
             ConfirmPanel(prompt = snapshot.prompt!!, onAnswer = onAnswer)
+        } else if (isZcode) {
+            // zcode 围观模式：composer 整条置灰占位，不给「发送失败重试」的错误暗示
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Box(
+                    Modifier.weight(1f).background(C.Surf, RoundedCornerShape(24.dp))
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                ) {
+                    Text("ZCode 围观中 · 发送即将支持", fontSize = 14.sp, color = C.T3)
+                }
+            }
         } else {
             val failed = snapshot.messages.lastOrNull { it.sendState == SendState.Failed } != null
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -199,7 +218,7 @@ fun ChatScreen(
                     },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, "发送", tint = C.OnLight, modifier = Modifier.size(17.dp))
+                    Icon(HerdrIcons.Send, "发送", tint = C.OnLight, modifier = Modifier.size(17.dp))
                 }
             }
         }

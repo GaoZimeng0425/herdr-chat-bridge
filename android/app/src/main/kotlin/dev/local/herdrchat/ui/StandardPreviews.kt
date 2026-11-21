@@ -45,6 +45,17 @@ internal fun TagPreview() {
 
 @Preview
 @Composable
+internal fun SourceBadgePreview() {
+    HerdrTheme {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SourceBadge(source = "zcode")
+            SourceBadge(source = "claude")
+        }
+    }
+}
+
+@Preview
+@Composable
 internal fun EmptyStatePreview() {
     HerdrTheme { EmptyState(text = "（暂无会话记录）") }
 }

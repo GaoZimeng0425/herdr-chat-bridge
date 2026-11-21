@@ -61,6 +61,7 @@ components:
   section-header: "分组小标题（间距单点 18dp）"
   dot-label: "状态点+文案"
   tag: "描边小签"
+  source-badge: "来源小签（ZCode / Claude 文本区分，Tag 同形；会话行 where 后 + 会话页头部）"
   empty-state: "空态占位"
   tool-cluster: "工具簇折叠卡（会话页私有，暂不抽）"
   confirm-panel: "blocked 时的 Composer 覆盖层（会话页私有）"
@@ -97,8 +98,11 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
 - **RowCard**（`ui/RowCard.kt`）：行卡壳 = surface-row 底 + 16 圆角 + 36dp 头像 +
   统一内外距。会话行与空间行共用，中间内容与 trailing 各自定义。`dim=true` 置灰
   （空空间）。**加新列表行先想它。**
-- **ScreenHeader / SectionHeader / DotLabel / Tag / EmptyState**（`ui/Common.kt`）：
+- **ScreenHeader / SectionHeader / DotLabel / Tag / SourceBadge / EmptyState**（`ui/Common.kt`）：
   见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）。
+  **SourceBadge**（zcode 06 票）：会话来源的可辨标识——Tag 同形描边小签，
+  文本 `ZCode` / `Claude`（同形同色，纯文本区分，不引新色）；挂点 = 会话行
+  where 之后、会话页头部标题旁。
 - **会话页私有**（单处使用，出现第二个调用方再抽）：ToolCluster（工具簇折叠卡，
   **跨消息合并**：连续消息里的工具段合成一簇，默认折叠一行摘要 `Bash ×3 · Read ×1`，
   running 带转圈；合并逻辑 = `chat/displayBlocks` 纯函数带测试）、ConfirmPanel（blocked 时
@@ -129,9 +133,14 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   Index 看板 = Inbox 顶部筛选 chips（单行横滚 + 右缘渐隐），不是独立视图。
 - **Inbox 分组序**：需要你（blocked/error，blocked 在前）→ 置顶 → 回复中 → 空闲 → 完成
   （全部直显，不折叠）。置顶条目不重复进状态组。
-- **会话页**：AI 无气泡（secondary 色文本流）；块级流（working 末条尾随光标）；
-  工具段跨消息合成一簇、默认折叠；「↑ 加载更早」= chat.history；
-  ⋯ = 看板分类 bottom sheet（弃长按：不可发现）。
+- **会话页**：AI 无气泡（secondary 色文本流）；块级流（working 末条尾随光标，
+  仅 claude——zcode 02 无增量事件，光标会假闪）；工具段跨消息合成一簇、默认折叠；
+  「↑ 加载更早」= chat.history；⋯ = 看板分类 bottom sheet（弃长按：不可发现；
+  仅 claude——zcode 的 label 持久化未设计）。**头部单行**（2026-11-21 真机反馈拍板）：
+  返回 + 标题（单行省略）+ SourceBadge + 打断（仅 claude 且 working 时出现）+ ⋯（仅
+  claude）；状态行移除（列表已有状态点，头部不再重复）。
+- **zcode 围观模式**（02 票快照期）：composer 置灰「ZCode 围观中 · 发送即将支持」，
+  发送/打断/看板分类全部不出（04/05 票逐项放开）。
 - **确认（blocked）**：ConfirmPanel **覆盖 Composer**——输入的地方变成做决定的地方；
   答完恢复输入栏。解析失败只显示屏幕原文 +「去 Mac 处理」。
 - **Spaces**：一列全部空间（含 0 agent，置灰沉底）；点进空间内列表（复用 Inbox

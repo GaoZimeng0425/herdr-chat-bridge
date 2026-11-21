@@ -67,6 +67,15 @@ fun Tag(text: String) {
     )
 }
 
+/**
+ * 来源小签（DESIGN.md source-badge，zcode 06 票）：会话来源的可辨标识，
+ * Tag 同形、纯文本区分（ZCode / Claude），不引新色。
+ */
+@Composable
+fun SourceBadge(source: String) {
+    Tag(if (source == "zcode") "ZCode" else "Claude")
+}
+
 /** 空态占位。 */
 @Composable
 fun EmptyState(text: String) {
