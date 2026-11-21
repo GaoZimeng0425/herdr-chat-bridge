@@ -169,12 +169,112 @@ struct ZcodeSourceTests {
     #expect(try await chat.history(terminal: "sess_unknown", before: "", limit: 10) == nil)
   }
 
-  @Test func chatWritePathUnimplemented() async throws {
+  @Test func chatWritePathUnimplementedWithoutWriter() async throws {
     let fixture = buildFixture()
     defer { fixture.remove() }
+    // 02/03 形态（无 writer）：send/interrupt 仍 UNIMPLEMENTED 占位
     let chat = ZcodeChatSource(dbPath: fixture.path)
     await #expect(throws: RPCError.self) { try await chat.send(terminal: "sess_working", text: "hi") }
     await #expect(throws: RPCError.self) { try await chat.interrupt(terminal: "sess_working") }
+  }
+
+  // MARK: - 04 票：写路径路由（fixture db + 真 ZcodeWriter 驱假 CLI）
+
+  private func waitIdle(_ writer: ZcodeWriter, _ sessionId: String) async -> Bool {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while ContinuousClock.now < deadline {
+      if !(await writer.isBusy(sessionId)) { return true }
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+    return !(await writer.isBusy(sessionId))
+  }
+
+  @Test func chatSendRoutesToWriterAndRejectsBusySession() async throws {
+    let fixture = buildFixture()
+    defer { fixture.remove() }
+    seedConversation(fixture)  // sess_working 最后一条 assistant 流式中 → in-flight
+    let scaffold = try ZcodeWriteScaffold.build(extraCliEnv: [
+      "FAKE_ZCODE_FRAMES": ZcodeWriteScaffold.framesPath,
+      "FAKE_ZCODE_FRAME_GAP_MS": "20",
+    ])
+    let chat = ZcodeChatSource(dbPath: fixture.path, writer: scaffold.writer)
+    // 在途（Desktop 驱动的流式）→ FAILED_PRECONDITION（首期仅空闲会话可发）
+    do {
+      try await chat.send(terminal: "sess_working", text: "插话")
+      Issue.record("在途会话应拒绝发送")
+    } catch let error as RPCError {
+      #expect(error.code == .failedPrecondition)
+    }
+    // 未知终端 → noSuchTerminal（MultiChatSource 转手前的本源语义）
+    do {
+      try await chat.send(terminal: "sess_unknown", text: "hi")
+      Issue.record("未知终端应 noSuchTerminal")
+    } catch let error as ChatSourceError {
+      #expect(error == .noSuchTerminal("sess_unknown"))
+    }
+    // 空闲会话（sess_idle 有 presence 无消息）→ 受理，假 CLI 收到 --resume sess_idle
+    try await chat.send(terminal: "sess_idle", text: "手机第一句")
+    #expect(await waitIdle(scaffold.writer, "sess_idle"))
+    #expect(scaffold.argvLines().contains("sess_idle"))
+    #expect(scaffold.argvLines().contains("手机第一句"))
+  }
+
+  @Test func chatInterruptOwnTurnAndNoHandleForDesktopDrivenTurn() async throws {
+    let fixture = buildFixture()
+    defer { fixture.remove() }
+    seedConversation(fixture)
+    let scaffold = try ZcodeWriteScaffold.build(extraCliEnv: [
+      "FAKE_ZCODE_FRAMES": ZcodeWriteScaffold.framesPath,
+      "FAKE_ZCODE_FRAME_GAP_MS": "20",
+      "FAKE_ZCODE_TAIL_SLEEP_MS": "8000",
+    ])
+    let chat = ZcodeChatSource(dbPath: fixture.path, writer: scaffold.writer)
+    // 自己的回合：interrupt = 信号终止，不抛
+    try await chat.send(terminal: "sess_idle", text: "长任务")
+    try await chat.interrupt(terminal: "sess_idle")
+    #expect(await waitIdle(scaffold.writer, "sess_idle"))
+    // Desktop 驱动的在途回合：无手柄 → UNIMPLEMENTED（04 实测结论）
+    do {
+      try await chat.interrupt(terminal: "sess_working")
+      Issue.record("Desktop 驱动回合应无手柄不可打断")
+    } catch let error as RPCError {
+      #expect(error.code == .unimplemented)
+    }
+    // 空闲无在途：no-op 成功
+    try await chat.interrupt(terminal: "sess_idle")
+  }
+
+  /// 04 票实测：CLI 被信号打断后 presence 行残留（pid 已死）+ 尾行 user/finish
+  /// 未落——不带 pid 探活会永久幻影 working、忙闸卡死。
+  @Test func deadPresenceKillsPhantomWorkingAndReopensSend() async throws {
+    let fixture = buildFixture()
+    defer { fixture.remove() }
+    // 打断残留形态：presence 行在但 pid 死 + 最后一条 user 无 finish + interrupted
+    fixture.insertSession(
+      id: "sess_zombie", directory: "/Users/x/work/alpha", title: "被打断的",
+      timeCreated: nowMs - 60_000, timeUpdated: nowMs - 10_000, lastOutcome: "interrupted"
+    )
+    fixture.insertPresence(sessionId: "sess_zombie", processId: 999_999)  // 死 pid
+    fixture.insertMessage(
+      id: "msg_zu", sessionId: "sess_zombie", role: "user", timeCreated: nowMs - 10_000, sequence: 1
+    )
+    fixture.insertPart(id: "p_zu", messageId: "msg_zu", sessionId: "sess_zombie", sequence: 10,
+      data: jobj(("type", "text"), ("text", "被打断的那句")))
+    // 列表态：presence 死 → 不再 working，按 lastOutcome=interrupted → done
+    let source = ZcodeAgentSource(dbPath: fixture.path, now: { nowMs })
+    let view = await source.snapshot()
+    let zombie = view.agents.first { $0.terminal == "sess_zombie" }
+    #expect(zombie?.state == .done)
+
+    // 忙闸重开：死 presence 不拦发送（活 presence 的 sess_working 仍拦，见上）
+    let scaffold = try ZcodeWriteScaffold.build(extraCliEnv: [
+      "FAKE_ZCODE_FRAMES": ZcodeWriteScaffold.framesPath,
+      "FAKE_ZCODE_FRAME_GAP_MS": "20",
+    ])
+    let chat = ZcodeChatSource(dbPath: fixture.path, writer: scaffold.writer)
+    try await chat.send(terminal: "sess_zombie", text: "打断后再发")
+    #expect(await waitIdle(scaffold.writer, "sess_zombie"))
+    #expect(scaffold.argvLines().contains("sess_zombie"))
   }
 
   private func seedConversation(_ db: ZcodeFixtureDb) {

@@ -115,7 +115,11 @@ struct ZcodeFixtureDb {
       """)
   }
 
-  func insertPresence(sessionId: String, processId: Int64 = 999) {
+  /// presence 的 process_id 默认用测试进程自身 pid（04 票起 presence 按 pid
+  /// 探活，死 pid 的行不算在场；要编排「死进程残留」就显式传大 pid）。
+  func insertPresence(
+    sessionId: String, processId: Int64 = Int64(ProcessInfo.processInfo.processIdentifier)
+  ) {
     exec("""
       INSERT INTO session_runtime_presence (session_id, owner_id, process_id)
       VALUES ('\(sessionId)', '999:abc', \(processId))

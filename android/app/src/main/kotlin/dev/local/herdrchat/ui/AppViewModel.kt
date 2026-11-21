@@ -172,9 +172,11 @@ class AppViewModel(private val context: Context) : ViewModel() {
         launchUnary("answerPrompt") { client.answerPrompt(terminal, keys) }
     }
 
-    fun interrupt() {
+    fun interrupt(onFail: (String) -> Unit = {}) {
         val terminal = store.openTerminal ?: return
-        launchUnary("interrupt") { client.interrupt(terminal) }
+        launchUnary("interrupt", onFail = { onFail(it.message ?: "打断失败") }) {
+            client.interrupt(terminal)
+        }
     }
 
     /** unary 调用：快败（deadline 已在客户端配好），失败记日志 + 可选回执处理，不打断 UI。 */
