@@ -44,9 +44,26 @@ fun inboxGroups(agents: List<Agent>): List<AgentGroup> {
     return groups
 }
 
-/** 看板筛选：null = 全部。 */
-fun filterByIndex(agents: List<Agent>, index: String?): List<Agent> =
-    if (index == null) agents else agents.filter { it.index == index }
+/**
+ * 看板筛选值「置顶」：pinned 是独立字段（herdr.pinned），不是 index label——
+ * 历史 bug：chips 拿 "pinned" 去匹配 index 永远空。值域撞上同名 index label 时置顶优先。
+ */
+const val PINNED_FILTER = "pinned"
+
+/** 看板筛选：null = 全部；置顶走 pinned 字段；其余按 index label。 */
+fun filterByIndex(agents: List<Agent>, index: String?): List<Agent> = when (index) {
+    null -> agents
+    PINNED_FILTER -> agents.filter { it.pinned }
+    else -> agents.filter { it.index == index }
+}
+
+/**
+ * 看板 chips 选项（2026-11-21 拍板只读筛选）：全部 + 置顶打头，
+ * 后面跟现存的 index label 去重按首现序——没有的 label 不出 chip（死分类即 bug 来源）。
+ */
+fun indexFilterOptions(agents: List<Agent>): List<Pair<String?, String>> =
+    listOf(null to "全部", PINNED_FILTER to "置顶") +
+        agents.mapNotNull { it.index }.filter { it != PINNED_FILTER }.distinct().map { it to it }
 
 fun spaceName(a: Agent): String = a.where.substringBefore(" /").ifBlank { "—" }
 
