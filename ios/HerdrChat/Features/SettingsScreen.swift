@@ -16,7 +16,7 @@ struct SettingsScreen: View {
           Circle()
             .fill(model.state == .ready ? Theme.stateOk : Theme.stateWarn)
             .frame(width: 8, height: 8)
-          Text(model.state == .ready ? "已连接" : "连接中")
+          Text(model.state == .ready ? "已连接" : model.state == .disconnected ? "未连接" : "连接中")
             .foregroundStyle(Theme.textSecondary)
         }
         TextField("host:port", text: $target)

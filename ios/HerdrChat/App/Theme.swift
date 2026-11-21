@@ -22,12 +22,13 @@ enum Theme {
   static let userBubbleRadius: CGFloat = 22
   static let toolClusterRadius: CGFloat = 18
 
-  /// agent 状态 → 状态点色（ok 绿 / working 与连接中 warn / err 红 / 无状态灰）。
+  /// agent 状态 → 状态点色，映射与 Android Common.kt 逐条对齐：
+  /// done 绿 / working tint 蓝 / blocked 与 error warn 黄 / 无状态灰。
   static func stateColor(_ state: AgentState?) -> Color {
     switch state {
     case .done: stateOk
-    case .blocked, .working: stateWarn
-    case .error: stateErr
+    case .working: tint
+    case .blocked, .error: stateWarn
     case .idle, nil: Color(hex: 0x5F_5F_66)
     }
   }

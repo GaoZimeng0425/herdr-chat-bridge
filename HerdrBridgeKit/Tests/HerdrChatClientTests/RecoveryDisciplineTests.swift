@@ -176,7 +176,7 @@ extension RecoveryDisciplineTests {
   /// 长会话大快照（>4MB 默认收向上限）经服务全链路可传——32MiB 配置钉住。
   @Test func oversizedSnapshotPassesThrough() async throws {
     let (server, _, chat) = try await makeServer(port: 0)
-    // 5MB 文本（server→client 方向：服务端不设发送上限，客户端 32MiB 收向）
+    // 9MB 文本（3M 个三字节汉字；server→client 方向：服务端不设发送上限，客户端 32MiB 收向）
     let big = String(repeating: "长", count: 3 * 1024 * 1024)  // 9MB UTF-8
     await chat.seed(
       terminal: "t1",
@@ -204,5 +204,42 @@ extension RecoveryDisciplineTests {
       }
     }
     #expect(got)
+  }
+}
+
+extension RecoveryDisciplineTests {
+  /// 零事件降级路径（P1 处置②的直接测试）：连无人监听的端口 → waitForReady
+  /// 挂住不出错也不出事件 → 租约整轮零事件 → 置 degraded；服务端起来后首轮
+  /// 快照触发 onReady（VM 侧即重开会话的联动信号）。
+  @Test func zeroEventLeaseCycleDegradesAndRecoversOnReady() async throws {
+    // 先探一个空闲端口（起了就停，拿端口号）
+    let (probeServer, _, _) = try await makeServer(port: 0)
+    let port = probeServer.port
+    probeServer.stop()
+
+    let rec = Recorder()
+    let service = BridgeClientService(
+      config: serviceConfig,
+      onEvent: { e in await rec.add(e) },
+      onState: { s in await rec.addState(s) },
+      onReady: { await rec.bumpReady() }
+    )
+    await service.connect(host: "127.0.0.1", port: port, token: Self.testToken)
+    defer { Task { await service.disconnect() } }
+
+    // 等至少一轮零事件租约（2s）+ 余量：此处不 ready、不 onReady
+    try await Task.sleep(for: .seconds(3))
+    let readyBefore = await rec.readyCount
+    #expect(readyBefore == 0, "无人监听时不应 onReady")
+
+    // 服务端起来：下轮 watch 拿到快照 → degraded → 恢复 → onReady
+    let (server, _, _) = try await makeServer(port: port)
+    defer { server.stop() }
+    let recovered = await waitUntil("零事件后恢复触发 onReady", timeout: 10) {
+      await rec.readyCount >= 1
+    }
+    #expect(recovered)
+    let states = await rec.states
+    #expect(states.contains(.ready))
   }
 }

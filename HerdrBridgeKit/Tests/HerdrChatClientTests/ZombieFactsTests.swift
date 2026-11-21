@@ -64,8 +64,8 @@ import Testing
     }
     defer { watchTask.cancel() }
 
-    // 基线：快照到达（连接健康）
-    await waitUntil("首条快照") { await probe.events.count >= 1 }
+    // 基线：快照到达（连接健康）——探针地基先钉住
+    #expect(await waitUntil("首条快照") { await probe.events.count >= 1 })
 
     // 菜单「停止→启动」等价物：旧服务端优雅停机（GOAWAY，不杀在流），同端口新服务端
     server1.stop()
