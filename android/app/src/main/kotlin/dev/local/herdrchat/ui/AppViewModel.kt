@@ -16,6 +16,7 @@ import dev.local.herdrchat.net.ClientFrame
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.ServerFrame
 import dev.local.herdrchat.widget.WidgetState
+import dev.local.herdrchat.widget.WidgetRenderer
 import dev.local.herdrchat.widget.writeWidgetState
 import dev.local.herdrchat.widget.widgetRows
 import kotlinx.coroutines.Dispatchers
@@ -197,11 +198,16 @@ class AppViewModel(private val context: Context) : ViewModel() {
     }
 
     private fun writeWidgetSnapshot() {
+        // 对齐 Worker 失败路径的语义：连不上且本地无 agent 时，不把最后已知好数据冲掉
+        if (connState != BridgeClient.State.Authed && store.agents.isEmpty()) return
         val state = WidgetState(
             online = connState == BridgeClient.State.Authed,
             snapshotAt = System.currentTimeMillis(),
             rows = widgetRows(store.agents),
         )
-        viewModelScope.launch(Dispatchers.IO) { context.writeWidgetState(state) }
+        viewModelScope.launch(Dispatchers.IO) {
+            context.writeWidgetState(state)
+            WidgetRenderer.push(context) // app 存活期 WS 推送秒级刷 widget（真机返修）
+        }
     }
 }

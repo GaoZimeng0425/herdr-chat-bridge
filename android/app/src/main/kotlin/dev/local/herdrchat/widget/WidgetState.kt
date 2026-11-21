@@ -44,13 +44,14 @@ fun encodeWidgetState(s: WidgetState): String = json.encodeToString(s)
 fun decodeWidgetState(text: String): WidgetState? =
     runCatching { json.decodeFromString<WidgetState>(text) }.getOrNull()
 
-/** 数据年龄：<1 分钟「刚刚」；<60 分钟「N 分钟前」；再往上「N 小时前」。未来按刚刚。 */
+/** 数据年龄：<1 分钟「刚刚」；<60 分钟「N 分钟前」；<24h「N 小时前」；再往上「N 天前」。未来按刚刚。 */
 fun ageLabel(nowMs: Long, snapshotAtMs: Long): String {
     val age = (nowMs - snapshotAtMs).coerceAtLeast(0)
     val minutes = age / 60_000
     return when {
         minutes < 1 -> "刚刚"
         minutes < 60 -> "$minutes 分钟前"
-        else -> "${minutes / 60} 小时前"
+        minutes < 24 * 60 -> "${minutes / 60} 小时前"
+        else -> "${minutes / 60 / 24} 天前"
     }
 }

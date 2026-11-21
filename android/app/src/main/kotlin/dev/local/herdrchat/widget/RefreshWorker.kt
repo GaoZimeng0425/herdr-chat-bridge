@@ -4,14 +4,16 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
-import androidx.glance.appwidget.updateAll
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import java.util.concurrent.TimeUnit
 import dev.local.herdrchat.bridgePrefs
 import dev.local.herdrchat.bridgeTokenKey
 import dev.local.herdrchat.bridgeUrlKey
@@ -42,7 +44,7 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
                 applicationContext.writeWidgetState(cur.copy(online = false))
             },
         )
-        StatusWidget().updateAll(applicationContext)
+        WidgetRenderer.push(applicationContext)
         return Result.success()
     }
 
@@ -69,6 +71,14 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
                 .build()
             WorkManager.getInstance(context)
                 .enqueueUniqueWork("widget-refresh", ExistingWorkPolicy.REPLACE, request)
+        }
+
+        /** 周期兜底：app 被杀后最多滞后 15min（系统硬限）。仅由 widget 的 provideGlance 挂——
+         *  没加 widget 时不白跑网络。真·离线实时只有 FCM 一条路（spec 已排除）。 */
+        fun enqueuePeriodic(context: Context) {
+            val request = PeriodicWorkRequestBuilder<RefreshWorker>(15, TimeUnit.MINUTES).build()
+            WorkManager.getInstance(context)
+                .enqueueUniquePeriodicWork("widget-refresh-periodic", ExistingPeriodicWorkPolicy.KEEP, request)
         }
     }
 }
