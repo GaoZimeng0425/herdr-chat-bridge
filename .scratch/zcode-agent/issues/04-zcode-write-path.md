@@ -16,7 +16,7 @@
 
 **Blocked by:** 02（挂点与状态派生；不需要 03——发送前置的「空闲」判定用 02 的快照状态即可，实时性由 03 叠加）
 
-**Status:** in-progress（worktree `herdr-zcode-write` / `feature/zcode-write-path`）
+**Status:** done（2026-11-22，两轴评审 APPROVED @385d4b9；手机 UI 眼验项待用户在场勾，见尾注）
 
 - [x] 假子进程单测：发送 → 流式帧解析 → 块级追加 → 终态/usage 正确；子进程非零退出/超时的失败路径有明确手机端反馈
 - [x] 四 env setup 单测：钥匙串读取、env 重加密、standalone 键补齐、副本失效重生成（keyId 变化场景）
@@ -64,4 +64,21 @@
   发信号——需要一次专门的破坏性实验（在用户知情下杀 Desktop 的 zcode-cli 观察宿主
   行为），收益/风险比另议。
 
-- [ ] 嗅探：伪造 CLI 失效场景（改坏副本/挪走 builtin）→ 写路径禁用 + 通知，读路径不受影响
+## 两轴评审记录（2026-11-22）
+
+- 首轮 REQUEST_CHANGES（@68712b3）：无 P1；P2×3 = 忙闸 db 读 fail-open（吞错放行
+  写入）、受理后失败无反馈无用例、嗅探票面项未闭环；P3×8（打断文案/事件缓冲/
+  孤儿进程/recognizer 分支/Collector 锁/两处重复/空 command 防御/api-key 注释）。
+- 返修 385d4b9：P2×3 + P3×8 全处置（fail-closed 三 helper、drainTurnEvents +
+  `postAcceptFailureIsVisibleAndDoesNotDisable`、`writeDisabledBySniffLeavesReadPathIntact`
+  场景实证）；173 单测绿。
+- 复检 **APPROVED**（@385d4b9）：两轴通过，为合并背书。亲跑 9 次全量（6 绿 3 败，
+  败因均为预存 SIGPIPE 间歇假红——基线对照证明非本票引入，bug 票 09 跟踪）、
+  live 2/2 绿、mac/android 编译过。附收尾：删票面旧未勾行（本 commit）、drain
+  打断措辞降级（已入合并前 commit）。
+
+## 尾注
+
+- 手机 adb 未连：**UI 眼验项**（输入栏放开、「会话进行中」置灰、停止键 Toast）
+  待用户在场装 APK 勾验；bridge 侧验收全绿（live 集成 + 173 单测 + 评审 APPROVED）。
+- 并行写（排队/插话）按 Q6 开关留二期；slash 前缀语义留票 08；权限应答留票 05。
