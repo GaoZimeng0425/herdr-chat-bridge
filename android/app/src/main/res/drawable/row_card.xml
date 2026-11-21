@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 行卡片（=DESIGN.md rounded.row-card 16dp / surface-row）。
+     按压反馈=bounded ripple(#26FFFFFF)，mask 限定在 16dp 圆角内（总规矩 7：反馈裁形；
+     不用 ?selectableItemBackground——remote views 由 launcher 按宿主主题 inflate，管不到色）。 -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#26FFFFFF">
+    <item android:id="@android:id/mask">
+        <shape android:shape="rectangle">
+            <solid android:color="#FFFFFFFF" />
+            <corners android:radius="16dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#17171B" />
+            <corners android:radius="16dp" />
+        </shape>
+    </item>
+</ripple>

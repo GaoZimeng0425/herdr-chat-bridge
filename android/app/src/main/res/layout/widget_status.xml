@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4×2 状态小部件（方案 A：黑底多卡，无组头——色点+排序即分组，2026-11-21 用户拍板）。
+     色值/字号镜像 DESIGN.md token（remote views 无 Compose 主题，与 Theme.kt 同 commit 纪律）。
+     4 个行槽 + 底部摘要行；空态时行槽全 GONE、empty_text VISIBLE（同一布局两态复用）。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@drawable/widget_bg"
+    android:paddingHorizontal="8dp"
+    android:paddingVertical="6dp">
+
+    <!-- 顶栏：在线点 + 数据年龄 | 刷新 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="12dp">
+
+        <ImageView
+            android:id="@+id/online_dot"
+            android:layout_width="7dp"
+            android:layout_height="7dp"
+            android:src="@drawable/dot_ok" />
+
+        <TextView
+            android:id="@+id/age"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="6dp"
+            android:textColor="#5F5F66"
+            android:textSize="11.5sp"
+            android:maxLines="1" />
+
+        <TextView
+            android:id="@+id/refresh"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="刷新"
+            android:textColor="#9B9BA3"
+            android:textSize="11.5sp"
+            android:paddingStart="8dp"
+            android:paddingEnd="2dp" />
+    </LinearLayout>
+
+    <!-- 行槽 ×4：独立小卡（row_card 16dp 圆角），点行直达会话 -->
+    <LinearLayout android:id="@+id/row0" style="@style/WidgetRow">
+        <ImageView android:id="@+id/row0_dot" style="@style/WidgetRowDot" />
+        <LinearLayout style="@style/WidgetRowText">
+            <TextView android:id="@+id/row0_title" style="@style/WidgetRowTitle" />
+            <TextView android:id="@+id/row0_where" style="@style/WidgetRowSub" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/row1" style="@style/WidgetRow">
+        <ImageView android:id="@+id/row1_dot" style="@style/WidgetRowDot" />
+        <LinearLayout style="@style/WidgetRowText">
+            <TextView android:id="@+id/row1_title" style="@style/WidgetRowTitle" />
+            <TextView android:id="@+id/row1_where" style="@style/WidgetRowSub" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/row2" style="@style/WidgetRow">
+        <ImageView android:id="@+id/row2_dot" style="@style/WidgetRowDot" />
+        <LinearLayout style="@style/WidgetRowText">
+            <TextView android:id="@+id/row2_title" style="@style/WidgetRowTitle" />
+            <TextView android:id="@+id/row2_where" style="@style/WidgetRowSub" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/row3" style="@style/WidgetRow">
+        <ImageView android:id="@+id/row3_dot" style="@style/WidgetRowDot" />
+        <LinearLayout style="@style/WidgetRowText">
+            <TextView android:id="@+id/row3_title" style="@style/WidgetRowTitle" />
+            <TextView android:id="@+id/row3_where" style="@style/WidgetRowSub" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 空态（无快照）：行槽 GONE，此行居中提示 -->
+    <TextView
+        android:id="@+id/empty_text"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:text="暂无数据 · 点「刷新」或打开 app"
+        android:textColor="#5F5F66"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
+    <!-- 底部摘要：未展示的组计数（无组头设计下保留信息量） -->
+    <TextView
+        android:id="@+id/summary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:paddingHorizontal="12dp"
+        android:textColor="#5F5F66"
+        android:textSize="11.5sp"
+        android:maxLines="1"
+        android:visibility="gone" />
+</LinearLayout>

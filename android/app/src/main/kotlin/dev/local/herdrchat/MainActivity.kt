@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -71,7 +72,12 @@ class MainActivity : ComponentActivity() {
                         intent.removeExtra("token")
                     }
                 }
-                RootNav(vm)
+                // widget 行点击直达：terminal extra（配置就绪后导航，否则丢弃）
+                var pendingTerminal by androidx.compose.runtime.remember {
+                    androidx.compose.runtime.mutableStateOf(intent.getStringExtra("terminal"))
+                }
+                intent.removeExtra("terminal")
+                RootNav(vm, pendingTerminal, onTerminalOpened = { pendingTerminal = null })
             }
         }
     }
@@ -91,11 +97,19 @@ private val noExit: (androidx.compose.animation.AnimatedContentTransitionScope<N
     { androidx.compose.animation.ExitTransition.None }
 
 @Composable
-fun RootNav(vm: AppViewModel) {
+fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened: () -> Unit = {}) {
     val snapshot by vm.snapshot.collectAsStateWithLifecycle()
     val nav = rememberNavController()
     val configured = snapshot.url.isNotBlank() && snapshot.token.isNotBlank()
     val start = if (configured) Main else Onboarding
+
+    if (pendingTerminal != null && configured) {
+        androidx.compose.runtime.LaunchedEffect(pendingTerminal) {
+            vm.openChat(pendingTerminal)
+            nav.navigate(Chat(pendingTerminal))
+            onTerminalOpened()
+        }
+    }
 
     // 全局黑底：window 主题是 Light（白），Tab 页有 Scaffold 画底但 chat/space 路由没有，
     // 在 NavHost 外统一画一层，避免未画背景的路由透出白底

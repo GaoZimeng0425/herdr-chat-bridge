@@ -11,10 +11,16 @@ import dev.local.herdrchat.chat.ChatStore
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.net.Agent
+import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.net.GrpcBridgeClient
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.Prompt
+import dev.local.herdrchat.widget.WidgetRenderer
+import dev.local.herdrchat.widget.WidgetState
+import dev.local.herdrchat.widget.widgetRows
+import dev.local.herdrchat.widget.writeWidgetState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +54,11 @@ class AppViewModel(private val context: Context) : ViewModel() {
         viewModelScope,
         onEvent = { event ->
             store.onEvent(event)
+            if (event is BridgeEvent.AgentsSnapshot || event is BridgeEvent.AgentUpdated ||
+                event is BridgeEvent.AgentGone
+            ) {
+                writeWidgetSnapshot()
+            }
             publish()
         },
         onState = { state ->
@@ -177,6 +188,25 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 onFail(e)
             }
             publish()
+        }
+    }
+
+    private var lastWidgetWrite = 0L
+
+    /** agent 面变化 → 写 widget 快照并推送重绘（2s 节流；连不上且无数据时不冲掉最后好数据）。 */
+    private fun writeWidgetSnapshot() {
+        val now = System.currentTimeMillis()
+        if (now - lastWidgetWrite < 2_000) return
+        if (connState != BridgeState.Ready && store.agents.isEmpty()) return
+        lastWidgetWrite = now
+        val state = WidgetState(
+            online = connState == BridgeState.Ready,
+            snapshotAt = now,
+            rows = widgetRows(store.agents),
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            context.writeWidgetState(state)
+            WidgetRenderer.push(context) // app 存活期推送秒级刷 widget
         }
     }
 

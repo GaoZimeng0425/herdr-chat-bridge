@@ -1,6 +1,6 @@
 # 03 Glance widget 实装
 
-Status: ready-for-agent
+Status: code-done（2026-11-20，feature/android-widget；APK 已出，真机验证清单见下，待手机连接）
 Blocked by: 01, 02
 
 把 01 的快照 + 02 的短连接拼成桌面 widget，真机验证。
@@ -31,7 +31,7 @@ Blocked by: 01, 02
 gradle 带 `JAVA_HOME=/opt/homebrew/opt/openjdk@17` + `ANDROID_HOME=~/Library/Android/sdk`。
 
 1. 装 app、连 bridge、退到后台 → 桌面添加 widget：各 session 状态正确、数据年龄显示。
-2. Mac 上把一个 claude 会话置为 blocked（等确认）→ app 前台刷新后 widget 中该行红标置顶。
+2. Mac 上把一个 claude 会话置为 blocked（等确认）→ app 前台刷新后 widget 中该行置顶 + state-warn 黄点。
 3. 点 blocked 行 → 直达该会话 ChatScreen。
 4. 点刷新（手机在 Tailscale）→ 数据年龄变"刚刚"；关 Tailscale 再点 → 离线标记 + 旧数据保留。
 5. 从未配对的新装场景 → 空态提示。
