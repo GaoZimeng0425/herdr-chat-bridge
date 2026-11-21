@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512">
+  <title>herdr chat · C · herd</title>
+  <!-- Android adaptive 前景层:主体收在中央 r=33 安全圆内(最远点 32.0);
+       背景层 = 纯 #000000 单色铺满。白底反色版:#F4F4F5→#000000,tint 不变。 -->
+  <!-- herder = 牧人:两根圆柱是围栏闸门,点群成行穿过——中间 tint 点正过闸,
+       两侧点是被引导的队列。抽象几何,不做吉祥物;状态色刻意不用。 -->
+  <path fill="#F4F4F5" d="M36 39A5 5 0 0 1 46 39L46 69A5 5 0 0 1 36 69Z M62 39A5 5 0 0 1 72 39L72 69A5 5 0 0 1 62 69Z M22 54A5 5 0 1 1 32 54A5 5 0 1 1 22 54Z M76 54A5 5 0 1 1 86 54A5 5 0 1 1 76 54Z"/>
+  <circle cx="54" cy="54" r="5" fill="#7AB6FF"/>
+</svg>

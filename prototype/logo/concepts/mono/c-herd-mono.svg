@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512">
+  <title>herdr chat · C · herd · mono template</title>
+  <!-- mac 菜单栏 template icon / Android 13 themed icon 用:
+       双柱 + 三点合并为一条 path,"点穿门"行列节奏在 24px 仍可辨。 -->
+  <path fill="#000000" d="M36 39A5 5 0 0 1 46 39L46 69A5 5 0 0 1 36 69Z M62 39A5 5 0 0 1 72 39L72 69A5 5 0 0 1 62 69Z M22 54A5 5 0 1 1 32 54A5 5 0 1 1 22 54Z M49 54A5 5 0 1 1 59 54A5 5 0 1 1 49 54Z M76 54A5 5 0 1 1 86 54A5 5 0 1 1 76 54Z"/>
+</svg>
