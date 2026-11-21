@@ -12,7 +12,7 @@
 | 端 | 已有 | 验证 |
 |---|---|---|
 | `bridge/` | config + hcClient + sessionResolver/transcriptReader + wsServer 全套；`--chat <t>` 子命令；`--status-json`（app 用状态行）；`bun build --compile` 出单文件二进制 | `bun test` 81/81；`tsc` 干净；真 hc/claude/websocat 实测（下节） |
-| `mac/` | **HerdrChatBridge.app**（SwiftUI MenuBarExtra，LSUIElement）：状态图标（hc up/重连/未运行）、启停 bridge、SMAppService 登录项开关、打开日志、退出；BridgeProcess 崩溃 1s→30s 退避自愈；`build.sh` 一键构建 | xcodebuild BUILD SUCCEEDED；swiftc harness 11/11；open .app 端到端全绿（下节） |
+| `mac/` | **HerdrChatBridge.app**（SwiftUI MenuBarExtra，LSUIElement）：状态图标（**C·herd 自绘剪影三态** `StatusBarGlyph.swift`：素形=hc 通/感叹号角标=hc 未通/斜杠=未运行）、启停 bridge、SMAppService 登录项开关、打开日志、退出；单进程（05 票收编，多进程体系下线）；`build.sh` 一键构建 | xcodebuild BUILD SUCCEEDED；swiftc harness 11/11；open .app 端到端全绿（下节）；菜单栏图标真机验证（2026-11-21） |
 | `android/` | **UI v2（定稿 B·Grok 风）已装机**：底部三 Tab Inbox/Spaces/设置；Inbox=需要你→置顶→回复中→空闲→完成(折叠)+看板 chips 单行横滚；Spaces 一列+空间内列表；会话页 AI 无气泡（secondary 色文本流，弃 CLAUDE 标）+工具段跨消息合成一簇+markdown 样式（码块底/链接 tint）+⋯sheet 看板+确认面板覆盖 Composer+加载更早(chat.history)；首启引导页；**C·herd 自定义 launcher 图标**（adaptive 前景/背景/monochrome 三层，源形 `prototype/logo/concepts/c-herd.svg`） | `testDebugUnitTest` 33/33；真机验证布局生效；图标装机冒烟过（assembleDebug+Roborazzi verify+安装启动，2026-11-21） |
 | `ios/` | xcodegen 工程 + SwiftUI；协议类型 `BridgeClient/ServerFrame.swift`；占位 UI；AppIcon 1024 单尺寸（C·herd） | xcodebuild BUILD SUCCEEDED + swiftc 解码 6/6（本轮仅补图标，Assets.car 出包验证） |
 | `protocol/` | 6 个手写种子 fixtures，三端测试吃同一份文件 | 本轮未动 |
@@ -66,7 +66,7 @@ wsServer 要点：
 - **bridge 心跳已补（2026-11-20 晚）**：WsServer `heartbeatMs`（默认 30s，0 关闭）周期 ping、两个周期无 pong `terminate()`；手机端 OkHttp `pingInterval(15s)`。半开/黑洞连接由两端共同在 30s 量级判死，配合上一轮的请求级 15s 超时兜底。已随 mac app 重部署 + 真机验证（ping 到达/僵尸清除各有 bun 测试）。
 - 步骤⑥（确认卡片）：bridge 侧 screen.read + 读屏解析 promptParser（独立模块+测试，§6）。Android 端确认面板已就位（blocked 时覆盖 Composer），只等 bridge 推 prompt 帧。
 - UI 定稿资料：`prototype/hifi-grok.html`（Grok 风七屏+Compose 落地对照表）、`prototype/ia-wireframe.html`（结构八屏）、`prototype/refs-gallery.html`（竞品 R1-R10）。扫码配对（R9）未实现。logo 源形与四概念对比在 `prototype/logo/`（**C·herd 已装机**，preview.html 双击即看）。
-- **小尾巴：mac 菜单栏图标换 C·herd template**——2026-11-21 推迟：swift-grpc 05 票 WIP 占着 `HerdrChatBridgeApp.swift`（`StatusBarIcon` 就在里面），worktree 合并会撞；等 05 落库后开小票：自绘 NSImage template（双柱三点剪影，`prototype/logo/concepts/mono/c-herd-mono.svg`）替 SF Symbol，保留 运行/hc断/未运行 三态语义。
+- mac 菜单栏图标已换 C·herd（2026-11-21，小尾巴销账）：自绘 template NSImage 三态（`StatusBarGlyph.swift`，源形 `prototype/logo/concepts/mono/c-herd-mono.svg` 着色包围盒 x22–86/y34–74 等比映射 24×18pt），两轴 review + 逐像素 AE=0 回归 + 真机菜单栏验证。**至此三端（Android launcher/iOS AppIcon/mac 菜单栏）品牌统一。**
 - 新立 feature（2026-11-20 拍板）：**Android 桌面状态小部件**（blocked 的 session 一眼可见），spec 与工单在 `.scratch/android-widget/`（01/02 可并行，03 blocked by 01+02）。与步骤⑥无硬依赖、不碰 WS 协议；「点击直达确认卡片」留作⑥之后的增强。
 - iOS 端照 Android 抄结构（ServerFrame.swift 协议类型已同步 v1.1）。
 
