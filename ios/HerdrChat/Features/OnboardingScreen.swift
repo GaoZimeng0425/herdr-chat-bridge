@@ -1,21 +1,27 @@
 import SwiftUI
 import HerdrChatClient
 
-/// 首启引导（IA ①）：三步说明 + 地址/token + 连接。只在未配置时出现，
+/// 首启引导（IA ①）：扫码主路径 + 手输 fallback。只在未配置时出现，
 /// 成功后直进 Inbox。
 struct OnboardingScreen: View {
   @Environment(AppModel.self) private var model
   @State private var target = ""
   @State private var token = ""
+  @State private var showScanPair = false
 
   var body: some View {
     Form {
       Section {
-        Text("1. 手机装 Tailscale 并登录同账号\n2. Mac 启动菜单栏 HerdrChatBridge\n3. 粘贴地址与 token（Mac: 打开日志目录旁的设置页可见）")
+        Text("1. 手机装 Tailscale 并登录同账号\n2. Mac 菜单栏 HerdrChatBridge → 显示配对二维码\n3. 扫码即可连接（或手动输入）")
           .font(.footnote)
           .foregroundStyle(Theme.textSecondary)
       }
-      Section("连接") {
+      Section("配对") {
+        Button("扫码配对") {
+          showScanPair = true
+        }
+      }
+      Section("或手动输入") {
         TextField("host:port（如 100.119.43.15:7790）", text: $target)
           .keyboardType(.URL)
           .textInputAutocapitalization(.never)
@@ -34,6 +40,9 @@ struct OnboardingScreen: View {
     }
     .herdrDarkList()
     .navigationTitle("连接你的 Mac")
+    .sheet(isPresented: $showScanPair) {
+      ScanPairSheet()
+    }
     .onAppear {
       target = model.savedTarget
       token = model.savedToken

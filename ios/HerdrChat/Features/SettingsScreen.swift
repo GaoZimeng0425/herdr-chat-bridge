@@ -6,10 +6,14 @@ struct SettingsScreen: View {
   @Environment(AppModel.self) private var model
   @State private var target = ""
   @State private var token = ""
+  @State private var showScanPair = false
 
   var body: some View {
     Form {
       Section("连接") {
+        Button("扫码重新配对") {
+          showScanPair = true
+        }
         HStack {
           Text("状态")
           Spacer()
@@ -45,6 +49,9 @@ struct SettingsScreen: View {
     }
     .herdrDarkList()
     .navigationTitle("设置")
+    .sheet(isPresented: $showScanPair) {
+      ScanPairSheet()
+    }
     .onAppear {
       target = model.savedTarget
       token = model.savedToken

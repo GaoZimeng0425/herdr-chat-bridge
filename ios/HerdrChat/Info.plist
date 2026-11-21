@@ -27,6 +27,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>扫描 Mac 上的配对二维码</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>连接同一 Tailscale 网络里的 herdr-chat-bridge</string>
 	<key>UILaunchScreen</key>
