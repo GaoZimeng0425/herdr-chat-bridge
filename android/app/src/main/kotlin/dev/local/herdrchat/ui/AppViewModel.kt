@@ -95,7 +95,17 @@ class AppViewModel(private val context: Context) : ViewModel() {
         client.connect(url.trim(), token.trim())
     }
 
-    fun disconnect() = client.disconnect()
+    /** 断开 = 解除配对（对齐 iOS AppModel.disconnect 语义）：清配置回引导页。
+     *  只断 channel 不清配置会死锁在「未连接」——引导页只在未配置时出现，设置页无重连入口。 */
+    fun disconnect() {
+        viewModelScope.launch {
+            context.prefs.edit {
+                it.remove(stringPreferencesKey("url"))
+                it.remove(stringPreferencesKey("token"))
+            }
+        }
+        client.disconnect()
+    }
 
     /** 打开会话：Open 流挂起到断开为止（首快照 15s 不到 → 错误态 + 重试）。 */
     fun openChat(terminal: String) {
