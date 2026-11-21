@@ -9,6 +9,10 @@ import kotlinx.serialization.Serializable
 @Serializable
 data object Onboarding
 
+/** 扫码配对（首启引导与设置页「重新配对」共用）。 */
+@Serializable
+data object ScanPair
+
 @Serializable
 data object Main
 

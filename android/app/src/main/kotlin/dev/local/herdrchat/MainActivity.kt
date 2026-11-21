@@ -44,6 +44,7 @@ import dev.local.herdrchat.ui.AppViewModel
 import dev.local.herdrchat.ui.ChatScreen
 import dev.local.herdrchat.ui.InboxScreen
 import dev.local.herdrchat.ui.OnboardingScreen
+import dev.local.herdrchat.ui.ScanPairScreen
 import dev.local.herdrchat.ui.SettingsScreen
 import dev.local.herdrchat.ui.Snapshot
 import dev.local.herdrchat.ui.SpaceInnerScreen
@@ -116,7 +117,14 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         NavHost(navController = nav, startDestination = start) {
             composable<Onboarding> {
-                OnboardingScreen(snapshot = snapshot, onConnect = vm::connect)
+                OnboardingScreen(
+                    snapshot = snapshot,
+                    onConnect = vm::connect,
+                    onScanPair = { nav.navigate(ScanPair) },
+                )
+            }
+            composable<ScanPair>(enterTransition = noEnter, exitTransition = noExit, popEnterTransition = noEnter, popExitTransition = noExit) {
+                ScanPairScreen(onBack = { nav.popBackStack() }, onConnect = vm::connect)
             }
             composable<Main>(enterTransition = noEnter, exitTransition = noExit) {
                 MainTabs(vm, snapshot, nav)
@@ -180,7 +188,12 @@ private fun MainTabs(vm: AppViewModel, snapshot: Snapshot, nav: NavHostControlle
             when (MainTab.entries[page]) {
                 MainTab.Inbox -> InboxScreen(snapshot, onOpen = { nav.navigate(Chat(it)) })
                 MainTab.Spaces -> SpacesScreen(snapshot, onOpen = { nav.navigate(Chat(it)) }, onOpenSpace = { nav.navigate(Space(it)) })
-                MainTab.Settings -> SettingsScreen(snapshot, onConnect = vm::connect, onDisconnect = vm::disconnect)
+                MainTab.Settings -> SettingsScreen(
+                    snapshot,
+                    onConnect = vm::connect,
+                    onDisconnect = vm::disconnect,
+                    onScanPair = { nav.navigate(ScanPair) },
+                )
             }
         }
     }

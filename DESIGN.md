@@ -64,6 +64,7 @@ components:
   empty-state: "空态占位"
   tool-cluster: "工具簇折叠卡（会话页私有，暂不抽）"
   confirm-panel: "blocked 时的 Composer 覆盖层（会话页私有）"
+  scan-frame: "扫码取景框（扫码页私有）：居中 260dp 方形区域 + text-primary 色四角描边（臂长 14%·3dp），框下 C.Err 行内提示；相机权限被拒 = 空态文案 + Surf 底手动输入次按钮"
 ---
 
 # herdr chat DESIGN.md
