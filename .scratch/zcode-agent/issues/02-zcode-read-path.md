@@ -12,7 +12,7 @@
 
 **Blocked by:** swift-grpc-bridge 05（mac app 收编；外部流程闸——proto 的 source 枚举与 source 抽象其实已随迁移 01–03 落地，等 05 是「新架构成为部署现实」的拍板）
 
-**Status:** code-done（2026-11-21，feature/zcode-read-path，worktree herdr-zcode-read）
+**Status:** done（2026-11-21，两轴评审 APPROVED @037de9b，随本票合并入 main）
 
 - [x] 假 SQLite fixture 库（真实 schema 采样、虚构内容）驱动：agents.list 混排出 zcode 会话、chat.open 出完整快照、状态派生纯函数全绿（swift-testing 套件 ZcodeViewTests/ZcodeSourceTests/MultiSourceTests，26 条）
 - [x] 列表过滤正确：无 presence 且 7 天外更新的会话不出现；Spaces 按 cwd 分组正确
@@ -28,3 +28,10 @@
 - **fixture 坑**（真 schema 虚构内容、运行时建库不入仓）：SQL 单引号串里反斜杠是字面量——JSON 的 `"` 不能转义成 `\"`（首版全库 JSON 因此解析全败、消息被静默跳过，症状是「按 id 查得到会话但快照 0 条」）；SQL 转义只需翻倍 `'`。
 - ticket 原文的 `providerID/modelID` 坑与现实不符：真库 message.data 实测是 `providerId`/`modelId`（camelCase）；本票不动模型字段，ZcodeModels.swift 已备忘。
 - 写路径占位：send/interrupt/answerPrompt 抛 UNIMPLEMENTED（04 票 `-p --resume`）；setLabel 返回 nil（zcode db 只读，label 持久化未设计，服务层 NOT_FOUND）。
+
+## 两轴评审记录（2026-11-21）
+
+- **第一轮（a73f635）**：request-changes——P2×2 + P3×5。P2-1 zcodeSpaces 空间计数硬编码 1（真库 octok-client 23 会话只显 1，`mergeSpaces` 相加语义向下传播）；P2-2 ZcodeDb.query 吞 sqlite3_step 错误码（BUSY/CORRUPT 静默截断结果集当完整返回）。专项验证为干净的：SQL 注入面（全 `?` 绑定）、snapshot 拦截重合并不变量（所有路径成立）、订阅生命周期无泄漏、每快照开新连接性能（真库 1.1s 全套）。Spec 轴验收全覆盖，唯一实质缺口=计数偏差。
+- **返修（037de9b）**：P2×2 修复（计数累加 + step rc 分流抛错）+ P3×2（读失败 log、订阅生命周期测试——共享不放大/单退不影响/全退拆除/重建）。转后续票：zcodeIsoTs formatter 缓存与 zcodeDisabled 运行中回流 → 03 票；send 未知终端 UNIMPLEMENTED 语义 → 04 票。
+- **复检（037de9b）**：**APPROVED**——全量 133/133 + ZCODE_LIVE 真库冒烟亲跑通过，逐项核对修复正确。备忘（不计 finding）：readPage/readParts 的 catch-all 在库坏时每次 open 一行日志，噪音层面无害。
+- 评审风险预警（05 票开工前要处理）：若活体观察也找不到 blocked 的 pending 信号，zcode 侧 blocked 分组将永远为空——05 票须把「blocked 无信号时的降级呈现」列为显式验收项。
