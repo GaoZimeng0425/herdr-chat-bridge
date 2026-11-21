@@ -24,6 +24,12 @@ object C {
     val T3 = Color(0xFF5F5F66)
     val Light = Color(0xFFF4F4F5) // 主按钮/发送键（浅色底黑字）
     val OnLight = Color(0xFF000000)
+
+    // 来源身份色（DESIGN.md source-badge：识别实体的品牌色，非状态色）
+    val ClaudeBadge = Color(0xFFD97757) // Anthropic 赤陶橙
+    val OnClaudeBadge = Color(0xFF1F1A17)
+    val ZcodeBadge = Color(0xFF2A2A2F) // ZCode 图标深灰（纯黑底上可辨的抬升面）
+    val OnZcodeBadge = Color(0xFFF4F4F5)
 }
 
 @Composable

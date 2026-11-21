@@ -1,5 +1,6 @@
 package dev.local.herdrchat.ui
 
+import android.widget.Toast
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -23,14 +24,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.ProvideTextStyle
@@ -46,12 +43,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.halilibo.richtext.markdown.Markdown
@@ -75,7 +74,8 @@ import dev.local.herdrchat.ui.theme.C
 /**
  * 会话页（定稿 B · Grok 风）：AI 回复无气泡（secondary 色文本流，无 CLAUDE 标）；
  * 仅用户消息有容器；工具段跨消息合成一簇折叠卡；blocked 时确认面板覆盖 Composer；
- * ⋯ 菜单 = 看板分类 bottom sheet；顶部「加载更早」。
+ * 输入栏 = + / 输入框 / 发送（回复中变停止，两来源一致）；顶部「加载更早」。
+ * 手工看板分类（⋯ 菜单）已删——idea/waiting 是固定语义分类，不手机手设（2026-11-21 用户拍板）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,12 +87,10 @@ fun ChatScreen(
     onReopen: () -> Unit,
     onInterrupt: () -> Unit,
     onAnswer: (List<String>) -> Unit,
-    onSetIndex: (String, String?) -> Unit,
     onLoadEarlier: () -> Unit,
 ) {
     val agent = snapshot.agents.firstOrNull { it.terminal == snapshot.openTerminal }
     var input by remember { mutableStateOf("") }
-    var menuOpen by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val blocks = remember(snapshot.messages) { displayBlocks(snapshot.messages) }
     val lastAssistantId = snapshot.messages.lastOrNull { it.role == "assistant" }?.id
@@ -105,24 +103,25 @@ fun ChatScreen(
         if (blocks.isNotEmpty()) listState.animateScrollToItem(blocks.size) // +1：首项是「加载更早」
     }
     val blocked = agent?.state == "blocked"
+    // zcode 围观模式（02 快照期，写路径 04 票）：发送置灰、发送/停止点击提示即将支持；
+    // 光标与停止键随 working 正常出现（行为与 claude 一致，zcode 的状态精度 03 票精化）
+    val isZcode = agent?.source == "zcode"
 
     Column(Modifier.fillMaxSize().imePadding()) {
+        // 头部单行（2026-11-21 真机反馈拍板）：返回 + 标题 + 来源签；
+        // 打断挪进输入栏（回复中发送键变停止键），状态行移除（列表已有状态点）
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = C.T2) }
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    color = C.T1,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                    DotLabel(stateColor(agent?.state), stateShort(agent?.state) + (agent?.index?.let { " · $it" } ?: ""), dotSize = 6)
-                }
-            }
-            Text("✋", fontSize = 17.sp, modifier = Modifier.clickable { onInterrupt() }.padding(6.dp))
-            Text("⋯", fontSize = 22.sp, color = C.T2, modifier = Modifier.clickable { menuOpen = true }.padding(horizontal = 8.dp, vertical = 2.dp))
+            IconButton(onClick = onBack) { Icon(HerdrIcons.Back, "返回", tint = C.T2) }
+            Text(
+                agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = C.T1,
+                modifier = Modifier.weight(1f),
+            )
+            SourceBadge(agent?.source ?: "claude")
         }
 
         // 消息区三态：失败重试 > 加载中 > 空会话 > 消息列表（快照黑洞/断流时不再无声空白）
@@ -142,7 +141,7 @@ fun ChatScreen(
                 CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = C.Tint)
             }
             snapshot.messages.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("空会话 · 从手机发第一句", fontSize = 13.sp, color = C.T3)
+                Text(if (isZcode) "空会话" else "空会话 · 从手机发第一句", fontSize = 13.sp, color = C.T3)
             }
             else -> LazyColumn(Modifier.weight(1f), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 6.dp)) {
                 item(key = "earlier") {
@@ -170,13 +169,37 @@ fun ChatScreen(
         if (blocked && snapshot.prompt != null) {
             ConfirmPanel(prompt = snapshot.prompt!!, onAnswer = onAnswer)
         } else {
+            // 标准输入栏（2026-11-21 真机反馈拍板）：+ / 输入框 / 发送——回复中发送键
+            // 变停止键，两来源行为一致；zcode 写路径未开（04 票），点击给「即将支持」
+            val working = agent?.state == "working"
             val failed = snapshot.messages.lastOrNull { it.sendState == SendState.Failed } != null
+            val context = LocalContext.current
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = { Toast.makeText(context, "贴图即将支持", Toast.LENGTH_SHORT).show() },
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Icon(HerdrIcons.Add, "添加附件", tint = C.T2, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(8.dp))
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text(if (failed) "发送失败，点发送重试" else "发一句话给 Claude…", fontSize = 14.sp, color = C.T3) },
+                    enabled = !isZcode,
+                    placeholder = {
+                        Text(
+                            if (isZcode) {
+                                "ZCode 围观中 · 发送即将支持"
+                            } else if (failed) {
+                                "发送失败，点发送重试"
+                            } else {
+                                "发一句话…"
+                            },
+                            fontSize = 14.sp,
+                            color = C.T3,
+                        )
+                    },
                     maxLines = 4,
                     shape = RoundedCornerShape(24.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -185,60 +208,35 @@ fun ChatScreen(
                         focusedBorderColor = Color.Transparent,
                         unfocusedBorderColor = Color.Transparent,
                         cursorColor = C.Tint,
+                        disabledContainerColor = C.Surf,
+                        disabledBorderColor = Color.Transparent,
                     ),
                 )
                 Spacer(Modifier.width(10.dp))
                 Box(
                     Modifier.size(38.dp).background(C.Light, CircleShape).clickable {
-                        if (input.isNotBlank()) {
-                            onSend(input.trim())
-                            input = ""
-                        } else if (failed) {
-                            onRetry()
+                        when {
+                            working && isZcode ->
+                                Toast.makeText(context, "ZCode 打断即将支持", Toast.LENGTH_SHORT).show()
+                            working -> onInterrupt()
+                            isZcode ->
+                                Toast.makeText(context, "ZCode 发送即将支持", Toast.LENGTH_SHORT).show()
+                            input.isNotBlank() -> {
+                                onSend(input.trim())
+                                input = ""
+                            }
+                            failed -> onRetry()
                         }
                     },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, "发送", tint = C.OnLight, modifier = Modifier.size(17.dp))
-                }
-            }
-        }
-    }
-
-    if (menuOpen) {
-        ModalBottomSheet(onDismissRequest = { menuOpen = false }, containerColor = C.Sheet) {
-            Text("看板分类", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
-            Text("${agent?.title ?: ""} · 与 Mac 侧 hc label 同步", fontSize = 11.5.sp, color = C.T3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-            Spacer(Modifier.height(8.dp))
-            for (option in listOf("idea", "waiting", "done")) {
-                val on = agent?.index == option
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
-                        .background(if (on) C.Surf2 else Color.Transparent, RoundedCornerShape(14.dp))
-                        .clickable {
-                            onSetIndex(agent?.terminal ?: return@clickable, option)
-                            menuOpen = false
-                        }
-                        .padding(horizontal = 12.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(mapOf("idea" to "💡", "waiting" to "⏳", "done" to "✅")[option] ?: "", fontSize = 16.sp)
-                    Text("  $option", fontSize = 15.sp, color = C.T1)
-                    if (on) {
-                        Box(Modifier.weight(1f))
-                        Text("✓", color = C.Tint, fontWeight = FontWeight.Bold)
+                    if (working) {
+                        Icon(HerdrIcons.Stop, "停止", tint = C.OnLight, modifier = Modifier.size(16.dp))
+                    } else {
+                        Icon(HerdrIcons.Send, "发送", tint = if (isZcode) C.T3 else C.OnLight, modifier = Modifier.size(17.dp))
                     }
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
-                    .clickable {
-                        onSetIndex(agent?.terminal ?: return@clickable, null)
-                        menuOpen = false
-                    }
-                    .padding(horizontal = 44.dp, vertical = 14.dp),
-            ) { Text("清除分类", fontSize = 15.sp, color = C.T2) }
-            Spacer(Modifier.height(24.dp))
         }
     }
 }

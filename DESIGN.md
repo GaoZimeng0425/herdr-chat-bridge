@@ -3,20 +3,13 @@ version: 1.1
 name: herdr chat
 platforms: [android, ios(待开工)]
 source-of-truth: "android/app/src/main/kotlin/dev/local/herdrchat/ui/theme/Theme.kt、ios/HerdrChat/App/Theme.swift 与本表同步修改"
-colors:
-  bg: "#000000"                  # 纯黑底（Grok 风，无分割线，留白分组）
-  surface-row: "#17171B"         # 行卡片 / 工具簇 / 确认面板
-  surface-emphasis: "#1F1F24"    # 用户气泡 / 选项按钮 / 头像底
-  surface-sheet: "#131316"       # 底部 sheet / Composer 覆盖层
-  tint: "#7AB6FF"                # 唯一强调色：光标/勾/spinner，不大面积使用
-  state-ok: "#4ADE80"            # 状态色只做小点
-  state-warn: "#FBBF24"          # 待确认/出错/连接中
-  state-err: "#F87171"           # 断开/失败/断开按钮
-  text-primary: "#F4F4F5"
-  text-secondary: "#9B9BA3"
-  text-tertiary: "#5F5F66"       # 分组标题/占位/时间
   button-primary: "#F4F4F5"      # 主按钮/发送键 = 浅底黑字（Grok 标志）
   on-button-primary: "#000000"
+source-identity:                # 来源身份色（识别实体的品牌色，非状态色；source-badge 用）
+  claude-badge: "#D97757"        # Anthropic 赤陶橙
+  on-claude-badge: "#1F1A17"
+  zcode-badge: "#2A2A2F"         # ZCode 图标深灰（黑底上的抬升面）
+  on-zcode-badge: "#F4F4F5"
 identity-palette:               # space 身份色（识别实体，非状态）：按 space 名 hash 稳定取色
   - "#2E6E7E"                   # 青
   - "#3D5A99"                   # 蓝
@@ -61,6 +54,7 @@ components:
   section-header: "分组小标题（间距单点 18dp）"
   dot-label: "状态点+文案"
   tag: "描边小签"
+  source-badge: "来源胶囊（品牌色 + logo 矢量复刻 + 名称：Claude 赤陶橙/星芒标、ZCode 深灰/倒角 Z 标）"
   empty-state: "空态占位"
   tool-cluster: "工具簇折叠卡（会话页私有，暂不抽）"
   confirm-panel: "blocked 时的 Composer 覆盖层（会话页私有）"
@@ -98,8 +92,12 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
 - **RowCard**（`ui/RowCard.kt`）：行卡壳 = surface-row 底 + 16 圆角 + 36dp 头像 +
   统一内外距。会话行与空间行共用，中间内容与 trailing 各自定义。`dim=true` 置灰
   （空空间）。**加新列表行先想它。**
-- **ScreenHeader / SectionHeader / DotLabel / Tag / EmptyState**（`ui/Common.kt`）：
+- **ScreenHeader / SectionHeader / DotLabel / Tag / SourceBadge / EmptyState**（`ui/Common.kt`）：
   见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）。
+  **SourceBadge**（zcode 06 票，2026-11-21 二轮改胶囊）：品牌色胶囊 + logo 矢量
+  复刻（Canvas 直绘：Claude 星芒 12 辐条 / ZCode 倒角 Z）+ 9.5sp 名称；身份色走
+  `source-identity` token（总规矩 6 同族：识别实体，非状态）；挂点 = 会话行
+  where 之后、会话页头部标题旁。
 - **会话页私有**（单处使用，出现第二个调用方再抽）：ToolCluster（工具簇折叠卡，
   **跨消息合并**：连续消息里的工具段合成一簇，默认折叠一行摘要 `Bash ×3 · Read ×1`，
   running 带转圈；合并逻辑 = `chat/displayBlocks` 纯函数带测试）、ConfirmPanel（blocked 时
@@ -130,9 +128,17 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   Index 看板 = Inbox 顶部筛选 chips（单行横滚 + 右缘渐隐），不是独立视图。
 - **Inbox 分组序**：需要你（blocked/error，blocked 在前）→ 置顶 → 回复中 → 空闲 → 完成
   （全部直显，不折叠）。置顶条目不重复进状态组。
-- **会话页**：AI 无气泡（secondary 色文本流）；块级流（working 末条尾随光标）；
-  工具段跨消息合成一簇、默认折叠；「↑ 加载更早」= chat.history；
-  ⋯ = 看板分类 bottom sheet（弃长按：不可发现）。
+- **会话页**：AI 无气泡（secondary 色文本流）；块级流（working 末条尾随光标，
+  两来源同判 `state == working`——zcode 的状态精度 03 票增量精化）；工具段跨消息
+  合成一簇、默认折叠；「↑ 加载更早」= chat.history。**头部单行**：返回 + 标题
+  （单行省略）+ SourceBadge；状态行移除（列表已有状态点）。
+- **输入栏范式**（2026-11-21 真机反馈二轮拍板）：`+ | 输入框 | 发送`——两来源
+  行为一致；**回复中发送键变停止键**（点击 = 打断）；+ = 附件/贴图占位（二期）；
+  zcode 写路径未开（04 票）：输入框置灰「ZCode 围观中 · 发送即将支持」，发送/
+  停止点击 Toast 提示「即将支持」——不给「发送失败重试」的死路。
+- **手工看板分类已删**（2026-11-21 用户推翻）：idea/waiting/done 是固定语义分类，
+  不该手机手设——⋯ 菜单与 setIndex 链路整体移除；Inbox 的 index chips 仅作历史
+  label 的只读筛选（Mac 侧 hc 仍可设置），AgentRow 的 index Tag 同为只读展示。
 - **确认（blocked）**：ConfirmPanel **覆盖 Composer**——输入的地方变成做决定的地方；
   答完恢复输入栏。解析失败只显示屏幕原文 +「去 Mac 处理」。
 - **Spaces**：一列全部空间（含 0 agent，置灰沉底）；点进空间内列表（复用 Inbox

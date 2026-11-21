@@ -1,7 +1,9 @@
 package dev.local.herdrchat.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,7 +16,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,6 +71,90 @@ fun Tag(text: String) {
             .border(1.dp, Color(0xFF303036), RoundedCornerShape(7.dp))
             .padding(horizontal = 6.dp, vertical = 1.dp),
     )
+}
+
+/**
+ * 来源胶囊（DESIGN.md source-badge，zcode 06 票）：品牌色胶囊 + 真 logo 矢量
+ * 复刻 + 名称——Claude 赤陶橙底（Anthropic 星芒标）、ZCode 深灰底（倒角 Z 标）。
+ * 识别实体的身份色，非状态色（总规矩 6 同族）。
+ */
+@Composable
+fun SourceBadge(source: String) {
+    val zcode = source == "zcode"
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier
+            .background(
+                if (zcode) C.ZcodeBadge else C.ClaudeBadge,
+                RoundedCornerShape(50),
+            )
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        HarnessMark(source)
+        Text(
+            if (zcode) "ZCode" else "Claude",
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (zcode) C.OnZcodeBadge else C.OnClaudeBadge,
+        )
+    }
+}
+
+/**
+ * harness 标记的分发单点（新来源只在这里加分支，调用方不写 if/else）。
+ */
+@Composable
+fun HarnessMark(source: String) {
+    when (source) {
+        "zcode" -> ZcodeMark()
+        else -> ClaudeMark()
+    }
+}
+
+/** ZCode 品牌标：白 Z（直边倒角风格，照 app 图标矢量复刻，10dp 观感）。 */
+@Composable
+private fun ZcodeMark() {
+    Canvas(Modifier.size(10.dp)) {
+        val w = size.width
+        val path = Path().apply {
+            moveTo(0.12f * w, 0.15f * w)
+            lineTo(0.88f * w, 0.15f * w)
+            lineTo(0.88f * w, 0.32f * w)
+            lineTo(0.46f * w, 0.68f * w)
+            lineTo(0.88f * w, 0.68f * w)
+            lineTo(0.88f * w, 0.85f * w)
+            lineTo(0.12f * w, 0.85f * w)
+            lineTo(0.12f * w, 0.68f * w)
+            lineTo(0.54f * w, 0.32f * w)
+            lineTo(0.12f * w, 0.32f * w)
+            close()
+        }
+        drawPath(path, C.OnZcodeBadge)
+    }
+}
+
+/** Claude 品牌标：Anthropic 星芒（12 辐条长短相间，10dp 观感）。 */
+@Composable
+private fun ClaudeMark() {
+    Canvas(Modifier.size(10.dp)) {
+        val c = center
+        val long = size.minDimension * 0.5f
+        val short = size.minDimension * 0.36f
+        repeat(12) { i ->
+            val inward = i % 2 == 0
+            val r = if (inward) short else long
+            rotate(degrees = i * 30f, pivot = c) {
+                drawLine(
+                    color = C.OnClaudeBadge,
+                    start = c,
+                    end = Offset(c.x + r, c.y),
+                    strokeWidth = 1.1.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
+    }
 }
 
 /** 空态占位。 */

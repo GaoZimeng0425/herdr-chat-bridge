@@ -151,20 +151,6 @@ class GrpcBridgeClient(
         )
     }
 
-    /** 看板分类（unary；index 传 null = 删除——labels 空串即 hc 的删除语义）。 */
-    suspend fun setIndex(terminal: String, index: String?) {
-        val ch = requireChannel()
-        AgentsServiceGrpcKt.AgentsServiceCoroutineStub(
-            ch,
-            CallOptions.DEFAULT.withDeadlineAfter(UNARY_DEADLINE_SECONDS, TimeUnit.SECONDS),
-        ).label(
-            Bridge.LabelRequest.newBuilder()
-                .setTerminal(terminal).putLabels("index", index ?: "")
-                .build(),
-            authMetadata(),
-        )
-    }
-
     suspend fun interrupt(terminal: String) {
         val ch = requireChannel()
         unaryStub(ch).interrupt(
