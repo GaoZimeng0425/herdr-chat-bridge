@@ -29,8 +29,9 @@
 - [x] 打断实测结论入档（两路各一段，见下）；可行路径（①自产回合信号终止）
   live 集成验证通过
 - [x] 嗅探：禁用条件族单测（Select a model/Unknown option/Bundled/credential/
-  builtin 缺失/keyId 失配→prepare 抛错）；读路径不受影响（禁用只进 writer，
-  ZcodeAgentSource/Poller 无交集）——外加计划外 live 实证：spike 遗留凭据
+  builtin 缺失/keyId 失配→prepare 抛错）；**场景级实证**（评审 P2-3）：
+  `writeDisabledBySniffLeavesReadPathIntact`——builtin 缺失禁用写路径后，同库
+  列表快照/会话打开完全无恙（US12）；外加计划外 live 实证：spike 遗留凭据
   过期（钥匙串换代）复现 "Select a model" 即禁用路径
 
 ## 打断两路实测（2026-11-22，spike 自建会话 sess_d6d94456，真 CLI + 信号）
