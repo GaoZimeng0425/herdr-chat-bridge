@@ -80,7 +80,9 @@ final class BridgeRuntime: ObservableObject {
       let zcodeAgents = ZcodeAgentSource(
         dbPath: ZcodeDb.defaultPath(), log: { LogSink.shared.write($0) }
       )
-      let zcodeChat = ZcodeChatSource(dbPath: ZcodeDb.defaultPath())
+      let zcodeChat = ZcodeChatSource(
+        dbPath: ZcodeDb.defaultPath(), log: { LogSink.shared.write($0) }
+      )
 
       // 状态回流：hc up/down + 终端计数（回调在 HcClient 的执行上下文，跳回主演员）
       dropHcState = await hc.onHcState { [weak self] state in

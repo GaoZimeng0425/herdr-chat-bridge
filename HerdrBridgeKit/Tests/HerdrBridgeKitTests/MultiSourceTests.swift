@@ -99,6 +99,50 @@ struct MultiSourceTests {
     #expect(gone)
   }
 
+  @Test func subscribeSharesChildSubscriptionAndRebuildsAfterTeardown() async throws {
+    // 订阅生命周期（评审 P3 补钉）：N 个订阅者共享一份子订阅（事件各到一次不放大）；
+    // 第一个退订不影响其余；全部退订拆子订阅；再订阅重建。
+    let fixture = zcodeFixture()
+    defer { fixture.remove() }
+    let hc = InMemoryAgentSource(agents: [hcAgent("t16y")], spaces: [hcSpace("alpha")])
+    let zc = ZcodeAgentSource(dbPath: fixture.path, now: { nowMs })
+    let multi = MultiAgentSource(primary: hc, secondary: zc)
+
+    let firstSub = await multi.subscribe()
+    let first = EventCollector()
+    await first.run(firstSub.stream)
+    let secondSub = await multi.subscribe()
+    let second = EventCollector()
+    await second.run(secondSub.stream)
+    try? await Task.sleep(for: .milliseconds(100))
+
+    await hc.update(hcAgent("t16y", state: .working))
+    try? await Task.sleep(for: .milliseconds(300))
+    // 两个订阅者各恰一次（第二个订阅者加入不重复挂子订阅）
+    #expect(await first.updatedTerminals().filter { $0 == "t16y" }.count == 1)
+    #expect(await second.updatedTerminals().filter { $0 == "t16y" }.count == 1)
+
+    // 第一个退订后第二个仍收事件
+    firstSub.cancel()
+    try? await Task.sleep(for: .milliseconds(200))
+    await hc.update(hcAgent("t16y", state: .done))
+    try? await Task.sleep(for: .milliseconds(300))
+    #expect(await first.updatedTerminals().count == 1)  // 退订后不再收
+    #expect(await second.updatedTerminals().filter { $0 == "t16y" }.count == 2)
+
+    // 全部退订 → 子订阅拆除 → 新订阅者重建后照常收事件
+    secondSub.cancel()
+    try? await Task.sleep(for: .milliseconds(300))
+    let thirdSub = await multi.subscribe()
+    let third = EventCollector()
+    await third.run(thirdSub.stream)
+    try? await Task.sleep(for: .milliseconds(100))
+    await hc.update(hcAgent("t16y", state: .error))
+    try? await Task.sleep(for: .milliseconds(300))
+    #expect(await third.updatedTerminals().filter { $0 == "t16y" }.count == 1)
+    thirdSub.cancel()
+  }
+
   @Test func setLabelRoutesPrimaryFirstThenSecondary() async throws {
     let fixture = zcodeFixture()
     defer { fixture.remove() }
@@ -208,6 +252,13 @@ actor EventCollector {
   func agentSnapshots() -> [Herdr_Chat_V1_AgentSnapshot] {
     kinds.compactMap {
       if case .snapshot(let snap) = $0 { return snap }
+      return nil
+    }
+  }
+
+  func updatedTerminals() -> [String] {
+    kinds.compactMap {
+      if case .updated(let agent) = $0 { return agent.terminal }
       return nil
     }
   }

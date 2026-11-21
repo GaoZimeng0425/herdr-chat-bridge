@@ -67,7 +67,8 @@ public func toZcodeAgent(
 }
 
 /// zcode 侧空间聚合（按 cwd 尾段分组；spec「ZCode 会话按其 cwd 进 Spaces 分组」）。
-/// 语义对齐 ``toSpaces(_:)``：hottest 按 blocked > working > idle > done > error。
+/// 语义对齐 ``toSpaces(_:)``：hottest 按 blocked > working > idle > done > error；
+/// 会话即终端——空间计数 = 落进该目录的活跃会话数。
 public func zcodeSpaces(_ entries: [(name: String, state: Herdr_Chat_V1_AgentState)]) -> [Herdr_Chat_V1_Space] {
   let rank: [Herdr_Chat_V1_AgentState] = [.blocked, .working, .idle, .done, .error]
   func hotter(_ a: Herdr_Chat_V1_AgentState, _ b: Herdr_Chat_V1_AgentState) -> Herdr_Chat_V1_AgentState {
@@ -77,17 +78,21 @@ public func zcodeSpaces(_ entries: [(name: String, state: Herdr_Chat_V1_AgentSta
   }
 
   var order: [String] = []
-  var byName: [String: Herdr_Chat_V1_AgentState] = [:]
+  var byName: [String: (count: Int32, hottest: Herdr_Chat_V1_AgentState)] = [:]
   for (name, state) in entries {
     if byName[name] == nil { order.append(name) }
-    byName[name] = byName[name].map { hotter($0, state) } ?? state
+    var entry = byName[name] ?? (count: 0, hottest: .unspecified)
+    entry.count += 1
+    entry.hottest = entry.hottest == .unspecified ? state : hotter(entry.hottest, state)
+    byName[name] = entry
   }
   return order.map { name in
-    .with {
+    let entry = byName[name]!
+    return .with {
       $0.name = name
-      $0.terminals = 1  // 会话即终端：无 hc 那种「普通终端」层
-      $0.agents = 1
-      $0.hottest = byName[name] ?? .unspecified
+      $0.terminals = entry.count
+      $0.agents = entry.count
+      $0.hottest = entry.hottest
     }
   }
 }

@@ -87,8 +87,11 @@ struct ZcodeSourceTests {
     let spaces = Dictionary(uniqueKeysWithValues: view.spaces.map { ($0.name, $0) })
     #expect(Set(spaces.keys) == ["alpha", "beta", "gamma"])
     #expect(spaces["alpha"]?.hottest == .working)   // working/idle 同目录，取更热
+    #expect(spaces["alpha"]?.terminals == 2)        // working+idle 两个活跃会话
+    #expect(spaces["alpha"]?.agents == 2)
     // done 先于 error（hc hotOrder 同序：blocked>working>idle>done>error）
     #expect(spaces["beta"]?.hottest == .done)
+    #expect(spaces["beta"]?.terminals == 2)         // done+error 两个
     #expect(spaces["gamma"]?.hottest == .idle)
     #expect(await source.disabledReason == nil)
   }

@@ -82,9 +82,11 @@ struct ZcodeViewTests {
       ("alpha", .blocked),
     ])
     #expect(spaces.map(\.name) == ["alpha", "beta"])
-    #expect(spaces[0].terminals == 1)
-    #expect(spaces[0].agents == 1)
+    // 会话即终端：同目录两会话 → 计数 2（评审 P2-1：真实计数，非常数 1）
+    #expect(spaces[0].terminals == 2)
+    #expect(spaces[0].agents == 2)
     #expect(spaces[0].hottest == .blocked)
+    #expect(spaces[1].terminals == 1)
     #expect(spaces[1].hottest == .working)
   }
 

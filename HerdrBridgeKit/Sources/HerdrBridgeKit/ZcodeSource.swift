@@ -89,17 +89,21 @@ public actor ZcodeAgentSource: AgentSource {
 public actor ZcodeChatSource: ChatSource {
 
   private let db: ZcodeDb
+  private let log: @Sendable (String) -> Void
 
-  public init(dbPath: String = ZcodeDb.defaultPath()) {
+  public init(
+    dbPath: String = ZcodeDb.defaultPath(),
+    log: @escaping @Sendable (String) -> Void = { _ in }
+  ) {
     self.db = ZcodeDb(path: dbPath)
+    self.log = log
   }
 
   public func open(terminal: String, limit: Int) async throws -> ChatSubscription? {
     // 库打不开（schema 守卫）按「无此会话」处理：源已禁用，路由层落到 NOT_FOUND
     guard (try? db.session(id: terminal)) != nil else { return nil }
-    let page = (try? db.messagePage(sessionId: terminal, beforeMessageId: nil, limit: limit))
-      ?? (messages: [ZcMessageRow](), hasMore: false)
-    let parts = (try? db.parts(messageIds: page.messages.map(\.id))) ?? [:]
+    let page = readPage(sessionId: terminal, before: nil, limit: limit)
+    let parts = readParts(for: page.messages)
     let messages = normalizeZcodeMessages(page.messages, partsByMessage: parts, terminal: terminal)
     let (stream, continuation) = AsyncStream.makeStream(of: Herdr_Chat_V1_ChatEvent.OneOf_Kind.self)
     continuation.finish()
@@ -117,13 +121,34 @@ public actor ZcodeChatSource: ChatSource {
   ) async throws -> Herdr_Chat_V1_HistoryReply? {
     guard (try? db.session(id: terminal)) != nil else { return nil }
     let beforeId = before.isEmpty ? nil : before
-    let page = (try? db.messagePage(sessionId: terminal, beforeMessageId: beforeId, limit: limit))
-      ?? (messages: [ZcMessageRow](), hasMore: false)
-    let parts = (try? db.parts(messageIds: page.messages.map(\.id))) ?? [:]
+    let page = readPage(sessionId: terminal, before: beforeId, limit: limit)
+    let parts = readParts(for: page.messages)
     let messages = normalizeZcodeMessages(page.messages, partsByMessage: parts, terminal: terminal)
     return .with {
       $0.messages = messages.map(zcodeToProto)
       $0.more = page.hasMore
+    }
+  }
+
+  /// 会话在但读取失败（BUSY/CORRUPT…）→ 空页 + log 一行（「按 id 查得到但快照
+  /// 0 条」的故障签名要可见，不静默；语义上仍返回空让客户端拿到一致视图）。
+  private func readPage(
+    sessionId: String, before: String?, limit: Int
+  ) -> (messages: [ZcMessageRow], hasMore: Bool) {
+    do {
+      return try db.messagePage(sessionId: sessionId, beforeMessageId: before, limit: limit)
+    } catch {
+      log("zcode 会话读取失败(\(sessionId)): \(error)")
+      return (messages: [], hasMore: false)
+    }
+  }
+
+  private func readParts(for messages: [ZcMessageRow]) -> [String: [ZcPartRow]] {
+    do {
+      return try db.parts(messageIds: messages.map(\.id))
+    } catch {
+      log("zcode parts 读取失败: \(error)")
+      return [:]
     }
   }
 

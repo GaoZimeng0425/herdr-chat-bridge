@@ -263,8 +263,18 @@ public struct ZcodeDb: Sendable {
       }
     }
     var out: [T] = []
-    while sqlite3_step(stmt) == SQLITE_ROW {
-      out.append(map(Row(stmt: stmt)))
+    while true {
+      let rc = sqlite3_step(stmt)
+      if rc == SQLITE_ROW {
+        out.append(map(Row(stmt: stmt)))
+        continue
+      }
+      // DONE = 正常收尾；其它（BUSY/CORRUPT/IOERR…）必须抛——静默退出会把
+      // 截断的结果集当完整结果返回（评审 P2：吞错假绿路径）
+      guard rc == SQLITE_DONE else {
+        throw ZcodeSchemaError("读取失败: \(String(cString: sqlite3_errmsg(db))) rc=\(rc)")
+      }
+      break
     }
     return out
   }
