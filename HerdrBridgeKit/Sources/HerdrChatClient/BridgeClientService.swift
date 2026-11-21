@@ -36,8 +36,9 @@ public actor BridgeClientService {
     public var watchLease: Duration = .seconds(45)
     /// Open 流租约：同款重发（幂等快照合并占位，重发在服务层内部无缝——不经
     /// VM 的 open 清屏路径）。45s 与 watch 同参：菜单停/启的僵尸场景下会话流
-    /// 恢复上界＝一个租约周期（对齐 Android ~11s 的量级带；真要秒级需等
-    /// grpc-swift-2 公开 connectivityState）。代价＝会话打开期间每 45s 重取
+    /// 恢复走 onReady 联动（典型十秒级）或至迟一个租约周期；**最坏对齐**（错误
+    /// 退避主导时）＝退避帽 30s + 租约 45s（Standards 复审实测口径）。真要秒级
+    /// 需等 grpc-swift-2 公开 connectivityState。代价＝会话打开期间每 45s 重取
     /// 一次快照（id 稳定 + 占位保留，UI 无感；用户翻历史深处时 more 页会重置）。
     public var chatLease: Duration = .seconds(45)
     /// Open 流首事件闸门（长寿流不吃真 deadline——会杀健康流；结构化超时等价
