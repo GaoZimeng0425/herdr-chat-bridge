@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		19C44904A947BCD923256688 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 084B6B2E2E18FB17FD1C3B06 /* Theme.swift */; };
 		2CDEFCCD95736759510B3138 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58F8FA8AE70610D599C66FB2 /* AppModel.swift */; };
 		395D4725C754FECB6E1FC98A /* InboxScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 123B6A8571F384E461CDAE59 /* InboxScreen.swift */; };
 		6121F4314FF33DE9A1341A73 /* OnboardingScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87908C3B6C234D28BB042C42 /* OnboardingScreen.swift */; };
@@ -18,6 +19,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		084B6B2E2E18FB17FD1C3B06 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		09F815CF3956D4B3240636A7 /* HerdrChatApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HerdrChatApp.swift; sourceTree = "<group>"; };
 		123B6A8571F384E461CDAE59 /* InboxScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxScreen.swift; sourceTree = "<group>"; };
 		26B38ED3E485D9F0B7D0E82D /* SettingsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsScreen.swift; sourceTree = "<group>"; };
@@ -86,6 +88,7 @@
 			children = (
 				58F8FA8AE70610D599C66FB2 /* AppModel.swift */,
 				09F815CF3956D4B3240636A7 /* HerdrChatApp.swift */,
+				084B6B2E2E18FB17FD1C3B06 /* Theme.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -180,6 +183,7 @@
 				395D4725C754FECB6E1FC98A /* InboxScreen.swift in Sources */,
 				6121F4314FF33DE9A1341A73 /* OnboardingScreen.swift in Sources */,
 				D435F9A6BF79ABC4953E2A5C /* SettingsScreen.swift in Sources */,
+				19C44904A947BCD923256688 /* Theme.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

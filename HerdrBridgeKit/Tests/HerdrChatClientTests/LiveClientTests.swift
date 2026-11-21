@@ -79,14 +79,14 @@ struct LiveClientTests {
       print("LIVE-CLIENT 当前无带 transcript 的 agent，Open/History 段跳过（Watch 段已过）")
     }
 
-    // ④ keepalive 无 GOAWAY：挂 40s（覆盖 ≥2 轮客户端 15s keepalive + 1 轮
-    //    服务端 30s ping），首个 ready 之后状态不得回落（churn 的宏观症状）
-    try await Task.sleep(for: .seconds(40))
+    // ④ keepalive 无 GOAWAY：挂 120s（覆盖 8 轮客户端 15s keepalive + 4 轮
+    //    服务端 30s ping，与 06 票同窗），首个 ready 之后状态不得回落（churn 的宏观症状）
+    try await Task.sleep(for: .seconds(120))
     let allStates = await rec.states
     let afterReady = allStates.drop(while: { $0 != .ready }).dropFirst()
-    #expect(afterReady.allSatisfy { $0 == .ready }, "40s 观察窗内不应有断连/重连：\(allStates)")
+    #expect(afterReady.allSatisfy { $0 == .ready }, "120s 观察窗内不应有断连/重连：\(allStates)")
     let agents = await rec.agents
-    print("LIVE-CLIENT 40s 稳定窗：\(agents.count) agents / \(allStates.count) 次状态迁移")
+    print("LIVE-CLIENT 120s 稳定窗：\(agents.count) agents / \(allStates.count) 次状态迁移")
   }
 
   @Test func wrongTokenStaysUnauthenticated() async throws {

@@ -40,6 +40,7 @@ struct InboxScreen: View {
           }
         }
       }
+      .herdrDarkList()
       .navigationTitle("Inbox")
       .navigationDestination(for: String.self) { terminal in
         ChatScreen(terminal: terminal)
@@ -56,16 +57,17 @@ struct InboxScreen: View {
     } description: {
       Text("Mac 侧 Herdr 里跑起 Claude Code 后会出现在这里")
     }
+    .foregroundStyle(Theme.textTertiary)
   }
 
   private var connexionBadge: some View {
     HStack(spacing: 4) {
       Circle()
-        .fill(model.state == .ready ? Color.green : Color.orange)
+        .fill(model.state == .ready ? Theme.stateOk : Theme.stateWarn)
         .frame(width: 8, height: 8)
       Text(model.state == .ready ? "已连接" : "连接中")
         .font(.footnote)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Theme.textSecondary)
     }
   }
 }
@@ -77,13 +79,13 @@ struct AgentRow: View {
   var body: some View {
     HStack(spacing: 10) {
       Circle()
-        .fill(Self.dotColor(agent.state))
+        .fill(Theme.stateColor(agent.state))
         .frame(width: 9, height: 9)
       VStack(alignment: .leading, spacing: 2) {
         HStack(spacing: 6) {
           if agent.state == .blocked {
             Image(systemName: "exclamationmark.circle.fill")
-              .foregroundStyle(.orange)
+              .foregroundStyle(Theme.stateWarn)
               .font(.footnote)
           }
           Text(agent.title.isEmpty ? agent.terminal : agent.title)
@@ -91,34 +93,28 @@ struct AgentRow: View {
           if agent.index != nil {
             Text(agent.index!)
               .font(.caption2)
+              .foregroundStyle(Theme.textSecondary)
               .padding(.horizontal, 5)
               .padding(.vertical, 1)
-              .background(.fill.tertiary, in: Capsule())
+              .overlay(Capsule().strokeBorder(Theme.textTertiary))
+              .clipShape(Capsule())
           }
           if agent.helpers > 0 {
             Text("\(agent.helpers) helpers")
               .font(.caption2)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(Theme.textTertiary)
           }
         }
         if !agent.where_.isEmpty || agent.turn > 0 {
           Text([agent.where_.isEmpty ? nil : agent.where_, agent.turn > 0 ? "turn \(agent.turn)" : nil]
             .compactMap { $0 }.joined(separator: " · "))
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.textTertiary)
         }
       }
     }
-  }
-
-  static func dotColor(_ state: AgentState?) -> Color {
-    switch state {
-    case .blocked: .orange
-    case .working: .blue
-    case .done: .green
-    case .error: .red
-    case .idle, nil: .gray
-    }
+    .listRowBackground(Theme.surfaceRow)
+    .listRowSeparator(.hidden)
   }
 }
 

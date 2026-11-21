@@ -96,6 +96,8 @@ import Testing
     let gotSecond = await waitUntil("新 Watch 快照", timeout: 6) { await second.events.count >= 1 }
     let secondFacts = await (second.events.count, second.ended, second.endError)
     print("ZOMBIE-FACT-2 new RPC on same client: snapshot=\(gotSecond) events=\(secondFacts.0) ended=\(secondFacts.1) err=\(secondFacts.2 ?? "-")")
+    // FACT-2 是租约纪律的支柱（新 RPC 自发换新连接）；库升级若失效，这里先红
+    #expect(gotSecond, "FACT-2 失效：新 RPC 拿不到新服务端快照——租约重发纪律的地基变了，重看恢复设计")
   }
 
   // —— 测试工具 ——

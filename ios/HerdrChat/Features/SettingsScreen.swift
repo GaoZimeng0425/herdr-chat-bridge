@@ -14,10 +14,10 @@ struct SettingsScreen: View {
           Text("状态")
           Spacer()
           Circle()
-            .fill(model.state == .ready ? Color.green : Color.orange)
+            .fill(model.state == .ready ? Theme.stateOk : Theme.stateWarn)
             .frame(width: 8, height: 8)
           Text(model.state == .ready ? "已连接" : "连接中")
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.textSecondary)
         }
         TextField("host:port", text: $target)
           .keyboardType(.URL)
@@ -31,7 +31,7 @@ struct SettingsScreen: View {
         }
         .disabled(parseTarget(target) == nil || token.isEmpty)
         if let error = model.lastConnectError {
-          Text(error).font(.footnote).foregroundStyle(.red)
+          Text(error).font(.footnote).foregroundStyle(Theme.stateErr)
         }
         Button("断开连接", role: .destructive) {
           model.disconnect()
@@ -40,9 +40,10 @@ struct SettingsScreen: View {
       Section("关于") {
         Text("手机遥控 Mac Herdr 里的 Claude Code\n协议 herdr.chat.v1（gRPC）· 仓库 herdr-chat-bridge")
           .font(.footnote)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Theme.textSecondary)
       }
     }
+    .herdrDarkList()
     .navigationTitle("设置")
     .onAppear {
       target = model.savedTarget

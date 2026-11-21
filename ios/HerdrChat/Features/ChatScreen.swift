@@ -3,22 +3,26 @@ import HerdrChatClient
 
 /// 会话页（IA ⑥ 最小闭环）：快照+流式+发送+打断+确认卡。工具簇折叠成单行
 /// （簇展开待后续票）；「加载更早」（History 分页）同样待后续票。
+/// 视觉按 DESIGN.md token（07 票接入颜色/圆角层；排版刻度留 UI 完整票）。
 struct ChatScreen: View {
   @Environment(AppModel.self) private var model
   let terminal: String
   @State private var draft = ""
   @FocusState private var inputFocused: Bool
 
+  private var blocked: Bool { model.store.prompt != nil }
+
   var body: some View {
     VStack(spacing: 0) {
       messageList
       bottomBar
     }
+    .background(Theme.bg.ignoresSafeArea())
     .navigationTitle(title)
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItem(placement: .topBarLeading) { stateChip }
-      ToolbarItem(placement: .topBarTrailing) { interruptButton }
+      ToolbarItem(placement: .topBarTrailing) { trailingTools }
     }
     .onAppear { model.openChat(terminal: terminal) }
     .onDisappear { model.closeChat() }
@@ -31,20 +35,34 @@ struct ChatScreen: View {
   private var stateChip: some View {
     Text(agentStateLabel)
       .font(.caption)
-      .foregroundStyle(AgentRow.dotColor(model.currentAgent?.state))
+      .foregroundStyle(Theme.stateColor(model.currentAgent?.state))
   }
 
   private var agentStateLabel: String {
     model.currentAgent?.state?.label ?? "—"
   }
 
-  private var interruptButton: some View {
-    Button {
-      model.interrupt()
-    } label: {
-      Image(systemName: "hand.raise")
+  /// 打断 + 看板分类（IA ④：正在看会话时分类，上下文才对；与 Mac 侧 hc label
+  /// 同一份——设置成功后 Watch 流推 updated，跨端可见）。
+  @ViewBuilder
+  private var trailingTools: some View {
+    HStack(spacing: 14) {
+      Button {
+        model.interrupt()
+      } label: {
+        Image(systemName: "hand.raise")
+      }
+      .disabled(model.currentAgent?.state != .working)
+
+      Menu {
+        ForEach(["idea", "waiting", "done"], id: \.self) { index in
+          Button(index) { model.setIndex(index) }
+        }
+        Button("清除分类", role: .destructive) { model.setIndex(nil) }
+      } label: {
+        Image(systemName: "ellipsis")
+      }
     }
-    .disabled(model.currentAgent?.state != .working)
   }
 
   private var messageList: some View {
@@ -52,6 +70,7 @@ struct ChatScreen: View {
       LazyVStack(spacing: 8) {
         if model.store.loading {
           ProgressView("打开会话…")
+            .tint(Theme.tint)
             .padding(.top, 40)
         }
         if model.store.openFailed {
@@ -90,36 +109,54 @@ struct ChatScreen: View {
         }
       }
       HStack(spacing: 8) {
-        TextField("发一句话给 Claude…", text: $draft, axis: .vertical)
+        TextField(blocked ? "blocked，去 Mac 处理或先回答确认" : "发一句话给 Claude…", text: $draft, axis: .vertical)
           .textFieldStyle(.plain)
           .lineLimit(1...4)
           .padding(.horizontal, 12)
           .padding(.vertical, 8)
-          .background(.fill.tertiary, in: Capsule())
+          .background(Theme.surfaceSheet, in: Capsule())
           .focused($inputFocused)
           .onSubmit(send)
         Button(action: send) {
           Image(systemName: "arrow.up.circle.fill")
             .font(.title2)
+            .foregroundStyle(
+              canSend ? Theme.onButtonPrimary : Theme.onButtonPrimary.opacity(0.3))
+            .background(
+              Circle().fill(canSend ? Theme.buttonPrimary : Theme.surfaceEmphasis)
+            )
         }
-        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .disabled(!canSend)
       }
       .padding(.horizontal, 12)
       .padding(.vertical, 8)
     }
-    .background(.bar)
+    .background(Theme.surfaceSheet)
+  }
+
+  private var canSend: Bool {
+    !blocked && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 
   private func send() {
-    let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty else { return }
-    draft = ""
+    guard canSend, let text = draft.popFirstNonEmpty() else { return }
     model.send(text)
   }
 }
 
-/// 消息气泡：user 右侧着色、assistant 左侧；文本全量渲染，工具块单行摘要；
-/// 占位（sending/failed）带状态，failed 点按重发。
+private extension String {
+  /// 取首段非空文本并清空原串（发送后清输入框）。
+  mutating func popFirstNonEmpty() -> String? {
+    let text = trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty else { return nil }
+    self = ""
+    return text
+  }
+}
+
+/// 消息气泡：user 右侧 surface-emphasis、assistant 左侧裸排（Grok 风，AI 输出
+/// 无容器）；文本全量渲染，工具块单行摘要；占位（sending/failed）带状态，
+/// failed 点按重发。
 struct MessageBubble: View {
   let message: UiMessage
   let onRetry: (String) -> Void
@@ -129,14 +166,19 @@ struct MessageBubble: View {
       ForEach(Array(message.parts.enumerated()), id: \.offset) { _, part in
         switch part {
         case .text(let text):
-          Text(text)
-            .textSelection(.enabled)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(
-              message.role == .user ? Color.accentColor.opacity(0.18) : Color(.secondarySystemBackground)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+          if message.role == .user {
+            Text(text)
+              .textSelection(.enabled)
+              .foregroundStyle(Theme.textPrimary)
+              .padding(.horizontal, 12)
+              .padding(.vertical, 8)
+              .background(Theme.surfaceEmphasis)
+              .clipShape(RoundedRectangle(cornerRadius: Theme.userBubbleRadius))
+          } else {
+            Text(text)
+              .textSelection(.enabled)
+              .foregroundStyle(Theme.textSecondary)
+          }
         case .tool(let call):
           ToolLine(call: call)
         }
@@ -144,7 +186,7 @@ struct MessageBubble: View {
       if message.sendState == .sending {
         Label("发送中", systemImage: "clock")
           .font(.caption2)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Theme.textTertiary)
       }
       if message.sendState == .failed, case .text(let text)? = message.parts.first {
         Button {
@@ -152,7 +194,7 @@ struct MessageBubble: View {
         } label: {
           Label("发送失败，点此重试", systemImage: "exclamationmark.triangle")
             .font(.caption2)
-            .foregroundStyle(.red)
+            .foregroundStyle(Theme.stateErr)
         }
       }
     }
@@ -174,21 +216,22 @@ struct ToolLine: View {
       if !call.summary.isEmpty {
         Text(call.summary)
           .font(.caption)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Theme.textSecondary)
           .lineLimit(1)
       }
       if let result = call.result {
         Image(systemName: result.ok ? "checkmark" : "xmark")
           .font(.caption2)
-          .foregroundStyle(result.ok ? .green : .red)
+          .foregroundStyle(result.ok ? Theme.stateOk : Theme.stateErr)
       } else {
         ProgressView()
           .controlSize(.mini)
+          .tint(Theme.tint)
       }
     }
     .padding(.horizontal, 8)
     .padding(.vertical, 4)
-    .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 8))
+    .background(Theme.surfaceRow, in: RoundedRectangle(cornerRadius: Theme.toolClusterRadius))
   }
 }
 
@@ -202,19 +245,20 @@ struct PromptCard: View {
       Label("Claude 在等你确认", systemImage: "exclamationmark.bubble")
         .font(.subheadline)
         .fontWeight(.semibold)
-        .foregroundStyle(.orange)
+        .foregroundStyle(Theme.stateWarn)
       if !prompt.screen.isEmpty {
         Text(prompt.screen)
           .font(.caption)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Theme.textSecondary)
           .lineLimit(6)
       }
       FlowButtons(options: prompt.options, onAnswer: onAnswer)
     }
     .padding(12)
-    .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+    .background(Theme.surfaceRow, in: RoundedRectangle(cornerRadius: Theme.toolClusterRadius))
     .overlay(
-      RoundedRectangle(cornerRadius: 12).strokeBorder(Color.orange.opacity(0.4))
+      RoundedRectangle(cornerRadius: Theme.toolClusterRadius)
+        .strokeBorder(Theme.stateWarn.opacity(0.4))
     )
     .padding(.horizontal, 12)
   }
@@ -238,6 +282,7 @@ struct FlowButtons: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered)
+        .tint(Theme.tint)
       }
     }
   }

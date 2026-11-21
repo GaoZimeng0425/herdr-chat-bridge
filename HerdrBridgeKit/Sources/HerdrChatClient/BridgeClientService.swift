@@ -34,8 +34,12 @@ public actor BridgeClientService {
     public var maxResponseBytes: Int = 32 * 1024 * 1024
     /// Watch 流租约：到期取消重发。僵尸恢复上界 = 租约时长。
     public var watchLease: Duration = .seconds(45)
-    /// Open 流租约：同款重发（幂等快照合并；过长拉长僵尸恢复，过短扰动历史翻页）。
-    public var chatLease: Duration = .seconds(300)
+    /// Open 流租约：同款重发（幂等快照合并占位，重发在服务层内部无缝——不经
+    /// VM 的 open 清屏路径）。45s 与 watch 同参：菜单停/启的僵尸场景下会话流
+    /// 恢复上界＝一个租约周期（对齐 Android ~11s 的量级带；真要秒级需等
+    /// grpc-swift-2 公开 connectivityState）。代价＝会话打开期间每 45s 重取
+    /// 一次快照（id 稳定 + 占位保留，UI 无感；用户翻历史深处时 more 页会重置）。
+    public var chatLease: Duration = .seconds(45)
     /// Open 流首事件闸门（长寿流不吃真 deadline——会杀健康流；结构化超时等价
     /// deadline，超时级联取消 RPC）。
     public var openFirstEventTimeout: Duration = .seconds(15)
@@ -51,11 +55,14 @@ public actor BridgeClientService {
   /// watch 从死亡中恢复（首事件到达且上一轮失败过）：上层重开当前会话
   /// （Android onReady 语义）。例常租约重发不触发。
   public typealias ReadySink = @Sendable () async -> Void
+  /// 连接层异常回显（watch 失败轮次的原因一句话；ready 后上层自清）。
+  public typealias NoticeSink = @Sendable (String) async -> Void
 
   private let config: Config
   private let onEvent: EventSink
   private let onState: StateSink
   private let onReady: ReadySink
+  private let onNotice: NoticeSink
 
   private var host: String?
   private var port: Int?
@@ -72,12 +79,14 @@ public actor BridgeClientService {
     config: Config = Config(),
     onEvent: @escaping EventSink,
     onState: @escaping StateSink,
-    onReady: @escaping ReadySink = {}
+    onReady: @escaping ReadySink = {},
+    onNotice: @escaping NoticeSink = { _ in }
   ) {
     self.config = config
     self.onEvent = onEvent
     self.onState = onState
     self.onReady = onReady
+    self.onNotice = onNotice
   }
 
   // MARK: 连接管理
@@ -120,6 +129,8 @@ public actor BridgeClientService {
     await onState(.disconnected)
   }
 
+  /// 只 cancel 不 await（记录在案的取舍）：短窗内旧传输的收尾事件可能与新一代
+  /// 并存（快照幂等，影响限于一次多余事件）；await 会引入 teardown 死等风险。
   private func teardown() async {
     watchTask?.cancel()
     watchTask = nil
@@ -160,7 +171,11 @@ public actor BridgeClientService {
       } catch {
         attempt += 1
         watchDegraded = true
-        if client != nil { await onState(.connecting) }
+        if client != nil {
+          await onState(.connecting)
+          // 首轮失败即回显（错 token/不可达的「连接中」不再无声；后续轮次退避静默）
+          if attempt == 1 { await onNotice("连接失败：\(error.localizedDescription)") }
+        }
         try? await Task.sleep(for: .milliseconds(backoffMs(attempt)))
       }
     }
@@ -206,19 +221,29 @@ public actor BridgeClientService {
       }
       // 先到者定局：租约到期 = 例常重发（取消 RPC，僵尸流一并清）；
       // RPC 先结束 = 服务端正常收流（微间隔重开）；RPC 出错从这里抛（退避）。
-      _ = try await group.next()
+      // 已知盲区（记录）：租约先到而 RPC 恰同刻真失败时，未读子任务错误被
+      // 结构化并发丢弃——本轮按例常重发处理，错误不回显（下轮自愈）。
+      let outcome = try await group.next() ?? .leaseExpired
       group.cancelAll()
+      // 僵尸判定（06 纪律的根因补全）：整轮零事件 = 流无声（健康流的每轮
+      // 至少有自己的快照首事件）。置 degraded → 下轮拿到快照即触发恢复
+      // → onReady → VM 重开会话（对齐 Android「脱离 READY 即重启流」时效）
+      if outcome == .leaseExpired, !recovery.sawEvent {
+        watchDegraded = true
+      }
       return recovery.value
     }
   }
 
   /// watch 首事件：落就绪态；若上一轮死亡过 → 标记恢复（watchLoop 聚合回调）。
-  private func watchFirstEvent(_ recovery: RecoveryFlag) {
+  /// actor 方法直排（不 fire-and-forget）：保证与 disconnect 的状态序不乱。
+  private func watchFirstEvent(_ recovery: RecoveryFlag) async {
+    recovery.sawEvent = true
     if watchDegraded {
       watchDegraded = false
       recovery.value = true
     }
-    Task { await onState(.ready) }
+    await onState(.ready)
   }
 
   // MARK: Open 流（会话）
@@ -392,13 +417,19 @@ public actor BridgeClientService {
   }
 }
 
-/// watch 一轮的「从死亡中恢复」标记（RPC 子任务 → watchOnce 返回值）。
+/// watch 一轮的信号（RPC 子任务 → watchOnce 返回值）：sawEvent=本轮是否
+/// 见过任何事件（零事件 = 僵尸嫌疑）；value=是否从死亡中恢复。
 private final class RecoveryFlag: @unchecked Sendable {
   private let lock = NSLock()
   private var _value = false
+  private var _sawEvent = false
   var value: Bool {
     get { lock.withLock { _value } }
     set { lock.withLock { _value = newValue } }
+  }
+  var sawEvent: Bool {
+    get { lock.withLock { _sawEvent } }
+    set { lock.withLock { _sawEvent = newValue } }
   }
 }
 

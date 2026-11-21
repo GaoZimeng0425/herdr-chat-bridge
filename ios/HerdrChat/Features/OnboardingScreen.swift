@@ -13,7 +13,7 @@ struct OnboardingScreen: View {
       Section {
         Text("1. 手机装 Tailscale 并登录同账号\n2. Mac 启动菜单栏 HerdrChatBridge\n3. 粘贴地址与 token（Mac: 打开日志目录旁的设置页可见）")
           .font(.footnote)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Theme.textSecondary)
       }
       Section("连接") {
         TextField("host:port（如 100.119.43.15:7790）", text: $target)
@@ -28,10 +28,11 @@ struct OnboardingScreen: View {
         Button("连接") { model.connect(target: target, token: token) }
           .disabled(parseTarget(target) == nil || token.isEmpty)
         if let error = model.lastConnectError {
-          Text(error).font(.footnote).foregroundStyle(.red)
+          Text(error).font(.footnote).foregroundStyle(Theme.stateErr)
         }
       }
     }
+    .herdrDarkList()
     .navigationTitle("连接你的 Mac")
     .onAppear {
       target = model.savedTarget

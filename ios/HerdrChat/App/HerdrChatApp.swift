@@ -9,6 +9,8 @@ struct HerdrChatApp: App {
     WindowGroup {
       RootView()
         .environment(model)
+        .tint(Theme.tint)
+        .preferredColorScheme(.dark)
     }
   }
 }

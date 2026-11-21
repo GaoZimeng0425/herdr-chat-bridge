@@ -41,11 +41,18 @@ final class AppModel {
         await MainActor.run { hooks.model?.store.onEvent(event) }
       },
       onState: { state in
-        await MainActor.run { hooks.model?.state = state }
+        await MainActor.run {
+          hooks.model?.state = state
+          if state == .ready { hooks.model?.lastConnectError = nil }
+        }
       },
       onReady: {
         // watch 从死亡中恢复：自动重开当前会话（spec 用户故事 2）
         await MainActor.run { hooks.model?.reopenCurrentSession() }
+      },
+      onNotice: { message in
+        // 连接层失败回显（IA ①「失败时红字原因」）；ready 后上面清
+        await MainActor.run { hooks.model?.lastConnectError = message }
       }
     )
     hooks.model = self
@@ -95,10 +102,17 @@ final class AppModel {
       guard let self else { return }
       do {
         try await self.service.openSession(terminal: terminal)
-        // 服务端正常收流而快照未到（或流空关闭）：无声转圈改错误态
-        if self.store.loading { self.store.markOpenFailed() }
+        // 服务端正常收流而快照未到（或流空关闭）：无声转圈改错误态。
+        // 只管自己发起的会话（切换/重开取消旧流时 loading 属于新会话，不连坐）
+        if self.store.openTerminal == terminal, self.store.loading {
+          self.store.markOpenFailed()
+        }
+      } catch is CancellationError {
+        // 切换会话/重开/断开取消旧流：不是失败（Android 侧同款重抛纪律）
       } catch {
-        if self.store.loading { self.store.markOpenFailed() }
+        if self.store.openTerminal == terminal, self.store.loading {
+          self.store.markOpenFailed()
+        }
       }
     }
   }
@@ -148,6 +162,15 @@ final class AppModel {
     guard let terminal = store.openTerminal else { return }
     Task { [weak self] in
       _ = try? await self?.service.answerPrompt(terminal: terminal, keys: option.keys)
+    }
+  }
+
+  /// 看板分类（IA ④ 会话页 ⋯ 菜单；nil = 清除）。设置成功由 Watch 流的
+  /// updated 事件跨端可见，本地不抢跑。
+  func setIndex(_ index: String?) {
+    guard let terminal = store.openTerminal else { return }
+    Task { [weak self] in
+      _ = try? await self?.service.setIndex(terminal: terminal, index: index)
     }
   }
 }
