@@ -3,20 +3,13 @@ version: 1.1
 name: herdr chat
 platforms: [android, ios(待开工)]
 source-of-truth: "android/app/src/main/kotlin/dev/local/herdrchat/ui/theme/Theme.kt、ios/HerdrChat/App/Theme.swift 与本表同步修改"
-colors:
-  bg: "#000000"                  # 纯黑底（Grok 风，无分割线，留白分组）
-  surface-row: "#17171B"         # 行卡片 / 工具簇 / 确认面板
-  surface-emphasis: "#1F1F24"    # 用户气泡 / 选项按钮 / 头像底
-  surface-sheet: "#131316"       # 底部 sheet / Composer 覆盖层
-  tint: "#7AB6FF"                # 唯一强调色：光标/勾/spinner，不大面积使用
-  state-ok: "#4ADE80"            # 状态色只做小点
-  state-warn: "#FBBF24"          # 待确认/出错/连接中
-  state-err: "#F87171"           # 断开/失败/断开按钮
-  text-primary: "#F4F4F5"
-  text-secondary: "#9B9BA3"
-  text-tertiary: "#5F5F66"       # 分组标题/占位/时间
   button-primary: "#F4F4F5"      # 主按钮/发送键 = 浅底黑字（Grok 标志）
   on-button-primary: "#000000"
+source-identity:                # 来源身份色（识别实体的品牌色，非状态色；source-badge 用）
+  claude-badge: "#D97757"        # Anthropic 赤陶橙
+  on-claude-badge: "#1F1A17"
+  zcode-badge: "#2A2A2F"         # ZCode 图标深灰（黑底上的抬升面）
+  on-zcode-badge: "#F4F4F5"
 identity-palette:               # space 身份色（识别实体，非状态）：按 space 名 hash 稳定取色
   - "#2E6E7E"                   # 青
   - "#3D5A99"                   # 蓝
@@ -61,7 +54,7 @@ components:
   section-header: "分组小标题（间距单点 18dp）"
   dot-label: "状态点+文案"
   tag: "描边小签"
-  source-badge: "来源小签（ZCode / Claude 文本区分，Tag 同形；会话行 where 后 + 会话页头部）"
+  source-badge: "来源胶囊（品牌色 + logo 矢量复刻 + 名称：Claude 赤陶橙/星芒标、ZCode 深灰/倒角 Z 标）"
   empty-state: "空态占位"
   tool-cluster: "工具簇折叠卡（会话页私有，暂不抽）"
   confirm-panel: "blocked 时的 Composer 覆盖层（会话页私有）"
@@ -100,8 +93,9 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   （空空间）。**加新列表行先想它。**
 - **ScreenHeader / SectionHeader / DotLabel / Tag / SourceBadge / EmptyState**（`ui/Common.kt`）：
   见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）。
-  **SourceBadge**（zcode 06 票）：会话来源的可辨标识——Tag 同形描边小签，
-  文本 `ZCode` / `Claude`（同形同色，纯文本区分，不引新色）；挂点 = 会话行
+  **SourceBadge**（zcode 06 票，2026-11-21 二轮改胶囊）：品牌色胶囊 + logo 矢量
+  复刻（Canvas 直绘：Claude 星芒 12 辐条 / ZCode 倒角 Z）+ 9.5sp 名称；身份色走
+  `source-identity` token（总规矩 6 同族：识别实体，非状态）；挂点 = 会话行
   where 之后、会话页头部标题旁。
 - **会话页私有**（单处使用，出现第二个调用方再抽）：ToolCluster（工具簇折叠卡，
   **跨消息合并**：连续消息里的工具段合成一簇，默认折叠一行摘要 `Bash ×3 · Read ×1`，
