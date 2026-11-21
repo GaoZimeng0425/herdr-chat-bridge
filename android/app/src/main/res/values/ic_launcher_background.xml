@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- C · herd 概念：纯黑底（DESIGN.md bg token）。源形 prototype/logo/concepts/c-herd.svg -->
+<resources>
+    <color name="ic_launcher_background">#000000</color>
+</resources>
