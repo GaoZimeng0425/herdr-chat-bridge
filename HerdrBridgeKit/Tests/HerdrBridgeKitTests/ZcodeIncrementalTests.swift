@@ -92,6 +92,68 @@ struct ZcodeIncrementalTests {
     #expect(batch?.updatedParts.first?.row.id == "p5")
   }
 
+  @Test func primedWatchRegistrationDoesNotFalseReport() async throws {
+    // 评审 P2-2：primed 后登记盯梢（生产主路径=点开在途会话）——watchParts 同步
+    // 补基线，零 DB 变更的下一拍不得报 updatedParts
+    let fixture = buildFixture()
+    defer { fixture.remove() }
+    let poller = ZcodePoller(dbPath: fixture.path, interval: .seconds(3600))
+    let sink = BatchSink()
+    _ = await poller.addListener(sink)
+    await poller.pollOnce()  // 基线
+
+    let runningTool = "{\"type\":\"tool\",\"callID\":\"c9\",\"tool\":\"Bash\",\"state\":{\"status\":\"running\",\"title\":\"Bash\"}}"
+    fixture.insertMessage(id: "m9", sessionId: "sess_a", role: "assistant", timeCreated: 9, sequence: 9, finish: nil)
+    fixture.insertPart(id: "p9", messageId: "m9", sessionId: "sess_a", sequence: 17, data: runningTool)
+    await poller.pollOnce()  // m9/p9 已入批次
+    let rowid = try await rowidOfPart(poller: poller, fixture: fixture, id: "p9")
+    await poller.watchParts([rowid], owner: UUID())  // primed 状态下登记
+    await poller.pollOnce()  // 无 DB 变更
+    let batch = await sink.last
+    #expect(batch?.updatedParts.isEmpty == true, "登记行带基线，静默拍不得假报 update")
+  }
+
+  @Test func openSnapshotBaselineSeamDeliversInsertsBetween() async throws {
+    // 评审 P1：open() 是 poller 首个监听者（chat 先于 agent 订阅）——快照之后、
+    // 起拍之前插入的行必须以增量送达，不得被基线吞掉
+    let fixture = buildFixture()
+    defer { fixture.remove() }
+    let poller = ZcodePoller(dbPath: fixture.path, interval: .seconds(3600))
+    let chat = ZcodeChatSource(dbPath: fixture.path, poller: poller)
+    let opened = try await chat.open(terminal: "sess_a", limit: 50)
+    // open 返回前 primeNow(upTo: 快照时刻 max) 已做——模拟快照↔基线间隙的写入
+    fixture.insertMessage(id: "m_gap", sessionId: "sess_a", role: "user", timeCreated: 10, sequence: 10)
+    fixture.insertPart(id: "p_gap", messageId: "m_gap", sessionId: "sess_a", sequence: 18,
+      data: jobj(("type", "text"), ("text", "间隙行")))
+    await poller.pollOnce()
+    let events = ChatEventCollector()
+    await events.run(try #require(opened).events.stream)
+    await events.expect("gap 行送达") { kinds in
+      kinds.contains { kind in
+        if case .append(let m) = kind, m.id == "m_gap" { return m.parts.first?.text == "间隙行" }
+        return false
+      }
+    }
+  }
+
+  @Test func presenceExitTransitionsState() async throws {
+    // presence 退场（Desktop 关会话）→ 按 last_outcome 派生 done/idle
+    let fixture = buildFixture()
+    defer { fixture.remove() }
+    let poller = ZcodePoller(dbPath: fixture.path, interval: .seconds(3600))
+    let source = ZcodeAgentSource(dbPath: fixture.path, now: { nowMs }, poller: poller)
+    let events = AgentEventCollector()
+    await events.run((await source.subscribe()).stream)
+    await poller.pollOnce()  // 基线
+
+    fixture.removePresence(sessionId: "sess_a")
+    await poller.pollOnce()
+    try? await Task.sleep(for: .milliseconds(200))
+    let updated = await events.updatedTerminals()
+    // lastOutcome=nil 的 fixture 会话 → 退场后 idle（不 in-flight、无 outcome）
+    #expect(updated.contains { $0.0 == "sess_a" && $0.1 == .idle })
+  }
+
   @Test func pollerCarriesBadJsonPartWithoutCrash() async throws {
     let fixture = buildFixture()
     defer { fixture.remove() }
@@ -276,7 +338,12 @@ actor ChatEventCollector {
     _ label: String,
     _ check: @Sendable ([Herdr_Chat_V1_ChatEvent.OneOf_Kind]) -> Bool
   ) async {
-    try? await Task.sleep(for: .milliseconds(150))
+    // 三段重试：收集协程调度慢的环境下不至于 flake
+    for _ in 0..<3 {
+      try? await Task.sleep(for: .milliseconds(150))
+      let snapshot = kinds
+      if check(snapshot) { return }
+    }
     let snapshot = kinds
     #expect(check(snapshot), "未满足: \(label)")
   }

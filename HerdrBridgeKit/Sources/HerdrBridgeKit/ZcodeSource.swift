@@ -87,6 +87,7 @@ public actor ZcodeAgentSource: AgentSource, ZcodePollListener {
     subscribers[id] = continuation
     if pollerDrop == nil {
       pollerDrop = await poller.addListener(self)
+      await poller.primeNow()  // 立即基线：缩短订阅↔基线间隙（列表侧全量重导出，无丢行风险）
     }
     return CancellableEventStream(stream: stream) { continuation.finish() }
   }
@@ -103,11 +104,16 @@ public actor ZcodeAgentSource: AgentSource, ZcodePollListener {
     guard !subscribers.isEmpty else { return }
     do {
       let nowMs = now()
+      // 批次里新 user 消息 → turn 先 +1（评审 P2-3：新会话 burst 时 session 行
+      // 与首条 user 消息同拍到达——先 +1 再对仍 nil 的会话全量补数，避免双计）
+      for entry in batch.newMessages where entry.row.role == "user" {
+        turnCounts[entry.row.sessionId, default: 0] += 1
+      }
       let sessions = try db.activeSessions(nowMs: nowMs)  // session 表小表全读，含 lastOutcome 更新
       var agents: [Herdr_Chat_V1_Agent] = []
       agents.reserveCapacity(sessions.count)
       for session in sessions {
-        // 新出现的会话补一次 turn 计数（message 无索引只能扫，新会话是稀疏事件）
+        // 本拍没有 user 增量的新会话补一次全量计数（message 无索引只能扫，稀疏事件）
         if turnCounts[session.id] == nil {
           turnCounts[session.id] = (try? db.userMessageCounts(sessionIds: [session.id]))?[session.id] ?? 0
         }
@@ -118,10 +124,6 @@ public actor ZcodeAgentSource: AgentSource, ZcodePollListener {
           lastOutcome: session.lastOutcome
         )
         agents.append(toZcodeAgent(session, state: state, turnCount: turnCounts[session.id] ?? 0))
-      }
-      // 批次里新 user 消息 → 对应会话 turn +1
-      for entry in batch.newMessages where entry.row.role == "user" {
-        turnCounts[entry.row.sessionId, default: 0] += 1
       }
 
       let fresh = Dictionary(uniqueKeysWithValues: agents.map { ($0.terminal, $0) })
@@ -221,6 +223,9 @@ public actor ZcodeChatSource: ChatSource, ZcodePollListener {
   public func open(terminal: String, limit: Int) async throws -> ChatSubscription? {
     // 库打不开（schema 守卫）按「无此会话」处理：源已禁用，路由层落到 NOT_FOUND
     guard (try? db.session(id: terminal)) != nil else { return nil }
+    // 增量基线锚点先于快照读取取 max（评审 P1）：快照与基线拍之间插入的行
+    // 会以增量送达（快照已含的重叠行按 update 幂等重推，不丢不重）
+    let baseline = (try? db.maxRowids()) ?? nil
     let page = readPage(sessionId: terminal, before: nil, limit: limit)
     let parts = readParts(for: page.messages)
     let messages = normalizeZcodeMessages(page.messages, partsByMessage: parts, terminal: terminal)
@@ -242,6 +247,7 @@ public actor ZcodeChatSource: ChatSource, ZcodePollListener {
       if pollerDrop == nil {
         pollerDrop = await poller.addListener(self)
       }
+      await poller.primeNow(upTo: baseline)
       // 窗口内还有 running 工具的行登记盯梢（结果落定触发 update）
       await registerUnsettled(for: page.messages.map(\.id), terminal: terminal)
     } else {
@@ -282,8 +288,7 @@ public actor ZcodeChatSource: ChatSource, ZcodePollListener {
         for entry in batch.newMessages where entry.row.sessionId == terminal {
           mergeMessages[entry.row.id] = entry.row
         }
-        for entry in incoming
-        where entry.row.sessionId == terminal || entry.row.sessionId == nil {
+        for entry in incoming where entry.row.sessionId == terminal {
           mergeParts[entry.row.messageId, default: []].append(entry.row)
         }
         guard !mergeMessages.isEmpty || !mergeParts.isEmpty else { continue }
@@ -321,11 +326,23 @@ public actor ZcodeChatSource: ChatSource, ZcodePollListener {
 
     let messageIds = mergeMessages.keys
       + mergeParts.keys.filter { mergeMessages[$0] == nil }
-    // 按 sequence 排序推送（同拍多消息保持会话序）
+    // 按 sequence 排序推送（同拍多消息保持会话序）；窗口外老消息补一次主键读
+    // ——失败 log 可见（不静默丢该消息的增量），读不到归属也按串台防住
     let ordered = messageIds
       .compactMap { id -> (seq: Int64, id: String)? in
-        guard let row = watch.messages[id] ?? ((try? db.message(id: id)) ?? nil) else { return nil }
-        watch.messages[id] = row  // 窗口外老消息补一次主键读
+        let row: ZcMessageRow?
+        if let cached = watch.messages[id] {
+          row = cached
+        } else {
+          do {
+            row = try db.message(id: id)
+          } catch {
+            log("zcode 消息补读失败(\(id)): \(error)")
+            return nil
+          }
+        }
+        guard let row, row.sessionId == terminal else { return nil }
+        watch.messages[id] = row
         return (row.sequence, id)
       }
       .sorted { $0.seq < $1.seq }

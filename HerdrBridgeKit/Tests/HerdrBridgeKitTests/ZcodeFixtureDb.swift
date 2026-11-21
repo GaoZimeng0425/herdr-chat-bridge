@@ -162,6 +162,10 @@ struct ZcodeFixtureDb {
     exec("UPDATE session SET time_deleted = 999 WHERE id = '\(id)'")
   }
 
+  func removePresence(sessionId: String) {
+    exec("DELETE FROM session_runtime_presence WHERE session_id = '\(sessionId)'")
+  }
+
   /// 诊断口：message 表 data 列原样。
   func dumpMessages() -> [String] {
     var out: [String] = []

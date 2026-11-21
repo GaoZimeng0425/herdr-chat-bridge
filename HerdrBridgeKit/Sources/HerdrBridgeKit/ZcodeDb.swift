@@ -138,12 +138,13 @@ public struct ZcodeDb: Sendable {
     }
   }
 
-  public func messagesAfter(rowid: Int64, limit: Int = 500) throws -> [(rowid: Int64, row: ZcMessageRow)] {
+  public func messagesAfter(rowid: Int64, limit: Int = 500) throws -> [(rowid: Int64, row: ZcMessageRow, finish: String?)] {
     try withOpen { db in
       try query(
         db,
         """
-        SELECT rowid, id, session_id, time_created, sequence, json_extract(data, '$.role')
+        SELECT rowid, id, session_id, time_created, sequence,
+          json_extract(data, '$.role'), json_extract(data, '$.finish')
         FROM message WHERE rowid > ? ORDER BY rowid LIMIT \(limit)
         """,
         bind: [.int64(rowid)]
@@ -153,7 +154,8 @@ public struct ZcodeDb: Sendable {
           row: ZcMessageRow(
             id: row.text(1), sessionId: row.text(2), timeCreated: row.int64(3),
             sequence: row.int64(4), role: row.text(5)
-          )
+          ),
+          finish: row.textOrNull(6)
         )
       }
     }
