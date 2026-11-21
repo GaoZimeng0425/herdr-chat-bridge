@@ -11,12 +11,14 @@
 		38910F749AC9D6CB3BC345A4 /* MenuView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC77D2C5E4CD2997DD662162 /* MenuView.swift */; };
 		74CD603F420BC93AE554887F /* LoginItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B14D6D3C1E713AE922D6E38 /* LoginItem.swift */; };
 		75A9D0083BDB95A2B0F534B9 /* HerdrBridgeKit in Frameworks */ = {isa = PBXBuildFile; productRef = E1AD2D786366F0F59710CE2F /* HerdrBridgeKit */; };
+		7CAB7006854D4C7BB701C13A /* StatusBarGlyph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38B469EA64D4C4122CCD3196 /* StatusBarGlyph.swift */; };
 		F321C1717F0DBA855EDD5BB7 /* HerdrChatBridgeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31105DC68B01A6CF9599093C /* HerdrChatBridgeApp.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		2B14D6D3C1E713AE922D6E38 /* LoginItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginItem.swift; sourceTree = "<group>"; };
 		31105DC68B01A6CF9599093C /* HerdrChatBridgeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HerdrChatBridgeApp.swift; sourceTree = "<group>"; };
+		38B469EA64D4C4122CCD3196 /* StatusBarGlyph.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBarGlyph.swift; sourceTree = "<group>"; };
 		5D0EDBC988E2FDF034DD42D0 /* HerdrBridgeKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = HerdrBridgeKit; path = ../HerdrBridgeKit; sourceTree = SOURCE_ROOT; };
 		BC77D2C5E4CD2997DD662162 /* MenuView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuView.swift; sourceTree = "<group>"; };
 		C7E0F25D07C512B1D95FE7A9 /* HerdrChatBridge.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HerdrChatBridge.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -44,6 +46,7 @@
 				D6755C3D5F03B408E2A5503A /* Info.plist */,
 				2B14D6D3C1E713AE922D6E38 /* LoginItem.swift */,
 				BC77D2C5E4CD2997DD662162 /* MenuView.swift */,
+				38B469EA64D4C4122CCD3196 /* StatusBarGlyph.swift */,
 			);
 			path = HerdrChatBridge;
 			sourceTree = "<group>";
@@ -141,6 +144,7 @@
 				F321C1717F0DBA855EDD5BB7 /* HerdrChatBridgeApp.swift in Sources */,
 				74CD603F420BC93AE554887F /* LoginItem.swift in Sources */,
 				38910F749AC9D6CB3BC345A4 /* MenuView.swift in Sources */,
+				7CAB7006854D4C7BB701C13A /* StatusBarGlyph.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

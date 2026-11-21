@@ -13,16 +13,20 @@ struct HerdrChatBridgeApp: App {
     }
 }
 
-/// 菜单栏图标：按服务端/hc 状态换（沿袭 BridgeProcess 时代的语义）。
+/// 菜单栏图标：C·herd 剪影按状态加缀（语义沿袭 BridgeProcess 时代：hc 通/未通/未运行）。
 struct StatusBarIcon: View {
     @ObservedObject var runtime: BridgeRuntime
 
     var body: some View {
-        let icon: String
-        if !runtime.running { icon = "antenna.radiowaves.left.and.right.slash" }
-        else if runtime.hcUp == true { icon = "antenna.radiowaves.left.and.right" }
-        else { icon = "exclamationmark.triangle" }
-        return Label("Herdr Chat Bridge", systemImage: icon)
+        let status: StatusBarGlyph.Status
+        if !runtime.running { status = .off }
+        else if runtime.hcUp == true { status = .up }
+        else { status = .hcDown }
+        return Label {
+            Text("Herdr Chat Bridge")
+        } icon: {
+            Image(nsImage: StatusBarGlyph.image(status))
+        }
     }
 }
 
