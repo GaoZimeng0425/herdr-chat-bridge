@@ -154,6 +154,33 @@ struct ZcodeIncrementalTests {
     #expect(updated.contains { $0.0 == "sess_a" && $0.1 == .idle })
   }
 
+  @Test func newSessionBurstCountsTurnOnce() async throws {
+    // 评审 P2-3 回归钉：session 行与首条 user 消息同拍到达 → turn 恒 1，
+    // 追加一拍不得多推 updated（防「+1 与全量补数」的顺序被倒回去）
+    let fixture = buildFixture()
+    defer { fixture.remove() }
+    let poller = ZcodePoller(dbPath: fixture.path, interval: .seconds(3600))
+    let source = ZcodeAgentSource(dbPath: fixture.path, now: { nowMs }, poller: poller)
+    let events = AgentEventCollector()
+    await events.run((await source.subscribe()).stream)
+    await poller.pollOnce()  // 基线
+
+    // burst：新会话 + 首条 user 消息同拍
+    fixture.insertSession(
+      id: "sess_new", directory: "/Users/x/work/delta", title: "新会话",
+      timeCreated: nowMs - 30_000, timeUpdated: nowMs - 30_000, lastOutcome: nil
+    )
+    fixture.insertPresence(sessionId: "sess_new")
+    fixture.insertMessage(id: "mn1", sessionId: "sess_new", role: "user", timeCreated: 20, sequence: 1)
+    await poller.pollOnce()
+    // 静默拍：状态不变（turn 计数若双计会在此拍多推 updated(sess_new, turn=2)）
+    await poller.pollOnce()
+    try? await Task.sleep(for: .milliseconds(200))
+    let agents = await events.updatedAgents().filter { $0.terminal == "sess_new" }
+    #expect(!agents.isEmpty)
+    #expect(agents.allSatisfy { $0.turn == 1 })
+  }
+
   @Test func pollerCarriesBadJsonPartWithoutCrash() async throws {
     let fixture = buildFixture()
     defer { fixture.remove() }
@@ -309,6 +336,13 @@ actor AgentEventCollector {
   func updatedTerminals() async -> [(String, Herdr_Chat_V1_AgentState)] {
     kinds.compactMap {
       if case .updated(let agent) = $0 { return (agent.terminal, agent.state) }
+      return nil
+    }
+  }
+
+  func updatedAgents() async -> [Herdr_Chat_V1_Agent] {
+    kinds.compactMap {
+      if case .updated(let agent) = $0 { return agent }
       return nil
     }
   }
