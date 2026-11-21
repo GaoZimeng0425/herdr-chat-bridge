@@ -504,11 +504,16 @@ public actor ZcodeChatSource: ChatSource, ZcodePollListener {
 
   /// 受理后回合事件的兜底消费：失败进日志（手机端状态会经读路径回落，
   /// 失败原因在本行可见——协议无 error 事件，这是不改协议的诚实上限）。
+  /// 主动打断不算「失败」，措辞降级（评审 P3）。
   private func drainTurnEvents(_ handle: ZcodeTurnHandle) {
     Task { [log] in
       for await event in handle.events {
         if case .failed(let reason) = event {
-          log("zcode 会话 \(handle.sessionId) 回合失败: \(reason)")
+          if reason.contains("已打断") {
+            log("zcode 会话 \(handle.sessionId) \(reason)")
+          } else {
+            log("zcode 会话 \(handle.sessionId) 回合失败: \(reason)")
+          }
         }
       }
     }
