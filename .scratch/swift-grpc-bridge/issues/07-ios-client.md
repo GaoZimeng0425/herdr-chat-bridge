@@ -104,6 +104,14 @@
       working→tint / error→warn）——iOS 对齐 Android Common.kt 映射。
     - P3-b：零事件降级路径补直接测试（连死端口→整轮零事件→degraded→服务端
       起→onReady 恢复联动，6.5s 用例）。
+  - **Standards 轴定向复审（8e8179e）：改判 pass**——P2-1（竞态逐一推演关闭）、
+    P2-2（含 /tmp 探针 11 跑实测：机制成立、恢复最终一致且有界）验证通过；
+    其 P2-3/P3 建议绑在 8e8179e 上（FACT-1 断言与零事件测试当时确缺）——两者
+    已在 4c8d915 落盘（本工单上节），复审后验证在位。留痕两条：
+    - 良性竞态（不修）：首事件与租约同刻到达时零事件判定可能误置 degraded →
+      多一次幂等 onReady 重开（瞬时视觉占位缺失，服务端不丢消息）——方向安全。
+    - 时效口径诚实化：最坏对齐（错误退避主导）＝退避帽 30s + 租约 45s，
+      「典型十秒级、最坏 ~75s」；Config 注释已按此改写（2c719e6）。
   - 评审确认的可取面（Standards 原文）：FirstEventGate/RecoveryFlag 手工同步无双
     resume；取消传播链完整无僵尸任务；widenPayload 有 9MB 全链路测试钉住；
     ChatStoreTests 覆盖同文连发对账与快照合并保占位等真易碎边界。
