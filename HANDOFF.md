@@ -12,9 +12,9 @@
 | 端 | 已有 | 验证 |
 |---|---|---|
 | `bridge/` | config + hcClient + sessionResolver/transcriptReader + wsServer 全套；`--chat <t>` 子命令；`--status-json`（app 用状态行）；`bun build --compile` 出单文件二进制 | `bun test` 81/81；`tsc` 干净；真 hc/claude/websocat 实测（下节） |
-| `mac/` | **HerdrChatBridge.app**（SwiftUI MenuBarExtra，LSUIElement）：状态图标（**C·herd 自绘剪影三态** `StatusBarGlyph.swift`：素形=hc 通/感叹号角标=hc 未通/斜杠=未运行）、启停 bridge、SMAppService 登录项开关、打开日志、退出；单进程（05 票收编，多进程体系下线）；`build.sh` 一键构建 | xcodebuild BUILD SUCCEEDED；swiftc harness 11/11；open .app 端到端全绿（下节）；菜单栏图标真机验证（2026-11-21） |
-| `android/` | **UI v2（定稿 B·Grok 风）已装机**：底部三 Tab Inbox/Spaces/设置；Inbox=需要你→置顶→回复中→空闲→完成(折叠)+看板 chips 单行横滚；Spaces 一列+空间内列表；会话页 AI 无气泡（secondary 色文本流，弃 CLAUDE 标）+工具段跨消息合成一簇+markdown 样式（码块底/链接 tint）+⋯sheet 看板+确认面板覆盖 Composer+加载更早(chat.history)；首启引导页；**C·herd 自定义 launcher 图标**（adaptive 前景/背景/monochrome 三层，源形 `prototype/logo/concepts/c-herd.svg`） | `testDebugUnitTest` 33/33；真机验证布局生效；图标装机冒烟过（assembleDebug+Roborazzi verify+安装启动，2026-11-21） |
-| `ios/` | xcodegen 工程 + SwiftUI；协议类型 `BridgeClient/ServerFrame.swift`；占位 UI；AppIcon 1024 单尺寸（C·herd） | xcodebuild BUILD SUCCEEDED + swiftc 解码 6/6（本轮仅补图标，Assets.car 出包验证） |
+| `mac/` | **HerdrChatBridge.app**（SwiftUI MenuBarExtra，LSUIElement）：状态图标（**C·herd 自绘剪影三态** `StatusBarGlyph.swift`：素形=hc 通/感叹号角标=hc 未通/斜杠=未运行）、启停 bridge、SMAppService 登录项开关、打开日志、退出；**「显示配对二维码」小窗**（R9，2026-11-21：`PairQrView` + kit `PairPayload`/`QrCode`）；单进程（05 票收编，多进程体系下线）；`build.sh` 一键构建 | xcodebuild BUILD SUCCEEDED；swiftc harness 11/11；open .app 端到端全绿（下节）；菜单栏图标真机验证（2026-11-21）；QR golden+往返测试 |
+| `android/` | **UI v2（定稿 B·Grok 风）已装机**：底部三 Tab Inbox/Spaces/设置；Inbox=需要你→置顶→回复中→空闲→完成(折叠)+看板 chips 单行横滚；Spaces 一列+空间内列表；会话页 AI 无气泡（secondary 色文本流，弃 CLAUDE 标）+工具段跨消息合成一簇+markdown 样式（码块底/链接 tint）+⋯sheet 看板+确认面板覆盖 Composer+加载更早(chat.history)；**首启引导=扫码配对主按钮（手输兜底）+ 设置「重新配对」**（R9：CameraX+zxing，旋转/解码在 `net/QrDecode.kt` 带 6 测试；断开连接=解配对回引导页，两端同语义）；**C·herd 自定义 launcher 图标** | `testDebugUnitTest` 全绿（spotless+截图 verify 机器门槛）；扫码配对真机眼验过（2026-11-21） |
+| `ios/` | xcodegen 工程 + SwiftUI（07 票最小闭环：Inbox/聊天/设置）；**扫码配对 sheet**（R9：AVFoundation，引导/设置双入口；`NSCameraUsageDescription` 已声明；`DEVELOPMENT_TEAM` 收编 project.yml） | xcodebuild BUILD SUCCEEDED；扫码 sheet **真机眼验留用户**（Xcode 连机 Run） |
 | `protocol/` | 6 个手写种子 fixtures，三端测试吃同一份文件 | 本轮未动 |
 
 hcClient 要点：两条 `hc connect` 子进程（事件订阅 / 普通请求）各自监督，心跳 45s 判死、退避 1s→30s、重连重订阅；事件形状全部抓包验证（`foreground` data 扁平、`labels` 嵌套、`status` 事件不带 status_ms；详见 `test/hc/*.test.ts` 与上轮记录）。
@@ -65,7 +65,7 @@ wsServer 要点：
 - **流程新规（2026-11-21）**：①代码实施一律 worktree 分支隔离（AGENTS.md 硬规则）；②UI 遵循 DESIGN.md 升格硬规则，新增总规矩 7「交互态裁形」（按压/涟漪裁进圆角）——存量违规清理票在 `.scratch/ui-press-state/issues/01`（RowCard 等已实锤直角反馈盖圆角）。
 - **bridge 心跳已补（2026-11-20 晚）**：WsServer `heartbeatMs`（默认 30s，0 关闭）周期 ping、两个周期无 pong `terminate()`；手机端 OkHttp `pingInterval(15s)`。半开/黑洞连接由两端共同在 30s 量级判死，配合上一轮的请求级 15s 超时兜底。已随 mac app 重部署 + 真机验证（ping 到达/僵尸清除各有 bun 测试）。
 - 步骤⑥（确认卡片）：bridge 侧 screen.read + 读屏解析 promptParser（独立模块+测试，§6）。Android 端确认面板已就位（blocked 时覆盖 Composer），只等 bridge 推 prompt 帧。
-- UI 定稿资料：`prototype/hifi-grok.html`（Grok 风七屏+Compose 落地对照表）、`prototype/ia-wireframe.html`（结构八屏）、`prototype/refs-gallery.html`（竞品 R1-R10）。扫码配对（R9）未实现。logo 源形与四概念对比在 `prototype/logo/`（**C·herd 已装机**，preview.html 双击即看）。
+- UI 定稿资料：`prototype/hifi-grok.html`（Grok 风七屏+Compose 落地对照表）、`prototype/ia-wireframe.html`（结构八屏）、`prototype/refs-gallery.html`（竞品 R1-R10）。**扫码配对（R9）已实现**（2026-11-21，merge `5519298`：Mac 菜单栏出码 + 两端扫码直连；多设备管理列为候选 feature——现状单设备、扫码=替换）。logo 源形与四概念对比在 `prototype/logo/`（**C·herd 已装机**，preview.html 双击即看）。
 - mac 菜单栏图标已换 C·herd（2026-11-21，小尾巴销账）：自绘 template NSImage 三态（`StatusBarGlyph.swift`，源形 `prototype/logo/concepts/mono/c-herd-mono.svg` 着色包围盒 x22–86/y34–74 等比映射 24×18pt），两轴 review + 逐像素 AE=0 回归 + 真机菜单栏验证。**至此三端（Android launcher/iOS AppIcon/mac 菜单栏）品牌统一。**
 - 新立 feature（2026-11-20 拍板）：**Android 桌面状态小部件**（blocked 的 session 一眼可见），spec 与工单在 `.scratch/android-widget/`（01/02 可并行，03 blocked by 01+02）。与步骤⑥无硬依赖、不碰 WS 协议；「点击直达确认卡片」留作⑥之后的增强。
 - iOS 端照 Android 抄结构（ServerFrame.swift 协议类型已同步 v1.1）。
