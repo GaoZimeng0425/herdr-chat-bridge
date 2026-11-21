@@ -72,10 +72,10 @@
 - 风险清单：①transcript/hc 易碎逻辑移植回归（对策：bun 测试为规格逐条搬）；②grpc-swift 2.x API 较新、示例少（对策：route-guide/hello-world 官方示例为范式，spike 已锚 API 形状）；③iOS 18+ 门槛；④proto 里 chat.reset 语义（会话切换）要在 Open 流上表达清楚（事件类型 oneof）。
 - AGENTS.md 需随 cutover 更新：「bridge 一律 bun」等条款、三端 fixtures 惯例改 proto 惯例、mac build.sh 砍半。
 - **gRPC 生产注意事项（2026-11-21 网络调研：官方指南 + Datadog/Evan Jones 等实践共识，条目挂对应票验收）**：
-  1. **keepalive 两头都是坑**：不配 → 僵尸连接（被动等 OS 级 TCP 超时十几分钟，= WS 时代半开黑洞同病）；配太勤且无流量 → 服务端按 min ping time 判违规 GOAWAY（客户端 15s 需服务端放宽 min ping，05 票）。Datadog 大规模经验是往长了配（~5min），但我们私网 2 端拓扑取短值+显式放宽更合理。移动端 ping 频率还有电量维度（提案 A8）。→ 05/06/07 票验收。
+  1. **keepalive 两头都是坑**：不配 → 僵尸连接（被动等 OS 级 TCP 超时十几分钟，= WS 时代半开黑洞同病）；配太勤且无流量 → 服务端按 min ping time 判违规 GOAWAY（客户端 15s 需服务端放宽 min ping，05 票）。Datadog 大规模经验是往长了配（~5min），但我们私网 2 端拓扑取短值+显式放宽更合理。移动端 ping 频率还有电量维度（提案 A8）。→ 05/06/07 票验收。**05 票实测拍板（06/07 排障要知道）**：grpc-swift-2 服务端「判死」的呈现是 GOAWAY（含合规 keepalive 场景下不会误发——正反两条测试钉住），不是 TCP 断连；手机端看到 GOAWAY 先区分是正常判死（本机网络已死）还是 churn（间隔配错）。
   2. **deadline 全覆盖纪律**：每个 RPC 都设（不只 Open 15s；Send/Label/History 也显式超时）。默认「无 deadline」= 弱网悬挂，Evan Jones 列为 gRPC 最易配错项之首。→ 06/07 票验收。
   3. **流式纪律**：streaming 起额外线程、可能比 unary 慢（官方 perf 指南）——Send/Interrupt 保持 unary 别顺手流式化；服务端尽早推别攒大 buffer；客户端消费不动时的 backpressure 语义要定（当前聊天流速率低，先记录不动）。拆除死锁教训 01 票已踩（CancellableEventStream）、02 票修过订阅快照交错——callbacks 里不同步阻塞是铁律。
-  4. **max message size 默认 ~4MB（收方向）**：长会话全量快照可超，服务端与两客户端都要显式调大并测。→ 05/06/07 票验收。
+  4. **max message size 默认 ~4MB（收方向）**：长会话全量快照可超，服务端与两客户端都要显式调大并测。→ 05/06/07 票验收。**05 票实测拍板**：服务端收方向已显式 32MiB；超限请求被掐时客户端侧呈现为 UNAVAILABLE「Stream unexpectedly closed (RST_STREAM cancel)」而非 RESOURCE_EXHAUSTED——06/07 对拍时勿误判为传输故障。
   5. **重连语义分工**：流式 RPC 用 waitForReady + 指数退避（对齐现有 backoffMs），unary 快败快重试；channel/stub 全 app 单例复用（06 票「无 socket 并存」条目即此意，gRPC 语境同一条）。→ 06/07 票验收。
   6. **排障位**：二进制不可肉眼读，websocat 的位置由 grpcurl + 服务端收发全量日志顶上；冒烟命令进 mac app 菜单「打开日志」同款入口。→ 05 票顺手，06 票不强制。
   来源：grpc.io keepalive/deadline/performance 官方指南；Datadog「gRPC at Datadog」；Evan Jones「gRPC is easy to misconfigure」；gRPC 提案 A8；systemsdigest「Six Lessons from Production gRPC」。

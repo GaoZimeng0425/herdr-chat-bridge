@@ -52,15 +52,15 @@ public func isLoopbackIP(_ ip: String) -> Bool {
 /// `tailscale ip -4` 之一；对不上拒绝启动（返回 false），绝不退回监听所有网卡。
 public func checkListenHost(
   _ host: String,
-  ips: () async throws -> [String] = tailscaleIPv4
+  ips: () async throws -> [String] = { try await tailscaleIPv4() }
 ) async -> Bool {
   if host == "127.0.0.1" || host == "localhost" || host == "::1" { return true }
   guard let list = try? await ips() else { return false }  // tailscale 不可用：不允许绑非 loopback
   return list.contains(host)
 }
 
-public func tailscaleIPv4() async throws -> [String] {
-  let text = try await runProcess(["tailscale", "ip", "-4"])
+public func tailscaleIPv4(binary: String = "tailscale") async throws -> [String] {
+  let text = try await runProcess([binary, "ip", "-4"])
   return text.split(whereSeparator: \.isWhitespace).map(String.init)
 }
 

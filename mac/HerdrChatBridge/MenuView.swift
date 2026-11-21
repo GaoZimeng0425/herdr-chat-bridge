@@ -1,27 +1,31 @@
 import SwiftUI
 
 struct MenuView: View {
-    @ObservedObject var state: AppState
-    let bridge: BridgeProcess
+    @ObservedObject var runtime: BridgeRuntime
     @State private var loginItemOn = LoginItem.isEnabled
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(state.hcLabel).font(.headline)
-            if let s = state.status {
-                Text("agent \(s.agents) 个 · 终端 \(s.terminals) 个").font(.caption)
-                Text("ws://\(s.listen)/v1").font(.caption).foregroundStyle(.secondary)
-                Text("bridge \(s.bridgeVersion)").font(.caption2).foregroundStyle(.tertiary)
-            } else if state.alive {
-                Text("等待 bridge 状态…").font(.caption).foregroundStyle(.secondary)
+            Text(runtime.hcLabel).font(.headline)
+            if runtime.running {
+                Text("agent \(runtime.agentsCount) 个 · 终端 \(runtime.terminalsCount) 个")
+                    .font(.caption)
+                if let listen = runtime.listen {
+                    Text("\(listen) (gRPC)").font(.caption).foregroundStyle(.secondary)
+                }
+                Text("bridge \(runtime.bridgeVersion)").font(.caption2).foregroundStyle(.tertiary)
+            } else if let error = runtime.startupError {
+                Text(error).font(.caption).foregroundStyle(.red)
             }
         }
         .padding(.horizontal, 4)
 
         Divider()
 
-        Button(state.alive ? "停止 bridge" : "启动 bridge") {
-            if state.alive { bridge.stop() } else { bridge.start() }
+        Button(runtime.running ? "停止 bridge" : "启动 bridge") {
+            Task {
+                if runtime.running { await runtime.stop() } else { await runtime.start() }
+            }
         }
         Button("打开日志") {
             let log = FileManager.default.homeDirectoryForCurrentUser

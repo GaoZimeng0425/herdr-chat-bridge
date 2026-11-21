@@ -6,35 +6,35 @@ struct HerdrChatBridgeApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuView(state: delegate.state, bridge: delegate.bridge)
+            MenuView(runtime: delegate.runtime)
         } label: {
-            StatusBarIcon(state: delegate.state)
+            StatusBarIcon(runtime: delegate.runtime)
         }
     }
 }
 
-/// 菜单栏图标：按 bridge/hc 状态换。
+/// 菜单栏图标：按服务端/hc 状态换（沿袭 BridgeProcess 时代的语义）。
 struct StatusBarIcon: View {
-    @ObservedObject var state: AppState
+    @ObservedObject var runtime: BridgeRuntime
 
     var body: some View {
         let icon: String
-        if !state.alive { icon = "antenna.radiowaves.left.and.right.slash" }
-        else if state.status?.hc == "up" { icon = "antenna.radiowaves.left.and.right" }
+        if !runtime.running { icon = "antenna.radiowaves.left.and.right.slash" }
+        else if runtime.hcUp == true { icon = "antenna.radiowaves.left.and.right" }
         else { icon = "exclamationmark.triangle" }
         return Label("Herdr Chat Bridge", systemImage: icon)
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let state = AppState()
-    lazy var bridge = BridgeProcess(state: state)
+    let runtime = BridgeRuntime()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        bridge.start()
+        Task { await runtime.start() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        bridge.stop() // 退出 app 带走子进程
+        // 进程退出即带走服务端与 hc 连接（单进程体系，无子进程要收）
     }
 }

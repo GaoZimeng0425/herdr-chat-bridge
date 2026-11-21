@@ -7,48 +7,45 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		2245D24590E70328E91A427A /* BridgeProcess.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD343936324F494749098BD7 /* BridgeProcess.swift */; };
+		048D3E855C6775E0C9320DBD /* BridgeRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0465B56142B764D8B5220E /* BridgeRuntime.swift */; };
 		38910F749AC9D6CB3BC345A4 /* MenuView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC77D2C5E4CD2997DD662162 /* MenuView.swift */; };
-		3EC80164F70D2E19C17293D8 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = D380038C8744613D251C6E0A /* AppState.swift */; };
-		4367A7ED9C3CC6DB79AC3DBE /* StatusLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D99819AB6B26056DB08AAB0 /* StatusLine.swift */; };
 		74CD603F420BC93AE554887F /* LoginItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B14D6D3C1E713AE922D6E38 /* LoginItem.swift */; };
-		89D88693FF95589540D7D08F /* bridge-bin in Resources */ = {isa = PBXBuildFile; fileRef = 2A8CD2E5B0AB0F90C080A578 /* bridge-bin */; };
+		75A9D0083BDB95A2B0F534B9 /* HerdrBridgeKit in Frameworks */ = {isa = PBXBuildFile; productRef = E1AD2D786366F0F59710CE2F /* HerdrBridgeKit */; };
 		F321C1717F0DBA855EDD5BB7 /* HerdrChatBridgeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31105DC68B01A6CF9599093C /* HerdrChatBridgeApp.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		2A8CD2E5B0AB0F90C080A578 /* bridge-bin */ = {isa = PBXFileReference; path = "bridge-bin"; sourceTree = "<group>"; };
 		2B14D6D3C1E713AE922D6E38 /* LoginItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginItem.swift; sourceTree = "<group>"; };
 		31105DC68B01A6CF9599093C /* HerdrChatBridgeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HerdrChatBridgeApp.swift; sourceTree = "<group>"; };
-		4D99819AB6B26056DB08AAB0 /* StatusLine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusLine.swift; sourceTree = "<group>"; };
+		5D0EDBC988E2FDF034DD42D0 /* HerdrBridgeKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = HerdrBridgeKit; path = ../HerdrBridgeKit; sourceTree = SOURCE_ROOT; };
 		BC77D2C5E4CD2997DD662162 /* MenuView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuView.swift; sourceTree = "<group>"; };
 		C7E0F25D07C512B1D95FE7A9 /* HerdrChatBridge.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HerdrChatBridge.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		CD343936324F494749098BD7 /* BridgeProcess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeProcess.swift; sourceTree = "<group>"; };
-		D380038C8744613D251C6E0A /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
+		CC0465B56142B764D8B5220E /* BridgeRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeRuntime.swift; sourceTree = "<group>"; };
 		D6755C3D5F03B408E2A5503A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		D686C1C2896B4F813563A329 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				75A9D0083BDB95A2B0F534B9 /* HerdrBridgeKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		232511B40266A2CA785F83EF /* HerdrChatBridge */ = {
 			isa = PBXGroup;
 			children = (
-				D380038C8744613D251C6E0A /* AppState.swift */,
-				CD343936324F494749098BD7 /* BridgeProcess.swift */,
+				CC0465B56142B764D8B5220E /* BridgeRuntime.swift */,
 				31105DC68B01A6CF9599093C /* HerdrChatBridgeApp.swift */,
 				D6755C3D5F03B408E2A5503A /* Info.plist */,
 				2B14D6D3C1E713AE922D6E38 /* LoginItem.swift */,
 				BC77D2C5E4CD2997DD662162 /* MenuView.swift */,
-				4D99819AB6B26056DB08AAB0 /* StatusLine.swift */,
 			);
 			path = HerdrChatBridge;
-			sourceTree = "<group>";
-		};
-		3B1E6333D375C624C668C539 /* Resources */ = {
-			isa = PBXGroup;
-			children = (
-				2A8CD2E5B0AB0F90C080A578 /* bridge-bin */,
-			);
-			path = Resources;
 			sourceTree = "<group>";
 		};
 		714E57E3FDFDA27089AF25E0 /* Products */ = {
@@ -63,9 +60,17 @@
 			isa = PBXGroup;
 			children = (
 				232511B40266A2CA785F83EF /* HerdrChatBridge */,
-				3B1E6333D375C624C668C539 /* Resources */,
+				FE8F42C4560883ADCCE4A618 /* Packages */,
 				714E57E3FDFDA27089AF25E0 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		FE8F42C4560883ADCCE4A618 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				5D0EDBC988E2FDF034DD42D0 /* HerdrBridgeKit */,
+			);
+			name = Packages;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -76,7 +81,7 @@
 			buildConfigurationList = 722151B9593299D68371D787 /* Build configuration list for PBXNativeTarget "HerdrChatBridge" */;
 			buildPhases = (
 				D835317F235F9A6A0E389C25 /* Sources */,
-				BCBD788B37333770FB421A97 /* Resources */,
+				D686C1C2896B4F813563A329 /* Frameworks */,
 			);
 			buildRules = (
 			);
@@ -84,6 +89,7 @@
 			);
 			name = HerdrChatBridge;
 			packageProductDependencies = (
+				E1AD2D786366F0F59710CE2F /* HerdrBridgeKit */,
 			);
 			productName = HerdrChatBridge;
 			productReference = C7E0F25D07C512B1D95FE7A9 /* HerdrChatBridge.app */;
@@ -113,6 +119,9 @@
 			);
 			mainGroup = BD9F947138BE358C37C133FE;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				2727FDF31DD84C1AE2F99378 /* XCLocalSwiftPackageReference "../HerdrBridgeKit" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 714E57E3FDFDA27089AF25E0 /* Products */;
 			projectDirPath = "";
@@ -123,28 +132,15 @@
 		};
 /* End PBXProject section */
 
-/* Begin PBXResourcesBuildPhase section */
-		BCBD788B37333770FB421A97 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				89D88693FF95589540D7D08F /* bridge-bin in Resources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-/* End PBXResourcesBuildPhase section */
-
 /* Begin PBXSourcesBuildPhase section */
 		D835317F235F9A6A0E389C25 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				3EC80164F70D2E19C17293D8 /* AppState.swift in Sources */,
-				2245D24590E70328E91A427A /* BridgeProcess.swift in Sources */,
+				048D3E855C6775E0C9320DBD /* BridgeRuntime.swift in Sources */,
 				F321C1717F0DBA855EDD5BB7 /* HerdrChatBridgeApp.swift in Sources */,
 				74CD603F420BC93AE554887F /* LoginItem.swift in Sources */,
 				38910F749AC9D6CB3BC345A4 /* MenuView.swift in Sources */,
-				4367A7ED9C3CC6DB79AC3DBE /* StatusLine.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -168,7 +164,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "dev.local.herdr-chat-bridge";
 				PRODUCT_NAME = HerdrChatBridge;
 				SDKROOT = macosx;
-				SWIFT_VERSION = 5.9;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
 		};
@@ -189,7 +185,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "dev.local.herdr-chat-bridge";
 				PRODUCT_NAME = HerdrChatBridge;
 				SDKROOT = macosx;
-				SWIFT_VERSION = 5.9;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
 		};
@@ -244,7 +240,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -301,7 +297,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -334,6 +330,20 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		2727FDF31DD84C1AE2F99378 /* XCLocalSwiftPackageReference "../HerdrBridgeKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../HerdrBridgeKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		E1AD2D786366F0F59710CE2F /* HerdrBridgeKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = HerdrBridgeKit;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 040520AB8FE87B0BAB338D75 /* Project object */;
 }
