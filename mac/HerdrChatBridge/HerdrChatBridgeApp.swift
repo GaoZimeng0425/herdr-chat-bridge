@@ -10,6 +10,13 @@ struct HerdrChatBridgeApp: App {
         } label: {
             StatusBarIcon(runtime: delegate.runtime)
         }
+        // 配对二维码小窗（LSUIElement app 可开常规窗口；openWindow 前需 activate）
+        Window("配对二维码", id: "pair-qr") {
+            PairQrView(runtime: delegate.runtime)
+                .preferredColorScheme(.dark)
+        }
+        .windowResizability(.contentSize)
+        .defaultSize(width: 320, height: 420)
     }
 }
 

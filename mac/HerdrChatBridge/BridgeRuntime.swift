@@ -13,6 +13,9 @@ final class BridgeRuntime: ObservableObject {
   @Published private(set) var agentsCount = 0
   @Published private(set) var terminalsCount = 0
   @Published private(set) var listen: String?
+  /// 监听地址的结构化形态（配对码等要拆开用的场景，别手解析 listen 串）。
+  @Published private(set) var listenHost: String?
+  @Published private(set) var listenPort: Int?
   @Published private(set) var startupError: String?
   @Published private(set) var hcVersionText = ""
 
@@ -104,6 +107,8 @@ final class BridgeRuntime: ObservableObject {
       )
       server = started
       listen = "\(started.host):\(started.port)"
+      listenHost = started.host
+      listenPort = started.port
       let (a, t) = await Self.counts(of: hc)
       countsChanged(agents: a, terminals: t)
       log.write("bridge 启动：\(started.host):\(started.port)（hc \(config.hcCommand.first ?? "")）")
@@ -119,6 +124,8 @@ final class BridgeRuntime: ObservableObject {
     await teardown()
     hcUp = nil
     listen = nil
+    listenHost = nil
+    listenPort = nil
   }
 
   private func teardown() async {
