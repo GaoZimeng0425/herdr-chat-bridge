@@ -277,6 +277,35 @@ struct ZcodeSourceTests {
     #expect(scaffold.argvLines().contains("sess_zombie"))
   }
 
+  /// 评审 P2-3：嗅探禁用的场景级实证——写路径因结构性失效（builtin 缺失）禁用后，
+  /// 同一库上的读路径（列表快照 + 会话打开）完全不受影响（US12）。
+  @Test func writeDisabledBySniffLeavesReadPathIntact() async throws {
+    let fixture = buildFixture()
+    defer { fixture.remove() }
+    seedConversation(fixture)
+    // builtin 缺失的工厂（prepare 即抛）→ 首发送禁用
+    let scaffold = try ZcodeWriteScaffold.build(
+      extraCliEnv: [:], brokenBuiltin: true
+    )
+    let chat = ZcodeChatSource(dbPath: fixture.path, writer: scaffold.writer)
+    do {
+      try await chat.send(terminal: "sess_idle", text: "hi")
+      Issue.record("builtin 缺失应禁用写路径")
+    } catch let error as RPCError {
+      #expect(error.code == .unavailable)
+    }
+    #expect(await scaffold.writer.disabledReason?.contains("builtin") == true)
+
+    // 读路径无恙：列表照常派生，会话照常打开出快照
+    let agents = ZcodeAgentSource(dbPath: fixture.path, now: { nowMs })
+    let view = await agents.snapshot()
+    #expect(view.agents.contains { $0.terminal == "sess_working" && $0.state == .working })
+    #expect(await agents.disabledReason == nil)
+    let opened = try await ZcodeChatSource(dbPath: fixture.path)
+      .open(terminal: "sess_working", limit: 10)
+    #expect(!(opened?.snapshot.messages.isEmpty ?? true))
+  }
+
   private func seedConversation(_ db: ZcodeFixtureDb) {
     db.insertMessage(id: "msg_u1", sessionId: "sess_working", role: "user", timeCreated: 1, sequence: 1)
     db.insertPart(id: "p_u1", messageId: "msg_u1", sessionId: "sess_working", sequence: 10,

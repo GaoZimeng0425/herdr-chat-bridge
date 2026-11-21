@@ -63,17 +63,31 @@ struct ZcodeWriteLiveTests {
 
     let opened = try await chat.open(terminal: session.id, limit: 5)
 
-    // 事件收集放后台（短线回复可能一拍全到，前台等「收尾」再断言，防挂死）
+    // 事件收集放后台（短线回复可能一拍全到，前台等「收尾」再断言，防挂死）；
+    // 跨线程计数走锁（收集 Task ↔ 测试主体）
     final class Collector: @unchecked Sendable {
-      var assistantAppends = 0
-      var lastText = ""
+      private let lock = NSLock()
+      private var appends = 0
+      private var text = ""
+      var assistantAppends: Int {
+        lock.lock(); defer { lock.unlock() }
+        return appends
+      }
+      var lastText: String {
+        lock.lock(); defer { lock.unlock() }
+        return text
+      }
+      func record(_ t: String) {
+        lock.lock(); defer { lock.unlock() }
+        appends += 1
+        text = t
+      }
     }
     let collected = Collector()
     let collectTask = Task {
       for await event in opened!.events.stream {
         if case .append(let message) = event, message.role == .assistant {
-          collected.assistantAppends += 1
-          collected.lastText = message.parts.map(\.text).joined()
+          collected.record(message.parts.map(\.text).joined())
           print("live 增量：assistant 追加 #\(collected.assistantAppends)")
         }
       }

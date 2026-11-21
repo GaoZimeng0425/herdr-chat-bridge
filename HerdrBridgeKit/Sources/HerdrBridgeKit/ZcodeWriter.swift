@@ -68,6 +68,23 @@ extension ZcUsage {
   }
 }
 
+/// NDJSON 跨 chunk 行拆分器（半行留在缓冲，stdout/stderr 两路共用同型逻辑）。
+struct NDJSONLines {
+  private var buffer = Data()
+
+  mutating func push(_ chunk: Data) -> [Data] {
+    buffer.append(chunk)
+    var lines: [Data] = []
+    while let nl = buffer.firstIndex(of: UInt8(ascii: "\n")) {
+      var line = buffer[buffer.startIndex..<nl]
+      buffer.removeSubrange(buffer.startIndex...nl)
+      if line.last == UInt8(ascii: "\r") { line = line.dropLast() }
+      if !line.isEmpty { lines.append(Data(line)) }
+    }
+    return lines
+  }
+}
+
 /// 一个回合的观测事件（测试消费；生产侧目前只用于日志）。
 public enum ZcodeTurnEvent: Equatable, Sendable {
   case assistantText(messageId: String, text: String)  // 块级追加的聚合运行文本
@@ -106,6 +123,7 @@ public actor ZcodeWriter {
       extraEnv: [String: String] = [:],
       log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
+      precondition(!command.isEmpty, "command 不能为空（[node, zcode.cjs]）")
       self.command = command
       self.envFactory = envFactory
       self.acceptTimeout = acceptTimeout
@@ -128,6 +146,7 @@ public actor ZcodeWriter {
     var reaped = false
     var finalized = false
     var reportedResult = false
+    var interrupted = false  // 我方 interrupt() 发过信号（收尾文案区分「已打断」vs 异常）
     var exitCode: Int32 = 0
     var stderrTail: [String] = []
     var timeoutTask: Task<Void, Never>?
@@ -192,7 +211,11 @@ public actor ZcodeWriter {
     process.standardError = stderrPipe
 
     let (acceptStream, acceptCont) = AsyncStream.makeStream(of: Result<Void, RPCError>.self)
-    let (eventStream, eventCont) = AsyncStream.makeStream(of: ZcodeTurnEvent.self)
+    // 无人消费时只留最近 256 条（受理后失败的 .failed/.exited 恒在尾部，不丢；
+    // 长回合的 delta 事件不无限堆内存——P3：unbounded 会按回复长度涨到 MB 级）
+    let (eventStream, eventCont) = AsyncStream.makeStream(
+      of: ZcodeTurnEvent.self, bufferingPolicy: .bufferingNewest(256)
+    )
     turns[sessionId] = Turn(
       process: process,
       prepared: prepared,
@@ -250,6 +273,7 @@ public actor ZcodeWriter {
     let pid = turn.process.processIdentifier
     guard pid != 0 else { return false }
     kill(pid, SIGTERM)
+    turn.interrupted = true
     turn.killTask = Task { [weak self] in
       try? await Task.sleep(for: self?.config.killGrace ?? .seconds(5))
       await self?.escalateKill(sessionId)
@@ -278,15 +302,10 @@ public actor ZcodeWriter {
   }
 
   private func runTurn(sessionId: String, source: AsyncStream<Data>) async {
-    var buffer = Data()
+    var splitter = NDJSONLines()
     for await chunk in source {
-      buffer.append(chunk)
-      while let nl = buffer.firstIndex(of: UInt8(ascii: "\n")) {
-        var line = buffer[buffer.startIndex..<nl]
-        buffer.removeSubrange(buffer.startIndex...nl)
-        if line.last == UInt8(ascii: "\r") { line = line.dropLast() }
-        guard !line.isEmpty else { continue }
-        handleFrame(sessionId, line: Data(line))
+      for line in splitter.push(chunk) {
+        handleFrame(sessionId, line: line)
       }
     }
     if var turn = turns[sessionId] {
@@ -325,15 +344,10 @@ public actor ZcodeWriter {
   private var aggregations: [String: [String: String]] = [:]
 
   private func consumeStderr(_ sessionId: String, source: AsyncStream<Data>) async {
-    var buffer = Data()
+    var splitter = NDJSONLines()
     for await chunk in source {
-      buffer.append(chunk)
-      while let nl = buffer.firstIndex(of: UInt8(ascii: "\n")) {
-        var line = buffer[buffer.startIndex..<nl]
-        buffer.removeSubrange(buffer.startIndex...nl)
-        if line.last == UInt8(ascii: "\r") { line = line.dropLast() }
-        guard !line.isEmpty else { continue }
-        let text = String(data: Data(line), encoding: .utf8) ?? ""
+      for line in splitter.push(chunk) {
+        let text = String(data: line, encoding: .utf8) ?? ""
         guard var turn = turns[sessionId] else { return }
         turn.stderrTail.append(text)
         if turn.stderrTail.count > 20 { turn.stderrTail.removeFirst(turn.stderrTail.count - 20) }
@@ -377,7 +391,10 @@ public actor ZcodeWriter {
         disable(reason)
       }
     } else if turn.exitCode != 0 {
-      let reason = "回合异常终止 (exit \(turn.exitCode)): \(firstLine(of: stderr))"
+      // 我方打断的信号死 ≠ 异常（P3：live 日志把主动打断误记成异常终止）
+      let reason = turn.interrupted
+        ? "已打断（信号终止 exit \(turn.exitCode)）"
+        : "回合异常终止 (exit \(turn.exitCode)): \(firstLine(of: stderr))"
       turn.events.yield(.failed(reason: reason))
       log("zcode \(reason) [\(sessionId)]")
     }
@@ -385,7 +402,7 @@ public actor ZcodeWriter {
     turn.events.finish()
   }
 
-  /// spawn 失败等不需要等收尸的直接善后。
+  /// spawn 失败等不需要等收尸的直接善后（已 spawn 的进程就地 SIGKILL，不留孤儿）。
   private func finalize(_ sessionId: String, preAcceptFailure: RPCError) {
     guard var turn = turns[sessionId], !turn.finalized else { return }
     turn.finalized = true
@@ -394,6 +411,8 @@ public actor ZcodeWriter {
     turns[sessionId] = nil
     aggregations[sessionId] = nil
     turn.prepared.cleanup()
+    let pid = turn.process.processIdentifier
+    if pid != 0, turn.process.isRunning { kill(pid, SIGKILL) }
     turn.accept.yield(.failure(preAcceptFailure))
     turn.events.yield(.failed(reason: preAcceptFailure.message))
     turn.events.finish()
@@ -434,8 +453,8 @@ public actor ZcodeWriter {
 }
 
 /// stderr/退出码 → 是否结构性失效（嗅探守卫的禁用条件，samples/01 实测文案族）。
-enum ZcCliFailureRecognizer {
-  static func disableReason(stderr: String, exitCode: Int32) -> String? {
+public enum ZcCliFailureRecognizer {
+  public static func disableReason(stderr: String, exitCode: Int32) -> String? {
     let structural = [
       "Select a model",  // 四 env 缺一/keyId 失配
       "Unknown option",  // CLI 版本变了，--output-format 消失等

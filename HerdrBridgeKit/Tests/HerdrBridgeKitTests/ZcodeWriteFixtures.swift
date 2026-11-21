@@ -23,6 +23,8 @@ struct ZcodeWriteScaffold {
   static func build(
     extraCliEnv: [String: String] = [:],
     acceptTimeout: Duration = .seconds(10),
+    /// 编排嗅探禁用：builtin 树摆空目录（prepare 抛「builtin release 缺失」）
+    brokenBuiltin: Bool = false,
     log: @escaping @Sendable (String) -> Void = { _ in }
   ) throws -> ZcodeWriteScaffold {
     let osKey = Data((0..<32).map { UInt8($0 & 0xFF) })
@@ -42,14 +44,18 @@ struct ZcodeWriteScaffold {
     try JSONSerialization.data(withJSONObject: store).write(to: credsURL)
 
     let builtinRoot = root.appendingPathComponent("provider-root", isDirectory: true)
-    let builtinDir = builtinRoot
-      .appendingPathComponent("3.19.1", isDirectory: true)
-      .appendingPathComponent("endpoint-abc", isDirectory: true)
-    try FileManager.default.createDirectory(at: builtinDir, withIntermediateDirectories: true)
-    try "{\"models\":[]}".write(
-      to: builtinDir.appendingPathComponent("zcode-builtin.json"),
-      atomically: true, encoding: .utf8
-    )
+    if !brokenBuiltin {
+      let builtinDir = builtinRoot
+        .appendingPathComponent("3.19.1", isDirectory: true)
+        .appendingPathComponent("endpoint-abc", isDirectory: true)
+      try FileManager.default.createDirectory(at: builtinDir, withIntermediateDirectories: true)
+      try "{\"models\":[]}".write(
+        to: builtinDir.appendingPathComponent("zcode-builtin.json"),
+        atomically: true, encoding: .utf8
+      )
+    } else {
+      try FileManager.default.createDirectory(at: builtinRoot, withIntermediateDirectories: true)
+    }
 
     let argvLog = root.appendingPathComponent("argv.log")
     let envLog = root.appendingPathComponent("env.log")

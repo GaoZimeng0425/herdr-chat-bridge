@@ -132,7 +132,9 @@ public enum ZcodeCredentialCopy {
       )
     }
 
-    // coding-plan api-key：standalone 三键的根（identity 从它派生）
+    // coding-plan api-key：standalone 三键的根（identity 从它派生）。单账号现实下
+    // 该条目唯一；若未来多 coding-plan 条目并存，first 的取数未定义序（届时需按
+    // 当前登录账号定位，再补选择逻辑）
     guard let apiKeyEntry = store.keys.first(where: {
       $0.hasPrefix("account-provider:coding-plan:") && $0.hasSuffix(":api-key")
     }), let encValue = store[apiKeyEntry], let prefix = ZcEncPrefix.parse(encValue),

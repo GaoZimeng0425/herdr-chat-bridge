@@ -212,10 +212,14 @@ struct ZcodeWriterTests {
     )
     #expect(await scaffold.writer.interrupt(sessionId: "sess_writer_test") == true)
     var sawExit = false
+    var interruptReason = ""
     for await event in handle.events {
+      if case .failed(let reason) = event { interruptReason = reason }
       if case .exited = event { sawExit = true; break }
     }
     #expect(sawExit)
+    // 我方打断 ≠ 异常终止（评审 P3：文案要能区分主动打断）
+    #expect(interruptReason.contains("已打断"))
     #expect(await waitUntil { !(await scaffold.writer.isBusy("sess_writer_test")) })
     // 无在途回合时 interrupt = 无害 no-op
     #expect(await scaffold.writer.interrupt(sessionId: "sess_writer_test") == false)
@@ -232,5 +236,58 @@ struct ZcodeWriterTests {
     } catch let error as RPCError {
       #expect(error.code == .unavailable)
     }
+  }
+
+  // MARK: - 受理后失败（评审 P2-2：验收子路径「非零退出的手机端反馈」）
+
+  @Test func postAcceptFailureIsVisibleAndDoesNotDisable() async throws {
+    let scaffold = try ZcodeWriteScaffold.build(extraCliEnv: [
+      "FAKE_ZCODE_FRAMES": ZcodeWriteScaffold.framesPath,  // 先放帧（受理成立）
+      "FAKE_ZCODE_EXIT": "1",  // 帧后异常退出
+      "FAKE_ZCODE_STDERR": "provider 5xx unavailable",
+    ])
+    let handle = try await scaffold.writer.send(
+      sessionId: "sess_writer_test", directory: "/tmp", text: "会失败的一句"
+    )
+    let events = await collect(handle)
+    // 受理后失败：failed（原因可见）+ exited(1)，但非结构性错误不禁用写路径
+    guard case .failed(let reason)? = events.first(where: {
+      if case .failed = $0 { return true } else { return false }
+    }) else {
+      Issue.record("缺 failed 事件: \(events)")
+      return
+    }
+    #expect(reason.contains("exit 1"))
+    #expect(events.last == .exited(code: 1))
+    #expect(await scaffold.writer.disabledReason == nil)
+    #expect(await waitUntil { !(await scaffold.writer.isBusy("sess_writer_test")) })
+  }
+
+  // MARK: - 嗅探守卫识别器（评审 P3：未测分支直测）
+
+  @Test func failureRecognizerFamilies() {
+    #expect(
+      ZcCliFailureRecognizer.disableReason(
+        stderr: "Error: Select a model before sending a message", exitCode: 1
+      )?.contains("Select a model") == true
+    )
+    #expect(
+      ZcCliFailureRecognizer.disableReason(stderr: "Unknown option '--output-format'", exitCode: 1)
+        != nil
+    )
+    #expect(
+      ZcCliFailureRecognizer.disableReason(
+        stderr: "Error: Bundled 与 Active ZCode Built-in Release 均不可用", exitCode: 1
+      ) != nil
+    )
+    #expect(
+      ZcCliFailureRecognizer.disableReason(stderr: "credential store unreadable", exitCode: 1)
+        != nil
+    )
+    // 非结构性（provider 抖动等）：不禁用，下一发还有机会
+    #expect(
+      ZcCliFailureRecognizer.disableReason(stderr: "provider 5xx unavailable", exitCode: 1) == nil
+    )
+    #expect(ZcCliFailureRecognizer.disableReason(stderr: "", exitCode: 1) == nil)
   }
 }
