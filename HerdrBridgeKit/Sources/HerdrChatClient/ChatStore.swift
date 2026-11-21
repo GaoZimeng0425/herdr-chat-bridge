@@ -1,0 +1,203 @@
+import Foundation
+import Observation
+
+/// 本地占位气泡的发送状态（客户端契约：发送中 → 已发出 → 回声替换）。
+public enum SendState: Equatable, Sendable {
+  case sending
+  case sent
+  case failed
+}
+
+/// 渲染用消息：服务端消息 sendState=nil；本地占位带发送状态。
+public struct UiMessage: Equatable, Identifiable, Sendable {
+  public let id: String
+  public let role: Role
+  public let ts: String
+  public let parts: [Part]
+  public let sendState: SendState?
+
+  public init(
+    id: String, role: Role, ts: String = "", parts: [Part], sendState: SendState? = nil
+  ) {
+    self.id = id
+    self.role = role
+    self.ts = ts
+    self.parts = parts
+    self.sendState = sendState
+  }
+}
+
+/// 客户端状态归约：agent 列表 + 当前打开的会话 + 发送占位（Android ChatStore
+/// 的 Swift 镜像，语义逐一对应——06 票保下的 loading/failed/reopen UX 契约）。
+/// 纯逻辑不碰网络：网络层（BridgeClientService）把事件切回 MainActor 喂进来，
+/// 发送回执走 markSendResult。SwiftUI 直接观察本类。
+@MainActor
+@Observable
+public final class ChatStore {
+  public private(set) var agents: [Agent] = []
+  public private(set) var spaces: [Space] = []
+  public private(set) var openTerminal: String?
+  public private(set) var messages: [UiMessage] = []
+  public private(set) var prompt: Prompt?
+  /// 快照请求进行中（UI 转圈）；快照事件或失败清除。
+  public private(set) var loading = false
+  /// 快照没回来（超时/被拒/断流）——UI 给错误 + 重试入口。
+  public private(set) var openFailed = false
+  /// 当前会话还有更早的可翻（History）。
+  public private(set) var moreHistory = false
+
+  private var localSeq = 0
+
+  public init() {}
+
+  /// 打开会话：清屏转圈；快照事件（chatSnapshot）落地即解除。
+  public func open(terminal: String) {
+    openTerminal = terminal
+    messages = []
+    prompt = nil
+    loading = true
+    openFailed = false
+    moreHistory = false
+  }
+
+  /// 关闭会话（返回 Inbox）：解绑当前终端，事件不再落地。
+  public func close() {
+    openTerminal = nil
+    messages = []
+    prompt = nil
+    loading = false
+    openFailed = false
+    moreHistory = false
+  }
+
+  /// 快照没回来（超时/流错误）：停转圈，UI 出错误 + 重试。
+  public func markOpenFailed() {
+    guard loading else { return }
+    loading = false
+    openFailed = true
+  }
+
+  /// 本地占位一条 sending 气泡；unary 回执经 [markSendResult] 落状态。
+  public func send(text: String) {
+    guard openTerminal != nil else { return }
+    localSeq += 1
+    messages.append(
+      UiMessage(
+        id: "local:\(localSeq)",
+        role: .user,
+        parts: [.text(text)],
+        sendState: .sending
+      ))
+  }
+
+  /// 失败重发：清掉 failed 占位重新走 send。
+  public func retry(text: String) {
+    messages.removeAll { $0.sendState == .failed }
+    send(text: text)
+  }
+
+  /// unary 回执：Sending → Sent（等流上的 canonical 回声替换）/ Failed（UI 出重试）。
+  ///  同文本占位只动最早一条（文本对账的歧义边界——连发两条相同文本不连坐）。
+  public func markSendResult(text: String, ok: Bool) {
+    let state: SendState = ok ? .sent : .failed
+    guard
+      let idx = messages.firstIndex(where: {
+        $0.sendState == .sending && Self.textOf($0.parts) == text
+      })
+    else { return }
+    messages[idx] = UiMessage(
+      id: messages[idx].id, role: messages[idx].role, ts: messages[idx].ts,
+      parts: messages[idx].parts, sendState: state
+    )
+  }
+
+  /// 往更早翻页：返回当前最旧消息 id（游标），无消息时 nil。
+  public func oldestMessageId() -> String? {
+    messages.first?.id
+  }
+
+  public func onEvent(_ event: BridgeEvent) {
+    switch event {
+    case .agentsSnapshot(let agents, let spaces):
+      self.agents = agents
+      self.spaces = spaces
+
+    case .agentUpdated(let agent):
+      if let idx = agents.firstIndex(where: { $0.terminal == agent.terminal }) {
+        agents[idx] = agent
+      } else {
+        agents.append(agent)
+      }
+
+    case .agentGone(let terminal):
+      agents.removeAll { $0.terminal == terminal }
+
+    case .chatSnapshot(let terminal, let messages, let more):
+      guard terminal == openTerminal else { return }
+      // 整表替换；但未对账的本地占位（sending/sent，canonical 回声未到）保留在
+      // 尾部——Open 租约幂等重发在健康链路上不丢用户刚发的话（07 票）。
+      let snap = messages.map(Self.uiMessage)
+      let snapUserTexts = Set(
+        snap.filter { $0.sendState == nil && $0.role == .user }.map { Self.textOf($0.parts) })
+      let keepPlaceholders = self.messages.filter {
+        guard $0.sendState != nil else { return false }
+        return !snapUserTexts.contains(Self.textOf($0.parts))
+      }
+      self.messages = snap + keepPlaceholders
+      loading = false
+      openFailed = false
+      moreHistory = more
+
+    case .historyPage(let terminal, let messages, let more):
+      guard terminal == openTerminal else { return }
+      let existing = Set(self.messages.map(\.id))
+      self.messages = messages.filter { !existing.contains($0.id) }.map(Self.uiMessage)
+        + self.messages
+      moreHistory = more
+
+    case .chatAppended(let terminal, let message):
+      guard terminal == openTerminal else { return }
+      let text = Self.textOf(message.parts)
+      // canonical 回声：替换最早一条同文本占位（连发相同文本不批量连坐）
+      if message.role == .user,
+        let idx = messages.firstIndex(where: {
+          $0.sendState != nil && Self.textOf($0.parts) == text
+        })
+      {
+        messages[idx] = Self.uiMessage(message)
+      } else {
+        messages.append(Self.uiMessage(message))
+      }
+
+    case .chatUpdated(let terminal, let message):
+      guard terminal == openTerminal else { return }
+      if let idx = messages.firstIndex(where: { $0.id == message.id }) {
+        messages[idx] = Self.uiMessage(message)
+      }
+
+    case .chatReset(let terminal):
+      guard terminal == openTerminal else { return }
+      messages = []
+      prompt = nil
+      moreHistory = false
+
+    case .promptShown(let prompt):
+      guard prompt.terminal == openTerminal else { return }
+      self.prompt = prompt
+    }
+  }
+
+  private static func uiMessage(_ m: ChatMessage) -> UiMessage {
+    UiMessage(id: m.id, role: m.role, ts: m.ts, parts: m.parts)
+  }
+
+  private static func textOf(_ parts: [Part]) -> String {
+    parts.compactMap { if case .text(let t) = $0 { return t } else { return nil } }
+      .joined(separator: "\n")
+  }
+}
+
+/// 重连退避：1s 起、翻倍、封顶 30s（客户端契约；gRPC 内建重连外的流级重开节奏）。
+public func backoffMs(_ attempt: Int) -> Int64 {
+  min(1_000 << min(max(attempt, 0), 5), 30_000)
+}

@@ -3,7 +3,10 @@ options:
   bundleIdPrefix: dev.local
   createIntermediateGroups: true
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "18.0"  # grpc-swift 2.x 门槛（spec：macOS 15+ / iOS 18+）
+packages:
+  HerdrBridgeKit:
+    path: ../HerdrBridgeKit
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -16,6 +19,10 @@ targets:
     type: application
     platform: iOS
     sources: [HerdrChat]
+    dependencies:
+      # 连接层与共享 proto 生成模块（07 票：协议类型零手写）
+      - package: HerdrBridgeKit
+        product: HerdrChatClient
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -34,17 +41,11 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
-        # ws:// 到 IP 字面量不能用 NSExceptionDomains（只认 DNS 域名），
-        # NSAllowsLocalNetworking 覆盖 IP/.local/非限定主机名的明文连接。
+        # gRPC 明文 h2c（Tailscale 链路已加密）。NIOTS 走 Network.framework
+        # 不经 ATS，此键是给潜在 URL 加载兜底的宽松位。
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: 连接同一 Tailscale 网络里的 herdr-chat-bridge
-  HerdrChatTests:
-    type: bundle.unit-test
-    platform: iOS
-    sources: [HerdrChatTests]
-    dependencies:
-      - target: HerdrChat
 schemes:
   HerdrChat:
     build:
@@ -52,6 +53,3 @@ schemes:
         HerdrChat: all
     run:
       config: Debug
-    test:
-      config: Debug
-      targets: [HerdrChatTests]
