@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- widget 容器（方案 A 原型 .wg.wash）：半透明黑承底 + 16dp 圆角，行卡浮其上。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#73000000" />
+    <corners android:radius="16dp" />
+</shape>

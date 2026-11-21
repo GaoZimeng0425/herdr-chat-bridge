@@ -30,8 +30,7 @@
         <receiver
             android:name=".widget.StatusWidgetReceiver"
             android:exported="false"
-            android:label="Herdr 状态"
-            android:theme="@style/Theme.HerdrWidget">
+            android:label="Herdr 状态">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

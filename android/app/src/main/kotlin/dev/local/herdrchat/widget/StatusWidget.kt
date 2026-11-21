@@ -26,7 +26,7 @@ class StatusWidgetReceiver : AppWidgetProvider() {
         val pending = goAsync() // DataStore 读是挂起调用；goAsync 窗口（~10s）内完成绰绰有余
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                WidgetRenderer.push(context)
+                runCatching { WidgetRenderer.push(context) } // DataStore IOException 不崩进程
             } finally {
                 pending.finish()
             }
@@ -35,6 +35,10 @@ class StatusWidgetReceiver : AppWidgetProvider() {
 
     override fun onEnabled(context: Context) {
         RefreshWorker.enqueue(context) // 添加即拉取：别让用户手点第一次
+    }
+
+    override fun onDisabled(context: Context) {
+        RefreshWorker.cancelPeriodic(context) // 最后一个 widget 删除：周期任务跟着停，别常驻跑网络
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -71,19 +75,20 @@ object WidgetRenderer {
         views.setImageViewResource(R.id.online_dot, if (state?.online == true) R.drawable.dot_ok else R.drawable.dot_err)
         views.setTextViewText(R.id.age, topText)
         views.setOnClickPendingIntent(R.id.refresh, refreshPending(context))
+        views.setOnClickPendingIntent(R.id.empty_text, openAppPending(context)) // 空态：文案行可点开 app（非全幅）
 
         for (i in 0 until ROWS) {
             val row = rows.getOrNull(i)
-            val rowId = rowViewId(i)
+            val ids = rowIds[i]
             if (row == null) {
-                views.setViewVisibility(rowId, android.view.View.GONE)
+                views.setViewVisibility(ids.row, android.view.View.GONE)
                 continue
             }
-            views.setViewVisibility(rowId, android.view.View.VISIBLE)
-            views.setImageViewResource(dotViewId(i), dotOf(row.state))
-            views.setTextViewText(titleViewId(i), row.title.ifBlank { row.terminal })
-            views.setTextViewText(whereViewId(i), row.where)
-            views.setOnClickPendingIntent(rowId, openChatPending(context, i, row.terminal))
+            views.setViewVisibility(ids.row, android.view.View.VISIBLE)
+            views.setImageViewResource(ids.dot, dotOf(row.state))
+            views.setTextViewText(ids.title, row.title.ifBlank { row.terminal })
+            views.setTextViewText(ids.where, row.where)
+            views.setOnClickPendingIntent(ids.row, openChatPending(context, i, row.terminal))
         }
 
         val empty = rows.isEmpty()
@@ -118,11 +123,12 @@ object WidgetRenderer {
         }.joinToString(" · ", prefix = "未展示 · ")
     }
 
-    /** 状态→点色（映射对齐 ui.stateColor：working=tint、blocked/error=warn、其余=ok）。 */
+    /** 状态→点色（对齐 ui.stateColor：working=tint、blocked/error=warn、idle/done=ok、未知=灰）。 */
     private fun dotOf(state: String?): Int = when (state) {
         "working" -> R.drawable.dot_tint
         "blocked", "error" -> R.drawable.dot_warn
-        else -> R.drawable.dot_ok
+        "idle", "done" -> R.drawable.dot_ok
+        else -> R.drawable.dot_off
     }
 
     private fun openChatPending(context: Context, index: Int, terminal: String): PendingIntent {
@@ -134,13 +140,26 @@ object WidgetRenderer {
         return PendingIntent.getActivity(context, 100 + index, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
+    private fun openAppPending(context: Context): PendingIntent {
+        val intent = Intent().apply {
+            setClassName(context.packageName, MainActivity::class.java.name)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        return PendingIntent.getActivity(context, 200, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
     private fun refreshPending(context: Context): PendingIntent {
         val intent = Intent(context, StatusWidgetReceiver::class.java).apply { action = StatusWidgetReceiver.ACTION_REFRESH }
         return PendingIntent.getBroadcast(context, 1, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
-    private fun rowViewId(i: Int) = when (i) { 0 -> R.id.row0; 1 -> R.id.row1; 2 -> R.id.row2; else -> R.id.row3 }
-    private fun dotViewId(i: Int) = when (i) { 0 -> R.id.row0_dot; 1 -> R.id.row1_dot; 2 -> R.id.row2_dot; else -> R.id.row3_dot }
-    private fun titleViewId(i: Int) = when (i) { 0 -> R.id.row0_title; 1 -> R.id.row1_title; 2 -> R.id.row2_title; else -> R.id.row3_title }
-    private fun whereViewId(i: Int) = when (i) { 0 -> R.id.row0_where; 1 -> R.id.row1_where; 2 -> R.id.row2_where; else -> R.id.row3_where }
+    /** 行槽 view id 单点（收编四个同形 when）。 */
+    private class RowIds(val row: Int, val dot: Int, val title: Int, val where: Int)
+
+    private val rowIds = arrayOf(
+        RowIds(R.id.row0, R.id.row0_dot, R.id.row0_title, R.id.row0_where),
+        RowIds(R.id.row1, R.id.row1_dot, R.id.row1_title, R.id.row1_where),
+        RowIds(R.id.row2, R.id.row2_dot, R.id.row2_title, R.id.row2_where),
+        RowIds(R.id.row3, R.id.row3_dot, R.id.row3_title, R.id.row3_where),
+    )
 }

@@ -2,9 +2,4 @@
 <resources>
     <style name="Theme.HerdrChat" parent="android:Theme.Material.Light.NoActionBar" />
 
-    <!-- widget 专用暗主题：Glance 按压/涟漪色取自主题的 colorControlHighlight，
-         默认 Light 主题是蓝色——黑底上是蓝块。半透明白=浅灰按压。 -->
-    <style name="Theme.HerdrWidget" parent="android:Theme.Material.NoActionBar">
-        <item name="android:colorControlHighlight">#26FFFFFF</item>
-    </style>
 </resources>

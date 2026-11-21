@@ -7,6 +7,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
+    android:background="@drawable/widget_bg"
     android:paddingHorizontal="8dp"
     android:paddingVertical="6dp">
 
@@ -95,7 +96,7 @@
         android:layout_marginTop="4dp"
         android:paddingHorizontal="12dp"
         android:textColor="#5F5F66"
-        android:textSize="11sp"
+        android:textSize="11.5sp"
         android:maxLines="1"
         android:visibility="gone" />
 </LinearLayout>

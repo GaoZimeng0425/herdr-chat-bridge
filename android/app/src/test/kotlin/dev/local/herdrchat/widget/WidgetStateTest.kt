@@ -47,7 +47,8 @@ class WidgetStateTest {
         assertEquals("1 分钟前", ageLabel(now, now - 61_000))
         assertEquals("59 分钟前", ageLabel(now, now - 59 * 60_000))
         assertEquals("1 小时前", ageLabel(now, now - 61 * 60_000))
-        assertEquals("25 小时前", ageLabel(now, now - 25 * 3_600_000))
+        assertEquals("23 小时前", ageLabel(now, now - (24 * 60 - 1) * 60_000)) // 23h59m 边界仍在小时档
+        assertEquals("1 天前", ageLabel(now, now - 25 * 3_600_000))
         assertEquals("刚刚", ageLabel(now, now + 5_000)) // 时钟漂移到未来按刚刚
     }
 }

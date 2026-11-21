@@ -73,12 +73,16 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
                 .enqueueUniqueWork("widget-refresh", ExistingWorkPolicy.REPLACE, request)
         }
 
-        /** 周期兜底：app 被杀后最多滞后 15min（系统硬限）。仅由 widget 的 provideGlance 挂——
+        /** 周期兜底：app 被杀后最多滞后 15min（系统硬限）。由 onUpdate 挂、onDisabled 取消——
          *  没加 widget 时不白跑网络。真·离线实时只有 FCM 一条路（spec 已排除）。 */
         fun enqueuePeriodic(context: Context) {
             val request = PeriodicWorkRequestBuilder<RefreshWorker>(15, TimeUnit.MINUTES).build()
             WorkManager.getInstance(context)
                 .enqueueUniquePeriodicWork("widget-refresh-periodic", ExistingPeriodicWorkPolicy.KEEP, request)
+        }
+
+        fun cancelPeriodic(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork("widget-refresh-periodic")
         }
     }
 }
