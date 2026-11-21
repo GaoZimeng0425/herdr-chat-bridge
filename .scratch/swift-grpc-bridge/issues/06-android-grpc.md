@@ -4,17 +4,17 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 真机全链路：列表三视图 / 打开会话（快照+流式）/ 发送 / 打断 / 看板 label 跨端可见
-- [ ] 弱网语义保持：链路黑洞时打开会话 15s 内出错误+重试（deadline 驱动），恢复后自动重开当前会话
-- [ ] per-RPC deadline 全覆盖：Send/Label/History 等所有 unary 显式超时，不只 Open（2026-11-21 调研，见 spec Further Notes）
-- [ ] 流式 Open 重连用 waitForReady + 退避（对齐 backoffMs），unary 快败快重试
-- [ ] max receive message size 调大（>4MB 长会话真机可开）
-- [ ] keepalive 15s 全程无 GOAWAY/重连风暴（依赖服务端放宽 min ping，logcat 验证）
-- [ ] 无 socket 并存：任何时刻到服务端只有一条 channel（logcat 验证）
-- [ ] ChatStore 归约测试改造后全绿（loading/failed/重开语义有测试钉住）
-- [ ] OkHttp WebSocket 依赖从构建里移除
+- [x] 真机全链路：列表三视图 / 打开会话（快照+流式）/ 发送 / 打断 / 看板 label 跨端可见（2026-11-21 用户眼验通过）
+- [x] 弱网语义保持：链路黑洞时打开会话 15s 内出错误+重试（deadline 驱动），恢复后自动重开当前会话（停/启 bridge 真机复验：~11s 自动恢复，用户确认）
+- [x] per-RPC deadline 全覆盖：Send/Label/History 等所有 unary 显式超时，不只 Open（2026-11-21 调研，见 spec Further Notes）
+- [x] 流式 Open 重连用 waitForReady + 退避（对齐 backoffMs），unary 快败快重试（承重墙=channel READY 驱动重开，见 Comments 语义澄清）
+- [x] max receive message size 调大（>4MB 长会话快照可传，loopback 双向测试钉住；真机 32MiB 配置在位）
+- [x] keepalive 15s 全程无 GOAWAY/重连风暴（真机 120s 观察 + 状态迁移日志机器验证）
+- [x] 无 socket 并存：任何时刻到服务端只有一条 channel（真机 ss 实测恰一条 ESTAB；换目标 shutdownNow）
+- [x] ChatStore 归约测试改造后全绿（loading/failed/重开语义有测试钉住）
+- [x] OkHttp WebSocket 依赖从构建里移除
 
 ## Comments
 
