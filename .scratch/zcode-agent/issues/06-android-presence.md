@@ -17,3 +17,12 @@
 - [ ] blocked 呈现：确认卡或只通知卡（按 05 结论），覆盖 Composer、来源可辨
 - [ ] 断线重连：ZCode 会话与打开的聊天自动恢复
 - [ ] DESIGN.md 徽章条目与实现同 commit
+
+## 部分交付记录（2026-11-21，真机反馈驱动前置批，merge 0c534e8 系列）
+
+用户真机走查 zcode 混排后三轮反馈，以下子项已落 main（含扫码配对合并后的 main 全门槛绿）：
+
+- ✅ **来源徽章**：SourceBadge 品牌胶囊（Claude 赤陶橙+星芒标 / ZCode 深灰+倒角 Z 标，Canvas 矢量直绘，HarnessMark 分发单点）+ DESIGN.md source-identity token 同 commit——本票「徽章可辨 + DESIGN.md 徽章条目」两条验收的前半
+- ✅ **围观交互（02 快照期形态）**：输入栏范式化 `+ / 输入框 / 发送`，回复中发送变停止键；zcode 发送置灰 + 停止/发送点击 Toast「即将支持」——「发送置灰」验收的 02 期形态（04 票写路径落地后转正）
+- ✅ 手工看板分类删除（用户推翻：idea/waiting 固定语义不手机手设）——setIndex 三层链路移除
+- ⏳ 待本票后续：blocked 确认卡呈现（等 05 票形态定论）、断线重连 zcode 会话恢复验证（06 grpc 迁移层已有，补 zcode 专项验证）、真机走查清单正式过一遍
