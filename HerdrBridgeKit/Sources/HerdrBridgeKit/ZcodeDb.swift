@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import SQLite3
 
@@ -92,12 +93,22 @@ public struct ZcodeDb: Sendable {
     }
   }
 
+  /// presence 会话集（含 pid 活性过滤）：行里的 runtime 进程已死（信号打断/
+  /// 崩溃后 CLI 不清行——04 票实测）就不算在场，否则被打断的会话会永久亮
+  /// working、send 的忙闸也会卡死。任一 owner 行活着即在场。
   public func presenceSessionIds() throws -> Set<String> {
     try withOpen { db in
-      Set(
-        try query(db, "SELECT session_id FROM session_runtime_presence") { $0.text(0) }
-      )
+      let rows: [(sessionId: String, pid: Int32)] = try query(
+        db, "SELECT session_id, process_id FROM session_runtime_presence"
+      ) { ($0.text(0), Int32(clamping: $0.int64(1))) }
+      return Set(rows.filter { ZcodeDb.isPidAlive($0.pid) }.map(\.sessionId))
     }
+  }
+
+  /// kill(pid, 0) 探活：0 = 活；EPERM = 活（别人的进程）；ESRCH = 死。
+  static func isPidAlive(_ pid: Int32) -> Bool {
+    guard pid > 0 else { return false }
+    return kill(pid, 0) == 0 || errno == EPERM
   }
 
   /// 每会话最后一条消息的 (role, finish)——回合在途判定的数据源。首见即最新：
@@ -244,7 +255,7 @@ public struct ZcodeDb: Sendable {
     }
   }
 
-  func session(id: String) throws -> ZcSessionRow? {
+  public func session(id: String) throws -> ZcSessionRow? {
     try withOpen { db in
       try query(
         db,

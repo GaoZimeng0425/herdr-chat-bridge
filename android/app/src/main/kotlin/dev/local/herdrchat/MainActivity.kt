@@ -146,7 +146,7 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
                     onSend = vm::sendText,
                     onRetry = vm::retrySend,
                     onReopen = vm::reopenChat,
-                    onInterrupt = vm::interrupt,
+                    onInterrupt = { report -> vm.interrupt(onFail = report) },
                     onAnswer = vm::answerPrompt,
                     onLoadEarlier = vm::loadEarlier,
                 )

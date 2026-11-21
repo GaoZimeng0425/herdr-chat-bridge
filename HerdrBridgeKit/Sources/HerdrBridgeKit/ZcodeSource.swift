@@ -188,10 +188,11 @@ public actor ZcodeAgentSource: AgentSource, ZcodePollListener {
   }
 }
 
-/// ChatSource 的 ZCode 实现（02 快照 + 03 增量）：open 仍全量快照（带 rowid
-/// 的 parts 入缓存），此后轮询批次 → 该会话的 append/update 事件；running
-/// 工具行登记盯梢，结果回填（UPDATE）触发 update 重推。写路径 04 票，
-/// UNIMPLEMENTED 占位。
+/// ChatSource 的 ZCode 实现（02 快照 + 03 增量 + 04 写路径）：open 全量快照
+/// （带 rowid 的 parts 入缓存），此后轮询批次 → 该会话的 append/update 事件；
+/// running 工具行登记盯梢，结果回填（UPDATE）触发 update 重推。send/interrupt
+/// 经 ``ZcodeWriter`` per-turn spawn（有 writer 时）；回复回显不另推——CLI 写库
+/// 后由本源增量事件流出。answerPrompt 05 票。
 public actor ZcodeChatSource: ChatSource, ZcodePollListener {
 
   /// 一个打开的会话订阅：事件流 + 增量缓存（已推消息集 / parts 累积）。
@@ -206,6 +207,8 @@ public actor ZcodeChatSource: ChatSource, ZcodePollListener {
   private let db: ZcodeDb
   private let log: @Sendable (String) -> Void
   private let poller: ZcodePoller?
+  /// 04 票写路径；nil = 02/03 形态（send/interrupt 仍 UNIMPLEMENTED）
+  private let writer: ZcodeWriter?
 
   private var watches: [String: [UUID: Watch]] = [:]
   private var pollerDrop: (@Sendable () async -> Void)?
@@ -213,11 +216,13 @@ public actor ZcodeChatSource: ChatSource, ZcodePollListener {
   public init(
     dbPath: String = ZcodeDb.defaultPath(),
     log: @escaping @Sendable (String) -> Void = { _ in },
-    poller: ZcodePoller? = nil
+    poller: ZcodePoller? = nil,
+    writer: ZcodeWriter? = nil
   ) {
     self.db = ZcodeDb(path: dbPath)
     self.log = log
     self.poller = poller
+    self.writer = writer
   }
 
   public func open(terminal: String, limit: Int) async throws -> ChatSubscription? {
@@ -435,16 +440,87 @@ public actor ZcodeChatSource: ChatSource, ZcodePollListener {
     }
   }
 
+  // MARK: - 04 票：写路径（per-turn spawn，内容回显走 03 增量读库）
+
   public func send(terminal: String, text: String) async throws {
-    throw writeUnsupported()
+    guard let writer else { throw writeUnsupported() }
+    let session = try requireSession(terminal)
+    // 首期只对空闲会话开放（spike 04：并发写会排队 + 尾部重叠，不能当严格串行）；
+    // 自己 spawn 的在途由 writer 的在途表拒，这里挡 Desktop 驱动的活回合
+    if try externallyBusy(terminal) {
+      throw RPCError(
+        code: .failedPrecondition, message: "会话进行中，稍后再发（首期仅空闲会话可发）"
+      )
+    }
+    let handle = try await writer.send(
+      sessionId: terminal, directory: session.directory, text: text
+    )
+    // 回复不在这里推：CLI 写库 → poller 批次 → 本源的增量事件流。受理后的回合
+    // 失败（exit≠0）没有 RPC 通道可回——drain 事件流进日志，失败可见
+    drainTurnEvents(handle)
   }
 
   public func interrupt(terminal: String) async throws {
-    throw writeUnsupported()
+    guard let writer else { throw writeUnsupported() }
+    if await writer.interrupt(sessionId: terminal) { return }  // 自己的回合：已发信号
+    // 非自产回合：空闲 = no-op；Desktop 驱动的活回合无手柄（04 票实测结论，见工单）
+    if try externallyBusy(terminal) {
+      throw RPCError(
+        code: .unimplemented,
+        message: "Desktop 驱动的回合无法从外部打断（runtime 在宿主进程内，无信号手柄）"
+      )
+    }
   }
 
   public func answerPrompt(terminal: String, keys: [String]) async throws {
+    // `-p` 无权限应答 API（spike 01）；permission 前置状态也只从读路径派生 → 05 票
     throw writeUnsupported()
+  }
+
+  /// 会话存在性（db 读失败 fail-closed：报 UNAVAILABLE 而不是误判 noSuchTerminal）。
+  private func requireSession(_ terminal: String) throws -> ZcSessionRow {
+    let session: ZcSessionRow?
+    do { session = try db.session(id: terminal) }
+    catch { throw dbUnavailable(error) }
+    guard let session else { throw ChatSourceError.noSuchTerminal(terminal) }
+    return session
+  }
+
+  /// 外部在途 = 回合在途 + 有活 presence。只看在途会把「信号打断后的 user/NULL
+  /// 尾行」（CLI 打断不清尾行 finish，04 实测）误判成永久忙；死 presence 不拦发送。
+  /// db 读失败 fail-closed（「失败要响」，不能静默放行写入）。
+  private func externallyBusy(_ terminal: String) throws -> Bool {
+    let signals: [String: (role: String, finish: String?, lastRowid: Int64)]
+    do { signals = try db.lastMessageSignals() }
+    catch { throw dbUnavailable(error) }
+    guard let signal = signals[terminal],
+      zcodeTurnInFlight(lastRole: signal.role, lastFinish: signal.finish)
+    else { return false }
+    let presence: Set<String>
+    do { presence = try db.presenceSessionIds() }
+    catch { throw dbUnavailable(error) }
+    return presence.contains(terminal)
+  }
+
+  /// 受理后回合事件的兜底消费：失败进日志（手机端状态会经读路径回落，
+  /// 失败原因在本行可见——协议无 error 事件，这是不改协议的诚实上限）。
+  /// 主动打断不算「失败」，措辞降级（评审 P3）。
+  private func drainTurnEvents(_ handle: ZcodeTurnHandle) {
+    Task { [log] in
+      for await event in handle.events {
+        if case .failed(let reason) = event {
+          if reason.contains("已打断") {
+            log("zcode 会话 \(handle.sessionId) \(reason)")
+          } else {
+            log("zcode 会话 \(handle.sessionId) 回合失败: \(reason)")
+          }
+        }
+      }
+    }
+  }
+
+  private func dbUnavailable(_ error: Error) -> RPCError {
+    RPCError(code: .unavailable, message: "zcode 库读取失败，稍后再试: \(error)")
   }
 
   private func writeUnsupported() -> RPCError {

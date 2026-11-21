@@ -85,7 +85,7 @@ fun ChatScreen(
     onSend: (String) -> Unit,
     onRetry: () -> Unit,
     onReopen: () -> Unit,
-    onInterrupt: () -> Unit,
+    onInterrupt: (reportError: (String) -> Unit) -> Unit,
     onAnswer: (List<String>) -> Unit,
     onLoadEarlier: () -> Unit,
 ) {
@@ -103,9 +103,11 @@ fun ChatScreen(
         if (blocks.isNotEmpty()) listState.animateScrollToItem(blocks.size) // +1：首项是「加载更早」
     }
     val blocked = agent?.state == "blocked"
-    // zcode 围观模式（02 快照期，写路径 04 票）：发送置灰、发送/停止点击提示即将支持；
-    // 光标与停止键随 working 正常出现（行为与 claude 一致，zcode 的状态精度 03 票精化）
+    // zcode 写路径（04 票）：空闲可发（bridge per-turn spawn）；进行中输入置灰
+    // 「会话进行中」（首期仅空闲会话可发）；停止键两来源同款——zcode 打断
+    // 自己的回合走信号，Desktop 驱动的回合无手柄（服务端 UNIMPLEMENTED，Toast 可见）
     val isZcode = agent?.source == "zcode"
+    val zcodeBusy = isZcode && agent?.state == "working"
 
     Column(Modifier.fillMaxSize().imePadding()) {
         // 头部单行（2026-11-21 真机反馈拍板）：返回 + 标题 + 来源签；
@@ -170,7 +172,8 @@ fun ChatScreen(
             ConfirmPanel(prompt = snapshot.prompt!!, onAnswer = onAnswer)
         } else {
             // 标准输入栏（2026-11-21 真机反馈拍板）：+ / 输入框 / 发送——回复中发送键
-            // 变停止键，两来源行为一致；zcode 写路径未开（04 票），点击给「即将支持」
+            // 变停止键，两来源行为一致；zcode 进行中输入置灰「会话进行中」（首期仅
+            // 空闲可发），打断失败（Desktop 驱动无手柄）Toast 报错可见
             val working = agent?.state == "working"
             val failed = snapshot.messages.lastOrNull { it.sendState == SendState.Failed } != null
             val context = LocalContext.current
@@ -186,11 +189,11 @@ fun ChatScreen(
                     value = input,
                     onValueChange = { input = it },
                     modifier = Modifier.weight(1f),
-                    enabled = !isZcode,
+                    enabled = !zcodeBusy,
                     placeholder = {
                         Text(
-                            if (isZcode) {
-                                "ZCode 围观中 · 发送即将支持"
+                            if (zcodeBusy) {
+                                "ZCode 会话进行中…"
                             } else if (failed) {
                                 "发送失败，点发送重试"
                             } else {
@@ -216,11 +219,9 @@ fun ChatScreen(
                 Box(
                     Modifier.size(38.dp).background(C.Light, CircleShape).clickable {
                         when {
-                            working && isZcode ->
-                                Toast.makeText(context, "ZCode 打断即将支持", Toast.LENGTH_SHORT).show()
-                            working -> onInterrupt()
-                            isZcode ->
-                                Toast.makeText(context, "ZCode 发送即将支持", Toast.LENGTH_SHORT).show()
+                            working -> onInterrupt { msg ->
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }
                             input.isNotBlank() -> {
                                 onSend(input.trim())
                                 input = ""
@@ -233,7 +234,7 @@ fun ChatScreen(
                     if (working) {
                         Icon(HerdrIcons.Stop, "停止", tint = C.OnLight, modifier = Modifier.size(19.dp))
                     } else {
-                        Icon(HerdrIcons.Send, "发送", tint = if (isZcode) C.T3 else C.OnLight, modifier = Modifier.size(19.dp))
+                        Icon(HerdrIcons.Send, "发送", tint = C.OnLight, modifier = Modifier.size(19.dp))
                     }
                 }
             }
