@@ -1,0 +1,106 @@
+import HerdrBridgeKit
+import SwiftUI
+
+/// 配对二维码小窗（扫码配对 R9）：手机 app 扫码替代手抄 token。
+/// 内容 = PairPayload v1 JSON；bridge 未运行时给引导文案。
+struct PairQrView: View {
+  @ObservedObject var runtime: BridgeRuntime
+
+  @State private var payloadJson: String?
+  @State private var tokenText: String?
+  @State private var errorText: String?
+
+  var body: some View {
+    VStack(spacing: 16) {
+      if let payloadJson {
+        qrCard(payloadJson)
+        if let listen = runtime.listen {
+          Text(listen)
+            .font(.system(size: 13, design: .monospaced))
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+        }
+        if let tokenText {
+          // 手输 fallback：等宽小字可选中拷贝
+          Text(tokenText)
+            .font(.system(size: 10, design: .monospaced))
+            .foregroundStyle(.tertiary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .textSelection(.enabled)
+        }
+        Text("手机需装 Tailscale 并登录同账号，\n在 app 里选「扫码配对」")
+          .font(.caption)
+          .foregroundStyle(.tertiary)
+          .multilineTextAlignment(.center)
+      } else if let errorText {
+        Image(systemName: "exclamationmark.triangle")
+          .font(.title)
+          .foregroundStyle(.secondary)
+        Text(errorText)
+          .font(.callout)
+          .foregroundStyle(.secondary)
+          .multilineTextAlignment(.center)
+      } else {
+        ProgressView()
+      }
+    }
+    .padding(24)
+    .frame(minWidth: 300, minHeight: 360)
+    .task(id: runtime.listen) { rebuild() }
+  }
+
+  /// 白底卡片托 QR：静区 + 最近邻放大保持模块边缘锐利。
+  private func qrCard(_ json: String) -> some View {
+    Group {
+      if let nsImage = Self.qrImage(for: json) {
+        Image(nsImage: nsImage)
+          .resizable()
+          .interpolation(.none)
+          .frame(width: 208, height: 208)
+      } else {
+        // QrCode 有 golden 往返测试兜着，走到这里是 CIContext 异常
+        Text("二维码生成失败")
+          .font(.callout)
+          .foregroundStyle(.secondary)
+      }
+    }
+    .padding(16)
+    .background(.white)
+    .clipShape(RoundedRectangle(cornerRadius: 12))
+  }
+
+  private func rebuild() {
+    payloadJson = nil
+    tokenText = nil
+    errorText = nil
+    guard runtime.running else {
+      errorText = "bridge 未运行，请先在菜单栏启动"
+      return
+    }
+    guard let host = runtime.listenHost, let port = runtime.listenPort else {
+      errorText = "bridge 尚未监听，稍后再试"
+      return
+    }
+    do {
+      let token = try TokenStore.ensureToken()
+      let payload = PairPayload(
+        host: host,
+        port: port,
+        token: token,
+        name: Host.current().localizedName
+      )
+      payloadJson = try payload.jsonString()
+      tokenText = token
+    } catch {
+      errorText = "配对信息读取失败：\(error.localizedDescription)"
+    }
+  }
+
+  private static func qrImage(for json: String) -> NSImage? {
+    guard let ciImage = QrCode.image(for: json) else { return nil }
+    let context = CIContext()
+    guard let cgImage = context.createCGImage(ciImage, from: ciImage.extent) else { return nil }
+    return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+  }
+}

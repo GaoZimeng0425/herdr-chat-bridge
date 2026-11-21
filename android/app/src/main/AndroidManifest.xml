@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- 扫码配对用相机；无摄像头的设备不影响安装（可走手输 fallback） -->
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <application
         android:label="Herdr Chat"

@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.net.BridgeState
@@ -22,7 +23,12 @@ import dev.local.herdrchat.ui.theme.C
 
 /** 设置（定稿 B ⑧）：无线分组、开放行；断开 = 浅底红字行。 */
 @Composable
-fun SettingsScreen(snapshot: Snapshot, onConnect: (String, String) -> Unit, onDisconnect: () -> Unit) {
+fun SettingsScreen(
+    snapshot: Snapshot,
+    onConnect: (String, String) -> Unit,
+    onDisconnect: () -> Unit,
+    onScanPair: () -> Unit,
+) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("设置")
 
@@ -58,6 +64,20 @@ fun SettingsScreen(snapshot: Snapshot, onConnect: (String, String) -> Unit, onDi
             Text("token", fontSize = 14.5.sp, color = C.T1)
             Box(Modifier.weight(1f))
             Text("●●●●●●●●", fontSize = 12.5.sp, color = C.T2)
+        }
+        // 换 Mac / token 变更时重新走扫码；trailing 可点文字反馈裁进圆角（总规矩 7）
+        SetRow {
+            Text("重新配对", fontSize = 14.5.sp, color = C.T1)
+            Box(Modifier.weight(1f))
+            Text(
+                "扫码 ›",
+                fontSize = 12.5.sp,
+                color = C.T2,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onScanPair() }
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            )
         }
 
         Row(

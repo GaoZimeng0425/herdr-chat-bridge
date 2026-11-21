@@ -13,6 +13,9 @@ final class BridgeRuntime: ObservableObject {
   @Published private(set) var agentsCount = 0
   @Published private(set) var terminalsCount = 0
   @Published private(set) var listen: String?
+  /// 监听地址的结构化形态（配对码等要拆开用的场景，别手解析 listen 串）。
+  @Published private(set) var listenHost: String?
+  @Published private(set) var listenPort: Int?
   @Published private(set) var startupError: String?
   @Published private(set) var hcVersionText = ""
   /// zcode 源禁用原因（US12 通知）：nil = 正常。Claude 侧不受它影响。
@@ -114,6 +117,8 @@ final class BridgeRuntime: ObservableObject {
       )
       server = started
       listen = "\(started.host):\(started.port)"
+      listenHost = started.host
+      listenPort = started.port
       let (a, t) = await Self.counts(of: hc)
       countsChanged(agents: a, terminals: t)
       // 启动即探一次 zcode 库（无客户端 Watch 也让守卫红起来进菜单）
@@ -132,6 +137,8 @@ final class BridgeRuntime: ObservableObject {
     await teardown()
     hcUp = nil
     listen = nil
+    listenHost = nil
+    listenPort = nil
     zcodeDisabled = nil
   }
 

@@ -3,6 +3,7 @@ import SwiftUI
 struct MenuView: View {
     @ObservedObject var runtime: BridgeRuntime
     @State private var loginItemOn = LoginItem.isEnabled
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -30,6 +31,11 @@ struct MenuView: View {
                 if runtime.running { await runtime.stop() } else { await runtime.start() }
             }
         }
+        Button("显示配对二维码") {
+            NSApp.activate(ignoringOtherApps: true)
+            openWindow(id: "pair-qr")
+        }
+        .disabled(runtime.listen == nil)
         Button("打开日志") {
             let log = FileManager.default.homeDirectoryForCurrentUser
                 .appendingPathComponent("Library/Logs/herdr-chat-bridge.log")
