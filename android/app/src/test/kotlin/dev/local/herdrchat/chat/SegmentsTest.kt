@@ -42,6 +42,8 @@ class SegmentsTest {
         assertEquals(1, (segments[2] as Segment.Tools).tools.size)
     }
 
+    private fun clusterTools(parts: List<Part>) = (segmentParts(parts)[0] as Segment.Tools).tools
+
     @Test
     fun `闭合摘要动词化统计 固定语序`() {
         val parts = listOf(
@@ -55,23 +57,28 @@ class SegmentsTest {
             tool("h", name = "Glob"),
             tool("i", name = "NotebookEdit"),
         )
-        val summary = (segmentParts(parts)[0] as Segment.Tools).summary()
-        assertEquals("浏览 3 · 执行 3 · 修改 3", summary)
+        assertEquals("浏览 3 · 执行 3 · 修改 3", clusterTools(parts).summary())
     }
 
     @Test
     fun `未收录工具不计入 全不认识兜底工具计数`() {
         val unknown = listOf(tool("a", name = "WebSearch"), tool("b", name = "TodoWrite"))
-        assertEquals("工具 ×2", (segmentParts(unknown)[0] as Segment.Tools).summary())
+        assertEquals("工具 ×2", clusterTools(unknown).summary())
         // 混合时认识的照常统计，未收录静默不计
         val mixed = listOf(tool("c", name = "Read"), tool("d", name = "WebSearch"))
-        assertEquals("浏览 1", (segmentParts(mixed)[0] as Segment.Tools).summary())
+        assertEquals("浏览 1", clusterTools(mixed).summary())
     }
 
     @Test
     fun `组头运行中显示最新未闭合工具摘要`() {
         val parts = listOf(tool("t1", ok = true), tool("t2"), tool("t3"))
-        assertEquals("s-t3", (segmentParts(parts)[0] as Segment.Tools).headline())
+        assertEquals("s-t3", clusterTools(parts).headline())
+    }
+
+    @Test
+    fun `组头运行中最新工具空摘要回落动词统计`() {
+        val parts = listOf(tool("t1", name = "Read", ok = true), Part.Tool("t2", name = "Bash", summary = "", result = null))
+        assertEquals("浏览 1 · 执行 1", clusterTools(parts).headline())
     }
 
     @Test
@@ -82,8 +89,8 @@ class SegmentsTest {
 
     @Test
     fun `簇进行中判定 任一工具无 result`() {
-        assertTrue((segmentParts(listOf(tool("a"), tool("b", ok = true)))[0] as Segment.Tools).running)
-        assertTrue(!(segmentParts(listOf(tool("a", ok = true)))[0] as Segment.Tools).running)
+        assertTrue(clusterTools(listOf(tool("a"), tool("b", ok = true))).running)
+        assertTrue(!clusterTools(listOf(tool("a", ok = true))).running)
     }
 
     @Test

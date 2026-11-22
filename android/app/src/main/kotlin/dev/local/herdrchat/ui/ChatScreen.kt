@@ -50,6 +50,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
@@ -365,7 +366,8 @@ private fun ToolCluster(tools: List<Part.Tool>, expandInitially: Boolean = false
 
 /** 工具结果预览区：resultPreview 桥侧已截 500 字，这里只限高内滚不二次截断；
  *  失败（ok=false）时预览即错误视图（✗ 在行首标识，长按复制全文）；
- *  无预览（纯确认类 / zcode 未产出）不渲染——不留空区。 */
+ *  无预览（纯确认类 / zcode 未产出）不渲染——不留空区。
+ *  刻度复用 md-code-block token（等宽 12sp/行高 18/10dp 圆角），底色按嵌套层级用 Surf2。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ToolPreview(tool: Part.Tool) {
@@ -373,14 +375,15 @@ private fun ToolPreview(tool: Part.Tool) {
     val context = LocalContext.current
     Text(
         preview,
-        fontSize = 11.5.sp,
-        lineHeight = 17.sp,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
         fontFamily = FontFamily.Monospace,
         color = C.T2,
         modifier = Modifier
             .padding(top = 6.dp)
             .fillMaxWidth()
-            .background(C.Surf2, RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(C.Surf2, RoundedCornerShape(10.dp))
             .heightIn(max = 150.dp)
             .verticalScroll(rememberScrollState())
             .combinedClickable(

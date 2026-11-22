@@ -29,7 +29,7 @@ typography:
   bubble-user: "14.5sp / 行高 21sp（primary 色）"
   bubble-ai: "14.5sp / 行高 23sp（markdown，secondary 色区分 AI——弃 CLAUDE 小标，2026-11-20 用户拍板）"
   md-heading: "H1-H3 = 15.5/15/14.5sp semibold primary 色"
-  md-code-block: "12sp 等宽 surface-row 底 10dp 圆角 行高 18sp"
+  md-code-block: "12sp 等宽 surface-row 底 10dp 圆角 行高 18sp（工具输出预览区同刻度——嵌在工具簇内时底色按层级用 surface-2，限高内滚不二次截断）"
   md-code-inline: "13sp 等宽 surface-row 底"
   md-link: "tint 色 + 下划线"
   md-spacing: "段距 7sp / 列表项距 4sp"
