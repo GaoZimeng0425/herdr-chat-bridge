@@ -13,10 +13,6 @@ data class PaletteCommand(val name: String, val description: String, val scope: 
 /** 收藏条目：name + 会话来源（收藏是全局列表，展示按当前会话 source 过滤——spec 决策 5）。 */
 data class FavoriteCommand(val name: String, val source: String)
 
-/** 面板可见门控：`/` 触发 + 非 zcode 围观态（票面；busy 态输入框本身就置灰）。 */
-fun paletteVisible(draft: String, isZcode: Boolean, zcodeBusy: Boolean): Boolean =
-    !zcodeBusy && paletteQuery(draft, isZcode) != null
-
 /** / 触发判定：返回过滤查询串（空串 = 全量面板）或 null（不弹）。
  *  claude：`/token`（无空格）→ query=token；
  *  zcode 额外认已改写形态 `/skill token`（无参数段）→ query=token——续选换名不重开；
@@ -55,6 +51,10 @@ fun applyCommand(draft: String, name: String, isZcode: Boolean): String {
     val head = if (isZcode) "/skill $name" else "/$name"
     return if (rest.isNullOrEmpty()) "$head " else "$head $rest"
 }
+
+/** Agent.source 裸串规整（net 层是 String）："zcode" 原样，其余（"claude"/缺省/未知）
+ *  一律 claude——与 proto「UNSPECIFIED 按 claude_code」同惯例。收藏/清单/chips 共用。 */
+fun normalizeSource(raw: String?): String = if (raw == "zcode") "zcode" else "claude"
 
 /** chips 展示：全局收藏按当前会话 source 过滤，保存储序。 */
 fun chipsFor(favorites: List<FavoriteCommand>, source: String): List<String> =

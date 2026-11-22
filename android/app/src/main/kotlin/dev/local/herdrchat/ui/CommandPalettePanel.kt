@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -58,7 +57,7 @@ internal fun CommandPalettePanel(
     Column(
         Modifier
             .fillMaxWidth()
-            .background(C.Sheet, RoundedCornerShape(26.dp, 26.dp, 0.dp, 0.dp))
+            .background(C.Sheet, S.confirmPanelTop)
             .padding(horizontal = 18.dp, vertical = 10.dp),
     ) {
         when (state) {
@@ -66,7 +65,8 @@ internal fun CommandPalettePanel(
             CommandCatalogUi.Loading -> PanelHint("命令清单加载中…", null)
             CommandCatalogUi.Failed -> PanelHint(
                 "清单拉取失败 · 点此重试",
-                hint = "新装 skill 需重启会话生效",
+                // caveat 是「清单=磁盘实况」的空态语义，失败态挂它会错位
+                hint = null,
                 onTap = onRetry,
             )
             is CommandCatalogUi.Ready -> {
@@ -95,9 +95,17 @@ internal fun CommandPalettePanel(
                                 )
                             }
                         }
+                        // 截断如实告知（filterCommands 有上限；无上限重数一次只为计数）
+                        val matchTotal = remember(state.commands, query) {
+                            filterCommands(state.commands, query, limit = Int.MAX_VALUE).size
+                        }
                         // 引导脚注：长按收藏是隐藏手势，面板常驻一行提示
                         Text(
-                            "点选补全 · 长按收藏",
+                            if (matchTotal > filtered.size) {
+                                "还有 ${matchTotal - filtered.size} 条未显示 · 点选补全 · 长按收藏"
+                            } else {
+                                "点选补全 · 长按收藏"
+                            },
                             fontSize = 10.5.sp,
                             color = C.T3,
                             modifier = Modifier.padding(top = 6.dp, start = 10.dp),
@@ -138,6 +146,7 @@ private fun CommandRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                // user 是绝对多数不标；project/system 提示清单口径（proto scope 原词表）
                 when (command.scope) {
                     "project" -> Tag("项目")
                     "system" -> Tag("系统")

@@ -1,7 +1,6 @@
 package dev.local.herdrchat.chat
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -106,11 +105,10 @@ class CommandPaletteTest {
     }
 
     @Test
-    fun paletteVisibleGateZcodeBusy() {
-        // zcode 进行中不弹（票面：「/ 开头且非 zcode 围观态」）——门控由调用方组合，
-        // 这里钉组合函数的真值表
-        assertFalse(paletteVisible("/gr", isZcode = true, zcodeBusy = true))
-        assertTrue(paletteVisible("/gr", isZcode = true, zcodeBusy = false))
-        assertFalse(paletteVisible("普通", isZcode = false, zcodeBusy = false))
+    fun normalizeSourceCollapsesUnknownToClaude() {
+        assertEquals("zcode", normalizeSource("zcode"))
+        assertEquals("claude", normalizeSource("claude"))
+        assertEquals("claude", normalizeSource(null))
+        assertEquals("claude", normalizeSource("未来来源"))
     }
 }

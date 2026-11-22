@@ -89,8 +89,8 @@ import dev.local.herdrchat.chat.displayBlocks
 import dev.local.herdrchat.chat.headline
 import dev.local.herdrchat.chat.isClickableLink
 import dev.local.herdrchat.chat.markdownSafe
+import dev.local.herdrchat.chat.normalizeSource
 import dev.local.herdrchat.chat.paletteQuery
-import dev.local.herdrchat.chat.paletteVisible
 import dev.local.herdrchat.chat.running
 import dev.local.herdrchat.chat.sanitizeMarkdownLinks
 import dev.local.herdrchat.chat.segmentParts
@@ -103,6 +103,7 @@ import dev.local.herdrchat.net.PromptOption
 import dev.local.herdrchat.net.ToolResult
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
+import dev.local.herdrchat.ui.theme.S
 import kotlinx.coroutines.delay
 
 /**
@@ -261,16 +262,18 @@ fun ChatScreen(
         // chips 行，依次停靠输入栏上方，输入栏常驻——blocked 时仍可打字备好下一条
         // （衔接 01 票排队语义），上下文不丢（ZCode SessionPane 同款 bottom dock 形态）
         Column {
-            val source = agent?.source?.let { if (it == "zcode") "zcode" else "claude" } ?: "claude"
+            val source = normalizeSource(agent?.source)
             val pickCommand: (String) -> Unit = { name ->
                 onDraftChange(applyCommand(draft, name, isZcode = isZcode))
             }
+            // 面板触发：/ 开头（zcode 认 /skill 续选形态）且非 zcode 进行中——query 单次计算
+            val paletteQueryText = if (zcodeBusy) null else paletteQuery(draft, isZcode)
             if (blocked && snapshot.prompt != null) {
                 ConfirmPanel(prompt = snapshot.prompt!!, isZcode = isZcode, onAnswer = onAnswer)
-            } else if (paletteVisible(draft, isZcode, zcodeBusy)) {
+            } else if (paletteQueryText != null) {
                 CommandPalettePanel(
                     state = snapshot.commands,
-                    query = paletteQuery(draft, isZcode) ?: "",
+                    query = paletteQueryText,
                     source = source,
                     favorites = snapshot.favorites,
                     onPick = pickCommand,
@@ -882,7 +885,7 @@ private fun StreamingCursor() {
 @Composable
 internal fun ConfirmPanel(prompt: Prompt, isZcode: Boolean, onAnswer: (List<String>) -> Unit) {
     Column(
-        Modifier.fillMaxWidth().background(C.Sheet, RoundedCornerShape(26.dp, 26.dp, 0.dp, 0.dp))
+        Modifier.fillMaxWidth().background(C.Sheet, S.confirmPanelTop)
             .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

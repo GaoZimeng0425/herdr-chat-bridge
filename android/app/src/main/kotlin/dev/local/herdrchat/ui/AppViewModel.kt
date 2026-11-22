@@ -15,6 +15,7 @@ import dev.local.herdrchat.chat.FavoriteStore
 import dev.local.herdrchat.chat.PaletteCommand
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.UiMessage
+import dev.local.herdrchat.chat.normalizeSource
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.BridgeState
@@ -271,13 +272,20 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
     /** 命令面板清单拉取（打开会话 / 失败重试共用；spec 决策 2：服务端 60s TTL 兜重复）。 */
     fun refreshCommands(terminal: String) {
-        val agent = store.agents.firstOrNull { it.terminal == terminal } ?: return
+        val agent = store.agents.firstOrNull { it.terminal == terminal }
+        if (agent == null) {
+            // agent 表尚未到达（极端时序）：显式失败而不是沿用上一会话的清单——
+            // 清单口径=该会话 source，旧清单会误导
+            commandsUi = CommandCatalogUi.Failed
+            publish()
+            return
+        }
         commandsUi = CommandCatalogUi.Loading
         launchUnary(
             "listCommands",
             onFail = { commandsUi = CommandCatalogUi.Failed },
         ) {
-            val source = if (agent.source == "zcode") "zcode" else "claude"
+            val source = normalizeSource(agent.source)
             val entries = client.listCommands(source, agent.cwd)
             commandsUi = CommandCatalogUi.Ready(
                 entries.map { PaletteCommand(it.name, it.description, if (it.hasScope()) it.scope else null) },
@@ -293,8 +301,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
     /** 面板条目长按收藏/取消（全局列表；chips 按会话 source 过滤展示）。 */
     fun toggleFavorite(name: String) {
         val terminal = store.openTerminal ?: return
-        val source = store.agents.firstOrNull { it.terminal == terminal }?.source
-            ?.let { if (it == "zcode") "zcode" else "claude" } ?: return
+        val source = normalizeSource(
+            store.agents.firstOrNull { it.terminal == terminal }?.source,
+        )
         viewModelScope.launch {
             favorites = favoriteStore.toggle(name, source)
             publish()
