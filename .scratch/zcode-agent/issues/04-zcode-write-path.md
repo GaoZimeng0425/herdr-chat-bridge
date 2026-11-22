@@ -95,7 +95,16 @@
 
 **真机实锤补记（2026-11-22，chatv2 线 A 会话真机走查抓到）**：手机对空闲 ZCode
 会话发消息 → 写路径回合失败 `Select a model before sending a message`
-（traceId 91eac698，bridge 日志 10:26:34Z）——四 env 配方在某会话上不完整/失效
-（嫌疑：personal `defaultModelSelection` 副本与该会话 provider 不配对，或钥匙串
-keyId 变化后副本缓存失效未重建）。对用户表现为「发了没回应」。按本票配方条款
-排查副本生成链；修复验证 = 手机重发同会话收到回复。
+（traceId 91eac698，bridge 日志 10:26:34Z）。对用户表现为「发了没回应」。
+
+**根因已定性（2026-11-22 晚，本会话排查，推翻上面两条嫌疑）**：**coding-plan
+账号 429 配额/限流**，不是配方问题。证据链：①凭据店 22 条全 os 方案无漂移、
+coding-plan api-key 条目在；②钥匙串/店 keyId 一致（prepare 未抛失配，回合正常
+受理）；③Desktop 未升级（3.19.1/CLI 0.18.0）；④spike 配方全新副本最小回合
+探针 → provider 返回 `responseStatus: 429` → `Turn execution failed`。
+「Select a model」是 429 在 standalone CLI 的面孔之一（账号栈校验过不了）。
+当日 190 万 token 大回合 + chat-v2 两线 + zcode 线同账号狂跑，配额见底。
+**处置**：等配额窗口重置后重发即可；代码零改动（429 属回合中失败，受理后
+不禁用写路径是正确行为——瞬时限流不该熔断）。体验留痕：这类失败手机只见
+Failed 占位+重试，错误详情只在 Mac 日志（协议无 error 事件的诚实上限，
+工单尾注已记）。
