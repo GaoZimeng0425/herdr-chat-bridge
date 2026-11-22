@@ -38,7 +38,8 @@ fun SpacesScreen(snapshot: Snapshot, onOpen: (String) -> Unit, onOpenSpace: (Str
             // 列表渐隐（pad 03 票真机反馈补挂：所有会话/空间列表统一，不只 Inbox）
             LazyColumn(
                 modifier = Modifier.fadingEdges(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp),
+                // 悬浮胶囊留隙（glass.list-clearance，pad 05 票）
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp),
             ) {
                 items(spaces, key = { it.name }) { space ->
                     val dim = space.agents == 0L
@@ -89,7 +90,8 @@ fun SpaceInnerScreen(snapshot: Snapshot, space: String, onBack: () -> Unit, onOp
         }
         LazyColumn(
             modifier = Modifier.fadingEdges(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp),
+            // 悬浮胶囊留隙（glass.list-clearance，pad 05 票）
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp),
         ) {
             for (group in groups) {
                 item(key = "h:${group.title}") {

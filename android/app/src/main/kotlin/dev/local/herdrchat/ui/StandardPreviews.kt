@@ -2,11 +2,14 @@ package dev.local.herdrchat.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -73,6 +76,31 @@ internal fun SourceBadgePreview() {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             SourceBadge(source = "zcode")
             SourceBadge(source = "claude")
+        }
+    }
+}
+
+/** 悬浮玻璃胶囊 Tab（android-pad 05 票）：穿行于列表之上、底部留隙。 */
+@Preview
+@Composable
+internal fun FloatingTabBarPreview() {
+    HerdrTheme {
+        Box(Modifier.background(C.Bg).height(240.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                for (i in 1..10) {
+                    Text("穿行的列表项 $i", fontSize = 14.sp, color = C.T2, modifier = Modifier.padding(vertical = 10.dp))
+                }
+            }
+            FloatingTabBar(
+                tabs = listOf(
+                    TabSpec("Inbox", HerdrIcons.Back),
+                    TabSpec("Spaces", HerdrIcons.Send),
+                    TabSpec("设置", HerdrIcons.Stop),
+                ),
+                selected = 0,
+                onSelect = {},
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
+            )
         }
     }
 }

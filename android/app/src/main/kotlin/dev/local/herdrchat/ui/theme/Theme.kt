@@ -30,6 +30,10 @@ object C {
     val OnClaudeBadge = Color(0xFF1F1A17)
     val ZcodeBadge = Color(0xFF2A2A2F) // ZCode 图标深灰（纯黑底上可辨的抬升面）
     val OnZcodeBadge = Color(0xFFF4F4F5)
+
+    // 悬浮玻璃件（DESIGN.md glass token，pad 05 票：liquid glass 拟态——纯黑底上真 blur 不可见）
+    val GlassVeil = Color(0xB0000000) // 悬浮胶囊底 68% 黑
+    val GlassStroke = Color(0x14FFFFFF) // 1dp 描边 白 8%
 }
 
 @Composable
