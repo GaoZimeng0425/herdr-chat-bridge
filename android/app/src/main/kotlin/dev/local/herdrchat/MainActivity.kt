@@ -1,5 +1,6 @@
 package dev.local.herdrchat
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,7 +13,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -37,6 +37,22 @@ import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 
 class MainActivity : ComponentActivity() {
+    /**
+     * widget 行点击直达的 terminal 落点。launchMode=singleTop + CLEAR_TOP：
+     * activity 已存活时系统走 [onNewIntent] 复用实例——只读首帧 intent 会静默丢
+     * extra（gRPC 06 重写弄丢过 onNewIntent 处理，pad 04 票回归补回；症状=
+     * app 活着时点 widget 毫无反应，只有冷启动生效）。
+     */
+    private val pendingTerminal = mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra("terminal")?.let {
+            pendingTerminal.value = it
+            intent.removeExtra("terminal")
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -48,7 +64,7 @@ class MainActivity : ComponentActivity() {
                             AppViewModel(applicationContext) as T
                     },
                 )
-                // adb 配置直通：am start --es url … --es token …（免手机手输）
+                // adb 配置直通：am start --es url … --es token …（免手机手输；冷启动语义）
                 intent.getStringExtra("url")?.let { url ->
                     intent.getStringExtra("token")?.let { token ->
                         vm.connect(url, token)
@@ -56,12 +72,13 @@ class MainActivity : ComponentActivity() {
                         intent.removeExtra("token")
                     }
                 }
-                // widget 行点击直达：terminal extra（配置就绪后导航，否则丢弃）
-                var pendingTerminal by remember {
-                    mutableStateOf(intent.getStringExtra("terminal"))
+                // widget 直达首帧（冷启动）：一次性消费进状态；后续新 intent 走 onNewIntent。
+                // removeExtra 防重组重复消费（配置就绪后导航，否则丢弃）
+                intent.getStringExtra("terminal")?.let {
+                    pendingTerminal.value = it
+                    intent.removeExtra("terminal")
                 }
-                intent.removeExtra("terminal")
-                RootNav(vm, pendingTerminal, onTerminalOpened = { pendingTerminal = null })
+                RootNav(vm, pendingTerminal.value, onTerminalOpened = { pendingTerminal.value = null })
             }
         }
     }
