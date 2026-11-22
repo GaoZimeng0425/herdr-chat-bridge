@@ -108,6 +108,8 @@ import kotlinx.coroutines.delay
  * 输入栏 = + / 输入框 / 发送三态（chatv2 01 票：working+空草稿=停止、working+有草稿
  * =发送=排队、idle=发送；占位符「已工作 Xs · 继续输入将排队」）；顶部「加载更早」。
  * 手工看板分类（⋯ 菜单）已删——idea/waiting 是固定语义分类，不手机手设（2026-11-21 用户拍板）。
+ * pad 双栏（android-pad 02 票）：showBack=false——左列列表常显，返回箭头无意义；
+ * compact（push 流）保留。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -122,6 +124,7 @@ fun ChatScreen(
     onInterrupt: (reportError: (String) -> Unit) -> Unit,
     onAnswer: (List<String>) -> Unit,
     onLoadEarlier: () -> Unit,
+    showBack: Boolean = true,
 ) {
     val agent = snapshot.agents.firstOrNull { it.terminal == snapshot.openTerminal }
     val listState = rememberLazyListState()
@@ -147,9 +150,12 @@ fun ChatScreen(
 
     Column(Modifier.fillMaxSize().imePadding()) {
         // 头部单行（2026-11-21 真机反馈拍板）：返回 + 标题 + 来源签；
-        // 打断挪进输入栏（回复中发送键变停止键），状态行移除（列表已有状态点）
+        // 打断挪进输入栏（回复中发送键变停止键），状态行移除（列表已有状态点）；
+        // 双栏（02 票）不显返回箭头
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
-            IconButton(onClick = onBack) { Icon(HerdrIcons.Back, "返回", tint = C.T2) }
+            if (showBack) {
+                IconButton(onClick = onBack) { Icon(HerdrIcons.Back, "返回", tint = C.T2) }
+            }
             Text(
                 agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
                 fontSize = 13.5.sp,
@@ -858,7 +864,9 @@ internal fun ConfirmPanel(prompt: Prompt, isZcode: Boolean, onAnswer: (List<Stri
             Text("⚠", fontSize = 15.sp, color = C.Warn)
             Text(
                 if (isZcode) "ZCode 在等桌面确认" else "Claude 在等你确认",
-                fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.Warn,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = C.Warn,
             )
         }
         Text(
