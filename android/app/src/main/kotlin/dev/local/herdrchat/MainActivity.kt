@@ -16,10 +16,12 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -31,6 +33,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeChild
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import dev.local.herdrchat.ui.AppViewModel
 import dev.local.herdrchat.ui.ChatScreen
 import dev.local.herdrchat.ui.FloatingTabBar
@@ -151,13 +158,20 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
 }
 
 /** 主三 Tab = HorizontalPager + 悬浮玻璃胶囊（pad 05 票用户拍板 liquid glass 形态）：
- *  胶囊悬浮列表之上（穿行），列表自留 glass.list-clearance 底部余量保末项可点。 */
+ *  胶囊悬浮列表之上（穿行），列表自留 glass.list-clearance 底部余量保末项可点。
+ *  Haze 1.x：列表层 hazeSource、胶囊层 hazeChild——API 31+ 真背景模糊，API 30
+ *  （本机）自动回退 Haze 预设半透明。 */
 @Composable
 private fun MainTabs(vm: AppViewModel, snapshot: Snapshot, nav: NavHostController) {
     val pagerState = rememberPagerState { MainTab.entries.size } // userScrollEnabled=false：禁横滑（用户拍板无动画）
     val scope = rememberCoroutineScope()
+    val hazeState = rememberHazeState()
     Box(Modifier.fillMaxSize().background(C.Bg)) {
-        HorizontalPager(state = pagerState, userScrollEnabled = false, modifier = Modifier.fillMaxSize()) { page ->
+        HorizontalPager(
+            state = pagerState,
+            userScrollEnabled = false,
+            modifier = Modifier.fillMaxSize().hazeSource(hazeState),
+        ) { page ->
             when (MainTab.entries[page]) {
                 MainTab.Inbox -> InboxScreen(snapshot, onOpen = { nav.navigate(Chat(it)) })
                 MainTab.Spaces -> SpacesScreen(snapshot, onOpen = { nav.navigate(Chat(it)) }, onOpenSpace = { nav.navigate(Space(it)) })
@@ -175,7 +189,18 @@ private fun MainTabs(vm: AppViewModel, snapshot: Snapshot, nav: NavHostControlle
             onSelect = { index -> scope.launch { pagerState.scrollToPage(index) } },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 14.dp),
+                .padding(bottom = 14.dp)
+                .hazeChild(
+                    hazeState,
+                    // 用户拍板「微微看到背后」：低不透明度黑 tint（≈32%）+ 20dp 模糊；
+                    // API 31+ 真模糊，API 30（本机）回退 tint 本身
+                    style = HazeStyle(
+                        backgroundColor = C.Bg,
+                        tints = listOf(HazeTint(Color.Black.copy(alpha = 0.32f))),
+                        blurRadius = 20.dp,
+                        noiseFactor = 0.04f,
+                    ),
+                ),
         )
     }
 }
