@@ -31,6 +31,12 @@ class PadLayoutTest {
         assertEquals(2, directive.maxHorizontalPartitions)
     }
 
+    @Test fun `竖屏 Expanded 旋转无关仍双栏`() {
+        // spec Testing Decisions：断点只看窗宽，高度（旋转）无关
+        assertEquals(PadLayoutMode.TwoPane, padLayoutMode(minWidthDp = 840))
+        assertEquals(2, paneScaffoldDirectiveFor(padWindowInfo(840f, 1280f)).maxHorizontalPartitions)
+    }
+
     @Test fun `Medium 窗宽强制 compact 假 info 单栏`() {
         // 实证（adaptive 1.2.0）：raw Medium(600dp) 本就单栏——票面「Medium 半宽双栏」
         // 是旧版/未覆写 directive 的行为；选择器保留 compact 强制=把语义钉在自己手里，
