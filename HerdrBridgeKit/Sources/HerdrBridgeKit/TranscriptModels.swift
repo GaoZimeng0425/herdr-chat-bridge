@@ -87,6 +87,6 @@ public func toProto(_ m: ChatMsg) -> Herdr_Chat_V1_ChatMessage {
       }
     }
     $0.source = .claudeCode
-    if let queued = m.queued { $0.queued = queued }  // 仅 true 时上屏：缺省=普通输入
+    if let queued = m.queued { $0.queued = queued }  // 非 nil 透传（真源只有 true；缺省=普通输入）
   }
 }
