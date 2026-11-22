@@ -28,20 +28,34 @@ fun segmentParts(parts: List<Part>): List<Segment> {
     return segments
 }
 
-/** 簇是否还有工具在跑（无 result = 未回结果）。 */
-val Segment.Tools.running: Boolean
-    get() = tools.running
-
-/** 折叠态摘要：按工具名计数，从多到少（"Bash ×3 · Read ×1"）。 */
-fun Segment.Tools.summary(): String = tools.summary()
-
 val List<Part.Tool>.running: Boolean
     get() = any { it.result == null }
 
-fun List<Part.Tool>.summary(): String =
-    groupingBy { it.name }.eachCount()
-        .entries.sortedByDescending { it.value }
-        .joinToString(" · ") { "${it.key} ×${it.value}" }
+/** 工具名 → 动词（Claude 工具名；ZCode 工具名不同，null=不计入）。
+ *  有序表：动词首次出现的顺序即摘要语序（浏览 → 执行 → 修改）。 */
+private val TOOL_VERBS: Map<String, String> = linkedMapOf(
+    "Read" to "浏览",
+    "Glob" to "浏览",
+    "Grep" to "浏览",
+    "Bash" to "执行",
+    "Edit" to "修改",
+    "Write" to "修改",
+    "NotebookEdit" to "修改",
+)
+
+/** 闭合态摘要：动词化统计「浏览 N · 执行 M · 修改 K」，固定语序、未收录工具不计入；
+ *  全不认识兜底「工具 ×N」。 */
+fun List<Part.Tool>.summary(): String {
+    val counts = groupingBy { TOOL_VERBS[it.name] }.eachCount()
+    val text = TOOL_VERBS.values.distinct()
+        .filter { counts[it]?.let { count -> count > 0 } == true }
+        .joinToString(" · ") { verb -> "$verb ${counts[verb]}" }
+    return text.ifEmpty { "工具 ×$size" }
+}
+
+/** 组头单行摘要（双态）：运行中=最新一个未回结果工具的摘要（空摘要回落）；全闭合=动词化统计。 */
+fun List<Part.Tool>.headline(): String =
+    lastOrNull { it.result == null }?.summary?.takeIf { it.isNotBlank() } ?: summary()
 
 /**
  * 展示块：消息列表压平后的渲染单元（纯逻辑）。
