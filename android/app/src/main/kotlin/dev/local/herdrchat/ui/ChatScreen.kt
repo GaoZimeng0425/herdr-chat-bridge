@@ -1,12 +1,17 @@
 package dev.local.herdrchat.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,8 +28,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -51,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.halilibo.richtext.markdown.Markdown
@@ -64,12 +73,14 @@ import dev.local.herdrchat.chat.Segment
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.chat.displayBlocks
+import dev.local.herdrchat.chat.headline
 import dev.local.herdrchat.chat.running
 import dev.local.herdrchat.chat.segmentParts
-import dev.local.herdrchat.chat.summary
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.Prompt
+import dev.local.herdrchat.net.ToolResult
 import dev.local.herdrchat.ui.theme.C
+import dev.local.herdrchat.ui.theme.HerdrTheme
 
 /**
  * 会话页（定稿 B · Grok 风）：AI 回复无气泡（secondary 色文本流，无 CLAUDE 标）；
@@ -304,10 +315,12 @@ private fun UserBubble(message: UiMessage, onRetry: () -> Unit) {
     }
 }
 
-/** 工具簇折叠卡：跨消息合并后的工具段一簇（默认折叠一行摘要，点击展开）。 */
+/** 工具簇折叠卡：跨消息合并后的工具段一簇（默认折叠一行摘要，点击展开）。
+ *  组头双态：运行中=当前工具摘要（随工具推进变化），闭合=动词化统计「浏览 N · 执行 M」
+ *  （headline 纯函数带测试）；展开行带 resultPreview 预览区（失败时即错误视图，见 [ToolPreview]）。 */
 @Composable
-private fun ToolCluster(tools: List<Part.Tool>) {
-    var expanded by rememberSaveable(tools.joinToString { it.toolUseId }) { mutableStateOf(false) }
+private fun ToolCluster(tools: List<Part.Tool>, expandInitially: Boolean = false) {
+    var expanded by rememberSaveable(tools.joinToString { it.toolUseId }) { mutableStateOf(expandInitially) }
     Column(
         Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp)
             .background(C.Surf, RoundedCornerShape(18.dp))
@@ -316,27 +329,109 @@ private fun ToolCluster(tools: List<Part.Tool>) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             if (tools.running) CircularProgressIndicator(strokeWidth = 1.5.dp, modifier = Modifier.size(11.dp), color = C.Tint)
-            Text(tools.summary(), fontSize = 13.sp, color = C.T2)
-            Box(Modifier.weight(1f))
+            Text(
+                tools.headline(),
+                fontSize = 13.sp,
+                color = C.T2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             Text(if (expanded) "收起 ▴" else "展开 ▾", fontSize = 11.sp, color = C.T3)
         }
         if (expanded) {
             for (tool in tools) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val mark = when {
-                        tool.result == null -> null
-                        tool.result.ok -> "✓"
-                        else -> "✗"
+                Column(Modifier.padding(top = 9.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val mark = when {
+                            tool.result == null -> null
+                            tool.result.ok -> "✓"
+                            else -> "✗"
+                        }
+                        if (mark == null) {
+                            CircularProgressIndicator(strokeWidth = 1.2.dp, modifier = Modifier.size(10.dp), color = C.Tint)
+                        } else {
+                            Text(mark, fontSize = 12.sp, color = if (mark == "✓") C.Ok else C.Err)
+                        }
+                        Text(tool.name, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = C.T1)
+                        Text(tool.summary, fontSize = 12.5.sp, color = C.T2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     }
-                    if (mark == null) {
-                        CircularProgressIndicator(strokeWidth = 1.2.dp, modifier = Modifier.size(10.dp), color = C.Tint)
-                    } else {
-                        Text(mark, fontSize = 12.sp, color = if (mark == "✓") C.Ok else C.Err)
-                    }
-                    Text(tool.name, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = C.T1)
-                    Text(tool.summary, fontSize = 12.5.sp, color = C.T2, maxLines = 1)
+                    ToolPreview(tool)
                 }
             }
+        }
+    }
+}
+
+/** 工具结果预览区：resultPreview 桥侧已截 500 字，这里只限高内滚不二次截断；
+ *  失败（ok=false）时预览即错误视图（✗ 在行首标识，长按复制全文）；
+ *  无预览（纯确认类 / zcode 未产出）不渲染——不留空区。 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ToolPreview(tool: Part.Tool) {
+    val preview = tool.result?.preview?.takeIf { it.isNotBlank() } ?: return
+    val context = LocalContext.current
+    Text(
+        preview,
+        fontSize = 11.5.sp,
+        lineHeight = 17.sp,
+        fontFamily = FontFamily.Monospace,
+        color = C.T2,
+        modifier = Modifier
+            .padding(top = 6.dp)
+            .fillMaxWidth()
+            .background(C.Surf2, RoundedCornerShape(8.dp))
+            .heightIn(max = 150.dp)
+            .verticalScroll(rememberScrollState())
+            .combinedClickable(
+                onClick = {},
+                onLongClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("tool result", preview))
+                    Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+                },
+            )
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    )
+}
+
+// —— 工具簇 Roborazzi 基线（票 03 验收「截图入档」；@Preview 由
+// generateComposePreviewRobolectricTests 自动变截图回归，基线在 test resources）——
+
+private fun pvTool(id: String, name: String, summary: String, result: ToolResult? = null) =
+    Part.Tool(toolUseId = id, name = name, summary = summary, result = result)
+
+/** 闭合簇折叠+展开：动词统计组头、成功/失败预览、无预览不出现空区。 */
+@Preview
+@Composable
+internal fun ToolClusterPreview() {
+    val tools = listOf(
+        pvTool("p1", "Read", "读 ChatScreen.kt", ToolResult(ok = true, preview = "@Composable\nfun ChatScreen(\n    snapshot: Snapshot,\n    onBack: () -> Unit,\n)")),
+        pvTool("p2", "Bash", "跑单测", ToolResult(ok = true, preview = "SegmentsTest > 闭合摘要动词化统计 PASSED\nBUILD SUCCESSFUL in 9s")),
+        pvTool("p3", "Bash", "npm run build", ToolResult(ok = false, preview = "sh: npm: command not found\ndid you mean: bun?")),
+        pvTool("p4", "WebSearch", "查 compose 剪贴板 API", ToolResult(ok = true)),
+    )
+    HerdrTheme {
+        Column(Modifier.background(C.Bg)) {
+            ToolCluster(tools)
+            ToolCluster(tools, expandInitially = true)
+        }
+    }
+}
+
+/** 运行簇：组头=当前工具摘要 + 转圈；末工具 pending 行无预览。 */
+@Preview
+@Composable
+internal fun ToolClusterRunningPreview() {
+    HerdrTheme {
+        Column(Modifier.background(C.Bg)) {
+            ToolCluster(
+                listOf(
+                    pvTool("r1", "Bash", "bun test", ToolResult(ok = true, preview = "81 pass")),
+                    pvTool("r2", "Edit", "改 Theme.kt 的 token"),
+                ),
+                expandInitially = true,
+            )
         }
     }
 }

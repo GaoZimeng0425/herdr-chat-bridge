@@ -43,15 +43,41 @@ class SegmentsTest {
     }
 
     @Test
-    fun `簇摘要按工具名计数 从多到少`() {
+    fun `闭合摘要动词化统计 固定语序`() {
         val parts = listOf(
             tool("a", name = "Bash"),
-            tool("b", name = "Bash"),
-            tool("c", name = "Read"),
-            tool("d", name = "Bash"),
+            tool("b", name = "Read"),
+            tool("c", name = "Bash"),
+            tool("d", name = "Edit"),
+            tool("e", name = "Bash"),
+            tool("f", name = "Grep"),
+            tool("g", name = "Write"),
+            tool("h", name = "Glob"),
+            tool("i", name = "NotebookEdit"),
         )
         val summary = (segmentParts(parts)[0] as Segment.Tools).summary()
-        assertEquals("Bash ×3 · Read ×1", summary)
+        assertEquals("浏览 3 · 执行 3 · 修改 3", summary)
+    }
+
+    @Test
+    fun `未收录工具不计入 全不认识兜底工具计数`() {
+        val unknown = listOf(tool("a", name = "WebSearch"), tool("b", name = "TodoWrite"))
+        assertEquals("工具 ×2", (segmentParts(unknown)[0] as Segment.Tools).summary())
+        // 混合时认识的照常统计，未收录静默不计
+        val mixed = listOf(tool("c", name = "Read"), tool("d", name = "WebSearch"))
+        assertEquals("浏览 1", (segmentParts(mixed)[0] as Segment.Tools).summary())
+    }
+
+    @Test
+    fun `组头运行中显示最新未闭合工具摘要`() {
+        val parts = listOf(tool("t1", ok = true), tool("t2"), tool("t3"))
+        assertEquals("s-t3", (segmentParts(parts)[0] as Segment.Tools).headline())
+    }
+
+    @Test
+    fun `组头全闭合回落动词化统计`() {
+        val tools = listOf(tool("t1", name = "Read", ok = true), tool("t2", name = "Bash", ok = true))
+        assertEquals("浏览 1 · 执行 1", tools.headline())
     }
 
     @Test
