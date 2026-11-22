@@ -96,6 +96,8 @@ internal fun MainShell(
                         onLoadEarlier = vm::loadEarlier,
                         // 双栏：左列列表常显，返回箭头无意义
                         showBack = false,
+                        onToggleFavorite = vm::toggleFavorite,
+                        onRetryCommands = vm::retryCommands,
                     )
                 }
             },

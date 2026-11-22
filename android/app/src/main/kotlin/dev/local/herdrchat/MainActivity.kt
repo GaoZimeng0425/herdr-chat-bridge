@@ -202,6 +202,8 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
                     onAnswer = vm::answerPrompt,
                     onLoadEarlier = vm::loadEarlier,
                     showBack = !twoPane,
+                    onToggleFavorite = vm::toggleFavorite,
+                    onRetryCommands = vm::retryCommands,
                 )
             }
         }
