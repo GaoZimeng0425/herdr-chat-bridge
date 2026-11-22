@@ -4,7 +4,7 @@
 
 **Blocked by:** None（可立即开工，与 01/02 并行）
 
-**Status:** done（2026-11-22，merge 7facc5e；两轴 APPROVED @ad0857a）
+**Status:** done（2026-11-22，merge 7facc5e；两轴 APPROVED @ad0857a；**真机反馈返修 merge fddfdc1**：用户实锤空间内列表/Spaces 主列表未挂（票面字面只挂 Inbox）——补挂两处 + bottom 16dp，快评 APPROVED @5ef45d2。顺延项：Spaces/SpaceInner 无专属 Roborazzi 基线（评审 P3，非本票义务，后续动到时补））
 
 - [x] `fadingEdges(top, bottom)` 进 Common 标准件，带 @Preview 变体（内容超出时上下缘渐隐可见）；按压裁形等总规矩不因此票新增违例（FadingEdgesPreview 基线已录已眼验——首版透明画布致分析黑图，补 C.Bg 背景重录；Offscreen+DstIn 整层 mask 不改子组件 clip，无裁形违例）
 - [x] DESIGN.md token：列表渐隐 top 20dp / bottom 28dp（token 表与组件实现同 commit）（fade 段 + components.fading-edges 行；Theme.kt 未动——C 色板无 dp 刻度，fade 与 spacing 族同法「表+默认参数」单点，评审判定合规）
