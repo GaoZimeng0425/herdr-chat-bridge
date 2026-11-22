@@ -115,8 +115,9 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
 - **会话页私有**（单处使用，出现第二个调用方再抽）：ThinkingCard（思考卡，05 票，ZCode
   reasoning 先例）、ToolCluster（工具簇折叠卡，
   **跨消息合并**：连续消息里的工具段合成一簇，默认折叠一行摘要 `Bash ×3 · Read ×1`，
-  running 带转圈；合并逻辑 = `chat/displayBlocks` 纯函数带测试）、ConfirmPanel（blocked
-  时停靠 Composer 上方，chatv2 04 票）、StreamingCursor、ConnState。
+  running 带转圈；合并逻辑 = `chat/displayBlocks` 纯函数带测试）、ComposerBar（一体化
+  输入容器，chatv2 01 行为 + 容器形）、ConfirmPanel（blocked 时停靠 Composer 上方，
+  chatv2 04 票）、StreamingCursor、ConnState。
 
 ## 组件组织（对照 Now in Android 官方范式，2026-11-21 引入）
 
@@ -141,17 +142,20 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 
 - **IA（定稿 B）**：底部三 Tab Inbox / Spaces / 设置；首启未配置 → 引导页；
   Index 看板 = Inbox 顶部筛选 chips（单行横滚 + 右缘渐隐），不是独立视图。
+  **chips 动态**（2026-11-21 三轮拍板）：全部 + 置顶（pinned 字段）+ 现存 index label
+  去重按首现序——没有的 label 不出 chip（死分类 = bug 温床）。
 - **Inbox 分组序**：需要你（blocked/error，blocked 在前）→ 置顶 → 回复中 → 空闲 → 完成
   （全部直显，不折叠）。置顶条目不重复进状态组。
 - **会话页**：AI 无气泡（secondary 色文本流）；块级流（working 末条尾随光标，
   两来源同判 `state == working`——zcode 的状态精度 03 票增量精化）；工具段跨消息
   合成一簇、默认折叠；「↑ 加载更早」= chat.history。**头部单行**：返回 + 标题
   （单行省略）+ SourceBadge；状态行移除（列表已有状态点）。
-- **输入栏范式**（2026-11-21 真机反馈二轮拍板；zcode 写路径 11-22 落地）：`+ | 输入框 |
-  发送`——两来源行为一致；发送键三态见下；+ = 附件/贴图占位（二期）；zcode 首期仅空闲
-  可发——进行中输入框置灰「ZCode 会话进行中…」，停止键保持可点（自己 spawn 的回合真
-  打断；Desktop 驱动的回合无手柄 → 服务端 UNIMPLEMENTED、Toast 报错可见）；发送失败
-  照常走「占位 Failed + 重试」路。
+- **输入栏范式**（2026-11-21 真机反馈三轮拍板，grokbot 对齐；chatv2 01 行为 + 容器形
+  2026-11-22 结合落地）：**一体化容器**——+ / 输入 / 发送嵌在同一个 24 圆角 surface
+  容器内（不是三个独立按键），多行生长时两侧按键贴底；两来源行为一致；发送键三态见
+  下；+ = 附件/贴图占位（二期）；zcode 首期仅空闲可发——进行中输入框置灰「ZCode 会话
+  进行中…」，停止键保持可点（自己 spawn 的回合真打断；Desktop 驱动的回合无手柄 →
+  服务端 UNIMPLEMENTED、Toast 报错可见）；发送失败照常走「占位 Failed + 重试」路。
 - **发送键三态**（chatv2 01 票，2026-11-22 拍板）：`idle=发送 / working+空草稿=停止
   （点击=打断）/ working+有草稿=发送（语义=排队，两端 harness 自带，协议零改动）`；
   zcode 进行中恒停止键（首期仅空闲可发，不排队）；草稿 per-terminal 持久化（进程重启

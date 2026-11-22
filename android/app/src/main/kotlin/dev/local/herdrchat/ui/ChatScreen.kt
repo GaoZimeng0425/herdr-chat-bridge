@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,16 +32,16 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -56,7 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -303,41 +302,57 @@ internal fun ComposerBar(
     val zcodeBusy = isZcode && working
     val button = composerButton(working, isZcode, draftBlank = draft.isBlank(), blocked = blocked)
     val context = LocalContext.current
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(
-            onClick = { Toast.makeText(context, "贴图即将支持", Toast.LENGTH_SHORT).show() },
-            modifier = Modifier.size(38.dp),
+    // 一体化容器（b4d90b5 形 + chatv2 01 行为结合）：+/输入/发送嵌同一个 24 圆角容器，
+    // 多行生长时两侧按键贴底（Alignment.Bottom）；三态路由/排队/zcode 门控/计时占位全保留
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(C.Surf)
+            .padding(horizontal = 5.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Box(
+            Modifier
+                .size(38.dp)
+                .minimumInteractiveComponentSize() // Material 48dp 最小触达（评审 P3：视觉 38 不变）
+                .clip(CircleShape)
+                .clickable {
+                    Toast.makeText(context, "贴图即将支持", Toast.LENGTH_SHORT).show()
+                },
+            contentAlignment = Alignment.Center,
         ) {
             Icon(HerdrIcons.Add, "添加附件", tint = C.T2, modifier = Modifier.size(20.dp))
         }
-        Spacer(Modifier.width(8.dp))
-        OutlinedTextField(
+        BasicTextField(
             value = draft,
             onValueChange = onDraftChange,
             modifier = Modifier.weight(1f),
             enabled = !zcodeBusy,
-            placeholder = {
-                Text(
-                    composerPlaceholder(zcodeBusy, failed, working, elapsed, blocked),
-                    fontSize = 14.sp,
-                    color = C.T3,
-                )
-            },
+            cursorBrush = SolidColor(C.Tint),
+            textStyle = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, color = C.T1),
             maxLines = 4,
-            shape = RoundedCornerShape(24.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = C.Surf,
-                unfocusedContainerColor = C.Surf,
-                focusedBorderColor = Color.Transparent,
-                unfocusedBorderColor = Color.Transparent,
-                cursorColor = C.Tint,
-                disabledContainerColor = C.Surf,
-                disabledBorderColor = Color.Transparent,
-            ),
+            decorationBox = { field ->
+                Box(
+                    Modifier.padding(horizontal = 10.dp, vertical = 9.dp).heightIn(min = 20.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (draft.isEmpty()) {
+                        Text(
+                            composerPlaceholder(zcodeBusy, failed, working, elapsed, blocked),
+                            fontSize = 14.sp,
+                            color = C.T3,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    field()
+                }
+            },
         )
-        Spacer(Modifier.width(10.dp))
         Box(
-            Modifier.size(38.dp).clip(CircleShape).background(C.Light, CircleShape).clickable {
+            Modifier.size(38.dp).clip(CircleShape).background(C.Light).clickable {
                 when {
                     // 有草稿可发就发（working 时=排队；zcode 除外——首期仅空闲可发）
                     button == ComposerButton.Send && draft.isNotBlank() -> onSend(draft.trim())
