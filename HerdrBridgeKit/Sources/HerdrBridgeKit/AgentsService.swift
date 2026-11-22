@@ -3,7 +3,7 @@ import HerdrBridgeKitProto
 import SwiftProtobuf
 
 /// AgentsService 服务端：Watch 流「首条 = 全量快照」契约在这里钉住。
-struct AgentsService: Herdr_Chat_V1_AgentsService.SimpleServiceProtocol {
+struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
   let source: any AgentSource
 
   init(source: any AgentSource) {
@@ -11,8 +11,8 @@ struct AgentsService: Herdr_Chat_V1_AgentsService.SimpleServiceProtocol {
   }
 
   func watch(
-    request: Herdr_Chat_V1_WatchRequest,
-    response: RPCWriter<Herdr_Chat_V1_AgentEvent>,
+    request: Bridge_V1_WatchRequest,
+    response: RPCWriter<Bridge_V1_AgentEvent>,
     context: ServerContext
   ) async throws {
     // 先订阅再取快照：订阅后的增量进 AsyncStream 缓冲，
@@ -38,7 +38,7 @@ struct AgentsService: Herdr_Chat_V1_AgentsService.SimpleServiceProtocol {
   }
 
   func label(
-    request: Herdr_Chat_V1_LabelRequest,
+    request: Bridge_V1_LabelRequest,
     context: ServerContext
   ) async throws -> Google_Protobuf_Empty {
     do {

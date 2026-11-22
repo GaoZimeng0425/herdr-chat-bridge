@@ -74,11 +74,11 @@ struct LiveHcTests {
 
   /// 收集 Watch updated 事件的 terminal → state。
   actor AgentStates {
-    private(set) var states: [String: Herdr_Chat_V1_AgentState] = [:]
-    func update(_ terminal: String, _ state: Herdr_Chat_V1_AgentState) {
+    private(set) var states: [String: Bridge_V1_AgentState] = [:]
+    func update(_ terminal: String, _ state: Bridge_V1_AgentState) {
       states[terminal] = state
     }
-    func state(_ terminal: String) -> Herdr_Chat_V1_AgentState? {
+    func state(_ terminal: String) -> Bridge_V1_AgentState? {
       states[terminal]
     }
   }
@@ -96,9 +96,9 @@ struct LiveHcTests {
     spaces: SpaceHistory? = nil,
     agentStates: AgentStates? = nil
   ) -> Task<Void, Error> {
-    let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: client)
+    let agents = Bridge_V1_AgentsService.Client(wrapping: client)
     return Task {
-      try await agents.watch(request: .init(message: Herdr_Chat_V1_WatchRequest()), options: options) { stream in
+      try await agents.watch(request: .init(message: Bridge_V1_WatchRequest()), options: options) { stream in
         for try await event in stream.messages {
           switch event.kind {
           case .snapshot(let snap):

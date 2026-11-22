@@ -42,7 +42,7 @@ struct SettingsScreen: View {
         }
       }
       Section("关于") {
-        Text("手机遥控 Mac Herdr 里的 Claude Code\n协议 herdr.chat.v1（gRPC）· 仓库 herdr-chat-bridge")
+        Text("手机遥控 Mac Herdr 里的 Claude Code\n协议 bridge.v1（gRPC）· 仓库 herdr-chat-bridge")
           .font(.footnote)
           .foregroundStyle(Theme.textSecondary)
       }

@@ -11,7 +11,7 @@ struct MultiSourceTests {
 
   private let nowMs: Int64 = 1_795_258_600_000
 
-  private func hcAgent(_ terminal: String, state: Herdr_Chat_V1_AgentState = .idle) -> Herdr_Chat_V1_Agent {
+  private func hcAgent(_ terminal: String, state: Bridge_V1_AgentState = .idle) -> Bridge_V1_Agent {
     .with {
       $0.terminal = terminal
       $0.title = "hc \(terminal)"
@@ -42,8 +42,8 @@ struct MultiSourceTests {
 
   private func hcSpace(
     _ name: String, terminals: Int32 = 1, agents: Int32 = 1,
-    hottest: Herdr_Chat_V1_AgentState = .idle
-  ) -> Herdr_Chat_V1_Space {
+    hottest: Bridge_V1_AgentState = .idle
+  ) -> Bridge_V1_Space {
     .with { $0.name = name; $0.terminals = terminals; $0.agents = agents; $0.hottest = hottest }
   }
 
@@ -216,7 +216,7 @@ private struct RejectingChatSource: ChatSource {
     throw ChatSourceError.notAnAgent(terminal)
   }
 
-  func history(terminal: String, before: String, limit: Int) async throws -> Herdr_Chat_V1_HistoryReply? {
+  func history(terminal: String, before: String, limit: Int) async throws -> Bridge_V1_HistoryReply? {
     throw ChatSourceError.notAnAgent(terminal)
   }
 
@@ -235,9 +235,9 @@ private struct RejectingChatSource: ChatSource {
 
 /// 异步事件收集（快照合并断言用；300ms 停顿等扇出落定）。
 actor EventCollector {
-  private var kinds: [Herdr_Chat_V1_AgentEvent.OneOf_Kind] = []
+  private var kinds: [Bridge_V1_AgentEvent.OneOf_Kind] = []
 
-  func run(_ stream: AsyncStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind>) {
+  func run(_ stream: AsyncStream<Bridge_V1_AgentEvent.OneOf_Kind>) {
     Task {
       for await kind in stream {
         await self.record(kind)
@@ -245,11 +245,11 @@ actor EventCollector {
     }
   }
 
-  private func record(_ kind: Herdr_Chat_V1_AgentEvent.OneOf_Kind) {
+  private func record(_ kind: Bridge_V1_AgentEvent.OneOf_Kind) {
     kinds.append(kind)
   }
 
-  func agentSnapshots() -> [Herdr_Chat_V1_AgentSnapshot] {
+  func agentSnapshots() -> [Bridge_V1_AgentSnapshot] {
     kinds.compactMap {
       if case .snapshot(let snap) = $0 { return snap }
       return nil

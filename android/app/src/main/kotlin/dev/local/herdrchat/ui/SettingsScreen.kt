@@ -92,7 +92,7 @@ fun SettingsScreen(
 
         SectionHeader("关于")
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Text("herdr chat · 协议 v1.1", fontSize = 12.5.sp, color = C.T2)
+            Text("herdr chat · 协议 bridge.v1（gRPC）", fontSize = 12.5.sp, color = C.T2)
         }
     }
 }

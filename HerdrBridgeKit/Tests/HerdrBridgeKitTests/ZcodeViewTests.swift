@@ -143,12 +143,12 @@ struct ZcodeViewTests {
 
   @Test func mergeSpacesSumsCountsAndKeepsPrimaryOrder() {
     let primary = [
-      Herdr_Chat_V1_Space.with { $0.name = "herdr"; $0.terminals = 3; $0.agents = 2; $0.hottest = .idle },
-      Herdr_Chat_V1_Space.with { $0.name = "pulse"; $0.terminals = 1; $0.agents = 1; $0.hottest = .error },
+      Bridge_V1_Space.with { $0.name = "herdr"; $0.terminals = 3; $0.agents = 2; $0.hottest = .idle },
+      Bridge_V1_Space.with { $0.name = "pulse"; $0.terminals = 1; $0.agents = 1; $0.hottest = .error },
     ]
     let secondary = [
-      Herdr_Chat_V1_Space.with { $0.name = "herdr"; $0.terminals = 1; $0.agents = 1; $0.hottest = .working },
-      Herdr_Chat_V1_Space.with { $0.name = "zcode-only"; $0.terminals = 1; $0.agents = 1; $0.hottest = .done },
+      Bridge_V1_Space.with { $0.name = "herdr"; $0.terminals = 1; $0.agents = 1; $0.hottest = .working },
+      Bridge_V1_Space.with { $0.name = "zcode-only"; $0.terminals = 1; $0.agents = 1; $0.hottest = .done },
     ]
     let merged = mergeSpaces(primary, secondary)
     #expect(merged.map(\.name) == ["herdr", "pulse", "zcode-only"])
@@ -161,10 +161,10 @@ struct ZcodeViewTests {
   @Test func mergeSpacesUnspecifiedYieldsToOther() {
     // hc 侧无 agent 的空间 hottest=UNSPECIFIED：与 zcode 合并后取 zcode 的
     let primary = [
-      Herdr_Chat_V1_Space.with { $0.name = "s"; $0.terminals = 2; $0.agents = 0; $0.hottest = .unspecified }
+      Bridge_V1_Space.with { $0.name = "s"; $0.terminals = 2; $0.agents = 0; $0.hottest = .unspecified }
     ]
     let secondary = [
-      Herdr_Chat_V1_Space.with { $0.name = "s"; $0.terminals = 1; $0.agents = 1; $0.hottest = .idle }
+      Bridge_V1_Space.with { $0.name = "s"; $0.terminals = 1; $0.agents = 1; $0.hottest = .idle }
     ]
     let merged = mergeSpaces(primary, secondary)
     #expect(merged[0].hottest == .idle)

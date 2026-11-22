@@ -3,7 +3,7 @@ import HerdrBridgeKit
 import Testing
 
 /// 归一化——逐条移植 bridge/test/transcript/normalize.test.ts（bun 版为规格）。
-/// fixture 复用 bridge 的 jsonl 样例（真实记录形状 claude 2.1.327 抓样，内容虚构）。
+/// fixture 原随 bridge TS 树，cutover 迁入 kit（真实记录形状 claude 2.1.327 抓样，内容虚构）。
 @Suite
 struct NormalizeTests {
 
@@ -11,11 +11,14 @@ struct NormalizeTests {
     .deletingLastPathComponent()  // NormalizeTests.swift
     .deletingLastPathComponent()  // HerdrBridgeKitTests
     .deletingLastPathComponent()  // Tests
-    .deletingLastPathComponent()  // HerdrBridgeKit
-    .appendingPathComponent("bridge/test/transcript/fixtures/session-sample.jsonl")
+    .appendingPathComponent("Tests/Fixtures/session-sample.jsonl")
 
   static let fixtureLines: [String] = {
-    guard let text = try? String(contentsOf: fixturePath, encoding: .utf8) else { return [] }
+    // fixture 在仓内随 commit 走：缺失 = 构建破损，大声死优于静默空数组
+    // （cutover 迁路径时静默吞过错层，下游下标越界崩得更远——教训钉死）
+    guard let text = try? String(contentsOf: fixturePath, encoding: .utf8) else {
+      fatalError("fixture 缺失: \(fixturePath.path)")
+    }
     return text.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
   }()
 

@@ -129,13 +129,13 @@ struct HcChatSourceTests {
           transportSecurity: .plaintext
         )
       ) { grpc in
-        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: grpc)
+        let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
         let jsonl = claudeDir.appendingPathComponent("projects/-Users-demo/\(sessionId).jsonl")
 
-        let events: [Herdr_Chat_V1_ChatEvent] = try await chat.open(
+        let events: [Bridge_V1_ChatEvent] = try await chat.open(
           request: .init(message: .with { $0.terminal = "t1"; $0.limit = 2 }), options: options
         ) { stream in
-          var collected: [Herdr_Chat_V1_ChatEvent] = []
+          var collected: [Bridge_V1_ChatEvent] = []
           for try await event in stream.messages {
             collected.append(event)
             if collected.count == 1 {
@@ -188,7 +188,7 @@ struct HcChatSourceTests {
           transportSecurity: .plaintext
         )
       ) { grpc in
-        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: grpc)
+        let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
         // 新会话文件 + pid 指到它（/clear 语义）
         let newSessionId = "sess-\(UUID().uuidString.prefix(8))"
         try (self.userMsg("新1", "0004") + "\n" + self.userMsg("新2", "0005") + "\n").write(
@@ -197,10 +197,10 @@ struct HcChatSourceTests {
         )
         let pidJson: HcJSON = ["pid": .number(Double(pid)), "sessionId": .string(newSessionId)]
 
-        let events: [Herdr_Chat_V1_ChatEvent] = try await chat.open(
+        let events: [Bridge_V1_ChatEvent] = try await chat.open(
           request: .init(message: .with { $0.terminal = "t1"; $0.limit = 1 }), options: options
         ) { stream in
-          var collected: [Herdr_Chat_V1_ChatEvent] = []
+          var collected: [Bridge_V1_ChatEvent] = []
           for try await event in stream.messages {
             collected.append(event)
             if collected.count == 1 {
@@ -214,7 +214,7 @@ struct HcChatSourceTests {
           }
           return collected
         }
-        func describe(_ e: Herdr_Chat_V1_ChatEvent) -> String {
+        func describe(_ e: Bridge_V1_ChatEvent) -> String {
           switch e.kind {
           case .snapshot(let s): "snapshot[\(s.messages.map { $0.parts.first?.text ?? "" }.joined(separator: ","))] more=\(s.more)"
           case .reset: "reset"
@@ -246,11 +246,11 @@ struct HcChatSourceTests {
           transportSecurity: .plaintext
         )
       ) { grpc in
-        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: grpc)
-        let first: Herdr_Chat_V1_ChatEvent? = try await chat.open(
+        let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
+        let first: Bridge_V1_ChatEvent? = try await chat.open(
           request: .init(message: .with { $0.terminal = "t1" }), options: options
         ) { stream in
-          var found: Herdr_Chat_V1_ChatEvent?
+          var found: Bridge_V1_ChatEvent?
           for try await event in stream.messages {
             found = event
             break
@@ -278,7 +278,7 @@ struct HcChatSourceTests {
           transportSecurity: .plaintext
         )
       ) { grpc in
-        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: grpc)
+        let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
         // 未知终端 → NOT_FOUND（bun no_such_terminal）
         do {
           _ = try await chat.open(
@@ -348,7 +348,7 @@ struct HcChatSourceTests {
           transportSecurity: .plaintext
         )
       ) { grpc in
-        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: grpc)
+        let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
         _ = try await chat.send(
           .with { $0.terminal = "t1"; $0.text = "写路径第一条" }, options: options
         )
@@ -387,7 +387,7 @@ struct HcChatSourceTests {
           transportSecurity: .plaintext
         )
       ) { grpc in
-        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: grpc)
+        let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
         for terminal in ["nope", "t9"] {
           let expected: RPCError.Code = terminal == "nope" ? .notFound : .failedPrecondition
           await self.expectCode(expected, "send \(terminal)") {
@@ -429,7 +429,7 @@ struct HcChatSourceTests {
           transportSecurity: .plaintext
         )
       ) { grpc in
-        let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: grpc)
+        let agents = Bridge_V1_AgentsService.Client(wrapping: grpc)
         await self.expectCode(.notFound, "label nope") {
           _ = try await agents.label(
             .with { $0.terminal = "nope"; $0.labels = ["index": "x"] }, options: self.options
@@ -453,7 +453,7 @@ struct HcChatSourceTests {
           transportSecurity: .plaintext
         )
       ) { grpc in
-        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: grpc)
+        let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
         do {
           _ = try await chat.history(
             .with { $0.terminal = "t1"; $0.before = ""; $0.limit = 10 }, options: options

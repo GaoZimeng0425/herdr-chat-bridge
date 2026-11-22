@@ -10,8 +10,7 @@ struct TranscriptReaderTests {
     .deletingLastPathComponent()
     .deletingLastPathComponent()
     .deletingLastPathComponent()
-    .deletingLastPathComponent()
-    .appendingPathComponent("bridge/test/transcript/fixtures/session-sample.jsonl")
+    .appendingPathComponent("Tests/Fixtures/session-sample.jsonl")
 
   func tempFile(content: String? = nil) throws -> String {
     let dir = FileManager.default.temporaryDirectory

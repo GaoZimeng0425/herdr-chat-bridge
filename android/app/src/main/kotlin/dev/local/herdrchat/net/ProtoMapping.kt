@@ -1,12 +1,12 @@
 package dev.local.herdrchat.net
 
-import herdr.chat.v1.Bridge
-import herdr.chat.v1.appendOrNull
-import herdr.chat.v1.promptOrNull
-import herdr.chat.v1.resetOrNull
-import herdr.chat.v1.snapshotOrNull
-import herdr.chat.v1.updateOrNull
-import herdr.chat.v1.updatedOrNull
+import bridge.v1.Bridge
+import bridge.v1.appendOrNull
+import bridge.v1.promptOrNull
+import bridge.v1.resetOrNull
+import bridge.v1.snapshotOrNull
+import bridge.v1.updateOrNull
+import bridge.v1.updatedOrNull
 
 /**
  * proto ↔ 渲染模型的唯一换算点（06 票）。纯函数、无 Android 依赖，单测直接钉。

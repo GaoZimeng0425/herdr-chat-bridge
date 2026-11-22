@@ -26,15 +26,15 @@ import Testing
 
   func makeServer(port: Int) async throws -> (BridgeServer, InMemoryAgentSource, InMemoryChatSource) {
     let agents = InMemoryAgentSource(agents: [
-      Herdr_Chat_V1_Agent.with { $0.terminal = "t1"; $0.title = "题"; $0.state = .idle }
+      Bridge_V1_Agent.with { $0.terminal = "t1"; $0.title = "题"; $0.state = .idle }
     ])
     let chat = InMemoryChatSource()
     let server = try await BridgeServer.start(agents: agents, chat: chat, config: .init(port: port))
     return (server, agents, chat)
   }
 
-  func authedWatchRequest() -> GRPCCore.ClientRequest<Herdr_Chat_V1_WatchRequest> {
-    .init(message: Herdr_Chat_V1_WatchRequest())
+  func authedWatchRequest() -> GRPCCore.ClientRequest<Bridge_V1_WatchRequest> {
+    .init(message: Bridge_V1_WatchRequest())
   }
 
   /// 探针①：Watch 流在「服务端优雅停机 → 同端口重启」下的自发行为。
@@ -51,7 +51,7 @@ import Testing
 
     let watchTask = Task {
       do {
-        let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: client)
+        let agents = Bridge_V1_AgentsService.Client(wrapping: client)
         try await agents.watch(request: authedWatchRequest()) { stream in
           for try await event in stream.messages {
             await probe.append(event.kind != nil ? "event" : "empty")
@@ -80,7 +80,7 @@ import Testing
     let second = Probe()
     let secondTask = Task {
       do {
-        let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: client)
+        let agents = Bridge_V1_AgentsService.Client(wrapping: client)
         try await agents.watch(request: authedWatchRequest()) { stream in
           for try await event in stream.messages {
             await second.append("event")

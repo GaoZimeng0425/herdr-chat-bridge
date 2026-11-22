@@ -4,7 +4,7 @@ import SwiftProtobuf
 
 /// ChatService 服务端：把 gRPC RPC 映射到 ``ChatSource``。
 /// Open 流的「首条 = 快照」契约在这里钉住（服务层，不是数据源）。
-struct ChatService: Herdr_Chat_V1_ChatService.SimpleServiceProtocol {
+struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
   let source: any ChatSource
 
   init(source: any ChatSource) {
@@ -12,8 +12,8 @@ struct ChatService: Herdr_Chat_V1_ChatService.SimpleServiceProtocol {
   }
 
   func open(
-    request: Herdr_Chat_V1_OpenRequest,
-    response: RPCWriter<Herdr_Chat_V1_ChatEvent>,
+    request: Bridge_V1_OpenRequest,
+    response: RPCWriter<Bridge_V1_ChatEvent>,
     context: ServerContext
   ) async throws {
     // proto int32 表达不了「未传」：limit<=0 时取服务端默认（对齐 bun historyLimit=50，
@@ -44,9 +44,9 @@ struct ChatService: Herdr_Chat_V1_ChatService.SimpleServiceProtocol {
   }
 
   func history(
-    request: Herdr_Chat_V1_HistoryRequest,
+    request: Bridge_V1_HistoryRequest,
     context: ServerContext
-  ) async throws -> Herdr_Chat_V1_HistoryReply {
+  ) async throws -> Bridge_V1_HistoryReply {
     let limit = request.limit > 0 ? Int(request.limit) : 50
     guard
       let reply = try await source.history(
@@ -61,7 +61,7 @@ struct ChatService: Herdr_Chat_V1_ChatService.SimpleServiceProtocol {
   }
 
   func send(
-    request: Herdr_Chat_V1_SendRequest,
+    request: Bridge_V1_SendRequest,
     context: ServerContext
   ) async throws -> Google_Protobuf_Empty {
     try await mapError {
@@ -70,7 +70,7 @@ struct ChatService: Herdr_Chat_V1_ChatService.SimpleServiceProtocol {
   }
 
   func interrupt(
-    request: Herdr_Chat_V1_InterruptRequest,
+    request: Bridge_V1_InterruptRequest,
     context: ServerContext
   ) async throws -> Google_Protobuf_Empty {
     try await mapError {
@@ -79,7 +79,7 @@ struct ChatService: Herdr_Chat_V1_ChatService.SimpleServiceProtocol {
   }
 
   func answerPrompt(
-    request: Herdr_Chat_V1_AnswerPromptRequest,
+    request: Bridge_V1_AnswerPromptRequest,
     context: ServerContext
   ) async throws -> Google_Protobuf_Empty {
     try await mapError {
@@ -88,9 +88,9 @@ struct ChatService: Herdr_Chat_V1_ChatService.SimpleServiceProtocol {
   }
 
   func readScreen(
-    request: Herdr_Chat_V1_ReadScreenRequest,
+    request: Bridge_V1_ReadScreenRequest,
     context: ServerContext
-  ) async throws -> Herdr_Chat_V1_ReadScreenReply {
+  ) async throws -> Bridge_V1_ReadScreenReply {
     // 步骤⑥实装读屏解析（promptParser）；先钉住占位语义 = UNIMPLEMENTED
     throw RPCError(code: .unimplemented, message: "screen.read 未实装（步骤⑥）")
   }

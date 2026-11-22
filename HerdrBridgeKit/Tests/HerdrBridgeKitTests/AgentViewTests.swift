@@ -67,7 +67,7 @@ struct AgentViewTests {
       term("t4", whereLabel: "pulse / 1"),
       term("t5", whereLabel: "UI / 1", status: HcStatus(app: "claude-code", state: "idle")),
     ])
-    func line(_ s: Herdr_Chat_V1_Space) -> String {
+    func line(_ s: Bridge_V1_Space) -> String {
       "\(s.name) \(s.terminals)/\(s.agents) \(s.hottest)"
     }
     #expect(spaces.map(line) == [
@@ -84,7 +84,7 @@ struct AgentViewTests {
       term("t3", whereLabel: "A / 1", status: HcStatus(app: "x", state: "blocked")),
       term("t4", whereLabel: "A / 2", status: HcStatus(app: "x", state: "working")),
     ])
-    func line(_ s: Herdr_Chat_V1_Space) -> String {
+    func line(_ s: Bridge_V1_Space) -> String {
       "\(s.name) \(s.terminals)/\(s.agents) \(s.hottest)"
     }
     #expect(spaces.map(line) == [

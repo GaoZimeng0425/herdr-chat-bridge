@@ -7,15 +7,15 @@ import Testing
 /// serializedData → 反序列化 → 映射的完整链（等于线上形态进 UI 前的全换算）。
 @Suite struct ProtoMappingTests {
 
-  func roundtrip(_ event: Herdr_Chat_V1_ChatEvent) throws -> Herdr_Chat_V1_ChatEvent {
-    try Herdr_Chat_V1_ChatEvent(serializedData: event.serializedData())
+  func roundtrip(_ event: Bridge_V1_ChatEvent) throws -> Bridge_V1_ChatEvent {
+    try Bridge_V1_ChatEvent(serializedData: event.serializedData())
   }
 
   @Test func chatSnapshotRoundtrip() throws {
-    let proto = Herdr_Chat_V1_ChatEvent.with {
+    let proto = Bridge_V1_ChatEvent.with {
       $0.snapshot = .with {
         $0.messages = [
-          Herdr_Chat_V1_ChatMessage.with {
+          Bridge_V1_ChatMessage.with {
             $0.id = "m1"
             $0.terminal = "t1"
             $0.role = .user
@@ -32,7 +32,7 @@ import Testing
               },
             ]
           },
-          Herdr_Chat_V1_ChatMessage.with {
+          Bridge_V1_ChatMessage.with {
             $0.id = "m2"
             $0.role = .assistant
             $0.parts = [.with { $0.text = "答" }]
@@ -53,9 +53,9 @@ import Testing
   }
 
   @Test func agentFieldsAndOptionals() throws {
-    let proto = Herdr_Chat_V1_AgentSnapshot.with {
+    let proto = Bridge_V1_AgentSnapshot.with {
       $0.agents = [
-        Herdr_Chat_V1_Agent.with {
+        Bridge_V1_Agent.with {
           $0.terminal = "t1"
           $0.title = "题"
           $0.`where` = "MEETING / 1"
@@ -69,12 +69,12 @@ import Testing
           $0.seen = 3
           $0.index = "waiting"
         },
-        Herdr_Chat_V1_Agent.with {
+        Bridge_V1_Agent.with {
           $0.terminal = "t2"  // 全缺省：UNSPECIFIED 状态、无 index
         },
       ]
       $0.spaces = [
-        Herdr_Chat_V1_Space.with {
+        Bridge_V1_Space.with {
           $0.name = "MEETING"
           $0.terminals = 3
           $0.agents = 2
@@ -82,7 +82,7 @@ import Testing
         }
       ]
     }
-    let decoded = try Herdr_Chat_V1_AgentSnapshot(serializedData: proto.serializedData())
+    let decoded = try Bridge_V1_AgentSnapshot(serializedData: proto.serializedData())
     guard case .agentsSnapshot(let agents, let spaces) = ProtoMapping.watchEvent(.with { $0.snapshot = decoded }) else {
       Issue.record("应为 agentsSnapshot")
       return
@@ -99,22 +99,22 @@ import Testing
 
   @Test func sourceDecodingFollowsAndroidConvention() throws {
     // 07 票：zcode 显式解码；UNSPECIFIED 按 claude（迁移期旧 bridge 不带 source）
-    let proto = Herdr_Chat_V1_AgentSnapshot.with {
+    let proto = Bridge_V1_AgentSnapshot.with {
       $0.agents = [
-        Herdr_Chat_V1_Agent.with {
+        Bridge_V1_Agent.with {
           $0.terminal = "sess_1"
           $0.source = .zcode
         },
-        Herdr_Chat_V1_Agent.with {
+        Bridge_V1_Agent.with {
           $0.terminal = "t1"  // source 未带（proto3 缺省 UNSPECIFIED）
         },
-        Herdr_Chat_V1_Agent.with {
+        Bridge_V1_Agent.with {
           $0.terminal = "t2"
           $0.source = .claudeCode
         },
       ]
     }
-    let decoded = try Herdr_Chat_V1_AgentSnapshot(serializedData: proto.serializedData())
+    let decoded = try Bridge_V1_AgentSnapshot(serializedData: proto.serializedData())
     guard case .agentsSnapshot(let agents, _) = ProtoMapping.watchEvent(.with { $0.snapshot = decoded }) else {
       Issue.record("应为 agentsSnapshot")
       return
@@ -128,7 +128,7 @@ import Testing
     #expect(ProtoMapping.agentState(.unspecified) == nil)
     #expect(ProtoMapping.role(.UNRECOGNIZED(42)) == nil)
     // 未知 role 的整条消息丢弃
-    var m = Herdr_Chat_V1_ChatMessage()
+    var m = Bridge_V1_ChatMessage()
     m.id = "m1"
     m.role = .UNRECOGNIZED(7)
     #expect(ProtoMapping.chatMessage(m) == nil)
@@ -136,12 +136,12 @@ import Testing
 
   @Test func unknownOneofSkipped() {
     // kind=nil（proto3 oneof 未设置 / 未知分支落 unknownFields）：事件丢弃
-    #expect(ProtoMapping.chatEvent(Herdr_Chat_V1_ChatEvent(), terminal: "t1") == nil)
-    #expect(ProtoMapping.watchEvent(Herdr_Chat_V1_AgentEvent()) == nil)
+    #expect(ProtoMapping.chatEvent(Bridge_V1_ChatEvent(), terminal: "t1") == nil)
+    #expect(ProtoMapping.watchEvent(Bridge_V1_AgentEvent()) == nil)
   }
 
   @Test func toolWithoutResultKeepsNil() throws {
-    let proto = Herdr_Chat_V1_Part.with {
+    let proto = Bridge_V1_Part.with {
       $0.tool = .with {
         $0.toolUseID = "tu9"
         $0.name = "Read"
@@ -149,15 +149,15 @@ import Testing
         // result 未回填
       }
     }
-    let decoded = try Herdr_Chat_V1_Part(serializedData: proto.serializedData())
+    let decoded = try Bridge_V1_Part(serializedData: proto.serializedData())
     #expect(
       ProtoMapping.part(decoded) == .tool(ToolCall(toolUseID: "tu9", name: "Read", summary: "读文件", result: nil)))
   }
 
   @Test func historyPageMapsMessages() {
-    let reply = Herdr_Chat_V1_HistoryReply.with {
+    let reply = Bridge_V1_HistoryReply.with {
       $0.messages = [
-        Herdr_Chat_V1_ChatMessage.with { $0.id = "old1"; $0.role = .user; $0.parts = [.with { $0.text = "旧消息" }] }
+        Bridge_V1_ChatMessage.with { $0.id = "old1"; $0.role = .user; $0.parts = [.with { $0.text = "旧消息" }] }
       ]
       $0.more = false
     }

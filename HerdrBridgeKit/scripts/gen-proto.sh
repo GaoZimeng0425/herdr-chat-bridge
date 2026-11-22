@@ -1,10 +1,10 @@
 #!/bin/zsh
-# herdr.chat.v1 三端代码生成。改 Protos/ 后重跑对应端，生成的 Swift 文件提交进仓。
+# bridge.v1 三端代码生成。改 Protos/ 后重跑对应端，生成的 Swift 文件提交进仓。
 # 依赖（brew）：protoc、swift-protobuf（protoc-gen-swift）、protoc-gen-grpc-swift（装出 protoc-gen-grpc-swift-2）
 # 版本组合见 Package.swift 注释：grpc-swift-2≥2.4 + nio-transport≥2.13 + grpc-swift-protobuf≥2.5。
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PROTO="herdr/chat/v1/bridge.proto"
+PROTO="bridge/v1/bridge.proto"
 
 case "${1:-swift}" in
   swift)

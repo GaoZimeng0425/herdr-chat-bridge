@@ -34,7 +34,7 @@ public func deriveZcodeState(
   turnInFlight: Bool,
   lastOutcome: String?,
   pendingAsk: Bool = false
-) -> Herdr_Chat_V1_AgentState {
+) -> Bridge_V1_AgentState {
   if pendingAsk, presence { return .blocked }
   if presence {
     return turnInFlight ? .working : .idle
@@ -84,9 +84,9 @@ public func zcodeAskScreen(ask: ZcPendingAsk, partData: String?, extraCount: Int
 /// turn 用 user 消息数替身；transcript 恒可读（同一 db）。
 public func toZcodeAgent(
   _ s: ZcSessionRow,
-  state: Herdr_Chat_V1_AgentState,
+  state: Bridge_V1_AgentState,
   turnCount: Int
-) -> Herdr_Chat_V1_Agent {
+) -> Bridge_V1_Agent {
   let short = s.directory.split(separator: "/").last.map(String.init) ?? ""
   let name = short.isEmpty ? "—" : short
   return .with {
@@ -107,16 +107,16 @@ public func toZcodeAgent(
 /// zcode 侧空间聚合（按 cwd 尾段分组；spec「ZCode 会话按其 cwd 进 Spaces 分组」）。
 /// 语义对齐 ``toSpaces(_:)``：hottest 按 blocked > working > idle > done > error；
 /// 会话即终端——空间计数 = 落进该目录的活跃会话数。
-public func zcodeSpaces(_ entries: [(name: String, state: Herdr_Chat_V1_AgentState)]) -> [Herdr_Chat_V1_Space] {
-  let rank: [Herdr_Chat_V1_AgentState] = [.blocked, .working, .idle, .done, .error]
-  func hotter(_ a: Herdr_Chat_V1_AgentState, _ b: Herdr_Chat_V1_AgentState) -> Herdr_Chat_V1_AgentState {
+public func zcodeSpaces(_ entries: [(name: String, state: Bridge_V1_AgentState)]) -> [Bridge_V1_Space] {
+  let rank: [Bridge_V1_AgentState] = [.blocked, .working, .idle, .done, .error]
+  func hotter(_ a: Bridge_V1_AgentState, _ b: Bridge_V1_AgentState) -> Bridge_V1_AgentState {
     let ra = rank.firstIndex(of: a) ?? rank.count
     let rb = rank.firstIndex(of: b) ?? rank.count
     return ra <= rb ? a : b
   }
 
   var order: [String] = []
-  var byName: [String: (count: Int32, hottest: Herdr_Chat_V1_AgentState)] = [:]
+  var byName: [String: (count: Int32, hottest: Bridge_V1_AgentState)] = [:]
   for (name, state) in entries {
     if byName[name] == nil { order.append(name) }
     var entry = byName[name] ?? (count: 0, hottest: .unspecified)
@@ -139,10 +139,10 @@ public func zcodeSpaces(_ entries: [(name: String, state: Herdr_Chat_V1_AgentSta
 /// 顺序 = 主侧（hc）序在前，次侧新名追加。hc 与 zcode 指向同一目录时归并为
 /// 一个空间——用户心智里空间=目录。
 public func mergeSpaces(
-  _ primary: [Herdr_Chat_V1_Space], _ secondary: [Herdr_Chat_V1_Space]
-) -> [Herdr_Chat_V1_Space] {
-  let rank: [Herdr_Chat_V1_AgentState] = [.blocked, .working, .idle, .done, .error]
-  func hotter(_ a: Herdr_Chat_V1_AgentState, _ b: Herdr_Chat_V1_AgentState) -> Herdr_Chat_V1_AgentState {
+  _ primary: [Bridge_V1_Space], _ secondary: [Bridge_V1_Space]
+) -> [Bridge_V1_Space] {
+  let rank: [Bridge_V1_AgentState] = [.blocked, .working, .idle, .done, .error]
+  func hotter(_ a: Bridge_V1_AgentState, _ b: Bridge_V1_AgentState) -> Bridge_V1_AgentState {
     if a == .unspecified { return b }
     if b == .unspecified { return a }
     let ra = rank.firstIndex(of: a) ?? rank.count
@@ -150,7 +150,7 @@ public func mergeSpaces(
     return ra <= rb ? a : b
   }
 
-  var merged: [String: Herdr_Chat_V1_Space] = [:]
+  var merged: [String: Bridge_V1_Space] = [:]
   var order: [String] = []
   for space in primary + secondary {
     if merged[space.name] == nil { order.append(space.name) }

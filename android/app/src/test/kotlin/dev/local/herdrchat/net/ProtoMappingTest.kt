@@ -1,6 +1,6 @@
 package dev.local.herdrchat.net
 
-import herdr.chat.v1.Bridge
+import bridge.v1.Bridge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

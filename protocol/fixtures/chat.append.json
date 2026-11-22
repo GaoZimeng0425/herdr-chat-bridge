@@ -1,1 +1,0 @@
-{"t":"chat.append","terminal":"t16y","message":{"id":"011ecf2a-0001-7000-8000-000000000001","terminal":"t16y","role":"user","ts":"2026-11-20T10:00:00.000Z","parts":[{"kind":"text","text":"把登录页的按钮改成 loading 态"}]}}
