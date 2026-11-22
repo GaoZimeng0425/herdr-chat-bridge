@@ -1,5 +1,6 @@
 package dev.local.herdrchat
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -9,10 +10,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -37,6 +38,19 @@ import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 
 class MainActivity : ComponentActivity() {
+    /**
+     * widget 行点击直达的 terminal 落点。launchMode=singleTop + CLEAR_TOP：
+     * activity 已存活时系统走 [onNewIntent] 复用实例——只读首帧 intent 会静默丢
+     * extra（gRPC 06 重写弄丢过 onNewIntent 处理，pad 04 票回归补回；症状=
+     * app 活着时点 widget 毫无反应，只有冷启动生效）。
+     */
+    private val pendingTerminal = mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        consumeTerminal(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -48,7 +62,7 @@ class MainActivity : ComponentActivity() {
                             AppViewModel(applicationContext) as T
                     },
                 )
-                // adb 配置直通：am start --es url … --es token …（免手机手输）
+                // adb 配置直通：am start --es url … --es token …（免手机手输；冷启动语义）
                 intent.getStringExtra("url")?.let { url ->
                     intent.getStringExtra("token")?.let { token ->
                         vm.connect(url, token)
@@ -56,14 +70,26 @@ class MainActivity : ComponentActivity() {
                         intent.removeExtra("token")
                     }
                 }
-                // widget 行点击直达：terminal extra（配置就绪后导航，否则丢弃）
-                var pendingTerminal by remember {
-                    mutableStateOf(intent.getStringExtra("terminal"))
-                }
-                intent.removeExtra("terminal")
-                RootNav(vm, pendingTerminal, onTerminalOpened = { pendingTerminal = null })
+                // widget 直达首帧（冷启动）：SideEffect 落地后消费（不在组合期写状态），
+                // removeExtra 保证重组幂等；后续新 intent 走 onNewIntent。
+                // 未配置时 extra 留在状态里待配置，配置就绪即直达（RootNav gate）
+                SideEffect { consumeTerminal(intent) }
+                RootNav(vm, pendingTerminal.value, onTerminalOpened = { pendingTerminal.value = null })
             }
         }
+    }
+
+    /** 首帧（冷启动）/新 intent（onNewIntent）的 terminal 消费单点。 */
+    private fun consumeTerminal(intent: Intent) {
+        intent.getStringExtra(EXTRA_TERMINAL)?.let {
+            pendingTerminal.value = it
+            intent.removeExtra(EXTRA_TERMINAL)
+        }
+    }
+
+    companion object {
+        /** widget 行点击直达的 extra 键（StatusWidget PendingIntent 同键，改名两端同 commit）。 */
+        const val EXTRA_TERMINAL = "terminal"
     }
 }
 
