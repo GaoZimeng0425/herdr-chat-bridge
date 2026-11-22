@@ -14,6 +14,7 @@
 		6121F4314FF33DE9A1341A73 /* OnboardingScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87908C3B6C234D28BB042C42 /* OnboardingScreen.swift */; };
 		7C32E9F66E2F8C1756536FA9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8977D2F0F61A301CF69022E0 /* Assets.xcassets */; };
 		8CC92884FD7BF648A2FB3BA2 /* HerdrChatApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09F815CF3956D4B3240636A7 /* HerdrChatApp.swift */; };
+		BD362AA76CA261D34AD4DBA4 /* SourceBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B70A68BAE0BECE3CEB103D9 /* SourceBadge.swift */; };
 		C6C426C4D4AC2CE60B9DC1D7 /* HerdrChatClient in Frameworks */ = {isa = PBXBuildFile; productRef = 8CC7AB8C0F95810420725BC3 /* HerdrChatClient */; };
 		D435F9A6BF79ABC4953E2A5C /* SettingsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26B38ED3E485D9F0B7D0E82D /* SettingsScreen.swift */; };
 		E24B806192DF75DAAD75A97A /* ChatScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE5622E0B54F3D48F25B964F /* ChatScreen.swift */; };
@@ -29,6 +30,7 @@
 		87908C3B6C234D28BB042C42 /* OnboardingScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingScreen.swift; sourceTree = "<group>"; };
 		8977D2F0F61A301CF69022E0 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		8B63ED4E6AAD8028F294FB42 /* ScanPairSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanPairSheet.swift; sourceTree = "<group>"; };
+		8B70A68BAE0BECE3CEB103D9 /* SourceBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceBadge.swift; sourceTree = "<group>"; };
 		DE5622E0B54F3D48F25B964F /* ChatScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatScreen.swift; sourceTree = "<group>"; };
 		EFEF098A9AC780566EEEE385 /* HerdrBridgeKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = HerdrBridgeKit; path = ../HerdrBridgeKit; sourceTree = SOURCE_ROOT; };
 		F0C8B867DA2FC9C374152D18 /* HerdrChat.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = HerdrChat.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -91,6 +93,7 @@
 			children = (
 				58F8FA8AE70610D599C66FB2 /* AppModel.swift */,
 				09F815CF3956D4B3240636A7 /* HerdrChatApp.swift */,
+				8B70A68BAE0BECE3CEB103D9 /* SourceBadge.swift */,
 				084B6B2E2E18FB17FD1C3B06 /* Theme.swift */,
 			);
 			path = App;
@@ -187,6 +190,7 @@
 				6121F4314FF33DE9A1341A73 /* OnboardingScreen.swift in Sources */,
 				56B02157C6FD38A949EEDF4D /* ScanPairSheet.swift in Sources */,
 				D435F9A6BF79ABC4953E2A5C /* SettingsScreen.swift in Sources */,
+				BD362AA76CA261D34AD4DBA4 /* SourceBadge.swift in Sources */,
 				19C44904A947BCD923256688 /* Theme.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

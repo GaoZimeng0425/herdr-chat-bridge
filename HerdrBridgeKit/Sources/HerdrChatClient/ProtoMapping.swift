@@ -32,6 +32,7 @@ public enum ProtoMapping {
       space: a.space,
       cwd: a.cwd,
       app: a.app,
+      source: a.source == .zcode ? .zcode : .claude,
       state: agentState(a.state),
       stateSince: a.stateSince,
       turn: a.turn,

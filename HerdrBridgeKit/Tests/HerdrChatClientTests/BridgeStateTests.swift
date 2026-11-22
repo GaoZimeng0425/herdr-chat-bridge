@@ -57,4 +57,19 @@ import Testing
     let groups = InboxGrouping.groups(agents: [older, newer])
     #expect(groups[0].agents.map(\.terminal) == ["newer", "older"])
   }
+
+  @Test func zcodeAndClaudeMixIntoSameGroups() {
+    // 07 票：两源混排同一套分组规则（zcode 的 where/space 已由服务端派生，
+    // 客户端分组零 source 分支）——zcode blocked 进「需要你」、working 进
+    // 「回复中」，与 claude 同组同序
+    let groups = InboxGrouping.groups(agents: [
+      Agent(terminal: "zc_blocked", source: .zcode, state: .blocked),
+      Agent(terminal: "cl_blocked", source: .claude, state: .blocked),
+      Agent(terminal: "zc_working", source: .zcode, state: .working),
+      Agent(terminal: "cl_idle", source: .claude, state: .idle),
+    ])
+    #expect(groups.map(\.group) == [.needsYou, .working, .idle])
+    #expect(groups[0].agents.map(\.terminal).sorted() == ["cl_blocked", "zc_blocked"])
+    #expect(groups[1].agents.map(\.terminal) == ["zc_working"])
+  }
 }

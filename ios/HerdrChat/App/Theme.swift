@@ -18,6 +18,13 @@ enum Theme {
   static let buttonPrimary = Color(hex: 0xF4_F4_F5)  // 发送键 = 浅底黑字（Grok 标志）
   static let onButtonPrimary = Color.black
 
+  // source-identity 身份色（07 票；token 族已在 DESIGN.md/Android Theme.kt，
+  // iOS 侧消费同一组值——身份色=识别实体的稳定色，非状态色，总规矩 6）
+  static let claudeBadge = Color(hex: 0xD9_77_57)  // Anthropic 赤陶橙
+  static let onClaudeBadge = Color(hex: 0x1F_1A_17)
+  static let zcodeBadge = Color(hex: 0x2A_2A_2F)  // ZCode 图标深灰（黑底上的抬升面）
+  static let onZcodeBadge = Color(hex: 0xF4_F4_F5)
+
   static let rowCardRadius: CGFloat = 16
   static let userBubbleRadius: CGFloat = 22
   static let toolClusterRadius: CGFloat = 18
