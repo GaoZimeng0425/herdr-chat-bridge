@@ -13,6 +13,8 @@ public struct ZcodeChangeBatch: Sendable {
   public var updatedParts: [(rowid: Int64, row: ZcPartRow)] = []
   /// 当前 presence 全量（表极小，每拍全读，增删都可见）
   public var presence: Set<String> = []
+  /// 等桌面确认的工具全集（05 票只通知信号；每拍全读，集合差分消费）
+  public var pendingAsks: [ZcPendingAsk] = []
   /// 每会话最后一条消息信号（维护态，含未变会话）
   public var signals: [String: (role: String, finish: String?, lastRowid: Int64)] = [:]
 }
@@ -39,6 +41,10 @@ public actor ZcodePoller {
   private var partCursor: Int64 = 0
   private var signals: [String: (role: String, finish: String?, lastRowid: Int64)] = [:]
   private var lastPresence: Set<String> = []
+  /// 上拍的待确认集（瞬时读失败时保持原状——清空会让卡片闪没）；镜像不可用
+  /// 后恒空（asksGone 一次性记录）
+  private var lastAsks: [ZcPendingAsk] = []
+  private var asksGoneLogged = false
   /// rowid → 登记它的订阅者集合（多订阅共享同一 part 时不互抢）
   private var watched: [Int64: Set<UUID>] = [:]
   private var watchedData: [Int64: String] = [:]
@@ -158,6 +164,21 @@ public actor ZcodePoller {
   private func collect() throws -> ZcodeChangeBatch {
     var batch = ZcodeChangeBatch()
     batch.presence = try db.presenceSessionIds()
+    // 只通知信号（05 票）：成功→更新保持态；瞬时失败→沿用上拍（卡片不闪）；
+    // 镜像缺表→恒空 + 一次性 log（try? 隔离，不拖垮本拍的 INSERT 增量）
+    do {
+      lastAsks = try db.pendingAsks()
+      asksGoneLogged = false
+    } catch let error as ZcodeMirrorGoneError {
+      lastAsks = []
+      if !asksGoneLogged {
+        asksGoneLogged = true
+        log("zcode 待确认镜像不可用(只通知降级为无): \(error.detail)")
+      }
+    } catch {
+      log("zcode 待确认读取失败(保持上拍): \(error)")
+    }
+    batch.pendingAsks = lastAsks
 
     if !primed {
       primeNow()

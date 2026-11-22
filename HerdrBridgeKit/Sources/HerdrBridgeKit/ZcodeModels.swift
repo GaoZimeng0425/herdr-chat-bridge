@@ -87,6 +87,33 @@ public struct ZcodeSchemaError: Error, Equatable, Sendable {
   }
 }
 
+/// 等桌面确认的进行中工具（05 票）：tool_usage 观测镜像里
+/// approval_status='requested' 且 status='running' 的行——Desktop 侧等权限/
+/// 等用户答话的唯一落库信号（完整请求体只在宿主进程内存，见票 mini-spike）。
+public struct ZcPendingAsk: Equatable, Sendable {
+  public let session: String
+  public let callId: String
+  public let tool: String
+  public let startedAt: Int64
+
+  public init(session: String, callId: String, tool: String, startedAt: Int64) {
+    self.session = session
+    self.callId = callId
+    self.tool = tool
+    self.startedAt = startedAt
+  }
+}
+
+/// tool_usage 观测镜像不可用（升级后表/列缺失，05 票）：只通知信号降级为
+/// 「无」，读写路径不受影响——调用方一次性记录，无需重试噪音。
+public struct ZcodeMirrorGoneError: Error, Equatable, Sendable {
+  public let detail: String
+
+  public init(detail: String) {
+    self.detail = detail
+  }
+}
+
 /// 嗅探守卫的最小结构要求：表 → 必需列。ZCode 升级改表时这里先红。
 /// 只列本票读路径真正依赖的列（列新增不炸，删改才禁用）。
 let zcodeRequiredSchema: [String: [String]] = [

@@ -34,13 +34,64 @@ struct ZcodeViewTests {
     )
   }
 
-  @Test func stateBlockedOnlyWithPresence() {
-    // 待确认优先于 working/idle；无 presence 的 pendingPermission 不算 blocked
+  @Test func stateBlockedWhenAskPendingWithPresence() {
+    // 05 票：待确认优先于 working/idle（tool_usage 观测镜像，唯一落库信号）
     #expect(
-      deriveZcodeState(presence: true, turnInFlight: true, lastOutcome: nil, pendingPermission: true) == .blocked
+      deriveZcodeState(presence: true, turnInFlight: true, lastOutcome: nil, pendingAsk: true) == .blocked
     )
     #expect(
-      deriveZcodeState(presence: false, turnInFlight: false, lastOutcome: "completed", pendingPermission: true) == .done
+      deriveZcodeState(presence: true, turnInFlight: false, lastOutcome: nil, pendingAsk: true) == .blocked
+    )
+    // 无 presence 不算 blocked（runtime 死于等待 = 僵尸行，resolution 永不落笔）
+    #expect(
+      deriveZcodeState(presence: false, turnInFlight: true, lastOutcome: nil, pendingAsk: true) != .blocked
+    )
+    // 默认参（02 时代调用形状）不派生 blocked
+    #expect(
+      deriveZcodeState(presence: true, turnInFlight: true, lastOutcome: nil) == .working
+    )
+  }
+
+  @Test func askScreenFormatsAskUserQuestion() {
+    // 真库实测形状（等待期 part 已落库，state.input.questions[]）
+    let partData = """
+      {"type":"tool","callID":"call_a","tool":"AskUserQuestion","state":{"status":"running",
+      "input":{"questions":[{"header":"Approval","question":"接下来怎么做？",
+      "options":[{"label":"Approve"},{"label":"Request Changes"}]}]},"title":"AskUserQuestion"}}
+      """
+    let screen = zcodeAskScreen(
+      ask: ZcPendingAsk(session: "s", callId: "call_a", tool: "AskUserQuestion", startedAt: 0),
+      partData: partData
+    )
+    #expect(screen.contains("不能代答"))
+    #expect(screen.contains("接下来怎么做？"))
+    #expect(screen.contains("Approve / Request Changes"))
+    #expect(!screen.contains("工具："))
+  }
+
+  @Test func askScreenFormatsGenericToolAndFallbacks() {
+    let bashPart = """
+      {"type":"tool","callID":"call_b","tool":"Bash","state":{"status":"running",
+      "input":{"command":"rm -f /tmp/x","description":"清理"},"title":"Bash"}}
+      """
+    let screen = zcodeAskScreen(
+      ask: ZcPendingAsk(session: "s", callId: "call_b", tool: "Bash", startedAt: 0),
+      partData: bashPart, extraCount: 2
+    )
+    #expect(screen.contains("工具：Bash — rm -f /tmp/x"))
+    #expect(screen.contains("另有 2 项待确认"))
+    // part 缺席（部分工具等收尾才落 part）：退化为工具名行，不炸
+    let bare = zcodeAskScreen(
+      ask: ZcPendingAsk(session: "s", callId: "call_c", tool: "WebFetch", startedAt: 0),
+      partData: nil
+    )
+    #expect(bare.contains("工具：WebFetch"))
+    // 坏 JSON 同样静默降级（易碎逻辑纪律：未知格式跳过不报错）
+    #expect(
+      zcodeAskScreen(
+        ask: ZcPendingAsk(session: "s", callId: "call_d", tool: "Bash", startedAt: 0),
+        partData: "{broken"
+      ).contains("工具：Bash")
     )
   }
 

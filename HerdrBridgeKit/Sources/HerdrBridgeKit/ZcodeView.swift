@@ -22,18 +22,20 @@ public func zcodeTurnInFlight(lastRole: String?, lastFinish: String?) -> Bool {
   }
 }
 
-/// 状态派生（spec 拍板）：presence 有活进程 + 回合在途 = working；
-/// permission 待确认 = blocked；presence 退场 = done/idle 按 last_outcome。
-/// pendingPermission 02 票恒 false——真库无 pending 标记（permission 表存的是
-/// 项目级模式配置，tool state.status 只有 completed/error/running），05 票做
-/// 权限时用 build 模式活体观察补齐。
+/// 状态派生（spec 拍板）：等桌面确认（pendingAsk）= blocked；presence 有活进程 +
+/// 回合在途 = working；presence 退场 = done/idle 按 last_outcome。
+/// blocked 信号源（05 票终审，2026-11-22）：tool_usage 观测镜像 approval_status=
+/// 'requested' 且 status='running'——Desktop 等权限/等用户答话的唯一落库痕迹；
+/// 手机驱动的回合（`-p` spawn，缺省 yolo）永不触发。presence 前置 = 僵尸行过滤
+/// （runtime 死于等待时 resolution 永不落笔）。机制与复现见
+/// `.scratch/zcode-agent/issues/05-zcode-permission.md`。
 public func deriveZcodeState(
   presence: Bool,
   turnInFlight: Bool,
   lastOutcome: String?,
-  pendingPermission: Bool = false
+  pendingAsk: Bool = false
 ) -> Herdr_Chat_V1_AgentState {
-  if pendingPermission, presence { return .blocked }
+  if pendingAsk, presence { return .blocked }
   if presence {
     return turnInFlight ? .working : .idle
   }
@@ -42,6 +44,39 @@ public func deriveZcodeState(
   case "error": return .error
   default: return .idle
   }
+}
+
+/// 只通知卡片文案（05 票）：ChatPrompt.screen 的 zcode 形态。options 恒空
+/// （代答不可行，mini-spike 三路全死），「来源 + 不能代答」写进首行自证；
+/// 内容按工具摘要行呈现（票面拍板：不 dump 结构化数据）——AskUserQuestion
+/// 展示问题与选项标签（等待期 part 已落库，实测形状 state.input.questions[]），
+/// 其余工具取 state.title / 常见入参（command/file_path/description）首值，
+/// part 缺席（部分工具等收尾才写 part）退化为工具名行。未知形状静默降级。
+public func zcodeAskScreen(ask: ZcPendingAsk, partData: String?, extraCount: Int = 0) -> String {
+  var lines = ["ZCode 等桌面确认（手机不能代答）"]
+  if let object = partData.flatMap({ HcJSON.parse(Data($0.utf8)) })?.object {
+    let state = object["state"]?.object ?? [:]
+    let input = state["input"]?.object ?? [:]
+    if let questions = input["questions"]?.array,
+       let first = questions.first?.object {
+      let question = first["question"]?.string ?? ""
+      if !question.isEmpty { lines.append("问题：" + truncateZcode(question, limit: 300)) }
+      let labels = (first["options"]?.array ?? []).compactMap { $0.object?["label"]?.string }
+      if !labels.isEmpty { lines.append("选项：" + labels.joined(separator: " / ")) }
+    } else {
+      let summary = input["command"]?.string ?? input["file_path"]?.string
+        ?? input["description"]?.string ?? state["title"]?.string
+      if let summary, !summary.isEmpty {
+        lines.append("工具：\(ask.tool) — " + truncateZcode(summary, limit: 200))
+      } else {
+        lines.append("工具：\(ask.tool)")
+      }
+    }
+  } else {
+    lines.append("工具：\(ask.tool)")
+  }
+  if extraCount > 0 { lines.append("（另有 \(extraCount) 项待确认）") }
+  return lines.joined(separator: "\n")
 }
 
 /// ZCode 会话 → 协议 Agent（字段对照 ``toAgent(_:hasTranscript:)`` 的 hc 侧）。
