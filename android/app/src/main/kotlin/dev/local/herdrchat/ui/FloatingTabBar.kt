@@ -2,11 +2,12 @@ package dev.local.herdrchat.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -16,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,6 +43,7 @@ fun FloatingTabBar(
             .clip(CircleShape) // 总规矩 7：clip 先于 background/clickable
             .background(C.GlassVeil, CircleShape)
             .border(1.dp, C.GlassStroke, CircleShape)
+            .heightIn(min = 60.dp) // glass.tab-height：内容自适应但不低于 60
             .padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -51,14 +54,20 @@ fun FloatingTabBar(
                 Modifier
                     .clip(CircleShape)
                     .background(if (on) C.Light else Color.Transparent, CircleShape)
-                    .clickable { onSelect(index) }
+                    // Role.Tab + value：TalkBack 读出「已选中/未选中」（补齐弃 NavigationBar 丢的语义）
+                    .toggleable(
+                        value = on,
+                        role = Role.Tab,
+                        onValueChange = { onSelect(index) },
+                    )
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
                     tab.icon,
-                    contentDescription = tab.label,
+                    // label 由旁边 Text 承担，置 null 避免双读
+                    contentDescription = null,
                     tint = if (on) C.OnLight else C.T2,
                     modifier = Modifier.size(19.dp),
                 )

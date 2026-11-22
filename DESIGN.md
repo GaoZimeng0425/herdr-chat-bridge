@@ -55,9 +55,9 @@ fade:
   list-top: 20dp                 # 列表上缘渐隐（android-pad 03 票；真 alpha mask 标准件）
   list-bottom: 28dp              # 列表下缘渐隐
 glass:
-  veil: "#B0000000（悬浮件底 68% 黑，liquid glass 拟态——纯黑底上真 blur 不可见；要真 backdrop blur 引 Haze 再议）"
+  veil: "#B0000000（悬浮件底 ≈69% 黑，liquid glass 拟态——纯黑底上真 blur 不可见；要真 backdrop blur 引 Haze 再议。顶部高光线刻意省略：veil+描边已足够，黑底上加高光近不可见）"
   stroke: "1dp 白 8%"
-  tab-height: 60dp               # 悬浮 Tab 胶囊高度（全圆）
+  tab-height: 60dp               # 悬浮 Tab 胶囊最小高度（全圆；内容自适应但不低于此）
   tab-bottom: 14dp               # 胶囊距屏幕底
   list-clearance: 88dp           # 主列表底部预留（胶囊 60+底距 14+余量 14——末项可完整滚出胶囊区可点）
 components:
