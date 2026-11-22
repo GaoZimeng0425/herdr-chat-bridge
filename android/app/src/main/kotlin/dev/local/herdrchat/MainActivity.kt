@@ -195,10 +195,10 @@ private fun MainTabs(vm: AppViewModel, snapshot: Snapshot, nav: NavHostControlle
                     .padding(bottom = 14.dp)
                     .hazeChild(
                         hazeState,
-                        // API 31+ 真背景模糊：veil tint（用户拍板 ≈90% 透）+ 20dp blur
+                        // API 31+ 真背景模糊：veil tint（遮蔽 90%，微见背后）+ 20dp blur
                         style = HazeStyle(
                             backgroundColor = C.Bg,
-                            tints = listOf(HazeTint(Color.Black.copy(alpha = 0.10f))),
+                            tints = listOf(HazeTint(Color.Black.copy(alpha = 0.90f))),
                             blurRadius = 20.dp,
                             noiseFactor = 0.04f,
                         ),
