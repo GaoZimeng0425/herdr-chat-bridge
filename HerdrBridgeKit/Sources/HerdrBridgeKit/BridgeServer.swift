@@ -70,50 +70,62 @@ public struct BridgeServer: Sendable {
   /// 起服务端并等监听地址就绪（port=0 时由内核分配）。
   /// commands：命令面板清单源（command-palette 01）；nil = 不挂 CommandsService
   /// （客户端 List 得 UNIMPLEMENTED），测试不关心清单时省事。
+  /// 09 票：两段满载竞态都收进这里——①serve 是分离 Task，其启动可晚于地址查询
+  /// （曾 1/20 抛 serverIsStopped）；②同端口重启时旧 listener 的释放滞后于
+  /// graceful shutdown（bind 一次 EADDRINUSE 即 serve 死掉，对着空转重试无效）。
+  /// 修法=失败整体重建 transport/server（有界 5 次×~1s），生产菜单「停止→启动」
+  /// 同吃这个健壮性。
   public static func start(
     agents: any AgentSource,
     chat: any ChatSource,
     commands: (any CommandLister)? = nil,
     config: Config = Config()
   ) async throws -> BridgeServer {
-    let transport = HTTP2ServerTransport.Posix(
-      address: .ipv4(host: config.host, port: config.port),
-      transportSecurity: .plaintext,
-      config: .defaults { transportConfig in
-        transportConfig.connection.keepalive = .init(
-          time: config.keepalive.pingInterval,
-          timeout: config.keepalive.pingTimeout,
-          clientBehavior: .init(
-            minPingIntervalWithoutCalls: config.keepalive.minClientPingInterval,
-            allowWithoutCalls: true
+    for attempt in 0..<5 {
+      let transport = HTTP2ServerTransport.Posix(
+        address: .ipv4(host: config.host, port: config.port),
+        transportSecurity: .plaintext,
+        config: .defaults { transportConfig in
+          transportConfig.connection.keepalive = .init(
+            time: config.keepalive.pingInterval,
+            timeout: config.keepalive.pingTimeout,
+            clientBehavior: .init(
+              minPingIntervalWithoutCalls: config.keepalive.minClientPingInterval,
+              allowWithoutCalls: true
+            )
           )
-        )
-        transportConfig.connection.maxIdleTime = config.keepalive.maxIdleTime
-        transportConfig.rpc.maxRequestPayloadSize = config.maxRequestPayloadBytes
+          transportConfig.connection.maxIdleTime = config.keepalive.maxIdleTime
+          transportConfig.rpc.maxRequestPayloadSize = config.maxRequestPayloadBytes
+        }
+      )
+      var services: [any RegistrableRPCService] = [
+        ChatService(source: chat),
+        AgentsService(source: agents),
+      ]
+      if let commands {
+        services.append(CommandsService(catalog: CommandCatalog(lister: commands)))
       }
-    )
-    var services: [any RegistrableRPCService] = [
-      ChatService(source: chat),
-      AgentsService(source: agents),
-    ]
-    if let commands {
-      services.append(CommandsService(catalog: CommandCatalog(lister: commands)))
+      let server = GRPCServer(
+        transport: transport,
+        services: services,
+        interceptors: config.auth.map { [AuthServerInterceptor(config: $0)] } ?? []
+      )
+      let serveTask = Task { try await server.serve() }
+      for _ in 0..<50 {  // 每次尝试 ~1s 等监听就绪
+        if let address = try? await server.listeningAddress, let ipv4 = address.ipv4 {
+          return BridgeServer(
+            host: ipv4.host,
+            port: ipv4.port,
+            transport: transport,
+            serveTask: serveTask
+          )
+        }
+        try? await Task.sleep(for: .milliseconds(20))
+      }
+      serveTask.cancel()  // 本尝试失败（bind 被拒/未就绪）：拆掉换下一轮
+      if attempt < 4 { try? await Task.sleep(for: .milliseconds(250)) }
     }
-    let server = GRPCServer(
-      transport: transport,
-      services: services,
-      interceptors: config.auth.map { [AuthServerInterceptor(config: $0)] } ?? []
-    )
-    let serveTask = Task { try await server.serve() }
-    guard let address = try await server.listeningAddress, let ipv4 = address.ipv4 else {
-      throw RPCError(code: .internalError, message: "bridge 未拿到监听地址（serve 失败？）")
-    }
-    return BridgeServer(
-      host: ipv4.host,
-      port: ipv4.port,
-      transport: transport,
-      serveTask: serveTask
-    )
+    throw RPCError(code: .internalError, message: "bridge 未拿到监听地址（serve 失败？端口被占？）")
   }
 
   private init(

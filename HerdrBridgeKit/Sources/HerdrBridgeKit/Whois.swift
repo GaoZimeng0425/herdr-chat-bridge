@@ -65,6 +65,9 @@ public func tailscaleIPv4(binary: String = "tailscale") async throws -> [String]
 }
 
 /// 跑一个短命子进程拿 stdout；非零退出抛 ``WhoisError``。
+/// 09 票：terminationHandler 形（run 前挂回调）——原「先读完再 waitUntilExit」的
+/// 退出通知路径在满载并行下会丢通知（sample 栈实锤 1.5h 挂死）；退出回调时进程
+/// 已退、stdout 写端已关，此处读到 EOF 必然立刻返回（顺带排干，无管道缓冲互卡）。
 func runProcess(_ command: [String]) async throws -> String {
   try await withCheckedThrowingContinuation { continuation in
     let process = Process()
@@ -73,21 +76,18 @@ func runProcess(_ command: [String]) async throws -> String {
     let pipe = Pipe()
     process.standardOutput = pipe
     process.standardError = Pipe()
-    do {
-      try process.run()
-    } catch {
-      continuation.resume(throwing: WhoisError(message: "spawn \(command[0]): \(error)"))
-      return
-    }
-    Task.detached {
-      // 先读完再等退出：子进程输出超管道缓冲（~64KB）时反过来会互相卡死
+    process.terminationHandler = { process in
       let data = pipe.fileHandleForReading.readDataToEndOfFile()
-      process.waitUntilExit()
       if process.terminationStatus == 0 {
         continuation.resume(returning: String(data: data, encoding: .utf8) ?? "")
       } else {
         continuation.resume(throwing: WhoisError(message: "\(command[0]) exit \(process.terminationStatus)"))
       }
+    }
+    do {
+      try process.run()
+    } catch {
+      continuation.resume(throwing: WhoisError(message: "spawn \(command[0]): \(error)"))
     }
   }
 }

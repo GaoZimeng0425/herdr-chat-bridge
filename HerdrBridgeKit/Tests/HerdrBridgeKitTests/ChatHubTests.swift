@@ -139,9 +139,8 @@ struct ChatHubTests {
       await events.append(event)
     }
     try (userMsg("重写", "0009") + "\n").write(to: jsonlPath(dir, sessionId: "sess-a"), atomically: true, encoding: .utf8)
-    try await Task.sleep(for: .milliseconds(300))
-    let all = await events.all
-    #expect(all.contains { if case .reset = $0 { return true } else { return false } })
+    let gotReset = await awaitUntil { await events.all.contains { if case .reset = $0 { return true } else { return false } } }
+    #expect(gotReset)
   }
 
   @Test func sessionSwitchPushesReset() async throws {
@@ -155,9 +154,8 @@ struct ChatHubTests {
       await events.append(event)
     }
     try makeSession(claudeDir: dir, sessionId: "sess-b", lines: [userMsg("新会话第一句", "0010")])
-    try await Task.sleep(for: .milliseconds(600))
-    let all = await events.all
-    #expect(all.contains { if case .reset = $0 { return true } else { return false } })
+    let gotReset = await awaitUntil { await events.all.contains { if case .reset = $0 { return true } else { return false } } }
+    #expect(gotReset)
     let current = await hub.currentMessages(terminal: "t1")
     #expect(current?.map(textOf) == ["新会话第一句"])  // reader 已切到新会话
   }

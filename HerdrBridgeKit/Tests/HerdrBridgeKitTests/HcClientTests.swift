@@ -129,13 +129,23 @@ extension HcClientTests {
         changes.add(addrs, kind == .snapshot ? "snapshot" : "event")
       }
       await client.start()
-      try await Task.sleep(for: .milliseconds(300))
+      // 09 票：固定睡 300ms 改等条件（满载下三帧事件的处理可滞后；帧间隔 30ms）
+      let settled = await awaitUntil {
+        let t1 = await client.get("t1")
+        let hasT9 = await client.get("t9") != nil
+        let hasT2 = await client.get("t2") != nil
+        let addrs = changes.entries.flatMap(\.addrs)
+        return t1?.status == HcStatus(app: "claude-code", state: "working") &&
+          hasT9 && !hasT2 &&
+          addrs.contains("t1") && addrs.contains("t9") && addrs.contains("t2")
+      }
       let t1 = await client.get("t1")
       #expect(t1?.status == HcStatus(app: "claude-code", state: "working"))
       let hasT9 = await client.get("t9") != nil
       let hasT2 = await client.get("t2") != nil
       #expect(hasT9)
       #expect(!hasT2)
+      #expect(settled)
       let all = changes.entries.flatMap(\.addrs)
       #expect(all.contains("t1"))
       #expect(all.contains("t9"))
@@ -150,8 +160,10 @@ extension HcClientTests {
     let framesPath = try writeFrames(frames)
     try await withClient(snapshotEnv(100, [term("t1"), term("t2")]).merging(["FAKE_FRAMES": framesPath]) { _, new in new }) { client, _ in
       await client.start()
-      try await Task.sleep(for: .milliseconds(300))
+      // 09 票：同款固定睡改等条件（missed 通知触发的重建可滞后）
+      let rebuilt = await awaitUntil { await client.terminals().map(\.address) == ["t7"] }
       let terminals = await client.terminals()
+      #expect(rebuilt)
       #expect(terminals.map(\.address) == ["t7"])
     }
   }
@@ -161,26 +173,14 @@ extension HcClientTests {
     try await withClient(snapshotEnv(100, [term("t1")])) { client, logPath in
       await client.start()
       // 事件连接 + 请求连接各自 spawn（start 只等事件连接首订阅，请求连接并行起）
-      #expect(try await pollUntil { self.happened(logPath, "connect") >= 2 })
-      // 满负载下子进程 spawn 有先后：重连完成度用轮询断言（判死 400ms + 退避 60ms 起）
-      try #expect(await pollUntil(timeout: .seconds(5)) { self.happened(logPath, "connect") >= 4 })
-      try #expect(await pollUntil(timeout: .seconds(5)) { self.happened(logPath, "subscribe") >= 2 })
+      #expect(await awaitUntil { self.happened(logPath, "connect") >= 2 })
+      // 满负载下子进程 spawn 有先后：重连完成度用轮询断言（判死 400ms + 退避 60ms 起；
+      // 09 票收编：原 pollUntil 与 TestSupport.awaitUntil 同义，统一走 awaitUntil）
+      #expect(await awaitUntil(timeout: .seconds(5)) { self.happened(logPath, "connect") >= 4 })
+      #expect(await awaitUntil(timeout: .seconds(5)) { self.happened(logPath, "subscribe") >= 2 })
       let hasT1 = await client.get("t1") != nil  // 重连后快照重新应用
       #expect(hasT1)
     }
-  }
-
-  /// 轮询断言：满负载并行测试下子进程 spawn 有先后，即时断言会竞态。
-  func pollUntil(
-    timeout: Duration = .seconds(3),
-    _ condition: @escaping @Sendable () -> Bool
-  ) async throws -> Bool {
-    let deadline = ContinuousClock.now + timeout
-    while ContinuousClock.now < deadline {
-      if condition() { return true }
-      try await Task.sleep(for: .milliseconds(50))
-    }
-    return condition()
   }
 
   @Test func subprocessDeathRestartsWithBackoff() async throws {

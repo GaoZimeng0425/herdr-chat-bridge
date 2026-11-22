@@ -12,6 +12,11 @@ public struct HcRpcError: Error, CustomStringConvertible, Sendable {
 /// stdin 写 NDJSON 请求，stdout 读响应与通知。响应按 id 配对；
 /// 非响应帧（有 method 无 id）走 onNotification。坏行跳过不崩——
 /// hc 侧加新消息类型不能让 bridge 死。
+///
+/// 进程级副作用（宿主须知）：首个连接启动会把本进程的 SIGPIPE 处置置为忽略
+/// （09 票）——子进程死亡窗口期的 stdin 写会触发 write(2) 的默认终止动作，
+/// Darwin 管道无 per-fd 选项，进程级 SIG_IGN 是 libuv/Python 同款标准姿势；
+/// 置位后写已死管道转为 EPIPE 错误走善后。宿主若依赖 SIGPIPE 默认行为需自知。
 public actor HcConnection {
 
   public struct Options: Sendable {
@@ -57,6 +62,13 @@ public actor HcConnection {
     self.process = Process()
   }
 
+  /// 进程级忽略 SIGPIPE（幂等，每次连接启动置一次，开销=一次廉价 syscall）：
+  /// writeLine 写已死子进程的 stdin 时 write(2) 默认动作是杀掉本进程——曾把整个
+  /// 测试 helper（signal 13）与生产 bridge 炸死；置 SIG_IGN 后转为 EPIPE 错误，
+  /// 走 writeLine catch 的 finish 善后（09 票：Darwin write(2) 先投信号再谈
+  /// errno，那个 catch 原本是死代码）。
+  private static func ignoreSigpipe() { signal(SIGPIPE, SIG_IGN) }
+
   /// 起子进程并开始读管道（spawn 失败也返回连接：请求与 exited 走「已死」善后）。
   /// `onSpawn` 在进程真正 spawn 前同步回调——调用方（HcClient.stop）抢在
   /// hello 返回前也能登记并杀到这条连接，不留监督空窗。
@@ -72,6 +84,7 @@ public actor HcConnection {
 
   private func launch(onSpawn: (@Sendable (HcConnection) -> Void)?) {
     onSpawn?(self)
+    Self.ignoreSigpipe()
     process.executableURL = URL(fileURLWithPath: command[0])
     process.arguments = Array(command.dropFirst())
     if let env = options.env { process.environment = env }
