@@ -83,7 +83,8 @@ fun InboxScreen(snapshot: Snapshot, onOpen: (String) -> Unit) {
             // 列表渐隐（android-pad 03 票）：上下缘真 alpha mask，token 刻度见 DESIGN.md
             LazyColumn(
                 modifier = Modifier.fadingEdges(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp),
+                // 悬浮胶囊留隙（glass.list-clearance，pad 05 票）
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp),
             ) {
                 for (group in groups) {
                     val shown = group.agents

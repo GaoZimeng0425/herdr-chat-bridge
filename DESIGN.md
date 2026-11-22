@@ -54,13 +54,20 @@ spacing:
 fade:
   list-top: 20dp                 # 列表上缘渐隐（android-pad 03 票；真 alpha mask 标准件）
   list-bottom: 28dp              # 列表下缘渐隐
+glass:
+  veil: "#B0000000（悬浮件底 68% 黑，liquid glass 拟态——纯黑底上真 blur 不可见；要真 backdrop blur 引 Haze 再议）"
+  stroke: "1dp 白 8%"
+  tab-height: 60dp               # 悬浮 Tab 胶囊高度（全圆）
+  tab-bottom: 14dp               # 胶囊距屏幕底
+  list-clearance: 88dp           # 主列表底部预留（胶囊 60+底距 14+余量 14——末项可完整滚出胶囊区可点）
 components:
   row-card: "会话行/空间行共用卡壳，见 §Components"
   screen-header: "三屏大标题"
   section-header: "分组小标题（间距单点 18dp）"
   dot-label: "状态点+文案"
   tag: "描边小签"
-  fading-edges: "列表上下缘渐隐 modifier（Offscreen+DstIn 真 mask 不依赖背景色；android-pad 03 票）"
+  fading-edges: "列表上下缘渐隐 modifier（Offscreen+DstIn 真 mask 不依赖背景色；android-pad 03 票；聊天消息列表同挂 05 票）"
+  floating-tab-bar: "悬浮玻璃胶囊 Tab 栏（android-pad 05 票，用户拍板 liquid glass 悬浮形态）：底部居中不贴底不贴左右、列表穿行其下、选中项=chip 语言浅底黑字小胶囊；pad 双栏左栏底部胶囊行同款复用（02 票）"
   source-badge: "来源胶囊（品牌色 + logo 矢量复刻 + 名称：Claude 赤陶橙/星芒标、ZCode 深灰/倒角 Z 标）"
   empty-state: "空态占位"
   tool-cluster: "工具簇折叠卡（会话页私有，暂不抽）"

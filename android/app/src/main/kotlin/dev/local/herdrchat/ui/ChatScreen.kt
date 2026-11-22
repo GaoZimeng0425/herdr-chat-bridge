@@ -185,7 +185,8 @@ fun ChatScreen(
             // 05 票：块间距收编列表层统一 10dp（此前各组件自带外距拼出 0/6/12/18/24
             // 五档且 User↔AI 不对称）；组件不再自带块间外距
             else -> LazyColumn(
-                Modifier.weight(1f),
+                // 消息列表渐隐（pad 05 票用户拍板：最新在底也淡出融入输入区；上缘对头部行）
+                Modifier.weight(1f).fadingEdges(),
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 6.dp),
