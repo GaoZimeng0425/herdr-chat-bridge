@@ -111,6 +111,9 @@ dependencies {
     implementation(composeBom)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons)
+    // pad 双栏（android-pad 01 票铺路；消费者 02 票）
+    implementation(libs.androidx.compose.material3.adaptive)
+    implementation(libs.androidx.compose.material3.adaptive.navigation)
     implementation(libs.compose.richtext.commonmark)
     implementation(libs.compose.richtext.material3)
     // 显式引 commonmark（richtext 传递同版）：markdownSafe 预检直接用 Parser（02 票）；
