@@ -99,9 +99,18 @@ public enum ZcCrypto {
 /// 凭据店副本的转译纯逻辑（make-creds.mjs 的 Swift 化，形状见 samples/01）。
 public enum ZcodeCredentialCopy {
 
-  /// 账号 provider 两个 id 都补 standalone 键（spike 同时补两套，取其安全侧）。
+  /// 账号 provider 全 6 个内置 id 都补 standalone 键（ZCode 源码 BUILTIN_MODEL_PROVIDER_IDS，
+  /// packages/shared/src/model-provider-types.ts）。同一把 coding-plan api-key 靠 identity
+  /// 键放行全部 provider id（spike 01 实证单 key 双 id 放行）——用户在 Desktop 切任何
+  /// plan（如 start-plan）后手机续推才能解析会话存的模型选择（2026-11-22 真机实锤：
+  /// 只补两个 id 时 start-plan 会话炸 "Select a model"）。
   public static let standaloneProviderIds = [
-    "account:bigmodel-individual-coding-plan", "account:bigmodel-team-coding-plan",
+    "account:zai-individual-coding-plan",
+    "account:zai-team-coding-plan",
+    "account:zai-start-plan",
+    "account:bigmodel-individual-coding-plan",
+    "account:bigmodel-team-coding-plan",
+    "account:bigmodel-start-plan",
   ]
 
   /// os 方案密文店 → env 方案副本 JSON：

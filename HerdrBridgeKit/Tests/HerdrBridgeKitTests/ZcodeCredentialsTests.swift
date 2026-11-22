@@ -104,9 +104,11 @@ struct ZcodeCredentialsTests {
       copy["account-provider:coding-plan:bigmodel-team-coding-plan:account:676017xx:api-key"] != nil
     )
 
-    // standalone 三键（两个 provider 各一套；identity 从 api-key 派生，hex+dash 无需转义）
+    // standalone 三键（全 6 个内置 provider 各一套；identity 从 api-key 派生，hex+dash 无需转义）。
+    // 2026-11-22 真机实锤：用户切到 start-plan 后手机续推炸 "Select a model"——只补两个
+    // 写死 id 的配方解析不了新 provider，必须覆盖全部内置 id
     let identity = "key-" + String(ZcCrypto.sha256Hex(Data(apiKeyPlain.utf8)).prefix(24))
-    for provider in ["account:bigmodel-individual-coding-plan", "account:bigmodel-team-coding-plan"] {
+    for provider in ZcodeCredentialCopy.standaloneProviderIds {
       #expect(try open(copy["account-provider:\(provider):identity"]!, key: envKey) == identity)
       #expect(try open(copy["account-provider:\(provider):auth-source"]!, key: envKey) == "manual")
       let apiKeyEntry = copy[
@@ -114,6 +116,8 @@ struct ZcodeCredentialsTests {
       ]
       #expect(try open(apiKeyEntry!, key: envKey) == apiKeyPlain)
     }
+    // start-plan（用户实锤的失败面）必须在内
+    #expect(ZcodeCredentialCopy.standaloneProviderIds.contains("account:bigmodel-start-plan"))
   }
 
   @Test func translateThrowsOnKeyIdMismatch() throws {
