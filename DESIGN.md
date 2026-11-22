@@ -57,7 +57,7 @@ components:
   source-badge: "来源胶囊（品牌色 + logo 矢量复刻 + 名称：Claude 赤陶橙/星芒标、ZCode 深灰/倒角 Z 标）"
   empty-state: "空态占位"
   tool-cluster: "工具簇折叠卡（会话页私有，暂不抽）"
-  confirm-panel: "blocked 时的 Composer 覆盖层（会话页私有）"
+  confirm-panel: "blocked 时的停靠式确认卡（Composer 上方，会话页私有；chatv2 04 票）"
   scan-frame: "扫码取景框（扫码页私有）：居中 260dp 方形区域 + text-primary 色四角描边（臂长 14%·3dp），框下 C.Err 行内提示；相机权限被拒 = 空态文案 + Surf 底手动输入次按钮"
 ---
 
@@ -149,8 +149,12 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 - **手工看板分类已删**（2026-11-21 用户推翻）：idea/waiting/done 是固定语义分类，
   不该手机手设——⋯ 菜单与 setIndex 链路整体移除；Inbox 的 index chips 仅作历史
   label 的只读筛选（Mac 侧 hc 仍可设置），AgentRow 的 index Tag 同为只读展示。
-- **确认（blocked）**：ConfirmPanel **覆盖 Composer**——输入的地方变成做决定的地方；
-  答完恢复输入栏。解析失败只显示屏幕原文 +「去 Mac 处理」。
+- **确认（blocked，chatv2 04 票停靠式）**：ConfirmPanel **停靠 Composer 上方**——输入栏
+  常驻可见可打字（blocked=可编辑不可发：占位符「等待确认中…」、发送键禁发、停止键保留
+  可打断；打好草稿答完即发，衔接排队语义）；`confirm-panel-top: 26dp` 顶圆角卡形态不变，
+  交互态裁形照总规矩 7；选项 FlowRow 自适应换行（≥5 不挤爆，对齐 iOS）；解析失败只显示
+  屏幕原文 +「去 Mac 处理」。（2026-11-21 旧形态「覆盖 Composer」已废弃——ZCode
+  SessionPane.tsx:6534-6551：权限卡必须与输入框共享 bottom dock，外层渲染挤占下半屏。）
 - **Spaces**：一列全部空间（含 0 agent，置灰沉底）；点进空间内列表（复用 Inbox
   分组 + tab 号序）。
 

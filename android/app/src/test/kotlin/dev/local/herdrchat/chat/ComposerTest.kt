@@ -77,4 +77,29 @@ class ComposerTest {
     @Test fun elapsedClampsFutureClockSkew() {
         assertEquals("0s", workingElapsed(nowMs = 9_999_000, sinceMs = 10_000_000))
     }
+
+    // —— blocked（04 票停靠式）：输入可编辑不可发，停止键分支保留（仍可打断）——
+
+    @Test fun blockedShowsStopEvenWithDraft() {
+        // 发送禁发：blocked 时不变成发送键（点了也不会发），保留停止键分支可打断
+        assertEquals(ComposerButton.Stop, composerButton(working = false, isZcode = false, draftBlank = false, blocked = true))
+    }
+
+    @Test fun blockedPlaceholderWinsOverWorking() {
+        // blocked 让位等待确认文案（2026-11-22 grill 拍板，决策 8）
+        assertEquals(
+            "等待确认中…",
+            composerPlaceholder(zcodeBusy = false, failed = false, working = false, blocked = true, elapsed = null),
+        )
+    }
+
+    @Test fun notBlockedUnchangedBehavior() {
+        // blocked=false：01 票语义原样（回归钉）
+        assertEquals(ComposerButton.Send, composerButton(working = false, isZcode = false, draftBlank = false, blocked = false))
+        assertEquals(ComposerButton.Stop, composerButton(working = true, isZcode = false, draftBlank = true, blocked = false))
+        assertEquals(
+            "发一句话…",
+            composerPlaceholder(zcodeBusy = false, failed = false, working = false, blocked = false, elapsed = null),
+        )
+    }
 }

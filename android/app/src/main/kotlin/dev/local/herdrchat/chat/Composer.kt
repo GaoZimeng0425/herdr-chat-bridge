@@ -12,21 +12,30 @@ sealed interface ComposerButton {
     data object Send : ComposerButton
 }
 
-/** showStop = working && (zcode || 空草稿)（ZCode 原式 canStop && !hasDraftToSubmit，
- * ConversationComposer.tsx:1453；zcode 首期仅空闲可发，working 恒 Stop）。 */
-fun composerButton(working: Boolean, isZcode: Boolean, draftBlank: Boolean): ComposerButton =
-    if (working && (isZcode || draftBlank)) ComposerButton.Stop else ComposerButton.Send
+/** showStop = blocked（禁发但可打断，04 票停靠式）|| working && (zcode || 空草稿)
+ * （ZCode 原式 canStop && !hasDraftToSubmit，ConversationComposer.tsx:1453；
+ * zcode 首期仅空闲可发，working 恒 Stop）。 */
+fun composerButton(
+    working: Boolean,
+    isZcode: Boolean,
+    draftBlank: Boolean,
+    blocked: Boolean = false,
+): ComposerButton =
+    if (blocked || (working && (isZcode || draftBlank))) ComposerButton.Stop else ComposerButton.Send
 
-/** 占位符：zcode 围观最前 > 发送失败 > working（计时 + 排队提示合一，决策 2/8：
- * 不加独立行、计时替换默认文案）> 默认。elapsed=null（锚缺失）只显排队提示。 */
+/** 占位符：zcode 围观最前 > 发送失败 > blocked（等待确认，04 票；仍可打字备好
+ * 下一条）> working（计时 + 排队提示合一，决策 2/8）> 默认。elapsed=null（锚缺失）
+ * 只显排队提示。 */
 fun composerPlaceholder(
     zcodeBusy: Boolean,
     failed: Boolean,
     working: Boolean,
     elapsed: String?,
+    blocked: Boolean = false,
 ): String = when {
     zcodeBusy -> "ZCode 会话进行中…"
     failed -> "发送失败，点发送重试"
+    blocked -> "等待确认中…"
     working -> if (elapsed != null) "已工作 $elapsed · 继续输入将排队" else "继续输入将排队…"
     else -> "发一句话…"
 }
