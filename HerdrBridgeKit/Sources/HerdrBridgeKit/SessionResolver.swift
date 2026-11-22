@@ -35,6 +35,46 @@ public func resolveSession(pid: Int32, claudeDir: URL? = nil) -> ResolvedSession
   return ResolvedSession(pid: pid, sessionId: sessionId, transcriptPath: findTranscript(claudeDir: dir, sessionId: sessionId))
 }
 
+/// jsonl 末行 timestamp（epoch ms）——HcAgentSource 冷启首见 working 的兜底锚
+/// （01 票「已工作」计时：bridge 重启后 turn 早已开始，本地时钟会低估）。
+/// 尾部 64KB 倒序找最后一条**完整**记录（claude 正在写的半行跳过）；全程不抛错。
+public func lastRecordTs(pid: Int32, claudeDir: URL? = nil) -> Int64? {
+  guard
+    let path = resolveSession(pid: pid, claudeDir: claudeDir)?.transcriptPath,
+    let handle = FileHandle(forReadingAtPath: path.path)
+  else { return nil }
+  defer { try? handle.close() }
+  let size = (try? handle.seekToEnd()) ?? 0
+  guard size > 0 else { return nil }
+  let chunk = min(size, 64 * 1024)
+  try? handle.seek(toOffset: size - chunk)
+  guard let data = try? handle.read(upToCount: Int(chunk)) else { return nil }
+  var lines = String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init)
+  if size > chunk, !lines.isEmpty {
+    lines.removeFirst()  // 首行可能是被截断的半行
+  }
+  for line in lines.reversed() {
+    guard
+      let r = HcJSON.parse(Data(line.utf8))?.object,
+      let ts = r["timestamp"]?.string,
+      let ms = isoToEpochMs(ts)
+    else { continue }
+    return ms
+  }
+  return nil
+}
+
+private func isoToEpochMs(_ s: String) -> Int64? {
+  let iso = ISO8601DateFormatter()
+  iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+  if let date = iso.date(from: s) {
+    return Int64(date.timeIntervalSince1970 * 1000)
+  }
+  iso.formatOptions = [.withInternetDateTime]
+  guard let date = iso.date(from: s) else { return nil }
+  return Int64(date.timeIntervalSince1970 * 1000)
+}
+
 private func findTranscript(claudeDir: URL, sessionId: String) -> URL? {
   let projectsDir = claudeDir.appendingPathComponent("projects")
   guard let entries = try? FileManager.default.contentsOfDirectory(atPath: projectsDir.path) else {

@@ -76,9 +76,14 @@ final class BridgeRuntime: ObservableObject {
         log: { LogSink.shared.write($0) }
       ))
       let hub = ChatHub(options: .init(log: { LogSink.shared.write($0) }))
-      let agents = HcAgentSource(hc: hc, hasTranscript: { pid in
-        resolveSession(pid: pid)?.transcriptPath != nil
-      })
+      let agents = HcAgentSource(
+        hc: hc,
+        hasTranscript: { pid in
+          resolveSession(pid: pid)?.transcriptPath != nil
+        },
+        // 冷启首见 working 的兜底锚：jsonl 末行 timestamp（chatv2 01 票「已工作」计时）
+        workingSinceFallback: { pid in lastRecordTs(pid: pid) }
+      )
       let chat = HcChatSource(hc: hc, hub: hub)
       // zcode 第二来源（zcode-agent 票 02 快照 + 03 增量轮询 + 04 写路径）：rowid 游标 +
       // UPDATE 盯梢（空转 ~10ms/2s）；首个订阅者起拍、全退订停拍；

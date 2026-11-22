@@ -3,7 +3,11 @@ import HerdrBridgeKitProto
 
 /// hc 终端 → 协议 Agent 视图（移植 bridge/src/ws/agentView.ts；技术方案 §3：
 /// status 为 null 的终端不进聊天列表，由调用方过滤；这里只做字段映射）。
-public func toAgent(_ t: HcTerminal, hasTranscript: Bool) -> Herdr_Chat_V1_Agent {
+/// stateSince：调用方（HcAgentSource）传入状态迁移锚；缺省回退 status_ms（旧语义，
+/// 仅无锚上下文的调用方/测试用）。
+public func toAgent(
+  _ t: HcTerminal, hasTranscript: Bool, stateSince: Int64? = nil
+) -> Herdr_Chat_V1_Agent {
   let labels = t.labels
   return .with {
     $0.terminal = t.address
@@ -13,7 +17,7 @@ public func toAgent(_ t: HcTerminal, hasTranscript: Bool) -> Herdr_Chat_V1_Agent
     $0.cwd = t.cwd ?? t.foreground?.cwd ?? ""
     $0.app = t.status?.app ?? (t.foreground?.name == "claude" ? "claude-code" : (t.foreground?.name ?? ""))
     $0.state = mapAgentState(t.status?.state)
-    $0.stateSince = t.statusMs ?? 0
+    $0.stateSince = stateSince ?? (t.statusMs ?? 0)
     $0.turn = Int32(t.turn)
     $0.withTranscript = hasTranscript
     $0.pinned = labels["herdr.pinned"] == "1"

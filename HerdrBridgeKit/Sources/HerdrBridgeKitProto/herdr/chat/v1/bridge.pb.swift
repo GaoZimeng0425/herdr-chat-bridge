@@ -543,9 +543,12 @@ public nonisolated struct Herdr_Chat_V1_Agent: Sendable {
   /// UNSPECIFIED = 无状态（WS 的 null）
   public var state: Herdr_Chat_V1_AgentState = .unspecified
 
-  /// hc status_ms（epoch 毫秒）
+  /// 状态迁移时刻（epoch 毫秒；chatv2 01 票起语义=bridge 观察
   public var stateSince: Int64 = 0
 
+  /// 到迁移的本地时钟，status_ms 刷新/hc 重连不归零；冷启首见
+  /// working 用 jsonl 末行 timestamp 近似。Inbox 相对时间与
+  /// 「已工作 Xs」计时共用此锚）
   public var turn: Int32 = 0
 
   public var withTranscript: Bool = false
