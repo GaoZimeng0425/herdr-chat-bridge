@@ -157,8 +157,9 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
             composable<Chat>(enterTransition = noEnter, exitTransition = noExit, popEnterTransition = noEnter, popExitTransition = noExit) { entry ->
                 val chat = entry.toRoute<Chat>()
                 // 只在进入/换会话时开一次：直接写在组合体里会随每次 snapshot 变化重跑，
-                // open() 清空 messages → 桥回新快照 → 又重组又重开，消息永远被清（曾表现为点开 session 空白）
-                LaunchedEffect(chat.terminal) {
+                // open() 清空 messages → 桥回新快照 → 又重组又重开，消息永远被清（曾表现为点开 session 空白）。
+                // twoPane 入 key：跨 840 断点即重跑（重开流+双栏接管），不依赖 activity 必然重建
+                LaunchedEffect(chat.terminal, twoPane) {
                     vm.openChat(chat.terminal)
                     shellSelected = chat.terminal // 记给双栏：展开时右 pane 无缝接管
                     if (twoPane) nav.popBackStack()

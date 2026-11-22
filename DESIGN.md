@@ -62,7 +62,7 @@ glass:
   list-clearance: 88dp           # 主列表底部预留（胶囊 60+底距 14+余量 14——末项可完整滚出胶囊区可点）
 large-screen:                   # 大屏形态（android-pad 02 票）：单断点，双栏 or 手机，无 Medium 态
   breakpoint: "840dp（window-core Expanded 窗宽下界，只看窗宽不看设备型号；策略收 PadLayout 纯函数）。<840 一律手机形——含 600，用户拍板「600 就跟手机一样」，刻意跳过 Medium 半宽双栏态"
-  two-pane: "≥840 呈 ListDetailPaneScaffold 双栏：左列 = tab 内容（Inbox 分组列表 / Spaces 列表→空间内下钻）+ 底部胶囊行；右 pane = 选中会话聊天常驻（blocked 确认面板照常停靠 Composer 上方）/ ⚙ 设置 / 未选中空态「从左侧选择一个会话」"
+  two-pane: "≥840 呈 ListDetailPaneScaffold 双栏：左列 = tab 内容（Inbox 分组列表 / Spaces 列表→空间内下钻）+ 底部胶囊行；右 pane = 选中会话聊天常驻（blocked 确认面板照常停靠 Composer 上方）/ ⚙ 设置 / 未选中空态「从左侧选择一个会话」。AnimatedPane 仅作标准 pane 容器——Expanded 双栏常显、无转场可跑，不破无动画纪律（02 票评审 D3 记录）"
   left-bottom-row: "floating-tab-bar 同件复用：[Inbox|Spaces] 两 tab + ⚙（trailing 槽进同一玻璃胶囊，选中=chip 语言浅底黑字）；⚙=设置进右 pane，点任一会话让位回聊天；列表穿行其下、glass.list-clearance 底隙"
   selection: "选中会话 = shell 内部状态而非路由 push（saveable，旋转/跨 840 断点不丢）；双栏下系统返回键语义不被污染；ChatScreen 双栏不显返回箭头（列表常显），compact push 流保留"
   phone-unchanged: "<840 与现状一致：三 Tab pager + 悬浮胶囊 + push 聊天/返回栈零改动（600 回归有 Roborazzi 基线钉住）"

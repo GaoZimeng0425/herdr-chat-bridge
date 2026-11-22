@@ -14,6 +14,7 @@ import androidx.compose.material3.adaptive.WindowAdaptiveInfo
 import androidx.compose.material3.adaptive.layout.AnimatedPane
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
 import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -149,23 +150,31 @@ private fun PadListPane(
 /**
  * ⚙ 设置钮（02 票）：floating-tab-bar 同款玻璃语言的 trailing 槽项——进同一胶囊，
  * 选中=chip 语言浅底黑字；设置进右 pane，点任一会话让位回聊天（调用方语义）。
+ * 触达分层：外层 minimumInteractiveComponentSize（48dp 最小触达，Composer 先例；
+ * 胶囊 Row 的 CircleShape clip 裁住涟漪），内层维持 35dp 视觉与 tab 小胶囊一致。
  */
 @Composable
 private fun PadSettingsCog(selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
-            .clip(CircleShape) // 总规矩 7：clip 先于 background/clickable
-            .background(if (selected) C.Light else Color.Transparent, CircleShape)
-            .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .minimumInteractiveComponentSize()
+            .clip(CircleShape) // 总规矩 7：clip 先于 clickable（外层透明触达层）
+            .clickable { onClick() },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            HerdrIcons.Settings,
-            contentDescription = "设置",
-            tint = if (selected) C.OnLight else C.T2,
-            modifier = Modifier.size(19.dp),
-        )
+        Box(
+            Modifier
+                .clip(CircleShape)
+                .background(if (selected) C.Light else Color.Transparent, CircleShape)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+        ) {
+            Icon(
+                HerdrIcons.Settings,
+                contentDescription = "设置",
+                tint = if (selected) C.OnLight else C.T2,
+                modifier = Modifier.size(19.dp),
+            )
+        }
     }
 }
 
