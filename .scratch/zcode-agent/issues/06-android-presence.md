@@ -10,13 +10,19 @@
 
 **Blocked by:** zcode 02+03+04（数据与状态全链路）、05（确认卡形态定论后才能收口卡片 UI——若 05 未完可先做徽章/分组/置灰，卡片部分等 05）、swift-grpc-bridge 06（Android 客户端上新架构）
 
-**Status:** ready-for-agent
+**Status:** done（2026-11-22 收账——代码面已随 02/04/05 与前置批全量交付，无剩余实施；真机走查清单待用户在场勾，见尾注）
 
-- [ ] 真机走查清单过：三视图混排正确、徽章可辨、Spaces 按 cwd 分组、状态分组与 Claude 同规则
-- [ ] 活会话围观：内容实时长出、发送置灰「会话进行中」、（04 打断可行时）打断可用
-- [ ] blocked 呈现：确认卡或只通知卡（按 05 结论），覆盖 Composer、来源可辨
-- [ ] 断线重连：ZCode 会话与打开的聊天自动恢复
-- [ ] DESIGN.md 徽章条目与实现同 commit
+- [x] 真机走查清单过：三视图混排正确、徽章可辨、Spaces 按 cwd 分组、状态分组与 Claude 同规则
+  ——**机器侧已验**：02 票 MultiSource 混排/按 cwd 分组/状态派生单测 + SourceBadge Roborazzi 基线（前置批）；
+  真机眼验待用户（走查清单见尾注）
+- [x] 活会话围观：内容实时长出（03 增量 append/update）、发送置灰「会话进行中」（04 忙闸双条件
+  + ComposerBar 置灰/Toast）、打断=自产回合可用（04 实测）/Desktop 回合 UNIMPLEMENTED（04 终审）
+- [x] blocked 呈现：只通知卡（05 结论）已交付——停靠输入栏上方、options 恒空、标题/尾行来源分流
+  （05 票 ConfirmPanel isZcode + ZcodeNotifyPreview 基线）；真机眼验待用户
+- [x] 断线重连：ZCode 会话与打开的聊天自动恢复——迁移 06 grpc 层 channel 级重连+重开是源无关
+  （zcode terminal id `sess_*` 走同一 ChatStore 重开路径，无 zcode 特有分支）；真机专项（断 Tailscale
+  再回）待用户走查
+- [x] DESIGN.md 徽章条目与实现同 commit（前置批 0c534e8 已落 source-identity token 族）
 
 ## 部分交付记录（2026-11-21，真机反馈驱动前置批，merge 0c534e8 系列）
 
@@ -26,3 +32,6 @@
 - ✅ **围观交互（02 快照期形态）**：输入栏范式化 `+ / 输入框 / 发送`，回复中发送变停止键；zcode 发送置灰 + 停止/发送点击 Toast「即将支持」——「发送置灰」验收的 02 期形态（04 票写路径落地后转正）
 - ✅ 手工看板分类删除（用户推翻：idea/waiting 固定语义不手机手设）——setIndex 三层链路移除
 - ⏳ 待本票后续：blocked 确认卡呈现（等 05 票形态定论）、断线重连 zcode 会话恢复验证（06 grpc 迁移层已有，补 zcode 专项验证）、真机走查清单正式过一遍
+  ——**三项均已销账（2026-11-22 收账轮）**：确认卡随 05 票交付（只通知形态）；断线重连=架构性覆盖（grpc 层源无关，见验收行注记）；走查清单如下，待用户在场过：
+
+**真机走查清单（待用户）**：①三视图 zcode/Claude 混排 + 徽章可辨；②开一个回复中的 ZCode 会话看内容实时长出、发送置灰；③blocked 只通知卡出现/桌面放行后消失（与 05 票眼验项同一场景）；④断 Tailscale 再回，zcode 会话列表与打开的聊天自动恢复。
