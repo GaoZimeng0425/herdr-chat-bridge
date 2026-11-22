@@ -108,3 +108,20 @@ coding-plan api-key 条目在；②钥匙串/店 keyId 一致（prepare 未抛�
 不禁用写路径是正确行为——瞬时限流不该熔断）。体验留痕：这类失败手机只见
 Failed 占位+重试，错误详情只在 Mac 日志（协议无 error 事件的诚实上限，
 工单尾注已记）。
+
+**多 plan 追修（2026-11-22 晚，965f1af+54b96ff，探针机制闭环）**：用户切到
+start-plan/Flash 后手机续推仍炸——两轮根因：
+1. spike 配方只补 individual/team 两个写死 id，start-plan 无 identity 键 →
+   resume 沿用会话存的模型选择时解析不了（"Select a model"）；
+2. 修成 6 家族全补后新探针实锤**跨家族路由劫持**：standalone 账号栈把
+   「内置 enum 序第一个有 identity 键的 provider」当当前账号——zai-individual
+  （enum 首）劫持一切路由，指定 bigmodel-* 的请求全被送到 zai。
+   路由机制三探针钉死：**resume 按会话存的 modelSelection 路由（要求该
+   provider 有键）；新会话按 enum 序选当前账号，personal defaultModelSelection
+   的 providerId 不参与路由**（昨日 2 键配方成功纯属 first==default 巧合）。
+3. 终版 = family(ofApiKeyEntry:) 从 api-key 条目路径解析家族，只补本家族
+   3 个 plan id（f3edd48）。resume 探针实证：spike 会话（存 individual 选择）
+   正确路由 bigmodel-individual 并撞其 429（=抵达 API，解析层通）。
+**遗留事实**：individual-coding-plan 配额 20:25:59 重置——其上的会话在那之前
+手机发送仍会 429（start-plan 会话不受影响）。评审：965f1af APPROVED（P2 测试
+字面量锚定已随 54b96ff 补）；54b96ff+f3edd48 = 探针机制闭环的修正轮。
