@@ -23,10 +23,10 @@ public struct CancellableEventStream<Element: Sendable>: Sendable {
 /// Agent 视图的全量快照（Watch 首条与 hc 重建重推的载荷）。
 /// spaces 含无 agent 的空间（WS v1.2 语义，从 hc 全量终端聚合，Watch 增量推导不出来）。
 public struct AgentView: Sendable {
-  public let agents: [Herdr_Chat_V1_Agent]
-  public let spaces: [Herdr_Chat_V1_Space]
+  public let agents: [Bridge_V1_Agent]
+  public let spaces: [Bridge_V1_Space]
 
-  public init(agents: [Herdr_Chat_V1_Agent], spaces: [Herdr_Chat_V1_Space]) {
+  public init(agents: [Bridge_V1_Agent], spaces: [Bridge_V1_Space]) {
     self.agents = agents
     self.spaces = spaces
   }
@@ -43,25 +43,25 @@ public protocol AgentSource: Sendable {
   /// 流无限缓冲：订阅早于快照写入也不会丢事件。
   /// snapshot 事件 = hc 快照重建（02 票真实现触发；假源由测试驱动），
   /// 服务层原样转发，客户端整表替换 agents 与 spaces。
-  func subscribe() async -> CancellableEventStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind>
+  func subscribe() async -> CancellableEventStream<Bridge_V1_AgentEvent.OneOf_Kind>
 
   /// 设置/删除自定义 label（值空串 = 删除该键；Agent 视图只物化 index 键）。
   /// 返回更新后的 agent；未知终端返回 nil（服务层映射 NOT_FOUND）。
   /// 数据后端不可用等错误直接抛（服务层映射状态码，如 hc 断线 → UNAVAILABLE）。
-  func setLabel(terminal: String, labels: [String: String]) async throws -> Herdr_Chat_V1_Agent?
+  func setLabel(terminal: String, labels: [String: String]) async throws -> Bridge_V1_Agent?
 }
 
 /// 内存假 agent 源：loopback 测试与本地起服务端的演示数据。
 /// update/remove/resnapshot 是测试驱动口（真实现里增量来自 hc 事件）。
 public actor InMemoryAgentSource: AgentSource {
-  private var agents: [String: Herdr_Chat_V1_Agent] = [:]
+  private var agents: [String: Bridge_V1_Agent] = [:]
   private var order: [String] = []
-  private var spacesList: [Herdr_Chat_V1_Space] = []
-  private var subscribers: [UUID: AsyncStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind>.Continuation] = [:]
+  private var spacesList: [Bridge_V1_Space] = []
+  private var subscribers: [UUID: AsyncStream<Bridge_V1_AgentEvent.OneOf_Kind>.Continuation] = [:]
 
   public init(
-    agents: [Herdr_Chat_V1_Agent] = [],
-    spaces: [Herdr_Chat_V1_Space] = []
+    agents: [Bridge_V1_Agent] = [],
+    spaces: [Bridge_V1_Space] = []
   ) {
     for agent in agents {
       self.agents[agent.terminal] = agent
@@ -74,10 +74,10 @@ public actor InMemoryAgentSource: AgentSource {
     AgentView(agents: order.compactMap { agents[$0] }, spaces: spacesList)
   }
 
-  public func subscribe() async -> CancellableEventStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind> {
+  public func subscribe() async -> CancellableEventStream<Bridge_V1_AgentEvent.OneOf_Kind> {
     let id = UUID()
     let (stream, continuation) = AsyncStream.makeStream(
-      of: Herdr_Chat_V1_AgentEvent.OneOf_Kind.self
+      of: Bridge_V1_AgentEvent.OneOf_Kind.self
     )
     continuation.onTermination = { [weak self] _ in
       Task { await self?.drop(id) }
@@ -86,7 +86,7 @@ public actor InMemoryAgentSource: AgentSource {
     return CancellableEventStream(stream: stream) { continuation.finish() }
   }
 
-  public func setLabel(terminal: String, labels: [String: String]) async throws -> Herdr_Chat_V1_Agent? {
+  public func setLabel(terminal: String, labels: [String: String]) async throws -> Bridge_V1_Agent? {
     guard var agent = agents[terminal] else { return nil }
     if let index = labels["index"] {
       if index.isEmpty {
@@ -100,7 +100,7 @@ public actor InMemoryAgentSource: AgentSource {
   }
 
   /// upsert 单条并广播 updated。
-  public func update(_ agent: Herdr_Chat_V1_Agent) async {
+  public func update(_ agent: Bridge_V1_Agent) async {
     insert(agent)
     broadcast(.updated(agent))
   }
@@ -113,7 +113,7 @@ public actor InMemoryAgentSource: AgentSource {
   }
 
   /// hc 快照重建：换掉全量并广播 snapshot 事件（Watch 流上客户端整表替换）。
-  public func resnapshot(agents newAgents: [Herdr_Chat_V1_Agent], spaces: [Herdr_Chat_V1_Space]) async {
+  public func resnapshot(agents newAgents: [Bridge_V1_Agent], spaces: [Bridge_V1_Space]) async {
     agents = [:]
     order = []
     for agent in newAgents {
@@ -126,14 +126,14 @@ public actor InMemoryAgentSource: AgentSource {
     )
   }
 
-  private func insert(_ agent: Herdr_Chat_V1_Agent) {
+  private func insert(_ agent: Bridge_V1_Agent) {
     if agents[agent.terminal] == nil {
       order.append(agent.terminal)
     }
     agents[agent.terminal] = agent
   }
 
-  private func broadcast(_ event: Herdr_Chat_V1_AgentEvent.OneOf_Kind) {
+  private func broadcast(_ event: Bridge_V1_AgentEvent.OneOf_Kind) {
     for continuation in subscribers.values {
       continuation.yield(event)
     }

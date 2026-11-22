@@ -10,7 +10,7 @@ import HerdrBridgeKitProto
 public actor HcChatSource: ChatSource {
 
   private struct Subscriber {
-    let continuation: AsyncStream<Herdr_Chat_V1_ChatEvent.OneOf_Kind>.Continuation
+    let continuation: AsyncStream<Bridge_V1_ChatEvent.OneOf_Kind>.Continuation
     let limit: Int
     let dropHub: @Sendable () async -> Void
   }
@@ -30,7 +30,7 @@ public actor HcChatSource: ChatSource {
     guard let row = await hc.get(terminal) else { return nil }
     guard row.status != nil else { throw ChatSourceError.notAnAgent(terminal) }
     let id = UUID()
-    let (stream, continuation) = AsyncStream.makeStream(of: Herdr_Chat_V1_ChatEvent.OneOf_Kind.self)
+    let (stream, continuation) = AsyncStream.makeStream(of: Bridge_V1_ChatEvent.OneOf_Kind.self)
     continuation.onTermination = { [weak self] _ in
       Task { await self?.drop(terminal: terminal, id: id) }
     }
@@ -48,7 +48,7 @@ public actor HcChatSource: ChatSource {
     else {
       // jsonl 未落盘（claude 刚起还没说过话）：对齐 bun 的「空会话页」语义——
       // 空快照 + 无订阅（不建 hub entry），客户端可发消息，落盘后重开才有历史
-      let (emptyStream, _) = AsyncStream.makeStream(of: Herdr_Chat_V1_ChatEvent.OneOf_Kind.self)
+      let (emptyStream, _) = AsyncStream.makeStream(of: Bridge_V1_ChatEvent.OneOf_Kind.self)
       return ChatSubscription(
         snapshot: .with {
           $0.messages = []
@@ -73,7 +73,7 @@ public actor HcChatSource: ChatSource {
 
   public func history(
     terminal: String, before: String, limit: Int
-  ) async throws -> Herdr_Chat_V1_HistoryReply? {
+  ) async throws -> Bridge_V1_HistoryReply? {
     // 终端不存在 → nil（服务层 NOT_FOUND）；存在但会话未打开/未落盘 →
     // INVALID_ARGUMENT（对齐 bun「会话未打开」bad_request，而非误报终端不存在）
     guard await hc.get(terminal) != nil else { return nil }
@@ -131,7 +131,7 @@ public actor HcChatSource: ChatSource {
     case .reset(let fresh):
       // reset 事件自带新会话全量（ChatHub 已换好 reader）：同步广播 reset + 新快照，
       // 中间无挂起点，并发事件插不进来（01 契约：reset 后同流推按订阅 limit 截断的快照）
-      broadcast(terminal, .reset(Herdr_Chat_V1_ChatReset()))
+      broadcast(terminal, .reset(Bridge_V1_ChatReset()))
       for subscriber in (subscribers[terminal] ?? [:]).values {
         let taken = subscriber.limit > 0 ? fresh.suffix(subscriber.limit) : fresh[...]
         subscriber.continuation.yield(
@@ -144,7 +144,7 @@ public actor HcChatSource: ChatSource {
     }
   }
 
-  private func broadcast(_ terminal: String, _ event: Herdr_Chat_V1_ChatEvent.OneOf_Kind) {
+  private func broadcast(_ terminal: String, _ event: Bridge_V1_ChatEvent.OneOf_Kind) {
     for subscriber in (subscribers[terminal] ?? [:]).values {
       subscriber.continuation.yield(event)
     }

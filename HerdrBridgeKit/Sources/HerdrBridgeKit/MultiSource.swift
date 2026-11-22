@@ -12,7 +12,7 @@ public actor MultiAgentSource: AgentSource {
   private let primary: any AgentSource
   private let secondary: any AgentSource
 
-  private var subscribers: [UUID: AsyncStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind>.Continuation] = [:]
+  private var subscribers: [UUID: AsyncStream<Bridge_V1_AgentEvent.OneOf_Kind>.Continuation] = [:]
   private var primaryView = AgentView(agents: [], spaces: [])
   private var secondaryView = AgentView(agents: [], spaces: [])
   private var childCancels: [@Sendable () -> Void] = []
@@ -34,10 +34,10 @@ public actor MultiAgentSource: AgentSource {
     )
   }
 
-  public func subscribe() async -> CancellableEventStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind> {
+  public func subscribe() async -> CancellableEventStream<Bridge_V1_AgentEvent.OneOf_Kind> {
     let id = UUID()
     let (stream, continuation) = AsyncStream.makeStream(
-      of: Herdr_Chat_V1_AgentEvent.OneOf_Kind.self
+      of: Bridge_V1_AgentEvent.OneOf_Kind.self
     )
     continuation.onTermination = { [weak self] _ in
       Task { await self?.drop(id) }
@@ -57,7 +57,7 @@ public actor MultiAgentSource: AgentSource {
 
   public func setLabel(
     terminal: String, labels: [String: String]
-  ) async throws -> Herdr_Chat_V1_Agent? {
+  ) async throws -> Bridge_V1_Agent? {
     if let agent = try await primary.setLabel(terminal: terminal, labels: labels) {
       return agent
     }
@@ -67,7 +67,7 @@ public actor MultiAgentSource: AgentSource {
   // MARK: - 内部
 
   private func forward(
-    _ stream: AsyncStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind>, primary side: Bool
+    _ stream: AsyncStream<Bridge_V1_AgentEvent.OneOf_Kind>, primary side: Bool
   ) async {
     for await event in stream {
       switch event {
@@ -90,7 +90,7 @@ public actor MultiAgentSource: AgentSource {
     }
   }
 
-  private func apply(_ agent: Herdr_Chat_V1_Agent, primary side: Bool) {
+  private func apply(_ agent: Bridge_V1_Agent, primary side: Bool) {
     if side {
       primaryView = upsert(agent, in: primaryView)
     } else {
@@ -98,7 +98,7 @@ public actor MultiAgentSource: AgentSource {
     }
   }
 
-  private func upsert(_ agent: Herdr_Chat_V1_Agent, in view: AgentView) -> AgentView {
+  private func upsert(_ agent: Bridge_V1_Agent, in view: AgentView) -> AgentView {
     var agents = view.agents
     if let index = agents.firstIndex(where: { $0.terminal == agent.terminal }) {
       agents[index] = agent
@@ -122,7 +122,7 @@ public actor MultiAgentSource: AgentSource {
     }
   }
 
-  private func broadcast(_ event: Herdr_Chat_V1_AgentEvent.OneOf_Kind) {
+  private func broadcast(_ event: Bridge_V1_AgentEvent.OneOf_Kind) {
     for continuation in subscribers.values {
       continuation.yield(event)
     }
@@ -160,7 +160,7 @@ public actor MultiChatSource: ChatSource {
 
   public func history(
     terminal: String, before: String, limit: Int
-  ) async throws -> Herdr_Chat_V1_HistoryReply? {
+  ) async throws -> Bridge_V1_HistoryReply? {
     if let page = try await primary.history(terminal: terminal, before: before, limit: limit) {
       return page
     }

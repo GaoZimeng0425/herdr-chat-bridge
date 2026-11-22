@@ -21,7 +21,7 @@ import Testing
     return c
   }
 
-  func protoMsg(_ id: String, role: Herdr_Chat_V1_Role, text: String) -> Herdr_Chat_V1_ChatMessage {
+  func protoMsg(_ id: String, role: Bridge_V1_Role, text: String) -> Bridge_V1_ChatMessage {
     .with {
       $0.id = id
       $0.terminal = "t1"
@@ -35,7 +35,7 @@ import Testing
 
   func makeServer(port: Int) async throws -> (BridgeServer, InMemoryAgentSource, InMemoryChatSource) {
     let agents = InMemoryAgentSource(agents: [
-      Herdr_Chat_V1_Agent.with { $0.terminal = "t1"; $0.title = "题"; $0.state = .idle }
+      Bridge_V1_Agent.with { $0.terminal = "t1"; $0.title = "题"; $0.state = .idle }
     ])
     let chat = InMemoryChatSource()
     await chat.seed(terminal: "t1", messages: [protoMsg("m1", role: .user, text: "第一句")])

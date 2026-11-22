@@ -81,7 +81,7 @@ struct LiveChatTests {
   }
 
   /// 消息的人读摘要（与 bun --chat 输出对拍用）。
-  func describe(_ m: Herdr_Chat_V1_ChatMessage) -> String {
+  func describe(_ m: Bridge_V1_ChatMessage) -> String {
     let head = m.role == .user ? "user" : "assistant"
     var parts: [String] = []
     for part in m.parts {
@@ -96,7 +96,7 @@ struct LiveChatTests {
   }
 
   actor OpenedStream {
-    var events: [Herdr_Chat_V1_ChatEvent] = []
+    var events: [Bridge_V1_ChatEvent] = []
     var error: String?
     private var firstSnapshotCount: Int?
     var isEmpty: Bool {
@@ -109,7 +109,7 @@ struct LiveChatTests {
     func recordError(_ message: String) {
       error = message
     }
-    func append(_ e: Herdr_Chat_V1_ChatEvent) {
+    func append(_ e: Bridge_V1_ChatEvent) {
       events.append(e)
       if firstSnapshotCount == nil, case .snapshot(let s) = e.kind {
         firstSnapshotCount = s.messages.count
@@ -171,7 +171,7 @@ struct LiveChatTests {
         transportSecurity: .plaintext
       )
     ) { grpc in
-      let chat = Herdr_Chat_V1_ChatService.Client(wrapping: grpc)
+      let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
       let opened = OpenedStream()
       let terminalId = claude ?? ""
       // 终端表是事件归约（最终一致）：created 事件与 core 侧可见性有毫秒级窗口，
@@ -353,7 +353,7 @@ struct LiveChatTests {
             transportSecurity: .plaintext
           )
         ) { grpc in
-          let chat = Herdr_Chat_V1_ChatService.Client(wrapping: grpc)
+          let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
           let opened = OpenedStream()
           let firstOpen = Task {
             for _ in 0..<30 {
@@ -439,7 +439,7 @@ struct LiveChatTests {
             transportSecurity: .plaintext
           )
         ) { grpc in
-          let chat = Herdr_Chat_V1_ChatService.Client(wrapping: grpc)
+          let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
           // 纯文本长任务（不碰工具权限）：三遍数数让生成持续到 interrupt 落地
           _ = try await chat.send(
             .with {
@@ -494,7 +494,7 @@ struct LiveChatTests {
             transportSecurity: .plaintext
           )
         ) { grpc in
-          let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: grpc)
+          let agents = Bridge_V1_AgentsService.Client(wrapping: grpc)
           // 设置 → Mac 侧 hc 读到同一份（labels.index，v1.1 看板分类键）
           _ = try await agents.label(
             .with { $0.terminal = terminal; $0.labels = ["index": "swift04板"] }, options: options

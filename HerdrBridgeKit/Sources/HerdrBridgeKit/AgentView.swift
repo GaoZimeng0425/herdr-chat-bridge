@@ -7,7 +7,7 @@ import HerdrBridgeKitProto
 /// 仅无锚上下文的调用方/测试用）。
 public func toAgent(
   _ t: HcTerminal, hasTranscript: Bool, stateSince: Int64? = nil
-) -> Herdr_Chat_V1_Agent {
+) -> Bridge_V1_Agent {
   let labels = t.labels
   return .with {
     $0.terminal = t.address
@@ -34,7 +34,7 @@ public func toAgent(
 }
 
 /// hc 状态串 → 协议枚举；未知串归 UNSPECIFIED（hc 加新状态不炸客户端）。
-func mapAgentState(_ state: String?) -> Herdr_Chat_V1_AgentState {
+func mapAgentState(_ state: String?) -> Bridge_V1_AgentState {
   switch state {
   case "idle": .idle
   case "working": .working
@@ -51,7 +51,7 @@ let agentStates: Set<String> = ["idle", "working", "done", "blocked", "error"]
 /// 从 hc 终端表聚合空间列表（移植 spaceView.ts）：where 前缀为名，全部终端计数
 /// （含普通终端），agent 数与最热状态只看上报过 status 的。live 状态才计。
 /// 顺序 = 首次出现的顺序（对齐 bun Map 语义）。
-public func toSpaces(_ terminals: [HcTerminal]) -> [Herdr_Chat_V1_Space] {
+public func toSpaces(_ terminals: [HcTerminal]) -> [Bridge_V1_Space] {
   let hotOrder = ["blocked", "working", "idle", "done", "error"]
   func rank(_ state: String) -> Int {
     hotOrder.firstIndex(of: state) ?? 99

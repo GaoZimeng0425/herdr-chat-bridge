@@ -8,7 +8,7 @@ public enum ProtoMapping {
 
   // MARK: Watch
 
-  public static func watchEvent(_ event: Herdr_Chat_V1_AgentEvent) -> BridgeEvent? {
+  public static func watchEvent(_ event: Bridge_V1_AgentEvent) -> BridgeEvent? {
     switch event.kind {
     case .snapshot(let snap):
       return .agentsSnapshot(
@@ -24,7 +24,7 @@ public enum ProtoMapping {
     }
   }
 
-  public static func agent(_ a: Herdr_Chat_V1_Agent) -> Agent? {
+  public static func agent(_ a: Bridge_V1_Agent) -> Agent? {
     Agent(
       terminal: a.terminal,
       title: a.title,
@@ -44,7 +44,7 @@ public enum ProtoMapping {
     )
   }
 
-  public static func space(_ s: Herdr_Chat_V1_Space) -> Space {
+  public static func space(_ s: Bridge_V1_Space) -> Space {
     Space(
       name: s.name,
       terminals: s.terminals,
@@ -53,7 +53,7 @@ public enum ProtoMapping {
     )
   }
 
-  static func agentState(_ s: Herdr_Chat_V1_AgentState) -> AgentState? {
+  static func agentState(_ s: Bridge_V1_AgentState) -> AgentState? {
     switch s {
     case .idle: .idle
     case .working: .working
@@ -67,7 +67,7 @@ public enum ProtoMapping {
   // MARK: Open 流
 
   public static func chatEvent(
-    _ event: Herdr_Chat_V1_ChatEvent, terminal: String
+    _ event: Bridge_V1_ChatEvent, terminal: String
   ) -> BridgeEvent? {
     switch event.kind {
     case .snapshot(let snap):
@@ -95,7 +95,7 @@ public enum ProtoMapping {
     }
   }
 
-  public static func chatMessage(_ m: Herdr_Chat_V1_ChatMessage) -> ChatMessage? {
+  public static func chatMessage(_ m: Bridge_V1_ChatMessage) -> ChatMessage? {
     guard let role = role(m.role) else { return nil }
     return ChatMessage(
       id: m.id,
@@ -106,7 +106,7 @@ public enum ProtoMapping {
     )
   }
 
-  static func role(_ r: Herdr_Chat_V1_Role) -> Role? {
+  static func role(_ r: Bridge_V1_Role) -> Role? {
     switch r {
     case .user: .user
     case .assistant: .assistant
@@ -114,7 +114,7 @@ public enum ProtoMapping {
     }
   }
 
-  static func part(_ p: Herdr_Chat_V1_Part) -> Part? {
+  static func part(_ p: Bridge_V1_Part) -> Part? {
     switch p.kind {
     case .text(let text):
       return .text(text)
@@ -145,7 +145,7 @@ public enum ProtoMapping {
   // MARK: History
 
   public static func historyPage(
-    _ reply: Herdr_Chat_V1_HistoryReply, terminal: String
+    _ reply: Bridge_V1_HistoryReply, terminal: String
   ) -> BridgeEvent {
     .historyPage(
       terminal: terminal,

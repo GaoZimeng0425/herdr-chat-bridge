@@ -27,13 +27,13 @@ struct AuthInterceptorTests {
     return options
   }
 
-  func watchRequest(token: String?) -> GRPCCore.ClientRequest<Herdr_Chat_V1_WatchRequest> {
+  func watchRequest(token: String?) -> GRPCCore.ClientRequest<Bridge_V1_WatchRequest> {
     var metadata = Metadata()
     if let token { metadata.addString(token, forKey: "authorization") }
-    return GRPCCore.ClientRequest(message: Herdr_Chat_V1_WatchRequest(), metadata: metadata)
+    return GRPCCore.ClientRequest(message: Bridge_V1_WatchRequest(), metadata: metadata)
   }
 
-  func labelRequest(token: String, value: String) -> GRPCCore.ClientRequest<Herdr_Chat_V1_LabelRequest> {
+  func labelRequest(token: String, value: String) -> GRPCCore.ClientRequest<Bridge_V1_LabelRequest> {
     var metadata = Metadata()
     metadata.addString(token, forKey: "authorization")
     return GRPCCore.ClientRequest(
@@ -82,11 +82,11 @@ struct AuthInterceptorTests {
       await calls.record()
       return true
     }) { client in
-      let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: client)
-      let first: Herdr_Chat_V1_AgentEvent? = try await agents.watch(
+      let agents = Bridge_V1_AgentsService.Client(wrapping: client)
+      let first: Bridge_V1_AgentEvent? = try await agents.watch(
         request: watchRequest(token: "secret-token"), options: options
       ) { stream in
-        var found: Herdr_Chat_V1_AgentEvent?
+        var found: Bridge_V1_AgentEvent?
         for try await event in stream.messages {
           found = event
           break
@@ -101,7 +101,7 @@ struct AuthInterceptorTests {
 
   @Test func missingTokenIsUnauthenticated() async throws {
     try await withAuthedServer { client in
-      let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: client)
+      let agents = Bridge_V1_AgentsService.Client(wrapping: client)
       do {
         _ = try await agents.watch(request: watchRequest(token: nil), options: options) { stream in
           for try await _ in stream.messages {}  // 服务端拒 → 首次读消息时抛
@@ -115,7 +115,7 @@ struct AuthInterceptorTests {
 
   @Test func wrongTokenIsUnauthenticated() async throws {
     try await withAuthedServer { client in
-      let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: client)
+      let agents = Bridge_V1_AgentsService.Client(wrapping: client)
       do {
         _ = try await agents.watch(request: watchRequest(token: "wrong"), options: options) { stream in
           for try await _ in stream.messages {}
@@ -129,14 +129,14 @@ struct AuthInterceptorTests {
 
   @Test func goodTokenOnLoopbackPassesAndCarriesVersions() async throws {
     try await withAuthedServer { client in
-      let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: client)
-      let first: Herdr_Chat_V1_AgentEvent? = try await agents.watch(
+      let agents = Bridge_V1_AgentsService.Client(wrapping: client)
+      let first: Bridge_V1_AgentEvent? = try await agents.watch(
         request: watchRequest(token: "secret-token"), options: options
       ) { stream in
         // 版本回传走响应 metadata（对齐 WS auth.ok 的 bridgeVersion/hcVersion）
         try #expect(Array(stream.metadata[stringValues: "x-bridge-version"]).first == "0.2.0")
         try #expect(Array(stream.metadata[stringValues: "x-hc-version"]).first == "0.1.21")
-        var found: Herdr_Chat_V1_AgentEvent?
+        var found: Bridge_V1_AgentEvent?
         for try await event in stream.messages {
           found = event
           break
@@ -154,7 +154,7 @@ struct AuthInterceptorTests {
       await calls.record()
       return true
     }, isLoopback: { _ in false }) { client in
-      let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: client)
+      let agents = Bridge_V1_AgentsService.Client(wrapping: client)
       // label 打到未知终端：鉴权过了才轮到 NOT_FOUND（两次都如此 = 鉴权全通过）
       for value in ["x", "y"] {
         do {
@@ -171,7 +171,7 @@ struct AuthInterceptorTests {
   @Test func whoisRejectedPeerIsPermissionDenied() async throws {
     // 校验未通过（对应 whois 解析出的用户不匹配）→ PERMISSION_DENIED "peer not allowed"
     try await withAuthedServer(peerVerify: { _ in false }, isLoopback: { _ in false }) { client in
-      let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: client)
+      let agents = Bridge_V1_AgentsService.Client(wrapping: client)
       do {
         _ = try await agents.watch(request: watchRequest(token: "secret-token"), options: options) { stream in
           for try await _ in stream.messages {}
@@ -187,7 +187,7 @@ struct AuthInterceptorTests {
   @Test func whoisFailureIsPermissionDenied() async throws {
     // 校验抛错（对应 tailscale 不在 / whois 命令失败）→ PERMISSION_DENIED "whois failed"，绝不静默放行
     try await withAuthedServer(peerVerify: { _ in throw WhoisError(message: "tailscale down") }, isLoopback: { _ in false }) { client in
-      let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: client)
+      let agents = Bridge_V1_AgentsService.Client(wrapping: client)
       do {
         _ = try await agents.watch(request: watchRequest(token: "secret-token"), options: options) { stream in
           for try await _ in stream.messages {}

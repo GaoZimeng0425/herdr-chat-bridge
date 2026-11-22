@@ -1,8 +1,5 @@
 .DS_Store
 
-# bridge
-bridge/node_modules/
-
 # android
 android/.gradle/
 android/build/
@@ -16,15 +13,9 @@ ios/DerivedData/
 *.xcuserstate
 ios/**/*.xcodeproj/xcuserdata/
 
-# bridge 编译产物
-bridge/dist/
-
 # mac app
 mac/build/
 mac/.build/
-
-# bun build 临时产物
-bridge/.*.bun-build
 
 # SwiftPM
 HerdrBridgeKit/.build/

@@ -1,4 +1,4 @@
-// herdr.chat.v1 — 手机 ↔ Mac bridge 契约（迁移自 WS v1.1，语义对齐 docs/protocol.md）。
+// bridge.v1 — 手机 ↔ Mac bridge 契约（迁移自 WS v1.1，语义对齐 docs/protocol.md）。
 //
 // 协议改动 = 改本文件 + 跑 scripts/gen-proto.sh 重新生成 + 三端代码同步，三者同一个 commit。
 // （cutover 后本文件取代 docs/protocol.md 成为契约源头。）
@@ -17,7 +17,7 @@
 //   screen.read 占位   → UNIMPLEMENTED（01 票）
 syntax = "proto3";
 
-package herdr.chat.v1;
+package bridge.v1;
 
 import "google/protobuf/empty.proto";
 

@@ -322,9 +322,9 @@ actor BatchSink: ZcodePollListener {
 }
 
 actor AgentEventCollector {
-  private var kinds: [Herdr_Chat_V1_AgentEvent.OneOf_Kind] = []
+  private var kinds: [Bridge_V1_AgentEvent.OneOf_Kind] = []
 
-  func run(_ stream: AsyncStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind>) {
+  func run(_ stream: AsyncStream<Bridge_V1_AgentEvent.OneOf_Kind>) {
     Task {
       for await kind in stream {
         kinds.append(kind)
@@ -333,14 +333,14 @@ actor AgentEventCollector {
   }
 
   /// (terminal, state) 对
-  func updatedTerminals() async -> [(String, Herdr_Chat_V1_AgentState)] {
+  func updatedTerminals() async -> [(String, Bridge_V1_AgentState)] {
     kinds.compactMap {
       if case .updated(let agent) = $0 { return (agent.terminal, agent.state) }
       return nil
     }
   }
 
-  func updatedAgents() async -> [Herdr_Chat_V1_Agent] {
+  func updatedAgents() async -> [Bridge_V1_Agent] {
     kinds.compactMap {
       if case .updated(let agent) = $0 { return agent }
       return nil
@@ -356,9 +356,9 @@ actor AgentEventCollector {
 }
 
 actor ChatEventCollector {
-  private var kinds: [Herdr_Chat_V1_ChatEvent.OneOf_Kind] = []
+  private var kinds: [Bridge_V1_ChatEvent.OneOf_Kind] = []
 
-  func run(_ stream: AsyncStream<Herdr_Chat_V1_ChatEvent.OneOf_Kind>) {
+  func run(_ stream: AsyncStream<Bridge_V1_ChatEvent.OneOf_Kind>) {
     Task {
       for await kind in stream {
         kinds.append(kind)
@@ -370,7 +370,7 @@ actor ChatEventCollector {
 
   func expect(
     _ label: String,
-    _ check: @Sendable ([Herdr_Chat_V1_ChatEvent.OneOf_Kind]) -> Bool
+    _ check: @Sendable ([Bridge_V1_ChatEvent.OneOf_Kind]) -> Bool
   ) async {
     // 三段重试：收集协程调度慢的环境下不至于 flake
     for _ in 0..<3 {

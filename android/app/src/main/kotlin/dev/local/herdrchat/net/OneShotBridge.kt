@@ -1,7 +1,7 @@
 package dev.local.herdrchat.net
 
-import herdr.chat.v1.AgentsServiceGrpcKt
-import herdr.chat.v1.Bridge
+import bridge.v1.AgentsServiceGrpcKt
+import bridge.v1.Bridge
 import io.grpc.Metadata
 import io.grpc.okhttp.OkHttpChannelBuilder
 import kotlinx.coroutines.TimeoutCancellationException

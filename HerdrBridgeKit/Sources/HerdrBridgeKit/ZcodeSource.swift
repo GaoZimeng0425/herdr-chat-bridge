@@ -18,13 +18,13 @@ public actor ZcodeAgentSource: AgentSource, ZcodePollListener {
   private var notified = false
 
   private let poller: ZcodePoller?
-  private var subscribers: [UUID: AsyncStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind>.Continuation] = [:]
+  private var subscribers: [UUID: AsyncStream<Bridge_V1_AgentEvent.OneOf_Kind>.Continuation] = [:]
   private var pollerDrop: (@Sendable () async -> Void)?
   /// 镜像不可用的一次性记录（恢复即复位；与 poller 侧各自独立——快照路径
   /// 不经 poller 的 collect）
   private var asksGoneLogged = false
   /// 增量维护的列表态（首轮 handle 或 snapshot 建基线）
-  private var lastAgents: [String: Herdr_Chat_V1_Agent] = [:]
+  private var lastAgents: [String: Bridge_V1_Agent] = [:]
   private var lastSpacesKey: String?
   private var turnCounts: [String: Int] = [:]
 
@@ -61,7 +61,7 @@ public actor ZcodeAgentSource: AgentSource, ZcodePollListener {
         asks = []
       }
       let asksBySession = Set(asks.map(\.session))
-      let agents = sessions.map { session -> Herdr_Chat_V1_Agent in
+      let agents = sessions.map { session -> Bridge_V1_Agent in
         let signal = signals[session.id]
         let state = deriveZcodeState(
           presence: presence.contains(session.id),
@@ -90,9 +90,9 @@ public actor ZcodeAgentSource: AgentSource, ZcodePollListener {
     }
   }
 
-  public func subscribe() async -> CancellableEventStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind> {
+  public func subscribe() async -> CancellableEventStream<Bridge_V1_AgentEvent.OneOf_Kind> {
     let (stream, continuation) = AsyncStream.makeStream(
-      of: Herdr_Chat_V1_AgentEvent.OneOf_Kind.self
+      of: Bridge_V1_AgentEvent.OneOf_Kind.self
     )
     guard let poller else {
       continuation.finish()  // 无轮询器（测试/02 形态）：纯快照源
@@ -112,7 +112,7 @@ public actor ZcodeAgentSource: AgentSource, ZcodePollListener {
 
   public func setLabel(
     terminal: String, labels: [String: String]
-  ) async throws -> Herdr_Chat_V1_Agent? {
+  ) async throws -> Bridge_V1_Agent? {
     nil
   }
 
@@ -129,7 +129,7 @@ public actor ZcodeAgentSource: AgentSource, ZcodePollListener {
       }
       let sessions = try db.activeSessions(nowMs: nowMs)  // session 表小表全读，含 lastOutcome 更新
       let asksBySession = Set(batch.pendingAsks.map(\.session))
-      var agents: [Herdr_Chat_V1_Agent] = []
+      var agents: [Bridge_V1_Agent] = []
       agents.reserveCapacity(sessions.count)
       for session in sessions {
         // 本拍没有 user 增量的新会话补一次全量计数（message 无索引只能扫，稀疏事件）
@@ -173,7 +173,7 @@ public actor ZcodeAgentSource: AgentSource, ZcodePollListener {
     }
   }
 
-  private func broadcast(_ event: Herdr_Chat_V1_AgentEvent.OneOf_Kind) {
+  private func broadcast(_ event: Bridge_V1_AgentEvent.OneOf_Kind) {
     for continuation in subscribers.values {
       continuation.yield(event)
     }
@@ -189,7 +189,7 @@ public actor ZcodeAgentSource: AgentSource, ZcodePollListener {
     }
   }
 
-  private func spacesKey(_ spaces: [Herdr_Chat_V1_Space]) -> String {
+  private func spacesKey(_ spaces: [Bridge_V1_Space]) -> String {
     spaces.map { "\($0.name)|\($0.terminals)|\($0.agents)|\($0.hottest)" }
       .joined(separator: ";")
   }
@@ -217,7 +217,7 @@ public actor ZcodeChatSource: ChatSource, ZcodePollListener {
 
   /// 一个打开的会话订阅：事件流 + 增量缓存（已推消息集 / parts 累积）。
   private struct Watch {
-    let continuation: AsyncStream<Herdr_Chat_V1_ChatEvent.OneOf_Kind>.Continuation
+    let continuation: AsyncStream<Bridge_V1_ChatEvent.OneOf_Kind>.Continuation
     let owner: UUID
     var emitted: Set<String> = []
     var messages: [String: ZcMessageRow] = [:]
@@ -262,7 +262,7 @@ public actor ZcodeChatSource: ChatSource, ZcodePollListener {
     let parts = readParts(for: page.messages)
     let messages = normalizeZcodeMessages(page.messages, partsByMessage: parts, terminal: terminal)
 
-    let (stream, continuation) = AsyncStream.makeStream(of: Herdr_Chat_V1_ChatEvent.OneOf_Kind.self)
+    let (stream, continuation) = AsyncStream.makeStream(of: Bridge_V1_ChatEvent.OneOf_Kind.self)
     if let poller {
       // 活订阅：缓存窗口内消息与 parts（带 rowid），后续批次只发增量
       let owner = UUID()
@@ -304,7 +304,7 @@ public actor ZcodeChatSource: ChatSource, ZcodePollListener {
 
   public func history(
     terminal: String, before: String, limit: Int
-  ) async throws -> Herdr_Chat_V1_HistoryReply? {
+  ) async throws -> Bridge_V1_HistoryReply? {
     guard (try? db.session(id: terminal)) != nil else { return nil }
     let beforeId = before.isEmpty ? nil : before
     let page = readPage(sessionId: terminal, before: beforeId, limit: limit)
@@ -420,7 +420,7 @@ public actor ZcodeChatSource: ChatSource, ZcodePollListener {
       guard let message = normalized.first else {
         continue  // 空/全坏 JSON：暂不标记已发——后续 part 到齐再 append
       }
-      let kind: Herdr_Chat_V1_ChatEvent.OneOf_Kind = watch.emitted.contains(id) ? .update(zcodeToProto(message)) : .append(zcodeToProto(message))
+      let kind: Bridge_V1_ChatEvent.OneOf_Kind = watch.emitted.contains(id) ? .update(zcodeToProto(message)) : .append(zcodeToProto(message))
       watch.emitted.insert(id)
       watch.continuation.yield(kind)
     }
@@ -494,7 +494,7 @@ public actor ZcodeChatSource: ChatSource, ZcodePollListener {
   /// 缺席 → 工具名行，不炸卡。extraCount = 同会话其余待确认数。
   private func notifyCard(
     for ask: ZcPendingAsk, sessionAsks: [ZcPendingAsk]
-  ) -> (event: Herdr_Chat_V1_ChatEvent.OneOf_Kind, screen: String) {
+  ) -> (event: Bridge_V1_ChatEvent.OneOf_Kind, screen: String) {
     let part = (try? db.part(sessionId: ask.session, callId: ask.callId)) ?? nil
     let screen = zcodeAskScreen(
       ask: ask, partData: part?.data,
@@ -623,7 +623,7 @@ func zcodePartUnsettled(_ data: String) -> Bool {
 }
 
 /// zcode 会话消息的 proto 映射（source 字段与 hc 的 ``toProto(_:)`` 分叉点）。
-private func zcodeToProto(_ m: ChatMsg) -> Herdr_Chat_V1_ChatMessage {
+private func zcodeToProto(_ m: ChatMsg) -> Bridge_V1_ChatMessage {
   var proto = toProto(m)
   proto.source = .zcode
   return proto

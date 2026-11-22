@@ -19,7 +19,7 @@ public actor HcAgentSource: AgentSource {
   private let workingSinceFallback: @Sendable (Int32) -> Int64?
   /// terminal → (状态, 迁移锚)。状态未变锚不动（status_ms 刷新、hc 重连重推都不归零）。
   private var anchors: [String: (state: String, sinceMs: Int64)] = [:]
-  private var subscribers: [UUID: AsyncStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind>.Continuation] = [:]
+  private var subscribers: [UUID: AsyncStream<Bridge_V1_AgentEvent.OneOf_Kind>.Continuation] = [:]
   private var lastSpacesKey: String?
   private var dropHcChange: (@Sendable () async -> Void)?
   private var initialPushed = false
@@ -72,9 +72,9 @@ public actor HcAgentSource: AgentSource {
     return AgentView(agents: agentsList(terminals), spaces: toSpaces(terminals))
   }
 
-  public func subscribe() async -> CancellableEventStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind> {
+  public func subscribe() async -> CancellableEventStream<Bridge_V1_AgentEvent.OneOf_Kind> {
     let id = UUID()
-    let (stream, continuation) = AsyncStream.makeStream(of: Herdr_Chat_V1_AgentEvent.OneOf_Kind.self)
+    let (stream, continuation) = AsyncStream.makeStream(of: Bridge_V1_AgentEvent.OneOf_Kind.self)
     continuation.onTermination = { [weak self] _ in
       Task { await self?.dropSubscriber(id) }
     }
@@ -82,7 +82,7 @@ public actor HcAgentSource: AgentSource {
     return CancellableEventStream(stream: stream) { continuation.finish() }
   }
 
-  public func setLabel(terminal: String, labels: [String: String]) async throws -> Herdr_Chat_V1_Agent? {
+  public func setLabel(terminal: String, labels: [String: String]) async throws -> Bridge_V1_Agent? {
     // 未知终端 → nil（服务层 NOT_FOUND）；非 agent（status 没上报过）→ notAnAgent
     // （FAILED_PRECONDITION；04 票对齐 bun requireAgent 的两档）
     guard let row = await hc.get(terminal) else { return nil }
@@ -124,7 +124,7 @@ public actor HcAgentSource: AgentSource {
   }
 
   /// 快照里的 agents：status 上报过且状态已知（WS 的 AGENT_STATES 过滤）。
-  private func agentsList(_ terminals: [HcTerminal]) -> [Herdr_Chat_V1_Agent] {
+  private func agentsList(_ terminals: [HcTerminal]) -> [Bridge_V1_Agent] {
     terminals
       .filter { t in
         guard let status = t.status else { return false }
@@ -172,7 +172,7 @@ public actor HcAgentSource: AgentSource {
     }
   }
 
-  private func makeSnapshotEvent(_ terminals: [HcTerminal]) -> Herdr_Chat_V1_AgentEvent.OneOf_Kind {
+  private func makeSnapshotEvent(_ terminals: [HcTerminal]) -> Bridge_V1_AgentEvent.OneOf_Kind {
     .snapshot(.with {
       $0.agents = agentsList(terminals)
       $0.spaces = toSpaces(terminals)
@@ -186,7 +186,7 @@ public actor HcAgentSource: AgentSource {
       .joined(separator: ";")
   }
 
-  private func broadcast(_ event: Herdr_Chat_V1_AgentEvent.OneOf_Kind) {
+  private func broadcast(_ event: Bridge_V1_AgentEvent.OneOf_Kind) {
     for continuation in subscribers.values {
       continuation.yield(event)
     }

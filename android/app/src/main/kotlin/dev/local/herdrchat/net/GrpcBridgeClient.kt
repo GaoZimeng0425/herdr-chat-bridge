@@ -2,9 +2,9 @@ package dev.local.herdrchat.net
 
 import android.util.Log
 import dev.local.herdrchat.chat.backoffMs
-import herdr.chat.v1.AgentsServiceGrpcKt
-import herdr.chat.v1.Bridge
-import herdr.chat.v1.ChatServiceGrpcKt
+import bridge.v1.AgentsServiceGrpcKt
+import bridge.v1.Bridge
+import bridge.v1.ChatServiceGrpcKt
 import io.grpc.CallOptions
 import io.grpc.Channel
 import io.grpc.ManagedChannel

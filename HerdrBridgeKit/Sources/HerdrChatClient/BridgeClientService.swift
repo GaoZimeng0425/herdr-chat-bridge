@@ -191,13 +191,13 @@ public actor BridgeClientService {
 
   private func watchOnce() async throws -> Bool {
     let client = try requireClient()
-    let request = authedRequest(Herdr_Chat_V1_WatchRequest())
+    let request = authedRequest(Bridge_V1_WatchRequest())
     let options = streamOptions()
     let lease = config.watchLease
     let recovery = RecoveryFlag()
     return try await withThrowingTaskGroup(of: WatchOutcome.self) { group in
       group.addTask {
-        let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: client)
+        let agents = Bridge_V1_AgentsService.Client(wrapping: client)
         do {
           try await agents.watch(request: request, options: options) { stream in
             var first = true
@@ -287,14 +287,14 @@ public actor BridgeClientService {
   private func openAttempt(terminal: String) async throws -> OpenOutcome {
     let client = try requireClient()
     let request = authedRequest(
-      Herdr_Chat_V1_OpenRequest.with { $0.terminal = terminal; $0.limit = 50 })
+      Bridge_V1_OpenRequest.with { $0.terminal = terminal; $0.limit = 50 })
     let options = streamOptions()
     let firstEventTimeout = config.openFirstEventTimeout
     let lease = config.chatLease
     let gate = FirstEventGate()
     return try await withThrowingTaskGroup(of: OpenOutcome.self) { group in
       group.addTask {
-        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+        let chat = Bridge_V1_ChatService.Client(wrapping: client)
         do {
           try await chat.open(request: request, options: options) { stream in
             var first = true
@@ -333,7 +333,7 @@ public actor BridgeClientService {
   /// 发一句话。成功 = hc 收下；canonical 消息经流上的 append 到达。
   public func sendText(terminal: String, text: String) async throws {
     let client = try requireClient()
-    let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+    let chat = Bridge_V1_ChatService.Client(wrapping: client)
     _ = try await chat.send(
       request: authedRequest(
         .with { $0.terminal = terminal; $0.text = text }),
@@ -344,7 +344,7 @@ public actor BridgeClientService {
   /// 往更早翻页（返回 HistoryPage 事件，由上层喂 store）。
   public func history(terminal: String, before: String, limit: Int = 30) async throws -> BridgeEvent {
     let client = try requireClient()
-    let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+    let chat = Bridge_V1_ChatService.Client(wrapping: client)
     let reply = try await chat.history(
       request: authedRequest(
         .with { $0.terminal = terminal; $0.before = before; $0.limit = Int32(limit) }),
@@ -356,7 +356,7 @@ public actor BridgeClientService {
   /// 打断。
   public func interrupt(terminal: String) async throws {
     let client = try requireClient()
-    let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+    let chat = Bridge_V1_ChatService.Client(wrapping: client)
     _ = try await chat.interrupt(
       request: authedRequest(.with { $0.terminal = terminal }),
       options: unaryOptions(config.unaryTimeout)
@@ -366,7 +366,7 @@ public actor BridgeClientService {
   /// 回答确认卡。
   public func answerPrompt(terminal: String, keys: [String]) async throws {
     let client = try requireClient()
-    let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+    let chat = Bridge_V1_ChatService.Client(wrapping: client)
     _ = try await chat.answerPrompt(
       request: authedRequest(.with { $0.terminal = terminal; $0.keys = keys }),
       options: unaryOptions(config.unaryTimeout)
@@ -376,7 +376,7 @@ public actor BridgeClientService {
   /// 看板分类（index 传 nil = 删除——labels 空串即 hc 的删除语义）。
   public func setIndex(terminal: String, index: String?) async throws {
     let client = try requireClient()
-    let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: client)
+    let agents = Bridge_V1_AgentsService.Client(wrapping: client)
     _ = try await agents.label(
       request: authedRequest(
         .with { $0.terminal = terminal; $0.labels = ["index": index ?? ""] }),

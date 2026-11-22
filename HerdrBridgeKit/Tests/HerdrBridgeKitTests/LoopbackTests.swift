@@ -20,9 +20,9 @@ struct LoopbackContractTests {
     )
     try await withServer(agents: fake) { server, _, _ in
       try await withClient(server) { client in
-        let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: client)
+        let agents = Bridge_V1_AgentsService.Client(wrapping: client)
         let events = try await agents.watch(.init(), options: options) { stream in
-          var collected: [Herdr_Chat_V1_AgentEvent] = []
+          var collected: [Bridge_V1_AgentEvent] = []
           for try await event in stream.messages {
             collected.append(event)
             if collected.count == 1 {
@@ -55,9 +55,9 @@ struct LoopbackContractTests {
     )
     try await withServer(agents: fake) { server, _, _ in
       try await withClient(server) { client in
-        let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: client)
+        let agents = Bridge_V1_AgentsService.Client(wrapping: client)
         let events = try await agents.watch(.init(), options: options) { stream in
-          var collected: [Herdr_Chat_V1_AgentEvent] = []
+          var collected: [Bridge_V1_AgentEvent] = []
           for try await event in stream.messages {
             collected.append(event)
             if collected.count == 1 {
@@ -83,9 +83,9 @@ struct LoopbackContractTests {
     let fake = InMemoryAgentSource(agents: [agent("t1")])
     try await withServer(agents: fake) { server, _, _ in
       try await withClient(server) { client in
-        let agents = Herdr_Chat_V1_AgentsService.Client(wrapping: client)
+        let agents = Bridge_V1_AgentsService.Client(wrapping: client)
         let events = try await agents.watch(.init(), options: options) { stream in
-          var collected: [Herdr_Chat_V1_AgentEvent] = []
+          var collected: [Bridge_V1_AgentEvent] = []
           for try await event in stream.messages {
             collected.append(event)
             if collected.count == 1 {
@@ -121,9 +121,9 @@ struct LoopbackContractTests {
     await fake.seed(terminal: "t1", messages: [message("m1", .user, ["跑一下"]), message("m2", .assistant, ["好"])])
     try await withServer(chat: fake) { server, _, _ in
       try await withClient(server) { client in
-        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+        let chat = Bridge_V1_ChatService.Client(wrapping: client)
         let events = try await chat.open(.with { $0.terminal = "t1"; $0.limit = 1 }, options: options) { stream in
-          var collected: [Herdr_Chat_V1_ChatEvent] = []
+          var collected: [Bridge_V1_ChatEvent] = []
           for try await event in stream.messages {
             collected.append(event)
             if collected.count == 1 {
@@ -163,9 +163,9 @@ struct LoopbackContractTests {
     )
     try await withServer(chat: fake) { server, _, _ in
       try await withClient(server) { client in
-        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+        let chat = Bridge_V1_ChatService.Client(wrapping: client)
         let events = try await chat.open(.with { $0.terminal = "t1"; $0.limit = 2 }, options: options) { stream in
-          var collected: [Herdr_Chat_V1_ChatEvent] = []
+          var collected: [Bridge_V1_ChatEvent] = []
           for try await event in stream.messages {
             collected.append(event)
             if collected.count == 1 {
@@ -194,9 +194,9 @@ struct LoopbackContractTests {
     await fake.seed(terminal: "t1", messages: [message("m1", .user, ["装依赖"])])
     try await withServer(chat: fake) { server, _, _ in
       try await withClient(server) { client in
-        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+        let chat = Bridge_V1_ChatService.Client(wrapping: client)
         let events = try await chat.open(.with { $0.terminal = "t1" }, options: options) { stream in
-          var collected: [Herdr_Chat_V1_ChatEvent] = []
+          var collected: [Bridge_V1_ChatEvent] = []
           for try await event in stream.messages {
             collected.append(event)
             if collected.count == 1 {
@@ -230,7 +230,7 @@ struct LoopbackContractTests {
   @Test func openUnknownTerminalReturnsNotFound() async throws {
     try await withServer { server, _, _ in
       try await withClient(server) { client in
-        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+        let chat = Bridge_V1_ChatService.Client(wrapping: client)
         do {
           _ = try await chat.open(.with { $0.terminal = "nope" }, options: options) { stream in
             for try await _ in stream.messages {}
@@ -256,9 +256,9 @@ struct LoopbackContractTests {
     )
     try await withServer(chat: fake) { server, _, _ in
       try await withClient(server) { client in
-        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+        let chat = Bridge_V1_ChatService.Client(wrapping: client)
         let events = try await chat.open(.with { $0.terminal = "t1" }, options: options) { stream in
-          var collected: [Herdr_Chat_V1_ChatEvent] = []
+          var collected: [Bridge_V1_ChatEvent] = []
           for try await event in stream.messages {
             collected.append(event)
             if collected.count == 1 {
@@ -301,10 +301,10 @@ struct LoopbackContractTests {
     )
     try await withServer(chat: fake) { server, _, _ in
       try await withClient(server) { client in
-        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+        let chat = Bridge_V1_ChatService.Client(wrapping: client)
         // 快照 limit 2 → [m4, m5]，more
         let opened = try await chat.open(.with { $0.terminal = "t1"; $0.limit = 2 }, options: options) { stream in
-          var first: Herdr_Chat_V1_ChatEvent?
+          var first: Bridge_V1_ChatEvent?
           for try await event in stream.messages {
             first = event
             break
@@ -340,7 +340,7 @@ struct LoopbackContractTests {
     await fake.seed(terminal: "t1", messages: [message("m1", .user, ["在"])])
     try await withServer(chat: fake) { server, _, _ in
       try await withClient(server) { client in
-        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+        let chat = Bridge_V1_ChatService.Client(wrapping: client)
         _ = try await chat.send(.with { $0.terminal = "t1"; $0.text = "hi" }, options: options)
         _ = try await chat.interrupt(.with { $0.terminal = "t1" }, options: options)
         _ = try await chat.answerPrompt(
@@ -357,7 +357,7 @@ struct LoopbackContractTests {
   @Test func readScreenIsUnimplementedPlaceholder() async throws {
     try await withServer { server, _, _ in
       try await withClient(server) { client in
-        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+        let chat = Bridge_V1_ChatService.Client(wrapping: client)
         do {
           _ = try await chat.readScreen(.with { $0.terminal = "t1" }, options: options)
           Issue.record("readScreen 占位应返回 UNIMPLEMENTED")
@@ -409,7 +409,7 @@ extension LoopbackContractTests {
     }
   }
 
-  func agent(_ terminal: String, title: String = "标题") -> Herdr_Chat_V1_Agent {
+  func agent(_ terminal: String, title: String = "标题") -> Bridge_V1_Agent {
     .with {
       $0.terminal = terminal
       $0.title = title
@@ -430,8 +430,8 @@ extension LoopbackContractTests {
 
   func space(
     _ name: String, terminals: Int32, agents: Int32,
-    hottest: Herdr_Chat_V1_AgentState = .unspecified
-  ) -> Herdr_Chat_V1_Space {
+    hottest: Bridge_V1_AgentState = .unspecified
+  ) -> Bridge_V1_Space {
     .with {
       $0.name = name
       $0.terminals = terminals
@@ -440,13 +440,13 @@ extension LoopbackContractTests {
     }
   }
 
-  func textPart(_ text: String) -> Herdr_Chat_V1_Part {
+  func textPart(_ text: String) -> Bridge_V1_Part {
     .with { $0.text = text }
   }
 
   func message(
-    _ id: String, _ role: Herdr_Chat_V1_Role, _ texts: [String]
-  ) -> Herdr_Chat_V1_ChatMessage {
+    _ id: String, _ role: Bridge_V1_Role, _ texts: [String]
+  ) -> Bridge_V1_ChatMessage {
     .with {
       $0.id = id
       $0.terminal = "t1"
@@ -458,7 +458,7 @@ extension LoopbackContractTests {
   }
 
   /// 事件流的人读转写：断言读起来像规格说明，而不是逐字段比对实现细节。
-  func describe(_ events: [Herdr_Chat_V1_AgentEvent]) -> [String] {
+  func describe(_ events: [Bridge_V1_AgentEvent]) -> [String] {
     events.map { event in
       switch event.kind {
       case .snapshot(let snapshot):
@@ -478,7 +478,7 @@ extension LoopbackContractTests {
     }
   }
 
-  func describe(_ events: [Herdr_Chat_V1_ChatEvent]) -> [String] {
+  func describe(_ events: [Bridge_V1_ChatEvent]) -> [String] {
     events.map { event in
       switch event.kind {
       case .snapshot(let snapshot):

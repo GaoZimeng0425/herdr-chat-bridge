@@ -96,7 +96,7 @@ struct HcAgentSourceTests {
       #expect(view.agents.map(\.terminal) == ["t1"])
       #expect(view.agents[0].withTranscript)  // pid=100 有 transcript
       #expect(view.agents[0].state == .working)
-      func line(_ s: Herdr_Chat_V1_Space) -> String { "\(s.name) \(s.terminals)/\(s.agents)" }
+      func line(_ s: Bridge_V1_Space) -> String { "\(s.name) \(s.terminals)/\(s.agents)" }
       #expect(view.spaces.map(line) == ["MEETING 2/1", "pulse 1/0"])
     }
   }
@@ -122,12 +122,12 @@ struct HcAgentSourceTests {
       .merging(["FAKE_FRAMES": framesPath, "FAKE_FRAME_GAP_MS": "150"]) { _, new in new }
     try await withSource(env: env) { source in
       let updates = await source.subscribe()
-      var collected: [Herdr_Chat_V1_AgentEvent.OneOf_Kind] = []
+      var collected: [Bridge_V1_AgentEvent.OneOf_Kind] = []
       for await event in updates.stream {
         collected.append(event)
         if collected.count == 4 { break }
       }
-      func describe(_ e: Herdr_Chat_V1_AgentEvent.OneOf_Kind) -> String {
+      func describe(_ e: Bridge_V1_AgentEvent.OneOf_Kind) -> String {
         switch e {
         case .updated(let a): "updated:\(a.terminal):\(a.state)"
         case .gone(let t): "gone:\(t)"
@@ -155,7 +155,7 @@ struct HcAgentSourceTests {
       .merging(["FAKE_FRAMES": framesPath, "FAKE_FRAME_GAP_MS": "150"]) { _, new in new }
     try await withSource(env: env) { source in
       let updates = await source.subscribe()
-      var collected: [Herdr_Chat_V1_AgentEvent.OneOf_Kind] = []
+      var collected: [Bridge_V1_AgentEvent.OneOf_Kind] = []
       for await event in updates.stream {
         collected.append(event)
         if collected.count == 1 { break }
@@ -181,7 +181,7 @@ struct HcAgentSourceTests {
       .merging(["FAKE_FRAMES": framesPath, "FAKE_FRAME_GAP_MS": "150"]) { _, new in new }
     try await withSource(env: env) { source in
       let updates = await source.subscribe()
-      var collected: [Herdr_Chat_V1_AgentEvent.OneOf_Kind] = []
+      var collected: [Bridge_V1_AgentEvent.OneOf_Kind] = []
       for await event in updates.stream {
         collected.append(event)
         if collected.count == 1 { break }
@@ -208,7 +208,7 @@ struct HcAgentSourceTests {
       .merging(["FAKE_FRAMES": framesPath, "FAKE_FRAME_GAP_MS": "150"]) { _, new in new }
     try await withSource(env: env) { source in
       let updates = await source.subscribe()
-      var collected: [Herdr_Chat_V1_AgentEvent.OneOf_Kind] = []
+      var collected: [Bridge_V1_AgentEvent.OneOf_Kind] = []
       for await event in updates.stream {
         collected.append(event)
         if collected.count == 1 { break }
@@ -271,7 +271,7 @@ struct HcAgentSourceTests {
       // 初始快照在 start() 内广播（零订阅者，锚已落表=兜底值）；后续三条：
       // missed 重建快照 → idle 迁移的整表快照（hottest 变）→ updated。
       let updates = await source.subscribe()
-      var collected: [Herdr_Chat_V1_AgentEvent.OneOf_Kind] = []
+      var collected: [Bridge_V1_AgentEvent.OneOf_Kind] = []
       for await event in updates.stream {
         collected.append(event)
         if collected.count == 3 { break }

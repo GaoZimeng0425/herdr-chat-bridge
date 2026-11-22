@@ -77,7 +77,7 @@ public struct ChatMsg: Equatable, Sendable {
 }
 
 /// 内部归一化消息 → 协议 ChatMessage（字段映射单点）。
-public func toProto(_ m: ChatMsg) -> Herdr_Chat_V1_ChatMessage {
+public func toProto(_ m: ChatMsg) -> Bridge_V1_ChatMessage {
   .with {
     $0.id = m.id
     $0.terminal = m.terminal
