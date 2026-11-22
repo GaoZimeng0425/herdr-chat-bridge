@@ -1,6 +1,6 @@
 # Spec: Android pad / 大屏适配（双栏 + 自适应断点）
 
-Status: ready-for-agent
+Status: done（2026-11-23 全 5 票收官：01 8031bb6 / 02 ae3a5ec / 03 7facc5e+fddfdc1 / 04 2ef9396 / 05 2b33770；真机回归走查留用户——APK 随 main 重出包）
 
 > 2026-11-21 原型裁决定稿（spike/pad-proto 分支，worktree `herdr-pad-proto`，15 张 Roborazzi 截图留档）。
 > 用户逐轮拍板：A 双栏 → 导航去哪（左栏顶部胶囊+⚙）→ 顶部行挪到底部 → 600dp 及以下完全按手机 →
