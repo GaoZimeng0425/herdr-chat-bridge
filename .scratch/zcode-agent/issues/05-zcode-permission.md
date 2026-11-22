@@ -66,10 +66,40 @@
   chatv2/04 现状。iOS 卡片随 07 presence 票补齐。
 - **`answerPrompt` 恒 UNIMPLEMENTED**（文案指向本结论）；`deriveZcodeState` 的
   `pendingPermission` 恒 false 占位参数换名 `pendingAsk` 接真信号（02 票预警闭环）。
-- 测试：ZcodeAskTests 7 条（blocked 派生/僵尸/open 出卡/差分推卡/解除静默/解除翻态/
-  镜像降级不牵连）+ ZcodeViewTests 格式化与派生 + fixture 补 tool_usage 真形状；
-  live `realDbPendingAsksSmoke` 真库出卡（2 行 AskUserQuestion）；全量 231 绿；mac app
-  Release 编译过。
+- 测试：ZcodeAskTests 10 条（blocked 派生/僵尸/open 出卡/差分推卡/解除静默/解除翻态/
+  迟 part 刷文案/重开重算/镜像降级不牵连）+ ZcodeViewTests 格式化与派生 + fixture 补
+  tool_usage 真形状；live `realDbPendingAsksSmoke` 真库出卡（2 行 AskUserQuestion）；
+  全量两轮 196/201+35 全绿；mac app Release 编译过；Android testDebugUnitTest 绿
+  （ZcodeNotifyPreview 基线新增、旧基线零漂移）。
+
+## 两轴评审记录（2026-11-22）
+
+- **Standards 首轮 CHANGES_NEEDED**：P2 proto 生成文件未随注释改动同 commit（kit README
+  成文规则；评审实证重跑 gen-proto.sh 会补 bridge.pb.swift 注释行）；P3×3（askByTerminal
+  双层 optional 脆点/快照路径吞 MirrorGoneError 静默/Set 同形两处可不抽）。
+- **Spec 首轮 CHANGES_NEEDED**：P1「来源可辨」被 Android 硬编码标题违反
+  （ChatScreen.kt「Claude 在等你确认」盖在 zcode 卡上——「零改动复用」声明只对了结构
+  一半）；P2 真机链路证据缺（建议 Roborazzi 基线替代机器门 + 真机眼验留用户）；
+  P3×2（samples/05 缺档/同 callId 迟 part 不刷文案）。
+- **返修（worktree 1f823e7，amend 归拢）**：gen-proto.sh swift 生成文件入 commit；
+  ConfirmPanel 加 isZcode（标题「ZCode 在等桌面确认」、空选项尾行「手机不能代答 ·
+  放行/拒绝请在 Mac 桌面完成」与 Claude 的「没有解析出选项」分流）+ ZcodeNotifyPreview
+  Roborazzi 基线；差分判据扩成 callId 变化**或**文案变化（迟 part 刷新）+ 重开重算与
+  迟 part 两条测试；快照路径 MirrorGone 一次性 log；askByTerminal 一律 updateValue。
+  samples/05-permission-notify.md 入档（复现命令 + 打码输出 + 源码引证）。
+- 复检：见下轮记录。
+
+## 验收清单
+
+- [x] mini-spike 结论入档（票面三问 + samples/05 复现与打码输出；spec Further Notes
+  Q3 已改判「只通知」，GLOSSARY 同步）
+- [x] 完整确认路径：**判不可行**（代答三路全死，源码实锤见 samples/05③）——spec 既定
+  降级开关生效，非未做
+- [x] 只通知路径（降级形态）：bridge 侧全链路（镜像→派生→卡片→解除）单测 + live 真库
+  出卡实证；**真机眼验（看到卡片、桌面放行后消失）待用户在场勾**（同 04 票 UI 眼验
+  惯例；Roborazzi ZcodeNotifyPreview 基线作机器门）
+- [x] 手机端卡片呈现与 Claude 侧确认卡同语义（停靠输入栏上方、blocked 门控），
+  来源可辨（标题/尾行按来源分流 + screen 首行「ZCode 等桌面确认」双保险）
 
 - [ ] mini-spike 结论入档（机制 + 最小复现 + 打码输出），spec Further Notes 的 Q3 开关状态按结论更新（维持「完整远程确认」或改判「只通知降级」）
 - [ ] 完整确认路径（若可行）：真机自建会话触发权限请求 → 手机确认卡 → 放行/拒绝 → 会话继续/中止，全链路验证
