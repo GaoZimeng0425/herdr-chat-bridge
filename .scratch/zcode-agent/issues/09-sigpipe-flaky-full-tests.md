@@ -14,31 +14,20 @@
   Pipe）并发交互；SIGPIPE 来自某处对已关管道端的写（Foundation 默认不忽略
   SIGPIPE 的话子进程退出竞态可触发）。
 
-**Status:** needs-triage
+**Status:** done（2026-11-23，merge fd68ccd；两轴 APPROVED @9dba5a8+63c036c，Standards 首轮 CHANGES_NEEDED→返修复核过。/diagnosing-bugs 全程：tight loop + suite 二分 + 突变探针）
 
-**追加观测（2026-11-22，票 05 两轮评审亲跑全量）：**
+**收官结论——四个根因（修前 15 跑 10 红 → 终验 plain swift test 20/20 绿，全链 130+ 轮零复发）：**
 
-- 票 05 轮：Standards 轴 5+ 轮全量绿中撞 `ChatHubTests.truncatedFilePushesReset`
-  （ChatHubTests.swift:144）全量并行下 1/5 间歇败、隔离 6 连绿——模式与 SIGPIPE 主诉
-  同族（全量并行才现、隔离即绿），但崩点不在假子进程 spawn 窗口，属另一处并发脆点，
-  归并本票诊断范围。
-- Spec 轴另见 worktree `watchStreamBehaviourAcrossServerRestart` 1/8 间歇（同样
-  隔离绿）；主仓 `truncatedFilePushesReset` 1/6 复现（与 Standards 轴互证，非本票
-  diff 引入）。
-- 两轴多轮亲跑全程未见 signal 13 本体——SIGPIPE 触发窗口可能随 suite 数变化漂移，
-  紧 loop 复现时以「任何全量并行间歇红」为准入，别只盯 signal 13。
+1. **signal 13（主诉，8/10 红）**：`HcConnection.writeLine` 写已死子进程 stdin——Darwin `write(2)` 先投 SIGPIPE（默认=杀本进程）再谈 errno，代码里的 `catch(EPIPE)` 是死代码；修=`launch` 幂等 `signal(SIGPIPE, SIG_IGN)`（票面候选 2，落在 kit 生产源码——**生产同病**：hc 死亡+并发写会杀整个 bridge app）。最小并发对=HcClientTests×HcConnectionTests（1/12），红率随 spawn 并发升高（halfA 8/15）。
+2. **Whois.runProcess 挂死（诊断期新发现）**：`waitUntilExit` 退出通知路径满载丢通知（sample 栈钉住，1.5h 挂死）；修=terminationHandler 形（run 前挂回调，退出时读 EOF 必然立刻返回）。无确定性回归缝（需 Foundation 丢通知才触发），看门狗 loop 零挂死代验。
+3. **固定睡断言族（ChatHub:144/HcClient:134/155）**：满载下协作线程池饿死 vnode/轮询任务数百 ms（同族先例=FileHandle.bytes 饿死注记），事件会到只是晚到；修=`TestSupport.awaitUntil` 等条件（5s 上限）替换固定睡，并收编既有同义 `pollUntil`。appendedLines 的中间 sleep 语义承重保留。
+4. **ZombieFacts/Recovery serverIsStopped（1/20）**：同端口重启旧 listener 释放滞后（graceful shutdown 异步）+ serve Task 调度滞后——bind 一次失败 serve 即死，listeningAddress 空转重试无效；修=BridgeServer.start 有界整体重建（5×~1s），生产菜单「停止→启动」同吃健壮性。
 
-- 复检轮再添一处：`HcClientTests.swift:134` 间歇 1 次（隔离 5 连绿，模块在票 05 diff 外）
-  ——三处观测（ChatHubTests:144 / HcClientTests:134 / watchStreamBehaviourAcrossServerRestart）
-  同族模式：全量并行才现、隔离恒绿、非票内引入。
+- [x] tight loop：全量 15 跑 10 红（分布：signal13 8/10 + gRPC/断言族 2/10）
+- [x] 二分 suite：halfA/halfB → A1/A2 → 对——最小对 HcClient×HcConnection（票面怀疑对 ZcodeWriter×HcConnection 40 连绿排除）
+- [x] 修法：候选 2 SIG_IGN 落 kit + 三个诊断期新根因各自修
+- [x] 修完连跑 20 次全绿收口（第五轮终验 20/20；期间各轮验证累计 130+）
 
-**复现/诊断路径（/diagnosing-bugs 匝道）：**
-
-- [ ] tight loop：`for i in $(seq 1 20); do swift test || break; done` 跑到红，记下败的 suite 组合
-- [ ] 二分 suite 组合定位最小并发对（怀疑 HcConnectionTests × ZcodeWriterTests）
-- [ ] 定位后修法候选：测试侧串行化 spawn 类 suite（.serialized）/ Process 管道
-      SIG_IGN（`signal(SIGPIPE, SIG_IGN)` 全局置一次）/ 换掉 readabilityHandler
-      用 `readDataToEndOfFile` + Task
-- [ ] 修完连跑 20 次全绿收口
+> 回归锁：`startInstallsSigpipeIgnoreProcessWide`（信号处置断言，突变验证禁用修复→红）；评审记录的两条不阻塞残留：测试内 SIG_DFL→IGN 毫秒窗理论可与并行 suite 的 kill→finish 写窗叠加（极低概率，复发则该 suite .serialized）、start 重试内 try? 吞取消（cancel 调用方跑满 ~6s 才抛）。
 
 **Blocked by:** 无（票 04 已合并与否不依赖本票）
