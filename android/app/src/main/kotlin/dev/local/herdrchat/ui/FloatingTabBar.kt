@@ -1,5 +1,6 @@
 package dev.local.herdrchat.ui
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeChild
 import dev.local.herdrchat.ui.theme.C
 
 /**
@@ -29,7 +34,7 @@ import dev.local.herdrchat.ui.theme.C
  * （GlassVeil 68% 黑 + 1dp 白 8% 描边；纯黑底上真 blur 不可见故拟态，要真
  * backdrop blur 引 Haze 再议）；列表内容穿行其下（悬浮不占布局位，列表自留
  * glass.list-clearance 底部余量保末项可点）；选中项=chip 语言（浅底黑字全圆
- * 小胶囊）。pad 双栏左栏底部胶囊行同款复用（02 票）。
+ * 小胶囊）。pad 双栏左栏底部胶囊行同款复用（02 票）——trailing 槽容纳 ⚙ 设置钮。
  */
 @Composable
 fun FloatingTabBar(
@@ -37,6 +42,7 @@ fun FloatingTabBar(
     selected: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier
@@ -79,8 +85,31 @@ fun FloatingTabBar(
                 )
             }
         }
+        trailing?.invoke()
     }
 }
+
+/**
+ * 悬浮胶囊的 blur 层（MainTabs 与 pad 双栏左栏共用，02 票收编）：API 31+ 走
+ * hazeChild 真背景模糊（veil tint 遮蔽 90% + 20dp blur）；API 30 只靠圆角内
+ * GlassVeil——Haze 的回退会把 tint 涂成方块底（实锤截图后改）。
+ * hazeState 传 null 跳过 blur 通道（Robolectric 预览基线走 veil 形保确定性，
+ * 真机 blur 效果眼验）。
+ */
+fun floatingTabGlass(hazeState: HazeState?): Modifier =
+    if (hazeState != null && Build.VERSION.SDK_INT >= 31) {
+        Modifier.hazeChild(
+            hazeState,
+            HazeStyle(
+                backgroundColor = C.Bg,
+                tints = listOf(HazeTint(Color.Black.copy(alpha = 0.90f))),
+                blurRadius = 20.dp,
+                noiseFactor = 0.04f,
+            ),
+        )
+    } else {
+        Modifier
+    }
 
 /** Tab 条目（图标 + 文字）。 */
 data class TabSpec(val label: String, val icon: ImageVector)

@@ -1,0 +1,209 @@
+package dev.local.herdrchat.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import dev.local.herdrchat.ui.theme.C
+import dev.local.herdrchat.ui.theme.HerdrTheme
+
+/** 主 Tab（页序即 pager 下标）。手机三 Tab；pad 双栏只有 Inbox/Spaces 两 tab + ⚙。 */
+internal enum class MainTab(val label: String) {
+    Inbox("Inbox"),
+    Spaces("Spaces"),
+    Settings("设置"),
+}
+
+private val MainTab.icon
+    get() = when (this) {
+        MainTab.Inbox -> HerdrIcons.Inbox
+        MainTab.Spaces -> HerdrIcons.Spaces
+        MainTab.Settings -> HerdrIcons.Settings
+    }
+
+/**
+ * Main 路由壳（android-pad 02 票）：padLayoutMode 分流——TwoPane（≥840dp）走
+ * PadShell 双栏；Phone 一切照旧（含 600——spec 拍板，零回归）。
+ * shell 状态由 RootNav 持有传参（saveable，旋转/跨断点不丢），本组件无状态。
+ */
+@Composable
+internal fun MainShell(
+    snapshot: Snapshot,
+    vm: AppViewModel,
+    selected: String?,
+    onSelect: (String) -> Unit,
+    leftTab: Int,
+    onSelectTab: (Int) -> Unit,
+    settingsOpen: Boolean,
+    onSetSettings: (Boolean) -> Unit,
+    drilledSpace: String?,
+    onDrill: (String?) -> Unit,
+    onOpen: (String) -> Unit,
+    onOpenSpace: (String) -> Unit,
+    onScanPair: () -> Unit,
+) {
+    val info = currentWindowAdaptiveInfo()
+    if (padLayoutMode(info.windowSizeClass.minWidthDp) == PadLayoutMode.TwoPane) {
+        val hazeState = rememberHazeState()
+        // 双栏选中即开会话（恰开一次纪律，同 Chat 路由的 LaunchedEffect(terminal)——
+        // 写在组合体里会随 snapshot 变化重跑 → 无限重开清空消息，HANDOFF 历史坑）。
+        // openTerminal 已等于 selected 时跳过（手机 push 展开、重进 Main 的回写不重开）
+        LaunchedEffect(selected) {
+            if (selected != null && snapshot.openTerminal != selected) vm.openChat(selected)
+        }
+        PadShell(
+            snapshot = snapshot,
+            info = info,
+            selected = selected,
+            onSelect = onSelect,
+            leftTab = leftTab,
+            onSelectTab = onSelectTab,
+            settingsOpen = settingsOpen,
+            onToggleSettings = { onSetSettings(!settingsOpen) },
+            drilledSpace = drilledSpace,
+            onDrill = onDrill,
+            hazeState = hazeState,
+            detail = { sel, settingsShown ->
+                when {
+                    settingsShown -> SettingsScreen(
+                        snapshot,
+                        onConnect = vm::connect,
+                        onDisconnect = vm::disconnect,
+                        onScanPair = onScanPair,
+                    )
+                    sel == null -> EmptyState("从左侧选择一个会话")
+                    else -> ChatScreen(
+                        snapshot = snapshot,
+                        draft = snapshot.draft,
+                        onDraftChange = vm::updateDraft,
+                        onBack = {},
+                        onSend = vm::sendText,
+                        onRetry = vm::retrySend,
+                        onReopen = vm::reopenChat,
+                        onInterrupt = { report -> vm.interrupt(onFail = report) },
+                        onAnswer = vm::answerPrompt,
+                        onLoadEarlier = vm::loadEarlier,
+                        // 双栏：左列列表常显，返回箭头无意义
+                        showBack = false,
+                    )
+                }
+            },
+        )
+    } else {
+        PhoneTabs(
+            snapshot = snapshot,
+            tab = if (settingsOpen) 2 else leftTab,
+            onSelectTab = { index ->
+                when (index) {
+                    2 -> onSetSettings(true)
+                    else -> {
+                        onSelectTab(index)
+                        onSetSettings(false)
+                    }
+                }
+            },
+            onOpen = onOpen,
+            onOpenSpace = onOpenSpace,
+            onScanPair = onScanPair,
+            onConnect = vm::connect,
+            onDisconnect = vm::disconnect,
+        )
+    }
+}
+
+/**
+ * 手机三 Tab = HorizontalPager + 悬浮玻璃胶囊（<840dp 形态，与现状一致零回归）。
+ * tab 为受控状态（RootNav 持有 saveable，旋转/跨断点不丢）；userScrollEnabled=false
+ * 禁横滑（用户拍板无动画），pager 仅作状态保持容器。
+ */
+@Composable
+private fun PhoneTabs(
+    snapshot: Snapshot,
+    tab: Int,
+    onSelectTab: (Int) -> Unit,
+    onOpen: (String) -> Unit,
+    onOpenSpace: (String) -> Unit,
+    onScanPair: () -> Unit,
+    onConnect: (String, String) -> Unit,
+    onDisconnect: () -> Unit,
+) {
+    val pagerState = rememberPagerState { MainTab.entries.size }
+    LaunchedEffect(tab) { pagerState.scrollToPage(tab) } // 受控：状态只从 hoisted tab 来（瞬切无动画）
+    val hazeState = rememberHazeState()
+    Box(Modifier.fillMaxSize().background(C.Bg)) {
+        HorizontalPager(
+            state = pagerState,
+            userScrollEnabled = false,
+            modifier = Modifier.fillMaxSize().hazeSource(hazeState),
+        ) { page ->
+            when (MainTab.entries[page]) {
+                MainTab.Inbox -> InboxScreen(snapshot, onOpen = onOpen)
+                MainTab.Spaces -> SpacesScreen(snapshot, onOpen = onOpen, onOpenSpace = onOpenSpace)
+                MainTab.Settings -> SettingsScreen(
+                    snapshot,
+                    onConnect = onConnect,
+                    onDisconnect = onDisconnect,
+                    onScanPair = onScanPair,
+                )
+            }
+        }
+        FloatingTabBar(
+            tabs = MainTab.entries.map { TabSpec(it.label, it.icon) },
+            selected = tab,
+            onSelect = onSelectTab,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 14.dp) // glass.tab-bottom
+                .then(floatingTabGlass(hazeState)),
+        )
+    }
+}
+
+// —— 600 手机回归基线（02 票：<840 与现状一致；tab 由受控参数驱动）——
+
+@Preview(widthDp = 600, heightDp = 832)
+@Composable
+internal fun PhoneTabsInbox600() = phoneTabsPreview(tab = 0)
+
+@Preview(widthDp = 600, heightDp = 832)
+@Composable
+internal fun PhoneTabsEmpty600() = phoneTabsPreview(tab = 0, empty = true)
+
+@Preview(widthDp = 600, heightDp = 832)
+@Composable
+internal fun PhoneTabsSpaces600() = phoneTabsPreview(tab = 1)
+
+@Preview(widthDp = 600, heightDp = 832)
+@Composable
+internal fun PhoneTabsSettings600() = phoneTabsPreview(tab = 2)
+
+@Composable
+private fun phoneTabsPreview(tab: Int, empty: Boolean = false) {
+    HerdrTheme {
+        PhoneTabs(
+            snapshot = if (empty) {
+                padPreviewSnapshot().copy(agents = emptyList(), spaces = emptyList())
+            } else {
+                padPreviewSnapshot()
+            },
+            tab = tab,
+            onSelectTab = {},
+            onOpen = {},
+            onOpenSpace = {},
+            onScanPair = {},
+            onConnect = { _, _ -> },
+            onDisconnect = {},
+        )
+    }
+}
