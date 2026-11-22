@@ -113,6 +113,8 @@ dependencies {
     implementation(libs.androidx.compose.material.icons)
     implementation(libs.compose.richtext.commonmark)
     implementation(libs.compose.richtext.material3)
+    // 显式引 commonmark（richtext 传递同版）：markdownSafe 预检直接用 Parser/convert（02 票）
+    implementation(libs.commonmark)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
