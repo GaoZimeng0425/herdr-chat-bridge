@@ -16,6 +16,18 @@
 
 **Status:** needs-triage
 
+**追加观测（2026-11-22，票 05 两轮评审亲跑全量）：**
+
+- 票 05 轮：Standards 轴 5+ 轮全量绿中撞 `ChatHubTests.truncatedFilePushesReset`
+  （ChatHubTests.swift:144）全量并行下 1/5 间歇败、隔离 6 连绿——模式与 SIGPIPE 主诉
+  同族（全量并行才现、隔离即绿），但崩点不在假子进程 spawn 窗口，属另一处并发脆点，
+  归并本票诊断范围。
+- Spec 轴另见 worktree `watchStreamBehaviourAcrossServerRestart` 1/8 间歇（同样
+  隔离绿）；主仓 `truncatedFilePushesReset` 1/6 复现（与 Standards 轴互证，非本票
+  diff 引入）。
+- 两轴多轮亲跑全程未见 signal 13 本体——SIGPIPE 触发窗口可能随 suite 数变化漂移，
+  紧 loop 复现时以「任何全量并行间歇红」为准入，别只盯 signal 13。
+
 **复现/诊断路径（/diagnosing-bugs 匝道）：**
 
 - [ ] tight loop：`for i in $(seq 1 20); do swift test || break; done` 跑到红，记下败的 suite 组合
