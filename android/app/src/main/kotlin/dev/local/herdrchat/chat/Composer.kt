@@ -23,8 +23,9 @@ fun composerButton(
 ): ComposerButton =
     if (blocked || (working && (isZcode || draftBlank))) ComposerButton.Stop else ComposerButton.Send
 
-/** 占位符：zcode 围观最前 > 发送失败 > blocked（等待确认，04 票；仍可打字备好
- * 下一条）> working（计时 + 排队提示合一，决策 2/8）> 默认。elapsed=null（锚缺失）
+/** 占位符：zcode 围观最前 > blocked（等待确认，04 票；仍可打字备好下一条；让位
+ * failed——按钮是 Stop 打断，重试文案会误导，重试入口在消息列表 Failed 占位上）>
+ * 发送失败 > working（计时 + 排队提示合一，决策 2/8）> 默认。elapsed=null（锚缺失）
  * 只显排队提示。 */
 fun composerPlaceholder(
     zcodeBusy: Boolean,
@@ -34,8 +35,8 @@ fun composerPlaceholder(
     blocked: Boolean = false,
 ): String = when {
     zcodeBusy -> "ZCode 会话进行中…"
-    failed -> "发送失败，点发送重试"
     blocked -> "等待确认中…"
+    failed -> "发送失败，点发送重试"
     working -> if (elapsed != null) "已工作 $elapsed · 继续输入将排队" else "继续输入将排队…"
     else -> "发一句话…"
 }

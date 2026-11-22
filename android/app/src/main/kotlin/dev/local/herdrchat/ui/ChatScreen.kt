@@ -103,7 +103,8 @@ import kotlinx.coroutines.delay
 
 /**
  * 会话页（定稿 B · Grok 风）：AI 回复无气泡（secondary 色文本流，无 CLAUDE 标）；
- * 仅用户消息有容器；工具段跨消息合成一簇折叠卡；blocked 时确认面板覆盖 Composer；
+ * 仅用户消息有容器；工具段跨消息合成一簇折叠卡；blocked 时确认卡停靠输入栏上方
+ * （chatv2 04 票，输入栏常驻禁发）；
  * 输入栏 = + / 输入框 / 发送三态（chatv2 01 票：working+空草稿=停止、working+有草稿
  * =发送=排队、idle=发送；占位符「已工作 Xs · 继续输入将排队」）；顶部「加载更早」。
  * 手工看板分类（⋯ 菜单）已删——idea/waiting 是固定语义分类，不手机手设（2026-11-21 用户拍板）。
@@ -722,8 +723,8 @@ internal fun ConfirmPanel(prompt: Prompt, onAnswer: (List<String>) -> Unit) {
                         fontSize = 13.5.sp,
                         color = C.T1,
                         modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp)) // 总规矩 7：clip 先于 background/clickable
                             .background(C.Surf2, RoundedCornerShape(14.dp))
-                            .clip(RoundedCornerShape(14.dp))
                             .clickable { onAnswer(option.keys) }
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         textAlign = TextAlign.Center,

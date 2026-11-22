@@ -40,6 +40,15 @@ class ComposerTest {
         assertEquals("发送失败，点发送重试", composerPlaceholder(zcodeBusy = false, failed = true, working = false, elapsed = null))
     }
 
+    @Test fun placeholderBlockedWinsOverFailed() {
+        // blocked+failed：按钮是 Stop（打断），「点发送重试」文案会误导——重试入口在
+        // 消息列表 Failed 占位上；blocked 等待确认文案让位（04 票 Spec 评审 P3）
+        assertEquals(
+            "等待确认中…",
+            composerPlaceholder(zcodeBusy = false, failed = true, working = false, blocked = true, elapsed = null),
+        )
+    }
+
     @Test fun placeholderWorkingShowsTimerAndQueueHint() {
         assertEquals(
             "已工作 3m05s · 继续输入将排队",
@@ -86,10 +95,15 @@ class ComposerTest {
     }
 
     @Test fun blockedPlaceholderWinsOverWorking() {
-        // blocked 让位等待确认文案（2026-11-22 grill 拍板，决策 8）
+        // blocked 让位等待确认文案（2026-11-22 grill 拍板，决策 8）；working 同 true
+        // 钉分支序（状态单值下 blocked 与 working 互斥，此处为防御分支的排序钉）
         assertEquals(
             "等待确认中…",
             composerPlaceholder(zcodeBusy = false, failed = false, working = false, blocked = true, elapsed = null),
+        )
+        assertEquals(
+            "等待确认中…",
+            composerPlaceholder(zcodeBusy = false, failed = false, working = true, blocked = true, elapsed = "9s"),
         )
     }
 

@@ -100,8 +100,8 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   where 之后、会话页头部标题旁。
 - **会话页私有**（单处使用，出现第二个调用方再抽）：ToolCluster（工具簇折叠卡，
   **跨消息合并**：连续消息里的工具段合成一簇，默认折叠一行摘要 `Bash ×3 · Read ×1`，
-  running 带转圈；合并逻辑 = `chat/displayBlocks` 纯函数带测试）、ConfirmPanel（blocked 时
-  覆盖 Composer）、StreamingCursor、ConnState。
+  running 带转圈；合并逻辑 = `chat/displayBlocks` 纯函数带测试）、ConfirmPanel（blocked
+  时停靠 Composer 上方，chatv2 04 票）、StreamingCursor、ConnState。
 
 ## 组件组织（对照 Now in Android 官方范式，2026-11-21 引入）
 
