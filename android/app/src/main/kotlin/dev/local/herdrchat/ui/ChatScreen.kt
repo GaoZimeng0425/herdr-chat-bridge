@@ -41,6 +41,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -313,9 +314,13 @@ internal fun ComposerBar(
         verticalAlignment = Alignment.Bottom,
     ) {
         Box(
-            Modifier.size(38.dp).clip(CircleShape).clickable {
-                Toast.makeText(context, "贴图即将支持", Toast.LENGTH_SHORT).show()
-            },
+            Modifier
+                .size(38.dp)
+                .minimumInteractiveComponentSize() // Material 48dp 最小触达（评审 P3：视觉 38 不变）
+                .clip(CircleShape)
+                .clickable {
+                    Toast.makeText(context, "贴图即将支持", Toast.LENGTH_SHORT).show()
+                },
             contentAlignment = Alignment.Center,
         ) {
             Icon(HerdrIcons.Add, "添加附件", tint = C.T2, modifier = Modifier.size(20.dp))
