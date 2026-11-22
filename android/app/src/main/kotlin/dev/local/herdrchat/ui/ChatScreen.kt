@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,11 +73,14 @@ import com.halilibo.richtext.ui.string.RichTextStringStyle
 import dev.local.herdrchat.chat.DisplayBlock
 import dev.local.herdrchat.chat.Segment
 import dev.local.herdrchat.chat.SendState
+import dev.local.herdrchat.chat.StreamBlock
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.chat.displayBlocks
 import dev.local.herdrchat.chat.headline
+import dev.local.herdrchat.chat.markdownSafe
 import dev.local.herdrchat.chat.running
 import dev.local.herdrchat.chat.segmentParts
+import dev.local.herdrchat.chat.streamingBlocks
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.ToolResult
@@ -106,10 +110,12 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val blocks = remember(snapshot.messages) { displayBlocks(snapshot.messages) }
     val lastAssistantId = snapshot.messages.lastOrNull { it.role == "assistant" }?.id
+    // 流式两段式后自动滚动触发条件=「行数与末行长度」（纯文本态测量便宜，
+    // 等长更新不触发的问题随之解决）；Tools 仍按工具数
     val lastSig = when (val last = blocks.lastOrNull()) {
-        is DisplayBlock.Rich -> last.text.length
-        is DisplayBlock.Tools -> last.tools.size
-        else -> 0
+        is DisplayBlock.Rich -> last.text.lines().let { it.size to (it.lastOrNull()?.length ?: 0) }
+        is DisplayBlock.Tools -> -1 to last.tools.size
+        else -> 0 to 0
     }
     LaunchedEffect(blocks.size, lastSig) {
         if (blocks.isNotEmpty()) listState.animateScrollToItem(blocks.size) // +1：首项是「加载更早」
@@ -280,14 +286,49 @@ private val AiMarkdownStyle = RichTextStyle(
     ),
 )
 
-/** AI = 无容器文本流，secondary 色与用户消息区分（弃 CLAUDE 小标，用户拍板）。 */
+/** AI = 无容器文本流，secondary 色与用户消息区分（弃 CLAUDE 小标，用户拍板）。
+ *  流式态走两段式（AiStreaming），完成态/历史消息整条 SafeMarkdown。 */
 @Composable
 private fun AiRich(text: String, streaming: Boolean) {
     Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
         ProvideTextStyle(TextStyle(fontSize = 14.5.sp, lineHeight = 23.sp, color = C.T2)) {
-            RichText(style = AiMarkdownStyle) { Markdown(text) }
+            if (streaming) AiStreaming(text) else SafeMarkdown(text)
         }
         if (streaming) StreamingCursor()
+    }
+}
+
+/** 流式两段式（02 票）：已闭合块各自 Markdown——未变块靠 key(index, block) 整体
+ *  skip 不重解析（库内 produceState(text) 再兜一道），重组成本=增量块数而非整条
+ *  重解析；末块纯文本（OpenCode 等宽 / OpenText 沿用外层 ProvideTextStyle），
+ *  未闭合围栏不进 Markdown 消除反复开合闪烁。块间距 7dp 对齐 md-spacing 段距。 */
+@Composable
+private fun AiStreaming(text: String) {
+    val blocks = remember(text) { streamingBlocks(text) }
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        blocks.forEachIndexed { index, block ->
+            key(index, block) {
+                when (block) {
+                    is StreamBlock.Closed -> SafeMarkdown(block.markdown)
+                    // 等宽覆盖外层样式，字号/行高/色沿用 ProvideTextStyle
+                    is StreamBlock.OpenCode -> Text(block.content, fontFamily = FontFamily.Monospace)
+                    is StreamBlock.OpenText -> Text(block.text)
+                }
+            }
+        }
+    }
+}
+
+/** 单条 markdown 错误边界（02 票）：remember 里预跑同渲染路径配置的解析
+ *  （markdownSafe），崩/深嵌套超阈 → 纯文本降级不炸整个列表（ZCode
+ *  MessageResponseMarkdownBoundary 同思想）。 */
+@Composable
+private fun SafeMarkdown(text: String) {
+    val renderable = remember(text) { markdownSafe(text) }
+    if (renderable) {
+        RichText(style = AiMarkdownStyle) { Markdown(text) }
+    } else {
+        Text(text)
     }
 }
 
@@ -436,6 +477,29 @@ internal fun ToolClusterRunningPreview() {
                 expandInitially = true,
             )
         }
+    }
+}
+
+// —— 流式两段式 Roborazzi 序列基线（票 02 验收「序列截图对比」）——
+// 同一条回复的两个流式时刻：t1 未闭合围栏（等宽原样、无码块底=不进 Markdown）；
+// t2 围栏已闭合（整块 Markdown 码块样式）+ 新正文半句纯文本尾。
+
+private const val STREAM_T1 = "先看结构：\n\n- 入口 MainActivity\n- 聊天页 ChatScreen\n\n```kotlin\n@Composable\nfun ChatScreen(\n    snapshot: Sn"
+private const val STREAM_T2 = "先看结构：\n\n- 入口 MainActivity\n- 聊天页 ChatScreen\n\n```kotlin\n@Composable\nfun ChatScreen(\n    snapshot: Snapshot,\n)\n```\n\n入口与聊天页分离，职责清晰"
+
+@Preview
+@Composable
+internal fun AiRichStreamingT1Preview() {
+    HerdrTheme {
+        Column(Modifier.background(C.Bg)) { AiRich(STREAM_T1, streaming = true) }
+    }
+}
+
+@Preview
+@Composable
+internal fun AiRichStreamingT2Preview() {
+    HerdrTheme {
+        Column(Modifier.background(C.Bg)) { AiRich(STREAM_T2, streaming = true) }
     }
 }
 
