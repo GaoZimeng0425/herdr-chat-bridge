@@ -142,6 +142,8 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
                 LaunchedEffect(chat.terminal) { vm.openChat(chat.terminal) }
                 ChatScreen(
                     snapshot = snapshot,
+                    draft = snapshot.draft,
+                    onDraftChange = vm::updateDraft,
                     onBack = { nav.popBackStack() },
                     onSend = vm::sendText,
                     onRetry = vm::retrySend,

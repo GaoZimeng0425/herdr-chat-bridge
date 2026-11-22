@@ -38,6 +38,8 @@ data class ChatMessage(
     val role: String,
     val ts: String = "",
     val parts: List<Part> = emptyList(),
+    // 排队输入（chatv2 00 票 proto optional queued；「queued && working」→ 气泡排队小标）
+    val queued: Boolean = false,
 )
 
 sealed interface Part {

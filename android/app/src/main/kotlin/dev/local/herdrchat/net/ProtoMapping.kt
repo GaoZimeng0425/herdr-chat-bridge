@@ -57,6 +57,8 @@ object ProtoMapping {
                 else -> null // 未知形态跳过不崩（易碎逻辑纪律）
             }
         },
+        // optional：缺省与显式 false 都归 false（00 票）
+        queued = m.hasQueued() && m.queued,
     )
 
     fun prompt(p: Bridge.ChatPrompt, terminal: String): Prompt = Prompt(
