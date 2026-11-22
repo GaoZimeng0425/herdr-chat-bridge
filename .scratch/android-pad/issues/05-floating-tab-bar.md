@@ -21,11 +21,19 @@ glass-stroke / tab-bar-bottom / list-bottom-clearance）同 commit。
 
 **Blocked by:** 无（压 pad 03 渐隐标准件已并）
 
-**Status:** ready-for-agent
+**Status:** done（2026-11-22，merge 2b33770；两轴评审 CHANGES_NEEDED→返修后过 @0bea03e。
+已装真机，**视觉刻度（veil/高度/底距）待用户反馈微调**——全部是 token）
 
-- [ ] 主 Tab 页：悬浮胶囊 Tab（glass 拟态、选中 chip 语言、图标+文字）、列表穿行其下
-- [ ] 三主列表 bottom clearance（最后一项不被胶囊遮住、可点）
-- [ ] 聊天消息列表 fadingEdges（top 对头部、bottom 对输入栏/停靠卡）
-- [ ] DESIGN.md 组件+token 同 commit；Roborazzi 基线（胶囊+穿行效果）录制 verify 绿
-- [ ] 装机给用户调视觉（glass 强度/胶囊高度/边距均为 token 可调）；既有单测全绿
-- [ ] pad 02 票面补「1280 左栏胶囊=同款标准件」
+- [x] 主 Tab 页：悬浮胶囊 Tab（glass 拟态、选中 chip 语言、图标+文字）、列表穿行其下
+  （FloatingTabBar 标准件；返修补 Role.Tab 无障碍 + Icon cd=null 防双读）
+- [x] 三主列表 bottom clearance（最后一项不被胶囊遮住、可点）（16→88dp =
+  glass.list-clearance）
+- [x] 聊天消息列表 fadingEdges（top 对头部、bottom 对输入栏/停靠卡）（推翻 03 票
+  「不挂」判断——用户拍板，ChatScreen 注释+DESIGN.md 双注记）
+- [x] DESIGN.md 组件+token 同 commit；Roborazzi 基线（胶囊+穿行效果）录制 verify 绿
+  （glass token 段 + floating-tab-bar 行 + Theme.kt GlassVeil/GlassStroke 同 commit；
+  FloatingTabBarPreview 基线已眼验：穿行/选中态/半透明全对；veil 69% 实值注记 +
+  顶部高光省略理由——黑底上近不可见）
+- [x] 装机给用户调视觉（glass 强度/胶囊高度/边距均为 token 可调）；既有单测全绿
+  （131 tests 绿；已装 1bef2518）
+- [x] pad 02 票面补「1280 左栏胶囊=同款标准件」（main f3a834a 先行落）
