@@ -92,3 +92,10 @@
   开着的空闲会话」与「从未打开的会话」，可靠提示需协议带 presence——待用起来
   真困惑再加）。长线钩子：官方若开放本地宿主注入，writer 换挂点即双屏实时。
 
+
+**真机实锤补记（2026-11-22，chatv2 线 A 会话真机走查抓到）**：手机对空闲 ZCode
+会话发消息 → 写路径回合失败 `Select a model before sending a message`
+（traceId 91eac698，bridge 日志 10:26:34Z）——四 env 配方在某会话上不完整/失效
+（嫌疑：personal `defaultModelSelection` 副本与该会话 provider 不配对，或钥匙串
+keyId 变化后副本缓存失效未重建）。对用户表现为「发了没回应」。按本票配方条款
+排查副本生成链；修复验证 = 手机重发同会话收到回复。
