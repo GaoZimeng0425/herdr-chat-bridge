@@ -599,9 +599,21 @@ public nonisolated struct Herdr_Chat_V1_ChatMessage: Sendable {
   /// 会话来源（同 Agent.source；UNSPECIFIED 按 claude_code 处理）
   public var source: Herdr_Chat_V1_Source = .unspecified
 
+  /// 排队输入（jsonl 记录级 promptSource=="queued"，00 票）；
+  public var queued: Bool {
+    get {_queued ?? false}
+    set {_queued = newValue}
+  }
+  /// Returns true if `queued` has been explicitly set.
+  public var hasQueued: Bool {self._queued != nil}
+  /// Clears the value of `queued`. Subsequent reads from it will return its default value.
+  public mutating func clearQueued() {self._queued = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+
+  fileprivate var _queued: Bool? = nil
 }
 
 public nonisolated struct Herdr_Chat_V1_Part: Sendable {
@@ -1537,7 +1549,7 @@ nonisolated extension Herdr_Chat_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Herdr_Chat_V1_ChatMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ChatMessage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}terminal\0\u{1}role\0\u{1}ts\0\u{1}parts\0\u{1}source\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}terminal\0\u{1}role\0\u{1}ts\0\u{1}parts\0\u{1}source\0\u{1}queued\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1551,12 +1563,17 @@ nonisolated extension Herdr_Chat_V1_ChatMessage: SwiftProtobuf.Message, SwiftPro
       case 4: try { try decoder.decodeSingularStringField(value: &self.ts) }()
       case 5: try { try decoder.decodeRepeatedMessageField(value: &self.parts) }()
       case 6: try { try decoder.decodeSingularEnumField(value: &self.source) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self._queued) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
     if !self.id.isEmpty {
       try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
     }
@@ -1575,6 +1592,9 @@ nonisolated extension Herdr_Chat_V1_ChatMessage: SwiftProtobuf.Message, SwiftPro
     if self.source != .unspecified {
       try visitor.visitSingularEnumField(value: self.source, fieldNumber: 6)
     }
+    try { if let v = self._queued {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 7)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1585,6 +1605,7 @@ nonisolated extension Herdr_Chat_V1_ChatMessage: SwiftProtobuf.Message, SwiftPro
     if lhs.ts != rhs.ts {return false}
     if lhs.parts != rhs.parts {return false}
     if lhs.source != rhs.source {return false}
+    if lhs._queued != rhs._queued {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

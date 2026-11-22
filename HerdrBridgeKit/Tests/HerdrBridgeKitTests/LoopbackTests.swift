@@ -243,6 +243,54 @@ struct LoopbackContractTests {
     }
   }
 
+  @Test func openCarriesQueuedFlagFromPromptSource() async throws {
+    // 00 票契约：jsonl 记录级 promptSource=="queued" 的 user 消息，Open 流里（快照与
+    // append 事件）都带 queued=true；typed / 缺省 → 字段缺省（false），老客户端不受影响。
+    let jsonl = [
+      "{\"type\":\"user\",\"uuid\":\"k1-0000\",\"timestamp\":\"2026-11-22T09:00:01.000Z\",\"isSidechain\":false,\"promptSource\":\"typed\",\"message\":{\"role\":\"user\",\"content\":\"先跑测试\"}}",
+      "{\"type\":\"user\",\"uuid\":\"k2-0000\",\"timestamp\":\"2026-11-22T09:00:05.000Z\",\"isSidechain\":false,\"promptSource\":\"queued\",\"message\":{\"role\":\"user\",\"content\":\"跑完再部署\"}}",
+    ]
+    let fake = InMemoryChatSource()
+    await fake.seed(
+      terminal: "t1", messages: normalizeRecords(jsonl, terminal: "t1").map(toProto)
+    )
+    try await withServer(chat: fake) { server, _, _ in
+      try await withClient(server) { client in
+        let chat = Herdr_Chat_V1_ChatService.Client(wrapping: client)
+        let events = try await chat.open(.with { $0.terminal = "t1" }, options: options) { stream in
+          var collected: [Herdr_Chat_V1_ChatEvent] = []
+          for try await event in stream.messages {
+            collected.append(event)
+            if collected.count == 1 {
+              // 运行中新到的排队输入（append 事件同样带标）
+              await fake.append(
+                terminal: "t1",
+                message: toProto(ChatMsg(
+                  id: "k3-0000", terminal: "t1", role: .user, ts: "2026-11-22T09:00:09.000Z",
+                  parts: [.text("新排队")], queued: true
+                ))
+              )
+            }
+            if collected.count == 2 { break }
+          }
+          return collected
+        }
+        guard case .snapshot(let snap) = events.first?.kind else {
+          Issue.record("首条应为快照，实际：\(events)")
+          return
+        }
+        #expect(snap.messages.map(\.id) == ["k1-0000", "k2-0000"])
+        #expect(snap.messages.map(\.hasQueued) == [false, true])
+        #expect(snap.messages.map(\.queued) == [false, true])
+        guard case .append(let m3) = events.last?.kind else {
+          Issue.record("第二条应为 append，实际：\(events)")
+          return
+        }
+        #expect(m3.hasQueued && m3.queued)
+      }
+    }
+  }
+
   // MARK: - History
 
   @Test func historyPagesBackwardWithBeforeCursor() async throws {
