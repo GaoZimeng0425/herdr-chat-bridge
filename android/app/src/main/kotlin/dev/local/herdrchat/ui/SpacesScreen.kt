@@ -35,7 +35,11 @@ fun SpacesScreen(snapshot: Snapshot, onOpen: (String) -> Unit, onOpenSpace: (Str
         if (spaces.isEmpty()) {
             EmptyState("暂无空间")
         } else {
-            LazyColumn {
+            // 列表渐隐（pad 03 票真机反馈补挂：所有会话/空间列表统一，不只 Inbox）
+            LazyColumn(
+                modifier = Modifier.fadingEdges(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp),
+            ) {
                 items(spaces, key = { it.name }) { space ->
                     val dim = space.agents == 0L
                     androidx.compose.foundation.layout.Row {
@@ -83,7 +87,10 @@ fun SpaceInnerScreen(snapshot: Snapshot, space: String, onBack: () -> Unit, onOp
             }
             Text(space, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         }
-        LazyColumn {
+        LazyColumn(
+            modifier = Modifier.fadingEdges(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp),
+        ) {
             for (group in groups) {
                 item(key = "h:${group.title}") {
                     SectionHeader(group.title)
