@@ -1,0 +1,30 @@
+# 02: Android 命令面板 UI——`/` 候选 + 快捷 chips + 按源改写
+
+**What to build:** 面板两件套落地（用户已拍板形态）。spec 决策 3-7；交互参考
+`../android-chat-v2/benchmark-zcode.md` Composer 节（点选=补全不提交）。
+
+1. **`/` 候选面板**：输入框文本以 `/` 开头（且非 zcode 围观态）时，输入栏上方弹候选列
+   表（清单=该会话 source 的 `CommandsService.List` 结果，打开会话时拉取+失败重试态）；
+   过滤=前缀>子串；点选按源填模板——**Claude 填 `/name `，ZCode 填 `/skill name `**
+   （spike 08：ZCode 裸 `/name` 被白名单拦不进模型）——只补全不发送，参数补完手动发。
+   空清单/拉取失败有明确空态文案（含「新装 skill 需重启会话生效」caveat）。
+2. **快捷 chips 行**：输入栏上方 LazyRow 横滚（对齐 Index chips 既有范式）；默认显示
+   收藏条目（按会话 source 过滤），无收藏时空态引导；面板条目长按收藏/取消（带视觉
+   反馈）。收藏存 DataStore（全局列表：name+source），重启仍在。
+3. **DESIGN.md**：交互模式表补「`/` 命令面板」「快捷 chips 行」两行；如需新 token 与
+   `Theme.kt` 同 commit。
+4. 环境与门槛：`JAVA_HOME=/opt/homebrew/opt/openjdk@17` + `ANDROID_HOME=~/Library/Android/sdk`；
+   spotlessCheck + Roborazzi verify（`roborazzi.output.dir` 注入防假绿）。
+
+**Blocked by:** 01（List RPC）
+
+**Status:** ready-for-agent
+
+- [ ] `/` 面板：Claude 会话真机选一条无副作用 skill（如 wait-what 类）发送→命令真实执行、
+  会话流可见；ZCode 会话同验（改写为 `/skill name` 后执行）
+- [ ] 拼错命令发送：两端失败反馈如实出现在会话流（Claude REPL 文案 / ZCode 单行
+  Unknown command JSON），面板不崩不拦
+- [ ] chips：收藏→重启 app 仍在；按 source 过滤正确；长按取消生效
+- [ ] 清单失败态：断 bridge/守卫触发时面板显示失败重试，不影响正常发送
+- [ ] Roborazzi 序列截图（面板弹出/过滤/选中填入/chips 行）+ spotless 绿；DESIGN.md
+  两行同 commit
