@@ -165,6 +165,12 @@ struct MessageBubble: View {
     VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 4) {
       ForEach(Array(message.parts.enumerated()), id: \.offset) { _, part in
         switch part {
+        case .reasoning(let thinking):
+          // 05 票：思考块最小渲染（弱化小字；折叠卡完整 UI 属 iOS 聊天页欠账）
+          Text(thinking.text)
+            .font(.caption)
+            .foregroundStyle(.tertiary)
+            .frame(maxWidth: .infinity, alignment: .leading)
         case .text(let text):
           if message.role == .user {
             Text(text)

@@ -57,10 +57,14 @@ public struct ZcPartRow: Equatable, Sendable {
   public let sessionId: String?
   /// 03 票：工具回填盯梢用（快照老接口 parts(messageIds:) 也回填；仅构造缺省时为 nil）
   public let rowid: Int64?
+  /// 05 票：思考耗时用（reasoning part 的 time 差；快照老构造缺省 nil）
+  public let timeCreated: Int64?
+  public let timeUpdated: Int64?
 
   public init(
     id: String, messageId: String, sequence: Int64, data: String,
-    sessionId: String? = nil, rowid: Int64? = nil
+    sessionId: String? = nil, rowid: Int64? = nil,
+    timeCreated: Int64? = nil, timeUpdated: Int64? = nil
   ) {
     self.id = id
     self.messageId = messageId
@@ -68,6 +72,8 @@ public struct ZcPartRow: Equatable, Sendable {
     self.data = data
     self.sessionId = sessionId
     self.rowid = rowid
+    self.timeCreated = timeCreated
+    self.timeUpdated = timeUpdated
   }
 }
 

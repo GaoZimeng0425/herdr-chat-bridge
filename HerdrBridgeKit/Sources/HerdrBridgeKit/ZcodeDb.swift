@@ -172,24 +172,27 @@ public struct ZcodeDb: Sendable {
     }
   }
 
+  /// part 查询统一列清单与行映射（三处 SELECT 共享——列序改动只动这里）。
+  private static let partColumns = "rowid, id, message_id, session_id, sequence, data, time_created, time_updated"
+
+  private static func partRow(_ row: Row) -> (rowid: Int64, row: ZcPartRow) {
+    (
+      rowid: row.int64(0),
+      row: ZcPartRow(
+        id: row.text(1), messageId: row.text(2), sequence: row.int64(4),
+        data: row.text(5), sessionId: row.textOrNull(3), rowid: row.int64(0),
+        timeCreated: row.int64(6), timeUpdated: row.int64(7)
+      )
+    )
+  }
+
   public func partsAfter(rowid: Int64, limit: Int = 2_000) throws -> [(rowid: Int64, row: ZcPartRow)] {
     try withOpen { db in
       try query(
         db,
-        """
-        SELECT rowid, id, message_id, session_id, sequence, data
-        FROM part WHERE rowid > ? ORDER BY rowid LIMIT \(limit)
-        """,
+        "SELECT \(Self.partColumns) FROM part WHERE rowid > ? ORDER BY rowid LIMIT \(limit)",
         bind: [.int64(rowid)]
-      ) { row in
-        (
-          rowid: row.int64(0),
-          row: ZcPartRow(
-            id: row.text(1), messageId: row.text(2), sequence: row.int64(4),
-            data: row.text(5), sessionId: row.textOrNull(3), rowid: row.int64(0)
-          )
-        )
-      }
+      ) { Self.partRow($0) }
     }
   }
 
@@ -214,19 +217,10 @@ public struct ZcodeDb: Sendable {
         out += try query(
           db,
           """
-          SELECT rowid, id, message_id, session_id, sequence, data
-          FROM part WHERE rowid IN (\(placeholders)) ORDER BY rowid
+          SELECT \(Self.partColumns) FROM part WHERE rowid IN (\(placeholders)) ORDER BY rowid
           """,
           bind: chunk.map { .int64($0) }
-        ) { row in
-          (
-            rowid: row.int64(0),
-            row: ZcPartRow(
-              id: row.text(1), messageId: row.text(2), sequence: row.int64(4),
-              data: row.text(5), sessionId: row.textOrNull(3), rowid: row.int64(0)
-            )
-          )
-        }
+        ) { Self.partRow($0) }
       }
       return out
     }
@@ -329,17 +323,11 @@ public struct ZcodeDb: Sendable {
         let rows: [ZcPartRow] = try query(
           db,
           """
-          SELECT id, message_id, sequence, data, rowid
-          FROM part WHERE message_id IN (\(placeholders))
+          SELECT \(Self.partColumns) FROM part WHERE message_id IN (\(placeholders))
           ORDER BY sequence
           """,
           bind: chunk.map { .text($0) }
-        ) { row in
-          ZcPartRow(
-            id: row.text(0), messageId: row.text(1), sequence: row.int64(2),
-            data: row.text(3), rowid: row.int64(4)
-          )
-        }
+        ) { Self.partRow($0).row }
         for part in rows {
           byMessage[part.messageId, default: []].append(part)
         }

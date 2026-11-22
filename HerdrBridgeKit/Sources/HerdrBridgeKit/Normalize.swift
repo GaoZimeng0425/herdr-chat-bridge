@@ -17,6 +17,11 @@ func toolSummary(name: String, input: HcJSON?) -> String {
   return name
 }
 
+/// thinking 文本 → 前 2000 字符+…（05 票；折叠卡展开要能看实质内容）。
+private func truncateThinking(_ s: String) -> String {
+  s.count > 2_000 ? String(s.prefix(2_000)) + "…" : s
+}
+
 /// tool_result.content（字符串或 [{type:"text",text}] 数组）→ 前 500 字符预览。
 func resultPreview(content: HcJSON?) -> String {
   let text: String
@@ -96,6 +101,12 @@ public func normalizeRecords(_ lines: [String], terminal: String) -> [ChatMsg] {
         let blockType = block["type"]?.string
         if blockType == "text" {
           messages[index!].parts.append(.text(block["text"]?.string ?? ""))
+        } else if blockType == "thinking" {
+          // 05 票：思考块透传（此前跳过）；text 截 2000、signature 忽略、无时长
+          let text = block["thinking"]?.string ?? ""
+          if !text.isEmpty {
+            messages[index!].parts.append(.reasoning(ChatThinking(text: truncateThinking(text))))
+          }
         } else if blockType == "tool_use" {
           let call = ChatToolCall(
             toolUseId: block["id"]?.string ?? UUID().uuidString,

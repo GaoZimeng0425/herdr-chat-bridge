@@ -213,9 +213,15 @@ enum Role {
 
 message Part {
   oneof kind {
-    string text = 1;   // 文本块
-    ToolCall tool = 2; // 工具块
+    string text = 1;       // 文本块
+    ToolCall tool = 2;     // 工具块
+    Reasoning reasoning = 3;  // 思考块（thinking/reasoning，两源透传；05 票）
   }
+}
+
+message Reasoning {
+  string text = 1;               // 服务端截 2000 字+…（折叠卡展开要能看实质内容）
+  optional int64 duration_ms = 2; // 思考耗时（ZCode part time 差可算；Claude 无，缺省）
 }
 
 message ToolCall {
@@ -223,6 +229,7 @@ message ToolCall {
   string name = 2;
   string summary = 3;              // 工具行摘要（description）
   optional ToolResult result = 4;  // 未回填时缺省
+  optional bool provider_executed = 5;  // MCP/外部 provider 执行（ZCode metadata.providerExecuted；06 票）
 }
 
 message ToolResult {

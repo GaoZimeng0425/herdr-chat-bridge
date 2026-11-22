@@ -2,6 +2,7 @@ package dev.local.herdrchat.chat
 
 import dev.local.herdrchat.net.Part
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -9,6 +10,7 @@ import org.junit.Test
 class SegmentsTest {
 
     private fun text(t: String) = Part.Text(t)
+    private fun think(t: String, ms: Long? = null) = Part.Reasoning(t, ms)
     private fun tool(id: String, name: String = "Bash", ok: Boolean? = null) = Part.Tool(
         toolUseId = id,
         name = name,
@@ -99,6 +101,32 @@ class SegmentsTest {
         assertEquals(1, segmentParts(listOf(text("hi"))).size)
     }
 
+    // —— reasoning 思考段（05 票）：连续合并、时长求和 ——
+
+    @Test
+    fun `连续 reasoning 合并一段 时长求和`() {
+        val parts = listOf(think("想想", 3_000), think("再想想", 2_000), text("结论"))
+        val segments = segmentParts(parts)
+        assertEquals(2, segments.size)
+        val seg = segments[0] as Segment.Reasoning
+        assertEquals("想想\n\n再想想", seg.text)
+        assertEquals(5_000L, seg.durationMs)
+    }
+
+    @Test
+    fun `text 与 tool 打断 reasoning 各自成段`() {
+        val parts = listOf(think("第一段"), text("插话"), think("第二段"))
+        assertEquals(3, segmentParts(parts).size)
+    }
+
+    @Test
+    fun `Claude 无时长合并仍无时长`() {
+        val parts = listOf(think("a"), think("b"))
+        val seg = segmentParts(parts)[0] as Segment.Reasoning
+        assertEquals("a\n\nb", seg.text)
+        assertNull(seg.durationMs)
+    }
+
     // —— displayBlocks：跨消息压平 ——
 
     private fun ai(id: String, vararg parts: Part) = UiMessage(id = id, role = "assistant", ts = "", parts = parts.toList())
@@ -131,6 +159,24 @@ class SegmentsTest {
         assertEquals(3, blocks.size)
         assertEquals(listOf("t1", "t2"), (blocks[1] as DisplayBlock.Tools).tools.map { it.toolUseId })
         assertEquals("结果在这", (blocks[2] as DisplayBlock.Rich).text)
+    }
+
+    @Test
+    fun `跨消息 reasoning 合并成一卡 tool 与 user 打断`() {
+        val blocks = displayBlocks(
+            listOf(
+                ai("m1", think("我想想", 1_000)),
+                ai("m2", think("继续想", 2_000)),
+                ai("m3", text("结论")),
+                ai("m4", think("m4 独立")),
+            ),
+        )
+        assertEquals(3, blocks.size)
+        val card = blocks[0] as DisplayBlock.Reasoning
+        assertEquals("我想想\n\n继续想", card.text)
+        assertEquals(3_000L, card.durationMs)
+        assertTrue(blocks[1] is DisplayBlock.Rich)
+        assertEquals("m4 独立", (blocks[2] as DisplayBlock.Reasoning).text)
     }
 
     @Test

@@ -4,27 +4,53 @@ import dev.local.herdrchat.net.Part
 
 /**
  * 消息内分段（UI 聚合显示的纯逻辑）：text part 独立成段；
- * 连续的 tool parts 聚成一个簇（默认折叠成一行摘要，见 ChatScreen）。
+ * 连续的 tool parts 聚成一个簇（默认折叠成一行摘要，见 ChatScreen）；
+ * 连续的 reasoning parts 合并成一个思考段（text/tool 打断。05 票）。
  */
 sealed interface Segment {
     data class Text(val text: String) : Segment
+    data class Reasoning(val text: String, val durationMs: Long?) : Segment
     data class Tools(val tools: List<Part.Tool>) : Segment
 }
 
 fun segmentParts(parts: List<Part>): List<Segment> {
     val segments = mutableListOf<Segment>()
-    var cluster: MutableList<Part.Tool>? = null
+    var tools: MutableList<Part.Tool>? = null
+    var thinking: MutableList<Part.Reasoning>? = null
+
+    fun flushTools() {
+        tools?.takeIf { it.isNotEmpty() }?.let { segments += Segment.Tools(it.toList()) }
+        tools = null
+    }
+    fun flushThinking() {
+        thinking?.takeIf { it.isNotEmpty() }?.let {
+            segments += Segment.Reasoning(
+                text = it.joinToString("\n\n") { r -> r.text },
+                durationMs = it.mapNotNull { r -> r.durationMs }.takeIf { d -> d.isNotEmpty() }?.sum(),
+            )
+        }
+        thinking = null
+    }
+
     for (part in parts) {
         when (part) {
             is Part.Text -> {
-                cluster?.let { if (it.isNotEmpty()) segments += Segment.Tools(it.toList()) }
-                cluster = null
+                flushThinking()
+                flushTools()
                 segments += Segment.Text(part.text)
             }
-            is Part.Tool -> (cluster ?: mutableListOf<Part.Tool>().also { cluster = it }).add(part)
+            is Part.Reasoning -> {
+                flushTools()
+                (thinking ?: mutableListOf<Part.Reasoning>().also { thinking = it }).add(part)
+            }
+            is Part.Tool -> {
+                flushThinking()
+                (tools ?: mutableListOf<Part.Tool>().also { tools = it }).add(part)
+            }
         }
     }
-    cluster?.let { if (it.isNotEmpty()) segments += Segment.Tools(it.toList()) }
+    flushThinking()
+    flushTools()
     return segments
 }
 
@@ -72,12 +98,23 @@ sealed interface DisplayBlock {
 
     data class Rich(override val key: String, val messageId: String, val text: String) : DisplayBlock
 
+    /** 思考卡（连续 reasoning 合并，跨消息也合并；text/tool/user 打断。05 票）。 */
+    data class Reasoning(
+        override val key: String,
+        val messageId: String,
+        val text: String,
+        val durationMs: Long?,
+    ) : DisplayBlock
+
     data class Tools(override val key: String, val tools: List<Part.Tool>) : DisplayBlock
 }
 
 fun displayBlocks(messages: List<UiMessage>): List<DisplayBlock> {
     val blocks = mutableListOf<DisplayBlock>()
     var pendingTools: MutableList<Part.Tool>? = null
+    var pendingThinking: MutableList<Segment.Reasoning>? = null
+    var pendingThinkingFirstMsg: String? = null
+    var reasoningSeq = 0
 
     fun flushTools() {
         pendingTools?.takeIf { it.isNotEmpty() }?.let {
@@ -89,8 +126,25 @@ fun displayBlocks(messages: List<UiMessage>): List<DisplayBlock> {
         pendingTools = null
     }
 
+    fun flushThinking() {
+        val first = pendingThinkingFirstMsg
+        pendingThinking?.takeIf { it.isNotEmpty() }?.let {
+            blocks += DisplayBlock.Reasoning(
+                // seq 保证同消息多段不撞 key；firstMsg 让卡内 rememberSaveable 跨内容追加稳定
+                key = "reasoning:$reasoningSeq:${first ?: ""}",
+                messageId = first ?: "",
+                text = it.joinToString("\n\n") { s -> s.text },
+                durationMs = it.mapNotNull { s -> s.durationMs }.takeIf { d -> d.isNotEmpty() }?.sum(),
+            )
+            reasoningSeq++
+        }
+        pendingThinking = null
+        pendingThinkingFirstMsg = null
+    }
+
     for (message in messages) {
         if (message.role != "assistant") {
+            flushThinking()
             flushTools()
             blocks += DisplayBlock.User(message)
             continue
@@ -98,13 +152,23 @@ fun displayBlocks(messages: List<UiMessage>): List<DisplayBlock> {
         for ((segIndex, segment) in segmentParts(message.parts).withIndex()) {
             when (segment) {
                 is Segment.Text -> {
+                    flushThinking()
                     flushTools()
                     blocks += DisplayBlock.Rich(key = "${message.id}:$segIndex", messageId = message.id, text = segment.text)
                 }
-                is Segment.Tools -> (pendingTools ?: mutableListOf<Part.Tool>().also { pendingTools = it }).addAll(segment.tools)
+                is Segment.Reasoning -> {
+                    flushTools()
+                    if (pendingThinkingFirstMsg == null) pendingThinkingFirstMsg = message.id
+                    (pendingThinking ?: mutableListOf<Segment.Reasoning>().also { pendingThinking = it }).add(segment)
+                }
+                is Segment.Tools -> {
+                    flushThinking()
+                    (pendingTools ?: mutableListOf<Part.Tool>().also { pendingTools = it }).addAll(segment.tools)
+                }
             }
         }
     }
+    flushThinking()
     flushTools()
     return blocks
 }

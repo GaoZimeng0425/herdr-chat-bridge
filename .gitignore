@@ -28,3 +28,4 @@ bridge/.*.bun-build
 
 # SwiftPM
 HerdrBridgeKit/.build/
+.build/

@@ -145,12 +145,12 @@ struct ZcodeViewTests {
         )),
       ],
       "msg_a2": [
-        // 纯 reasoning 的消息整条跳过
+        // 05 票起 reasoning 是有效 part：纯 reasoning 消息产出思考块（不再整条跳过）
         partRow("p4", message: "msg_a2", seq: 13, data: jobj(("type", "reasoning"), ("text", "想想"))),
       ],
     ]
     let out = normalizeZcodeMessages(messages, partsByMessage: parts, terminal: "sess_abc")
-    #expect(out.count == 2)
+    #expect(out.count == 3)
     #expect(out[0].role == .user)
     #expect(out[0].parts == [.text("继续重构")])
     #expect(out[0].terminal == "sess_abc")
@@ -164,6 +164,67 @@ struct ZcodeViewTests {
     #expect(call.summary == "Edit")
     #expect(call.result?.ok == true)
     #expect(call.result?.preview == "The file x.swift has been updated.")
+    guard case .reasoning(let thinking)? = out[2].parts.first else {
+      Issue.record("msg_a2 应为思考块")
+      return
+    }
+    #expect(thinking.text == "想想")
+  }
+
+  // —— 05/06 票：reasoning 思考块 + MCP 标识 ——
+
+  @Test func normalizeReasoningCarriesDurationAndTruncates() {
+    // part 行自带时间：created=写入起点、updated=收笔——差值即思考耗时
+    let long = String(repeating: "思", count: 2_500)
+    let messages = [ZcMessageRow(id: "m", sessionId: "s", timeCreated: 1, sequence: 1, role: "assistant")]
+    let parts: [String: [ZcPartRow]] = [
+      "m": [
+        ZcPartRow(
+          id: "p1", messageId: "m", sequence: 1,
+          data: jobj(("type", "reasoning"), ("text", long)),
+          timeCreated: 1_000, timeUpdated: 132_000
+        ),
+      ],
+    ]
+    let out = normalizeZcodeMessages(messages, partsByMessage: parts, terminal: "s")
+    guard case .reasoning(let thinking)? = out.first?.parts.first else {
+      Issue.record("应为思考块")
+      return
+    }
+    #expect(thinking.durationMs == 131_000)
+    #expect(thinking.text.count == 2_001)  // 2000 + 省略号
+  }
+
+  @Test func normalizeReasoningWithoutTimesHasNilDuration() {
+    // 快照老路径无时间字段（缺省 nil）——duration nil，UI 显「已思考」不带 Ns
+    let messages = [ZcMessageRow(id: "m", sessionId: "s", timeCreated: 1, sequence: 1, role: "assistant")]
+    let parts: [String: [ZcPartRow]] = [
+      "m": [partRow("p", message: "m", seq: 1, data: jobj(("type", "reasoning"), ("text", "快照")))],
+    ]
+    let out = normalizeZcodeMessages(messages, partsByMessage: parts, terminal: "s")
+    guard case .reasoning(let thinking)? = out.first?.parts.first else { return }
+    #expect(thinking.durationMs == nil)
+    #expect(thinking.text == "快照")
+  }
+
+  @Test func normalizeToolCarriesProviderExecutedMarker() {
+    let messages = [ZcMessageRow(id: "m", sessionId: "s", timeCreated: 1, sequence: 1, role: "assistant")]
+    let parts: [String: [ZcPartRow]] = [
+      "m": [
+        partRow("p1", message: "m", seq: 1, data: toolData(
+          callID: "c1", tool: "analyze_image", title: "分析图片",
+          status: "completed", output: "ok", providerExecuted: true
+        )),
+        partRow("p2", message: "m", seq: 2, data: toolData(
+          callID: "c2", tool: "Bash", title: "Bash", status: "completed", output: "ok"
+        )),
+      ],
+    ]
+    let out = normalizeZcodeMessages(messages, partsByMessage: parts, terminal: "s")
+    guard out.count == 1, out[0].parts.count == 2 else { return }
+    guard case .tool(let mcp)? = out[0].parts.first, case .tool(let builtin)? = out[0].parts.last else { return }
+    #expect(mcp.providerExecuted == true)   // MCP 工具带标识
+    #expect(builtin.providerExecuted == nil) // 内置工具不标
   }
 
   @Test func normalizeToolErrorAndRunning() {
@@ -212,12 +273,13 @@ struct ZcodeViewTests {
   /// tool part.data 的真实形状（state.status/output/error/title）。
   private func toolData(
     callID: String, tool: String, title: String, status: String,
-    output: String? = nil, error: String? = nil
+    output: String? = nil, error: String? = nil, providerExecuted: Bool? = nil
   ) -> String {
     let state = "\"status\":\"\(status)\""
       + (output.map { ",\"output\":\"\($0)\"" } ?? "")
       + (error.map { ",\"error\":\"\($0)\"" } ?? "")
       + ",\"title\":\"\(title)\""
-    return "{\"type\":\"tool\",\"callID\":\"\(callID)\",\"tool\":\"\(tool)\",\"state\":{\(state)}}"
+    let metadata = (providerExecuted.map { ",\"metadata\":{\"providerExecuted\":\($0)}}" } ?? "")
+    return "{\"type\":\"tool\",\"callID\":\"\(callID)\",\"tool\":\"\(tool)\"\(metadata),\"state\":{\(state)}}"
   }
 }
