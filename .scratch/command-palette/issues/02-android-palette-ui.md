@@ -18,13 +18,23 @@
 
 **Blocked by:** 01（List RPC）
 
-**Status:** ready-for-agent
+**Status:** done-机器侧（2026-11-23，merge 70d2b36；Standards 返修后 P2 清零、Spec APPROVED
+@39af4db+9859424）。**真机项留用户**：装新 APK 后眼验下述前四条（cutover 后旧包失连，
+装机是前置）。
 
 - [ ] `/` 面板：Claude 会话真机选一条无副作用 skill（如 wait-what 类）发送→命令真实执行、
-  会话流可见；ZCode 会话同验（改写为 `/skill name` 后执行）
+  会话流可见；ZCode 会话同验（改写为 `/skill name` 后执行）——**留真机**（数据链已机器验证：
+  生产 bridge E2E 直打 List 双源真拉，claude 107 / zcode 137 条与磁盘实况对上）
 - [ ] 拼错命令发送：两端失败反馈如实出现在会话流（Claude REPL 文案 / ZCode 单行
-  Unknown command JSON），面板不崩不拦
-- [ ] chips：收藏→重启 app 仍在；按 source 过滤正确；长按取消生效
-- [ ] 清单失败态：断 bridge/守卫触发时面板显示失败重试，不影响正常发送
-- [ ] Roborazzi 序列截图（面板弹出/过滤/选中填入/chips 行）+ spotless 绿；DESIGN.md
-  两行同 commit
+  Unknown command JSON），面板不崩不拦——**留真机**（发送链路零改动=既有路径，面板不做
+  本地校验是 spec 决策 6）
+- [ ] chips：收藏→重启 app 仍在；按 source 过滤正确；长按取消生效——**留真机**（FavoriteStore
+  单测 3 条钉 DataStore seam 往返/按源隔离/顺序保持；APK 已含）
+- [ ] 清单失败态：断 bridge/守卫触发时面板显示失败重试，不影响正常发送——**留真机**（loopback
+  已钉失败透传 UNAVAILABLE + 面板 Failed 态点重试真重拉；refreshCommands agent 未到时
+  显式 Failed 不残留旧清单——评审返修）
+- [x] Roborazzi 序列截图（面板弹出/过滤/选中填入/chips 行）+ spotless 绿；DESIGN.md
+  两行同 commit——新基线 3 张（CommandPaletteReady/States/ChipsRow）+ 既有 5 张重录
+  （2 张 Selected=chips 引导行引入；3 张 Settings 系=既有环境渲染漂移，main 干净
+  verify 本红，两端重录字节一致 AE<0.1% AA 噪声，顺手修复）；spotlessCheck +
+  cleanTestDebugUnitTest 强制重跑全绿

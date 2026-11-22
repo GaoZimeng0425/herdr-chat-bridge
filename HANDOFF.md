@@ -68,6 +68,16 @@ wsServer 要点：
 
 ## 下一步：步骤⑥ promptParser + iOS 端
 
+- **feature 收官（2026-11-23）：command-palette 命令面板**——spec 与工单在 `.scratch/command-palette/`（两票
+  全 done）。01（merge 23ecd61）：proto `CommandsService.List`（additive）+ Claude 六根扫描器（frontmatter
+  宽松子集、同名项目级优先）+ ZCode `skills list --json` spawn（复用 04 四 env 配方，与 writer 共享
+  ZcodeTurnEnvFactory）+ TTL 60s 缓存（失败不缓存）；已随 build.sh 部署。02（merge 70d2b36）：Android
+  `/` 候选面板（点选=补全不提交、过滤前缀>子串、**ZCode 发送侧改写 `/skill name`**——裸 `/name` 被白名单拦）
+  + 快捷 chips 行（收藏 DataStore 全局按 source 过滤）+ DESIGN.md 两行；`S.confirmPanelTop`/`S.chip` token
+  收编。E2E：生产 bridge 直打 List 双源真拉（claude 107 / zcode 137 对上磁盘）。**真机验收留用户**：装新
+  APK（`android/app/build/outputs/apk/debug/app-debug.apk`）后按票 02 四条眼验；已知顺手修复：3 张 Settings
+  系 Roborazzi 基线在 main 上本就漂移红（环境渲染 AA 微差），已随票重录。
+
 - **新 feature（2026-11-20 晚拍板，用户选「技术最优解」）：Swift 原生 bridge + gRPC 迁移**——spec 与 8 张 tracer-bullet 工单在 `.scratch/swift-grpc-bridge/`（01 契约骨架 → 02 hc/鉴权 → 03 读路径 → 04 写路径 → 05 mac app 收编 → 06 Android / 07 iOS 可并行 → 08 删旧层）。工具链事实在记忆 `grpc-swift-toolchain`（grpc-swift-2 新仓库、依赖配平组合、macOS 15+/iOS 18+、首编 ~15min）。实施：逐票 `/implement`、票间 `/clear`。⑥ promptParser 与 widget 排在迁移之后（08 前不动 WS 协议）。
 - **新 feature（2026-11-21 grill 定稿）：手机遥控 ZCode（第二个 agent 来源）**——spec 在 `.scratch/zcode-agent/`（grill 两轮十决策全拍板；术语已落根 `GLOSSARY.md`）。读路径=ZCode SQLite（sequence 游标）、写路径=`zcode app-server` 待 spike（`.scratch/zcode-agent/issues/01`，可与迁移并行；worktree `herdr-zcode-spike` 已建）。实施骑迁移 05 之后、实施票等 spike 结论再拆。侦察要点：65230 判死（subagent 模型网关）、rollout≠转录、官方远控=窗口共享云 relay。
 - **流程新规（2026-11-21）**：①代码实施一律 worktree 分支隔离（AGENTS.md 硬规则）；②UI 遵循 DESIGN.md 升格硬规则，新增总规矩 7「交互态裁形」（按压/涟漪裁进圆角）——存量违规清理票已收官（2026-11-23 merge `eecdc9e`：RowCard/Settings 断开行/Inbox chips 三处修裁形 + `S.rowCard` shape token 收编，两轴 APPROVED、基线像素级 diff 无回归；按压手感留真机）。
