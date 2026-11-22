@@ -105,11 +105,16 @@ struct AgentRow: View {
               .foregroundStyle(Theme.textTertiary)
           }
         }
-        if !agent.where_.isEmpty || agent.turn > 0 {
-          Text([agent.where_.isEmpty ? nil : agent.where_, agent.turn > 0 ? "turn \(agent.turn)" : nil]
-            .compactMap { $0 }.joined(separator: " · "))
-            .font(.caption)
-            .foregroundStyle(Theme.textTertiary)
+        HStack(spacing: 5) {
+          if !agent.where_.isEmpty || agent.turn > 0 {
+            Text([agent.where_.isEmpty ? nil : agent.where_, agent.turn > 0 ? "turn \(agent.turn)" : nil]
+              .compactMap { $0 }.joined(separator: " · "))
+              .font(.caption)
+              .foregroundStyle(Theme.textTertiary)
+          }
+          // 来源徽章恒挂（US1；Android 同判——where/turn 是数据可空的，
+          // 徽章可见性不随它们走）
+          SourceBadge(source: agent.source)
         }
       }
     }

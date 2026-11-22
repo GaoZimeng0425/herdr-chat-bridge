@@ -97,6 +97,31 @@ import Testing
     #expect(spaces == [Space(name: "MEETING", terminals: 3, agents: 2, hottest: .blocked)])
   }
 
+  @Test func sourceDecodingFollowsAndroidConvention() throws {
+    // 07 票：zcode 显式解码；UNSPECIFIED 按 claude（迁移期旧 bridge 不带 source）
+    let proto = Herdr_Chat_V1_AgentSnapshot.with {
+      $0.agents = [
+        Herdr_Chat_V1_Agent.with {
+          $0.terminal = "sess_1"
+          $0.source = .zcode
+        },
+        Herdr_Chat_V1_Agent.with {
+          $0.terminal = "t1"  // source 未带（proto3 缺省 UNSPECIFIED）
+        },
+        Herdr_Chat_V1_Agent.with {
+          $0.terminal = "t2"
+          $0.source = .claudeCode
+        },
+      ]
+    }
+    let decoded = try Herdr_Chat_V1_AgentSnapshot(serializedData: proto.serializedData())
+    guard case .agentsSnapshot(let agents, _) = ProtoMapping.watchEvent(.with { $0.snapshot = decoded }) else {
+      Issue.record("应为 agentsSnapshot")
+      return
+    }
+    #expect(agents.map(\.source) == [.zcode, .claude, .claude])
+  }
+
   @Test func unknownEnumMapsToNil() {
     // 服务端比客户端新：未知枚举值 → nil（跳过不报错）
     #expect(ProtoMapping.agentState(.UNRECOGNIZED(99)) == nil)
