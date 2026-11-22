@@ -17,7 +17,7 @@
 
 **Blocked by:** 无（可与 05 并行；proto 建议合 commit）
 
-**Status:** ready-for-agent
+**Status:** done（2026-11-22，merge 含 d262048；两轴评审返修后过——05+06 一个实施单元、proto 生成码同 commit。真机眼验：思考卡三态/点开保持/MCP 签/块间距均匀，装机后看）
 
 - [ ] 展开 analyze_image 行见「MCP」小签、Bash/Read 行无
 - [ ] 组头不变（动词统计/兜底，无 MCP 字样）
