@@ -4,11 +4,15 @@ import android.content.Context
 import android.util.Log
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.local.herdrchat.chat.ChatStore
 import dev.local.herdrchat.chat.DraftStore
+import dev.local.herdrchat.chat.FavoriteCommand
+import dev.local.herdrchat.chat.FavoriteStore
+import dev.local.herdrchat.chat.PaletteCommand
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.net.Agent
@@ -31,6 +35,14 @@ import kotlinx.coroutines.launch
 
 private val Context.prefs by preferencesDataStore("bridge")
 
+/** 命令清单 UI 态（cmdpal 02 票）：打开会话拉取；失败可重试（不吞空清单）。 */
+sealed interface CommandCatalogUi {
+    data object Idle : CommandCatalogUi
+    data object Loading : CommandCatalogUi
+    data class Ready(val commands: List<PaletteCommand>) : CommandCatalogUi
+    data object Failed : CommandCatalogUi
+}
+
 /** UI 快照：ChatStore 的不可变投影，Compose 直接订阅。 */
 data class Snapshot(
     val connState: BridgeState = BridgeState.Disconnected,
@@ -45,6 +57,10 @@ data class Snapshot(
     val token: String = "",
     /** 当前会话草稿（chatv2 01 票：per-terminal，DataStore 持久化）。 */
     val draft: String = "",
+    /** 命令面板清单（cmdpal 02 票）：按打开会话的 source 拉取。 */
+    val commands: CommandCatalogUi = CommandCatalogUi.Idle,
+    /** 命令收藏（全局列表；chips 展示按会话 source 过滤）。 */
+    val favorites: List<FavoriteCommand> = emptyList(),
 )
 
 class AppViewModel(private val context: Context) : ViewModel() {
@@ -70,6 +86,28 @@ class AppViewModel(private val context: Context) : ViewModel() {
     })
     private var currentDraft = ""
     private var draftWriteJob: Job? = null
+
+    // 命令收藏（cmdpal 02 票）：全局列表（name+source）存 DataStore，toggle 即落盘
+    private val favoriteStore = FavoriteStore(object : FavoriteStore.Persist {
+        private val key = stringSetPreferencesKey("cmdpal.favorites")
+        private fun encode(f: FavoriteCommand) = "${f.source}|${f.name}"
+        private fun decode(raw: String): FavoriteCommand? {
+            val sep = raw.indexOf('|')
+            if (sep <= 0 || sep >= raw.length - 1) return null
+            return FavoriteCommand(name = raw.substring(sep + 1), source = raw.substring(0, sep))
+        }
+
+        override suspend fun read(): List<FavoriteCommand> =
+            context.prefs.data.first()[key].orEmpty().mapNotNull(::decode)
+
+        override suspend fun write(favorites: List<FavoriteCommand>) {
+            context.prefs.edit { it[key] = favorites.map(::encode).toSet() }
+        }
+    })
+    private var favorites: List<FavoriteCommand> = emptyList()
+
+    /** 命令清单 UI 态（当前打开会话的）。 */
+    private var commandsUi: CommandCatalogUi = CommandCatalogUi.Idle
     private val client = GrpcBridgeClient(
         viewModelScope,
         onEvent = { event ->
@@ -102,6 +140,10 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 if (url.isNotBlank() && token.isNotBlank()) client.connect(url, token)
                 publish(url = url, token = token)
             }
+        }
+        viewModelScope.launch {
+            favorites = favoriteStore.restore()
+            publish()
         }
     }
 
@@ -138,6 +180,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
         store.open(terminal)
         currentDraft = draftStore.draft(terminal)
+        refreshCommands(terminal) // 命令面板清单随会话拉取（cmdpal 02 票）
         openJob?.cancel()
         openJob = viewModelScope.launch {
             val restored = draftStore.restore(terminal) // 进程重启后从 DataStore 捞回
@@ -226,6 +269,38 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     }
 
+    /** 命令面板清单拉取（打开会话 / 失败重试共用；spec 决策 2：服务端 60s TTL 兜重复）。 */
+    fun refreshCommands(terminal: String) {
+        val agent = store.agents.firstOrNull { it.terminal == terminal } ?: return
+        commandsUi = CommandCatalogUi.Loading
+        launchUnary(
+            "listCommands",
+            onFail = { commandsUi = CommandCatalogUi.Failed },
+        ) {
+            val source = if (agent.source == "zcode") "zcode" else "claude"
+            val entries = client.listCommands(source, agent.cwd)
+            commandsUi = CommandCatalogUi.Ready(
+                entries.map { PaletteCommand(it.name, it.description, if (it.hasScope()) it.scope else null) },
+            )
+        }
+    }
+
+    /** 失败态的「重试」。 */
+    fun retryCommands() {
+        store.openTerminal?.let(::refreshCommands)
+    }
+
+    /** 面板条目长按收藏/取消（全局列表；chips 按会话 source 过滤展示）。 */
+    fun toggleFavorite(name: String) {
+        val terminal = store.openTerminal ?: return
+        val source = store.agents.firstOrNull { it.terminal == terminal }?.source
+            ?.let { if (it == "zcode") "zcode" else "claude" } ?: return
+        viewModelScope.launch {
+            favorites = favoriteStore.toggle(name, source)
+            publish()
+        }
+    }
+
     /** unary 调用：快败（deadline 已在客户端配好），失败记日志 + 可选回执处理，不打断 UI。 */
     private fun launchUnary(
         what: String,
@@ -277,6 +352,8 @@ class AppViewModel(private val context: Context) : ViewModel() {
             url = url ?: _snapshot.value.url,
             token = token ?: _snapshot.value.token,
             draft = currentDraft,
+            commands = commandsUi,
+            favorites = favorites,
         )
     }
 }

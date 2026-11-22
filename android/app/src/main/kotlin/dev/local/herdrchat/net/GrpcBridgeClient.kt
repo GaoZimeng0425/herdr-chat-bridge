@@ -1,10 +1,11 @@
 package dev.local.herdrchat.net
 
 import android.util.Log
-import dev.local.herdrchat.chat.backoffMs
 import bridge.v1.AgentsServiceGrpcKt
 import bridge.v1.Bridge
 import bridge.v1.ChatServiceGrpcKt
+import bridge.v1.CommandsServiceGrpcKt
+import dev.local.herdrchat.chat.backoffMs
 import io.grpc.CallOptions
 import io.grpc.Channel
 import io.grpc.ManagedChannel
@@ -167,6 +168,24 @@ class GrpcBridgeClient(
                 .build(),
             authMetadata(),
         )
+    }
+
+    /** 命令清单（cmdpal 01 协议；unary 15s——ZCode 侧 spawn 可达秒级，与 History 同档）。
+     *  source："zcode" / 其他按 claude；失败（含服务端 INVALID_ARGUMENT/UNAVAILABLE）
+     *  以异常冒出，调用方出失败重试态。 */
+    suspend fun listCommands(source: String, workspace: String): List<Bridge.CommandInfo> {
+        val ch = requireChannel()
+        val request = Bridge.ListCommandsRequest.newBuilder()
+            .setSource(
+                if (source == "zcode") Bridge.Source.SOURCE_ZCODE else Bridge.Source.SOURCE_CLAUDE_CODE,
+            )
+            .setWorkspacePath(workspace)
+            .build()
+        val stub = CommandsServiceGrpcKt.CommandsServiceCoroutineStub(
+            ch,
+            CallOptions.DEFAULT.withDeadlineAfter(HISTORY_DEADLINE_SECONDS, TimeUnit.SECONDS),
+        )
+        return stub.list(request, authMetadata()).commandsList
     }
 
     // —— 内部 ——

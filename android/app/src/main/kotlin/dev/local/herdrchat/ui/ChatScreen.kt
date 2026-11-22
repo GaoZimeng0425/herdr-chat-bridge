@@ -81,12 +81,16 @@ import dev.local.herdrchat.chat.Segment
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.StreamBlock
 import dev.local.herdrchat.chat.UiMessage
+import dev.local.herdrchat.chat.applyCommand
+import dev.local.herdrchat.chat.chipsFor
 import dev.local.herdrchat.chat.composerButton
 import dev.local.herdrchat.chat.composerPlaceholder
 import dev.local.herdrchat.chat.displayBlocks
 import dev.local.herdrchat.chat.headline
 import dev.local.herdrchat.chat.isClickableLink
 import dev.local.herdrchat.chat.markdownSafe
+import dev.local.herdrchat.chat.paletteQuery
+import dev.local.herdrchat.chat.paletteVisible
 import dev.local.herdrchat.chat.running
 import dev.local.herdrchat.chat.sanitizeMarkdownLinks
 import dev.local.herdrchat.chat.segmentParts
@@ -125,6 +129,8 @@ fun ChatScreen(
     onAnswer: (List<String>) -> Unit,
     onLoadEarlier: () -> Unit,
     showBack: Boolean = true,
+    onToggleFavorite: (String) -> Unit = {},
+    onRetryCommands: () -> Unit = {},
 ) {
     val agent = snapshot.agents.firstOrNull { it.terminal == snapshot.openTerminal }
     val listState = rememberLazyListState()
@@ -251,12 +257,31 @@ fun ChatScreen(
             }
         }
 
-        // 底部区（chatv2 04 票停靠式）：确认卡可选停靠在输入栏**上方**，输入栏常驻
-        // ——blocked 时仍可打字备好下一条（衔接 01 票排队语义），上下文不丢（ZCode
-        // SessionPane 同款 bottom dock 形态；iOS 现状同语义）
+        // 底部区（chatv2 04 票停靠式 + cmdpal 02 票）：确认卡 > `/` 命令面板 > 快捷
+        // chips 行，依次停靠输入栏上方，输入栏常驻——blocked 时仍可打字备好下一条
+        // （衔接 01 票排队语义），上下文不丢（ZCode SessionPane 同款 bottom dock 形态）
         Column {
+            val source = agent?.source?.let { if (it == "zcode") "zcode" else "claude" } ?: "claude"
+            val pickCommand: (String) -> Unit = { name ->
+                onDraftChange(applyCommand(draft, name, isZcode = isZcode))
+            }
             if (blocked && snapshot.prompt != null) {
                 ConfirmPanel(prompt = snapshot.prompt!!, isZcode = isZcode, onAnswer = onAnswer)
+            } else if (paletteVisible(draft, isZcode, zcodeBusy)) {
+                CommandPalettePanel(
+                    state = snapshot.commands,
+                    query = paletteQuery(draft, isZcode) ?: "",
+                    source = source,
+                    favorites = snapshot.favorites,
+                    onPick = pickCommand,
+                    onToggleFavorite = onToggleFavorite,
+                    onRetry = onRetryCommands,
+                )
+            } else {
+                CommandChipsRow(
+                    names = chipsFor(snapshot.favorites, source),
+                    onPick = pickCommand,
+                )
             }
             // 标准输入栏（chatv2 01 票三态）：计时每秒跳一次（仅 working 时起闹钟）
             val working = agent?.state == "working"

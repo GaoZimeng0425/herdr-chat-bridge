@@ -44,7 +44,8 @@ object C {
  * 段记账，动到时迁入）。改圆角=本对象+DESIGN.md rounded 表同一个 commit。
  */
 object S {
-    val rowCard = RoundedCornerShape(16.dp) // rounded.row-card（行卡壳：会话行/空间行/断开行）
+    val rowCard = RoundedCornerShape(16.dp) // rounded.row-card（行卡壳：会话行/空间行/断开行；面板行交互裁形同用）
+    val chip = RoundedCornerShape(18.dp) // rounded.chip（chips 18dp——cmdpal 02 起从内联迁入第一处）
 }
 
 @Composable
