@@ -3,7 +3,8 @@ package dev.local.herdrchat.chat
 /**
  * 会话草稿（chatv2 01 票）：per-terminal 隔离（两会话互不串）+ 可注入持久层
  * （DataStore 适配在生产装配点写，单测注内存实现——进程重启后 restore 捞回）。
- * 空草稿 = 清空语义（内存清 + 持久层删，不写空串）。
+ * [update] 只动内存（即时，非挂起）；[flush] 才落盘（调用方去抖）——去抖窗口内
+ * 杀进程最多丢一次盘写，会话内体验与切会话不丢。
  */
 class DraftStore(private val persist: Persist = Persist.NONE) {
 
@@ -36,13 +37,18 @@ class DraftStore(private val persist: Persist = Persist.NONE) {
         return drafts[terminal]!!
     }
 
-    /** 更新草稿：空串 = 清空（不落空串到持久层）。 */
-    suspend fun update(terminal: String, draft: String) {
+    /** 更新草稿：只动内存（即时）；落盘走 [flush]。空串 = 清空语义。 */
+    fun update(terminal: String, draft: String) {
         drafts[terminal] = draft
+    }
+
+    /** 把内存当前值落盘（去抖后调一次即可）；空草稿删键不写空串。 */
+    suspend fun flush(terminal: String) {
+        val draft = drafts[terminal] ?: ""
         if (draft.isEmpty()) persist.remove(terminal) else persist.write(terminal, draft)
     }
 
-    /** 发送成功后清空。 */
+    /** 发送成功后清空（内存 + 持久层一起）。 */
     suspend fun clear(terminal: String) {
         drafts[terminal] = ""
         persist.remove(terminal)

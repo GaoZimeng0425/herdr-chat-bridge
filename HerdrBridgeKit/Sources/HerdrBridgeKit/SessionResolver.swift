@@ -53,26 +53,20 @@ public func lastRecordTs(pid: Int32, claudeDir: URL? = nil) -> Int64? {
   if size > chunk, !lines.isEmpty {
     lines.removeFirst()  // 首行可能是被截断的半行
   }
+  // formatter 循环外建一次（每行新建纯属浪费；线程安全按调用点局部处理）
+  let isoFrac = ISO8601DateFormatter()
+  isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+  let iso = ISO8601DateFormatter()
+  iso.formatOptions = [.withInternetDateTime]
   for line in lines.reversed() {
     guard
       let r = HcJSON.parse(Data(line.utf8))?.object,
       let ts = r["timestamp"]?.string,
-      let ms = isoToEpochMs(ts)
+      let date = isoFrac.date(from: ts) ?? iso.date(from: ts)
     else { continue }
-    return ms
-  }
-  return nil
-}
-
-private func isoToEpochMs(_ s: String) -> Int64? {
-  let iso = ISO8601DateFormatter()
-  iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-  if let date = iso.date(from: s) {
     return Int64(date.timeIntervalSince1970 * 1000)
   }
-  iso.formatOptions = [.withInternetDateTime]
-  guard let date = iso.date(from: s) else { return nil }
-  return Int64(date.timeIntervalSince1970 * 1000)
+  return nil
 }
 
 private func findTranscript(claudeDir: URL, sessionId: String) -> URL? {

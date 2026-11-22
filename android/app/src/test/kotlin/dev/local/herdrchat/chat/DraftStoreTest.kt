@@ -4,7 +4,9 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 会话草稿（chatv2 01 票）：per-terminal 隔离 + 持久层恢复（进程重启存活）。 */
+/** 会话草稿（chatv2 01 票）：per-terminal 隔离 + 持久层恢复（进程重启存活）。
+ *  update 只动内存（即时）；flush 才落盘（调用方去抖）——去抖窗口内杀进程最多丢
+ *  一次盘写，内存与会话内体验不丢。 */
 class DraftStoreTest {
 
     /** 内存持久层（DataStore 的测试替身）。 */
@@ -22,7 +24,7 @@ class DraftStoreTest {
     }
 
     @Test
-    fun `两会话草稿互不串`() = runBlocking {
+    fun `两会话草稿互不串`() {
         val store = DraftStore()
         store.update("tA", "给 A 的话")
         store.update("tB", "给 B 的")
@@ -31,15 +33,38 @@ class DraftStoreTest {
     }
 
     @Test
-    fun `更新与清空落持久层`() = runBlocking {
+    fun `update 只动内存 flush 才落盘`() = runBlocking {
         val persist = MemPersist()
         val store = DraftStore(persist)
         store.update("tA", "第一版")
         store.update("tA", "第二版")
+        assertEquals(0, persist.writes) // 未 flush 不写盘
+        assertEquals("第二版", store.draft("tA")) // 内存即时
+        store.flush("tA")
+        assertEquals(1, persist.writes)
+        assertEquals("第二版", persist.saved["tA"]) // 落的是内存最新值
+    }
+
+    @Test
+    fun `flush 空草稿删键不写空串`() = runBlocking {
+        val persist = MemPersist().apply { saved["tA"] = "旧的" }
+        val store = DraftStore(persist)
+        store.update("tA", "")
+        store.flush("tA")
+        assertEquals(0, persist.writes) // 空串 = 删键，不走 write
+        assertEquals(null, persist.saved["tA"])
+        assertEquals("", store.draft("tA"))
+    }
+
+    @Test
+    fun `clear 内存与盘一起清`() = runBlocking {
+        val persist = MemPersist()
+        val store = DraftStore(persist)
+        store.update("tA", "x")
+        store.flush("tA")
         store.clear("tA")
         assertEquals(null, persist.saved["tA"])
-        store.update("tA", "重新写")
-        assertEquals("重新写", persist.saved["tA"])
+        assertEquals("", store.draft("tA"))
     }
 
     @Test
@@ -57,17 +82,6 @@ class DraftStoreTest {
         val store = DraftStore(persist)
         store.update("tA", "新的")
         assertEquals("新的", store.restore("tA"))
-        assertEquals(1, persist.writes)
-    }
-
-    @Test
-    fun `空草稿按清空处理不写盘`() = runBlocking {
-        val persist = MemPersist()
-        val store = DraftStore(persist)
-        store.update("tA", "x") // writes=1，saved[tA]="x"
-        store.update("tA", "") // 空串 = clear 语义：内存清、持久层删（不写空串）
-        assertEquals(1, persist.writes)
-        assertEquals(null, persist.saved["tA"])
-        assertEquals("", store.draft("tA"))
+        assertEquals(0, persist.writes)
     }
 }

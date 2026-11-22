@@ -282,7 +282,7 @@ internal fun ComposerBar(
         )
         Spacer(Modifier.width(10.dp))
         Box(
-            Modifier.size(38.dp).background(C.Light, CircleShape).clickable {
+            Modifier.size(38.dp).clip(CircleShape).background(C.Light, CircleShape).clickable {
                 when {
                     // 有草稿可发就发（working 时=排队；zcode 除外——首期仅空闲可发）
                     button == ComposerButton.Send && draft.isNotBlank() -> onSend(draft.trim())

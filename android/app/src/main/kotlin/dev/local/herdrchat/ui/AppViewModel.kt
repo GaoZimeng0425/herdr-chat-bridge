@@ -129,11 +129,19 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
     /** 打开会话：Open 流挂起到断开为止（首快照 15s 不到 → 错误态 + 重试）。 */
     fun openChat(terminal: String) {
-        store.open(terminal)
+        // 切走前把旧会话的去抖落盘补上（末 300ms 输入不丢），草稿先切到新会话内存值
+        // （首帧不串显旧草稿；进程刚起内存 miss 时先空、盘值 restore 到达后覆盖）
+        val previousTerminal = store.openTerminal
         draftWriteJob?.cancel()
+        if (previousTerminal != null) {
+            viewModelScope.launch { draftStore.flush(previousTerminal) }
+        }
+        store.open(terminal)
+        currentDraft = draftStore.draft(terminal)
         openJob?.cancel()
         openJob = viewModelScope.launch {
-            currentDraft = draftStore.restore(terminal) // 进程重启后从 DataStore 捞回
+            val restored = draftStore.restore(terminal) // 进程重启后从 DataStore 捞回
+            if (restored != currentDraft) publish()
             try {
                 client.openSession(terminal) // 事件经 onEvent 回流 store
                 // 正常返回 = 服务端收流。快照到过就只是流结束（等 onReady 重开）；
@@ -150,14 +158,15 @@ class AppViewModel(private val context: Context) : ViewModel() {
         publish()
     }
 
-    /** 输入区草稿变更：内存即时、写盘 300ms 去抖。 */
+    /** 输入区草稿变更：内存即时（切会话/组合内不丢），落盘 300ms 去抖。 */
     fun updateDraft(text: String) {
         currentDraft = text
         val terminal = store.openTerminal ?: return publish()
+        draftStore.update(terminal, text)
         draftWriteJob?.cancel()
         draftWriteJob = viewModelScope.launch {
             delay(300)
-            draftStore.update(terminal, text)
+            draftStore.flush(terminal)
         }
         publish()
     }
