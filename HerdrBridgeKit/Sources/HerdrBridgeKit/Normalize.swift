@@ -66,7 +66,8 @@ public func normalizeRecords(_ lines: [String], terminal: String) -> [ChatMsg] {
             terminal: terminal,
             role: .user,
             ts: r["timestamp"]?.string ?? "",
-            parts: [.text(text)]
+            parts: [.text(text)],
+            queued: r["promptSource"]?.string == "queued" ? true : nil
           ))
         }
       } else if case .array(let blocks)? = message["content"] {

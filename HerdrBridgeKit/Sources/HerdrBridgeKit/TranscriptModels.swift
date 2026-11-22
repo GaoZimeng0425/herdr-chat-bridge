@@ -46,13 +46,16 @@ public struct ChatMsg: Equatable, Sendable {
   /// ISO 时间，取首条记录的 timestamp
   public var ts: String
   public var parts: [ChatPart]
+  /// 排队输入标记（jsonl 记录级 promptSource=="queued"；typed/缺省 = nil）。00 票。
+  public var queued: Bool?
 
-  public init(id: String, terminal: String, role: ChatRole, ts: String, parts: [ChatPart]) {
+  public init(id: String, terminal: String, role: ChatRole, ts: String, parts: [ChatPart], queued: Bool? = nil) {
     self.id = id
     self.terminal = terminal
     self.role = role
     self.ts = ts
     self.parts = parts
+    self.queued = queued
   }
 }
 
@@ -84,5 +87,6 @@ public func toProto(_ m: ChatMsg) -> Herdr_Chat_V1_ChatMessage {
       }
     }
     $0.source = .claudeCode
+    if let queued = m.queued { $0.queued = queued }  // 非 nil 透传（真源只有 true；缺省=普通输入）
   }
 }
