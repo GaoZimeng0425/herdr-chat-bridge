@@ -137,7 +137,7 @@ object WidgetRenderer {
     private fun openChatPending(context: Context, index: Int, terminal: String): PendingIntent {
         val intent = Intent().apply {
             setClassName(context.packageName, MainActivity::class.java.name)
-            putExtra("terminal", terminal)
+            putExtra(MainActivity.EXTRA_TERMINAL, terminal)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         return PendingIntent.getActivity(context, 100 + index, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,10 +48,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.getStringExtra("terminal")?.let {
-            pendingTerminal.value = it
-            intent.removeExtra("terminal")
-        }
+        consumeTerminal(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,15 +70,26 @@ class MainActivity : ComponentActivity() {
                         intent.removeExtra("token")
                     }
                 }
-                // widget 直达首帧（冷启动）：一次性消费进状态；后续新 intent 走 onNewIntent。
-                // removeExtra 防重组重复消费（配置就绪后导航，否则丢弃）
-                intent.getStringExtra("terminal")?.let {
-                    pendingTerminal.value = it
-                    intent.removeExtra("terminal")
-                }
+                // widget 直达首帧（冷启动）：SideEffect 落地后消费（不在组合期写状态），
+                // removeExtra 保证重组幂等；后续新 intent 走 onNewIntent。
+                // 未配置时 extra 留在状态里待配置，配置就绪即直达（RootNav gate）
+                SideEffect { consumeTerminal(intent) }
                 RootNav(vm, pendingTerminal.value, onTerminalOpened = { pendingTerminal.value = null })
             }
         }
+    }
+
+    /** 首帧（冷启动）/新 intent（onNewIntent）的 terminal 消费单点。 */
+    private fun consumeTerminal(intent: Intent) {
+        intent.getStringExtra(EXTRA_TERMINAL)?.let {
+            pendingTerminal.value = it
+            intent.removeExtra(EXTRA_TERMINAL)
+        }
+    }
+
+    companion object {
+        /** widget 行点击直达的 extra 键（StatusWidget PendingIntent 同键，改名两端同 commit）。 */
+        const val EXTRA_TERMINAL = "terminal"
     }
 }
 
