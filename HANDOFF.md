@@ -2,20 +2,28 @@
 
 > 交接文档：新会话从这里开始。写于 2026-11-20（步骤 ①②③④ 完成当天），实现细节以 `docs/` 为准。
 > 环境要点与长期纪律见 `AGENTS.md`（会话入口先读它，再看本页的「现状/下一步」）。
+>
+> **cutover 速览（2026-11-23，迁移票 08）**：bun/TS bridge 与 WS 协议层已删，仓库构建只剩
+> Xcode + gradle 两条链。现行架构 = 单进程纯 Swift：`HerdrBridgeKit/`（SPM 三 target：服务端/
+> proto 契约/客户端，gRPC `bridge.v1` 在 `Protos/bridge/v1/bridge.proto`，单一源）→ `mac/` 菜单栏
+> app 内嵌服务端（`zsh mac/build.sh` 构建即部署）→ Android（grpc-kotlin，proto 符号链接）+
+> iOS（共用 kit 生成码）。下表 `bridge/`/`protocol/` 行为历史记录；协议看 proto 头注释。
 
 ## 项目一句话
 
-手机聊天界面遥控 Mac 上 Herdr 里跑的 Claude Code：Mac 常驻（**菜单栏 app**，`mac/`）TS bridge（hc 协议 + Claude 会话 jsonl → WebSocket 聊天协议），Android/iOS 双端经 Tailscale 连 `ws://100.119.43.15:7790/v1`。
+手机聊天界面遥控 Mac 上 Herdr 里跑的 Claude Code 与 ZCode：Mac 常驻（**菜单栏 app**，`mac/`）
+纯 Swift bridge（hc 协议 + Claude jsonl / ZCode SQLite → gRPC `bridge.v1`），Android/iOS 双端经
+Tailscale 连 `<tailscale-ip>:7790`（明文 h2c）。
 
 ## 现状
 
 | 端 | 已有 | 验证 |
 |---|---|---|
-| `bridge/` | config + hcClient + sessionResolver/transcriptReader + wsServer 全套；`--chat <t>` 子命令；`--status-json`（app 用状态行）；`bun build --compile` 出单文件二进制 | `bun test` 81/81；`tsc` 干净；真 hc/claude/websocat 实测（下节） |
+| `bridge/` | **（已删，cutover 08）** 能力全部迁入 `HerdrBridgeKit/`（hcClient/ChatHub/transcriptReader/normalize + zcode 全链路）；契约在 proto | 迁移 01-08 票记录在 `.scratch/swift-grpc-bridge/` |
 | `mac/` | **HerdrChatBridge.app**（SwiftUI MenuBarExtra，LSUIElement）：状态图标（**C·herd 自绘剪影三态** `StatusBarGlyph.swift`：素形=hc 通/感叹号角标=hc 未通/斜杠=未运行）、启停 bridge、SMAppService 登录项开关、打开日志、退出；**「显示配对二维码」小窗**（R9，2026-11-21：`PairQrView` + kit `PairPayload`/`QrCode`）；单进程（05 票收编，多进程体系下线）；`build.sh` 一键构建 | xcodebuild BUILD SUCCEEDED；swiftc harness 11/11；open .app 端到端全绿（下节）；菜单栏图标真机验证（2026-11-21）；QR golden+往返测试 |
 | `android/` | **UI v2（定稿 B·Grok 风）已装机**：底部三 Tab Inbox/Spaces/设置；Inbox=需要你→置顶→回复中→空闲→完成(折叠)+看板 chips 单行横滚；Spaces 一列+空间内列表；会话页 AI 无气泡（secondary 色文本流，弃 CLAUDE 标）+工具段跨消息合成一簇+markdown 样式（码块底/链接 tint）+⋯sheet 看板+确认面板覆盖 Composer+加载更早(chat.history)；**首启引导=扫码配对主按钮（手输兜底）+ 设置「重新配对」**（R9：CameraX+zxing，旋转/解码在 `net/QrDecode.kt` 带 6 测试；断开连接=解配对回引导页，两端同语义）；**C·herd 自定义 launcher 图标** | `testDebugUnitTest` 全绿（spotless+截图 verify 机器门槛）；扫码配对真机眼验过（2026-11-21） |
 | `ios/` | xcodegen 工程 + SwiftUI（07 票最小闭环：Inbox/聊天/设置）；**扫码配对 sheet**（R9：AVFoundation，引导/设置双入口；`NSCameraUsageDescription` 已声明；`DEVELOPMENT_TEAM` 收编 project.yml） | xcodebuild BUILD SUCCEEDED；扫码 sheet **真机眼验留用户**（Xcode 连机 Run） |
-| `protocol/` | 6 个手写种子 fixtures，三端测试吃同一份文件 | 本轮未动 |
+| `protocol/` | **（已删，cutover 08）** WS fixtures 体系随旧层退役；Swift 测试输入在 `HerdrBridgeKit/Tests/Fixtures/` | — |
 
 hcClient 要点：两条 `hc connect` 子进程（事件订阅 / 普通请求）各自监督，心跳 45s 判死、退避 1s→30s、重连重订阅；事件形状全部抓包验证（`foreground` data 扁平、`labels` 嵌套、`status` 事件不带 status_ms；详见 `test/hc/*.test.ts` 与上轮记录）。
 

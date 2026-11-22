@@ -1,19 +1,26 @@
 # AGENTS.md — herdr-chat-bridge
 
-手机聊天界面遥控 Mac 上 Herdr 里跑的 Claude Code（首期）。三端 monorepo：
-`bridge/`（Mac 常驻 TS 服务，bun）、`android/`（Compose）、`ios/`（SwiftUI），
-`protocol/` 是三端测试共享的 fixtures。
+手机聊天界面遥控 Mac 上 Herdr 里跑的 Claude Code 与 ZCode。**单进程纯 Swift bridge**（迁移
+cutover 后，bun/TS 层已删）：`HerdrBridgeKit/`（仓根 SPM 包，三 target：HerdrBridgeKit 服务端 /
+HerdrBridgeKitProto 契约 / HerdrChatClient 客户端，mac app 与 iOS app 共用）、`mac/`（菜单栏 app，
+内嵌服务端）、`android/`（Compose）、`ios/`（SwiftUI）。平台门槛 **macOS 15+ / iOS 18+**
+（grpc-swift 依赖配平，见记忆 grpc-swift-toolchain）。
 
 ## 会话入口
 
 - 新会话先读 `HANDOFF.md`（现状、下一步、当期环境），按它指的路走。
 - 写 hc 相关代码前读 `docs/技术方案.md` **第 2 节**（hc 协议实测细节）；动手前读 **第 10 节**（步骤与完成标准）。
-- 改 WS 协议：先改 `docs/protocol.md`，重录 `protocol/fixtures/`，三端代码同步改，三者同一个 commit。
+- 改协议：先改 `HerdrBridgeKit/Protos/bridge/v1/bridge.proto`（package `bridge.v1`）→ 跑
+  `zsh HerdrBridgeKit/scripts/gen-proto.sh swift` 重生成 Swift 产物并提交（Android 构建期经
+  `android/app/src/main/proto` 符号链接自动重生成；iOS 直接吃 kit 生成码）→ 三端代码同步，
+  三者同一个 commit。`docs/protocol.md` 是 WS 时代归档，不再是契约源。
 
 ## 硬规则
 
-- bridge 一律 bun（`bun test`、`bun run`），不配 tsx。对接 hc 前先加载 herdr-core skill（`~/.agents/skills/herdr-core`），`hc` 在 `~/.local/bin/hc`。
-- fixtures 是三端测试的共同输入，别只改一端。
+- 构建链只有 Xcode + gradle 两条：Swift 侧在 `HerdrBridgeKit/` 下 `swift build` / `swift test`（常驻
+  服务由 mac app 内嵌，跑 `zsh mac/build.sh` 构建即部署）；Android 侧照下条 gradle 环境变量。对接 hc 前先加载 herdr-core skill（`~/.agents/skills/herdr-core`），`hc` 在 `~/.local/bin/hc`。
+- proto 是三端契约的单一源（符号链接同一文件）；`HerdrBridgeKit/Tests/Fixtures/` 是 Swift 测试
+  的仓内输入（缺失要大声死，别静默空数组）。
 - git 提交身份：`-c user.name=GaoZimeng0425 -c user.email=gaozimeng0425@gmail.com`（个人仓库惯例，不改全局配置）。
 - 代码实施一律在 **worktree** 分支隔离，完成后合并回 main：worktree 建在仓库同级目录、按 `herdr-<slug>` 命名（分支 `feature/<slug>`；throwaway spike 可短名），多线并行互不踩；spec/工单/文档改动直接在 main。合并条件 = 该票验收标准过 + `/code-review` 过；合并后删 worktree 和分支。
 - 改 UI 一律遵循 **`DESIGN.md`**（单点规范：token + 总规矩 + 交互态裁形 + Do's/Don'ts 全在表里）：token 改动与 `ui/theme/Theme.kt` 同 commit；标准件（Common/RowCard）覆盖不了的形态先补表再造，不私开同义新件；按压/涟漪/选中底必须裁进组件圆角（`DESIGN.md` 总规矩 7）。
@@ -40,7 +47,7 @@ single-context：根 `GLOSSARY.md` + `docs/adr/`，由 `/domain-modeling` 在术
 1. `/grill-with-docs` 拷问打磨想法。有仓库就用它，不用 stateless 的 `/grill-me`。
 2. 有要 runnable 答案的设计问题（状态模型、UI 手感）：`/handoff` 出去 → 新会话 `/prototype` 做抛弃式原型 → `/handoff` 把结论带回来。
 3. 多会话工程：`/to-spec` 出规格 → `/to-tickets` 拆 tracer-bullet 工单（声明 blocking edges）→ 逐 ticket `/implement`（ticket 之间 `/clear`），或整体 `/implement-spec` 让 subagent 并行啃。单会话能装下的直接 `/implement`。
-4. 代码一律 `/tdd` 红绿切片驱动；每个 ticket 收尾 `/code-review`（Standards + Spec 两轴）。
+4. 代码一律 `/tdd` 红绿切片驱动；每个 ticket 收尾 `/code-review`（Standards + Spec 两轴）——必须用项目版 `.agents/skills/code-review/`：Skill 工具可能命中家目录同名 TS 通用版，装错就直接读项目版 SKILL.md 照做。
 5. `/retro` 收尾：改的是 agent 环境（指针、检查、标准），不是代码。
 
 匝道（汇入主流程）：
@@ -50,3 +57,14 @@ single-context：根 `GLOSSARY.md` + `docs/adr/`，由 `/domain-modeling` 在术
 - 大到装不进一个会话的雾中工程 → `/wayfinder`（出决策不出交付物），雾散后在 `/to-spec` 汇入主流程。
 
 底盘词汇：`/domain-modeling`（术语表、GLOSSARY、ADR）、`/codebase-design`（deep module 的形状词汇，tdd 与 improve 都说它）。拿不准用哪个 skill → `/ask-matt`。写或改 skill、AGENTS.md、被指向的文档 → `/writing-for-agents`。
+
+## pstack 执行层（poteto 套件，已 ZCode 化，MIT）
+
+与 matt 套件互补：matt 管「做什么」（上面那条管线），pstack 管「票内怎么做严」。源自 Cursor 插件 pstack（License 在 `.agents/skills/pstack-LICENSE`），已移植：Task→Agent 工具、模型面板→agent 类型（代码 `poteto-agent`、评审 `reviewer`、探查 `Explore`，无 per-call 模型旋钮）、transcript→会话工具（ListSessions/ReadSession）、`/deslop`→`/unslop`、`/loop`→`/loop-me`。
+
+- 票内执行可改走 `/poteto-mode`（playbook 路由：feature/bug-fix/perf/hillclimb/refactoring/shipping…），子技能 `/architect` `/how` `/why` `/interrogate` `/swarm` `/arena` 也可单点直用。
+- 改名避让 matt 同名件：pstack 的 tdd→`regression-test`（修 bug 先写失败回归测试，与 `/tdd` 建功能红绿切片分工）、teach→`explain`（讲透一个子系统）。
+- 23 个 `principle-*` 是转向词表，mid-task 用名字纠偏（prove-it-works / subtract-before-you-add / attack-the-premise…）。
+- 长任务/无人值守留决策审计 → `/show-me-your-work`。
+- 收尾不变：`/code-review` + `/retro` 照旧；PR 推进/落栈用 poteto-mode 的 babysit/shipping playbook（走 `gh`）。
+

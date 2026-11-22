@@ -1,27 +1,27 @@
 # herdr-chat-bridge
 
-手机聊天界面遥控 Mac 上 Herdr 里跑的 coding agent（首期只支持 Claude Code）。
+手机聊天界面遥控 Mac 上 Herdr 里跑的 coding agent（Claude Code + ZCode）。
 
 ```
 Android(Kotlin/Compose) ─┐
-                         ├─ ws://<tailscale-ip>:7790/v1 ─→ bridge(TS/bun, launchd) ─→ hc 协议 + Claude jsonl
-iOS(SwiftUI) ────────────┘
+                         ├─ gRPC bridge.v1 (h2c, :7790) ─→ HerdrChatBridge.app(菜单栏, 内嵌纯 Swift
+iOS(SwiftUI) ────────────┘                                 bridge: hc 协议 + Claude jsonl + ZCode SQLite)
 ```
 
 | 目录 | 内容 |
 |---|---|
-| `bridge/` | Mac 常驻服务（TypeScript，bun 跑，launchd 托管） |
-| `android/` | Android 客户端（Kotlin + Compose） |
-| `ios/` | iOS 客户端（SwiftUI，零三方依赖） |
-| `protocol/` | 三端共享的协议 fixtures，各端单元测试消费同一份文件 |
-| `docs/技术方案.md` | 总体设计（架构/数据源/部署/开发顺序） |
-| `docs/protocol.md` | bridge ↔ 手机 线上协议契约（v1） |
+| `HerdrBridgeKit/` | 纯 Swift bridge（SPM 三 target：服务端 / proto 契约 `bridge.v1` / 客户端） |
+| `mac/` | Mac 菜单栏 app（内嵌服务端，`zsh mac/build.sh` 构建即部署） |
+| `android/` | Android 客户端（Kotlin + Compose，grpc-kotlin，proto 符号链接同源） |
+| `ios/` | iOS 客户端（SwiftUI，共用 kit 生成码） |
+| `docs/技术方案.md` | 总体设计（架构/数据源/部署/开发顺序；§5 WS 协议已退役注记） |
+| `docs/protocol.md` | （归档）WS v1.1 契约；现行契约 = `HerdrBridgeKit/Protos/bridge/v1/bridge.proto` |
 
 ## 快速开始
 
 ```sh
-# bridge
-cd bridge && bun install && bun run dev
+# Mac bridge（菜单栏 app：构建 + 部署 /Applications + 拉起）
+zsh mac/build.sh
 
 # iOS(生成工程后用 Xcode 打开)
 cd ios && xcodegen && open HerdrChat.xcodeproj

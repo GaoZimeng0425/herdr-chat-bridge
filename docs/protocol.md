@@ -1,4 +1,8 @@
-# bridge ↔ 手机 协议 v1
+# bridge ↔ 手机 协议 v1（已归档）
+
+> **归档注记（2026-11-23，迁移票 08 cutover）**：WS v1.1 随 bun/TS bridge 一并退役，
+> 本文件仅作历史参考。现行契约 = `HerdrBridgeKit/Protos/bridge/v1/bridge.proto`
+> （package `bridge.v1`，gRPC over h2c）——改协议看它，proto 头注释即改动纪律。
 
 从 `docs/技术方案.md` 第 5 节独立成文，作为三端共同遵守的契约。改协议先改这里，再动代码，并重录 `protocol/fixtures/`。
 
