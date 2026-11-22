@@ -15,6 +15,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -93,6 +95,7 @@ import dev.local.herdrchat.chat.streamingBlocks
 import dev.local.herdrchat.chat.workingElapsed
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.Prompt
+import dev.local.herdrchat.net.PromptOption
 import dev.local.herdrchat.net.ToolResult
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
@@ -100,7 +103,8 @@ import kotlinx.coroutines.delay
 
 /**
  * 会话页（定稿 B · Grok 风）：AI 回复无气泡（secondary 色文本流，无 CLAUDE 标）；
- * 仅用户消息有容器；工具段跨消息合成一簇折叠卡；blocked 时确认面板覆盖 Composer；
+ * 仅用户消息有容器；工具段跨消息合成一簇折叠卡；blocked 时确认卡停靠输入栏上方
+ * （chatv2 04 票，输入栏常驻禁发）；
  * 输入栏 = + / 输入框 / 发送三态（chatv2 01 票：working+空草稿=停止、working+有草稿
  * =发送=排队、idle=发送；占位符「已工作 Xs · 继续输入将排队」）；顶部「加载更早」。
  * 手工看板分类（⋯ 菜单）已删——idea/waiting 是固定语义分类，不手机手设（2026-11-21 用户拍板）。
@@ -204,9 +208,13 @@ fun ChatScreen(
             }
         }
 
-        if (blocked && snapshot.prompt != null) {
-            ConfirmPanel(prompt = snapshot.prompt!!, onAnswer = onAnswer)
-        } else {
+        // 底部区（chatv2 04 票停靠式）：确认卡可选停靠在输入栏**上方**，输入栏常驻
+        // ——blocked 时仍可打字备好下一条（衔接 01 票排队语义），上下文不丢（ZCode
+        // SessionPane 同款 bottom dock 形态；iOS 现状同语义）
+        Column {
+            if (blocked && snapshot.prompt != null) {
+                ConfirmPanel(prompt = snapshot.prompt!!, onAnswer = onAnswer)
+            }
             // 标准输入栏（chatv2 01 票三态）：计时每秒跳一次（仅 working 时起闹钟）
             val working = agent?.state == "working"
             var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -222,6 +230,7 @@ fun ChatScreen(
                 onDraftChange = onDraftChange,
                 working = working,
                 isZcode = isZcode,
+                blocked = blocked,
                 failed = snapshot.messages.lastOrNull { it.sendState == SendState.Failed } != null,
                 elapsed = elapsed,
                 onSend = onSend,
@@ -233,11 +242,12 @@ fun ChatScreen(
 }
 
 /**
- * 标准输入栏（2026-11-21 真机反馈拍板 + chatv2 01 票三态）：+ / 输入框 / 发送——
- * working+空草稿发送键变停止键；working+有草稿保持发送（语义=入队，两端 harness
- * 自带排队）；zcode 首期仅空闲可发——进行中输入框置灰「ZCode 会话进行中…」，
- * 停止键保持可点（打断失败 Toast 报错可见）；发送失败照常走「占位 Failed + 重试」路。
- * 草稿由调用方持有（per-terminal 持久化在 VM/DataStore，01 票）。
+ * 标准输入栏（2026-11-21 真机反馈拍板 + chatv2 01 票三态 + 04 票 blocked）：+ /
+ * 输入框 / 发送——working+空草稿发送键变停止键；working+有草稿保持发送（语义=入队，
+ * 两端 harness 自带排队）；blocked（04 票停靠式）输入可编辑不可发、占位符
+ * 「等待确认中…」、停止键分支保留（仍可打断）；zcode 首期仅空闲可发——进行中输入框
+ * 置灰「ZCode 会话进行中…」。发送失败照常走「占位 Failed + 重试」路；草稿由调用方
+ * 持有（per-terminal 持久化在 VM/DataStore，01 票）。
  */
 @Composable
 internal fun ComposerBar(
@@ -245,6 +255,7 @@ internal fun ComposerBar(
     onDraftChange: (String) -> Unit,
     working: Boolean,
     isZcode: Boolean,
+    blocked: Boolean,
     failed: Boolean,
     elapsed: String?,
     onSend: (String) -> Unit,
@@ -252,7 +263,7 @@ internal fun ComposerBar(
     onRetry: () -> Unit,
 ) {
     val zcodeBusy = isZcode && working
-    val button = composerButton(working, isZcode, draftBlank = draft.isBlank())
+    val button = composerButton(working, isZcode, draftBlank = draft.isBlank(), blocked = blocked)
     val context = LocalContext.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(
@@ -269,7 +280,7 @@ internal fun ComposerBar(
             enabled = !zcodeBusy,
             placeholder = {
                 Text(
-                    composerPlaceholder(zcodeBusy, failed, working, elapsed),
+                    composerPlaceholder(zcodeBusy, failed, working, elapsed, blocked),
                     fontSize = 14.sp,
                     color = C.T3,
                 )
@@ -582,22 +593,55 @@ internal fun ComposerStatesPreview() {
         Column(Modifier.background(C.Bg)) {
             ComposerBar(
                 draft = "帮我看下这个报错", onDraftChange = {},
-                working = false, isZcode = false, failed = false, elapsed = null,
+                working = false, isZcode = false, blocked = false, failed = false, elapsed = null,
                 onSend = {}, onInterrupt = {}, onRetry = {},
             )
             ComposerBar(
                 draft = "", onDraftChange = {},
-                working = true, isZcode = false, failed = false, elapsed = "3m05s",
+                working = true, isZcode = false, blocked = false, failed = false, elapsed = "3m05s",
                 onSend = {}, onInterrupt = {}, onRetry = {},
             )
             ComposerBar(
                 draft = "跑完顺手部署", onDraftChange = {},
-                working = true, isZcode = false, failed = false, elapsed = "3m05s",
+                working = true, isZcode = false, blocked = false, failed = false, elapsed = "3m05s",
                 onSend = {}, onInterrupt = {}, onRetry = {},
             )
             ComposerBar(
                 draft = "", onDraftChange = {},
-                working = true, isZcode = true, failed = false, elapsed = null,
+                working = true, isZcode = true, blocked = false, failed = false, elapsed = null,
+                onSend = {}, onInterrupt = {}, onRetry = {},
+            )
+        }
+    }
+}
+
+// —— chatv2 04 票 Roborazzi 基线（确认卡停靠式）——
+
+/** 停靠式底部区：确认卡停输入栏上方，输入栏常驻（blocked=禁发+停止键+「等待确认中…」），
+ *  选项 ≥5 个 FlowRow 自适应换行不溢出。 */
+@Preview
+@Composable
+internal fun DockedConfirmPreview() {
+    HerdrTheme {
+        Column(Modifier.background(C.Bg)) {
+            ConfirmPanel(
+                prompt = Prompt(
+                    terminal = "t1",
+                    screen = "信任此文件夹中的文件吗？/Users/demo/project",
+                    options = listOf(
+                        "Yes, proceed",
+                        "No, exit",
+                        "总是信任",
+                        "仅此次",
+                        "查看详情",
+                        "自定义…",
+                    ).map { PromptOption(it, listOf("enter")) },
+                ),
+                onAnswer = {},
+            )
+            ComposerBar(
+                draft = "确认完接着发这条", onDraftChange = {},
+                working = false, isZcode = false, blocked = true, failed = false, elapsed = null,
                 onSend = {}, onInterrupt = {}, onRetry = {},
             )
         }
@@ -645,9 +689,12 @@ private fun StreamingCursor() {
     Box(Modifier.width(3.dp).height(15.dp).background(C.Tint.copy(alpha = alpha)))
 }
 
-/** blocked 时的 Composer 覆盖层（定稿 B ⑤）。 */
+/** blocked 时的确认卡（04 票停靠式）：停靠输入栏上方的内联卡（不替换输入栏）；
+ *  选项 FlowRow 自适应换行（≥5 个不再挤爆，对齐 iOS LazyVGrid 语义）；
+ *  交互态裁形照总规矩 7。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ConfirmPanel(prompt: Prompt, onAnswer: (List<String>) -> Unit) {
+internal fun ConfirmPanel(prompt: Prompt, onAnswer: (List<String>) -> Unit) {
     Column(
         Modifier.fillMaxWidth().background(C.Sheet, RoundedCornerShape(26.dp, 26.dp, 0.dp, 0.dp))
             .padding(horizontal = 18.dp, vertical = 16.dp),
@@ -665,15 +712,21 @@ private fun ConfirmPanel(prompt: Prompt, onAnswer: (List<String>) -> Unit) {
             modifier = Modifier.padding(top = 10.dp, bottom = 14.dp),
         )
         if (prompt.options.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 prompt.options.forEach { option ->
                     Text(
                         option.label,
                         fontSize = 13.5.sp,
                         color = C.T1,
-                        modifier = Modifier.weight(1f).background(C.Surf2, RoundedCornerShape(14.dp))
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp)) // 总规矩 7：clip 先于 background/clickable
+                            .background(C.Surf2, RoundedCornerShape(14.dp))
                             .clickable { onAnswer(option.keys) }
-                            .padding(vertical = 12.dp),
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         textAlign = TextAlign.Center,
                     )
                 }
