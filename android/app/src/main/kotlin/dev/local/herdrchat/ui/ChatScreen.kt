@@ -92,6 +92,7 @@ import dev.local.herdrchat.chat.running
 import dev.local.herdrchat.chat.sanitizeMarkdownLinks
 import dev.local.herdrchat.chat.segmentParts
 import dev.local.herdrchat.chat.streamingBlocks
+import dev.local.herdrchat.chat.turnLabels
 import dev.local.herdrchat.chat.workingElapsed
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.Prompt
@@ -126,6 +127,7 @@ fun ChatScreen(
     val agent = snapshot.agents.firstOrNull { it.terminal == snapshot.openTerminal }
     val listState = rememberLazyListState()
     val blocks = remember(snapshot.messages) { displayBlocks(snapshot.messages) }
+    val turnLabelsMap = remember(blocks) { turnLabels(snapshot.messages) }
     val lastAssistantId = snapshot.messages.lastOrNull { it.role == "assistant" }?.id
     // 流式两段式后自动滚动触发条件=「行数与末行长度」（纯文本态测量便宜，
     // 等长更新不触发的问题随之解决）；Tools 仍按工具数
@@ -198,25 +200,46 @@ fun ChatScreen(
                     )
                 }
                 items(blocks, key = { it.key }) { block ->
-                    when (block) {
-                        is DisplayBlock.User -> UserBubble(
-                            block.message,
-                            // 排队小标（01 票）：queued 消息 + 会话 working 才显示，idle 自然消失
-                            showQueued = block.message.queued && agent?.state == "working",
-                            onRetry = onRetry,
-                        )
-                        is DisplayBlock.Rich -> AiRich(
-                            text = block.text,
-                            streaming = block.messageId == lastAssistantId && agent?.state == "working",
-                        )
-                        is DisplayBlock.Reasoning -> ThinkingCard(
-                            text = block.text,
-                            durationMs = block.durationMs,
-                            // 「思考中」只标流式末块：同消息被正文隔开的较早思考卡仍显「已思考」
-                            streaming = block.key == blocks.lastOrNull()?.key &&
-                                block.messageId == lastAssistantId && agent?.state == "working",
-                        )
-                        is DisplayBlock.Tools -> ToolCluster(block.tools)
+                    // turn 耗时小签（07 票）：turn 尾块右下小字；working 中不显示（光标已在）
+                    Column {
+                        when (block) {
+                            is DisplayBlock.User -> UserBubble(
+                                block.message,
+                                // 排队小标（01 票）：queued 消息 + 会话 working 才显示，idle 自然消失
+                                showQueued = block.message.queued && agent?.state == "working",
+                                onRetry = onRetry,
+                            )
+                            is DisplayBlock.Rich -> AiRich(
+                                text = block.text,
+                                streaming = block.messageId == lastAssistantId && agent?.state == "working",
+                            )
+                            is DisplayBlock.Reasoning -> ThinkingCard(
+                                text = block.text,
+                                durationMs = block.durationMs,
+                                // 「思考中」只标流式末块：同消息被正文隔开的较早思考卡仍显「已思考」
+                                streaming = block.key == blocks.lastOrNull()?.key &&
+                                    block.messageId == lastAssistantId && agent?.state == "working",
+                            )
+                            is DisplayBlock.Tools -> ToolCluster(block.tools)
+                        }
+                        // working 抑制锚「正在流式的 turn」（尾块消息=最后一条 assistant）而非
+                        // 位置末块——working 中排队发消息（新 user 块垫后）不会让半程值露出
+                        val blockMsgId = when (block) {
+                            is DisplayBlock.Rich -> block.messageId
+                            is DisplayBlock.Reasoning -> block.lastMessageId.ifBlank { block.messageId }
+                            is DisplayBlock.Tools -> block.lastMessageId
+                            is DisplayBlock.User -> block.message.id
+                        }
+                        val streamingTurn = agent?.state == "working" && blockMsgId == lastAssistantId
+                        turnLabelsMap[block.key]?.takeIf { !streamingTurn }?.let {
+                            Text(
+                                it,
+                                fontSize = 11.sp,
+                                color = C.T3,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                            )
+                        }
                     }
                 }
             }
