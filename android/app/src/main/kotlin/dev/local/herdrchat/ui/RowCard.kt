@@ -14,11 +14,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.ui.theme.C
+import dev.local.herdrchat.ui.theme.S
 
 /**
  * 统一行卡片（Inbox 会话行 / Spaces 空间行共用）：
@@ -37,7 +39,8 @@ fun RowCard(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 3.dp)
-            .background(C.Surf, RoundedCornerShape(16.dp))
+            .clip(S.rowCard) // 总规矩 7：clip 先于 background/clickable——反馈裁进 16dp 圆角
+            .background(C.Surf, S.rowCard)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.ui.theme.C
+import dev.local.herdrchat.ui.theme.S
 
 /** 设置（定稿 B ⑧）：无线分组、开放行；断开 = 浅底红字行。 */
 @Composable
@@ -82,7 +83,8 @@ fun SettingsScreen(
 
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                .background(C.Surf, RoundedCornerShape(16.dp))
+                .clip(S.rowCard) // 总规矩 7：clip 先于 background/clickable（同 row-card 壳语言）
+                .background(C.Surf, S.rowCard)
                 .clickable { onDisconnect() }
                 .padding(vertical = 15.dp),
             horizontalArrangement = Arrangement.Center,

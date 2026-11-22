@@ -1,9 +1,11 @@
 package dev.local.herdrchat.ui.theme
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 /**
  * Grok 风深色主题（prototype/hifi-grok.html 定稿落地）：
@@ -34,6 +36,14 @@ object C {
     // 悬浮玻璃件（DESIGN.md glass token，pad 05 票：Haze 接入后 veil 降至「微微看到背后」）
     val GlassVeil = Color(0xE6000000) // 悬浮胶囊底 ≈90% 黑（用户拍板：透明度 10%=遮蔽 90%，微见背后）
     val GlassStroke = Color(0x14FFFFFF) // 1dp 描边 白 8%
+}
+
+/**
+ * 形状 token（DESIGN.md rounded 表的单点收编，ui-press-state 01 票）：
+ * 组件引用这里，不散落内联 dp——改圆角=本对象+DESIGN.md rounded 表同一个 commit。
+ */
+object S {
+    val rowCard = RoundedCornerShape(16.dp) // rounded.row-card（行卡壳：会话行/空间行/断开行）
 }
 
 @Composable
