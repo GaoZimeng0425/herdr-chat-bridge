@@ -72,12 +72,19 @@ public actor ZcodeSkillLister {
       throw RPCError(code: .unavailable, message: "zcode 清单环境装配失败: \(error)")
     }
 
+    // workspace 不存在 = 错数据而非可降级（skill 发现按 cwd：静默落 bridge 进程
+    // cwd 会拉到不相干的 project 清单）。与「缺 workspace」同口径报 INVALID_ARGUMENT。
+    var isDir: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: workspace, isDirectory: &isDir),
+      isDir.boolValue
+    else {
+      throw RPCError(code: .invalidArgument, message: "zcode 清单的 workspace 不存在: \(workspace)")
+    }
+
     let process = Process()
     process.executableURL = URL(fileURLWithPath: config.command[0])
     process.arguments = Array(config.command.dropFirst()) + ["skills", "list", "--json"]
-    if FileManager.default.fileExists(atPath: workspace) {
-      process.currentDirectoryURL = URL(fileURLWithPath: workspace, isDirectory: true)
-    }
+    process.currentDirectoryURL = URL(fileURLWithPath: workspace, isDirectory: true)
     process.environment = ProcessInfo.processInfo.environment
       .merging(prepared.env) { _, new in new }
       .merging(config.extraEnv) { _, new in new }

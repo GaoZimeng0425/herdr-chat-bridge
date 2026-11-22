@@ -126,6 +126,17 @@ struct ZcodeSkillListerTests {
     }
   }
 
+  @Test func nonexistentWorkspaceIsInvalidArgument() async throws {
+    // 评审 P2：workspace 不存在要报错，不能静默落 bridge cwd 拉错清单
+    let (lister, _) = try ZcodeWriteScaffold.buildLister()
+    do {
+      _ = try await lister.list(workspace: "/nonexistent-\(UUID().uuidString)")
+      Issue.record("workspace 不存在应返回 INVALID_ARGUMENT")
+    } catch let error as RPCError {
+      #expect(error.code == .invalidArgument)
+    }
+  }
+
   @Test func bigOutputBeyondPipeBufferIsFullyRead() async throws {
     // 排干纪律回归：stdout 超 pipe 缓冲（64KB）也不能卡死/截断（skills 100KB+ 实况）
     // 名字补零：字典序 == 数值序，断言首尾即边界
