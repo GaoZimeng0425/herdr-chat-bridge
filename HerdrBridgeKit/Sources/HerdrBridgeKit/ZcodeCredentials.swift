@@ -99,23 +99,42 @@ public enum ZcCrypto {
 /// 凭据店副本的转译纯逻辑（make-creds.mjs 的 Swift 化，形状见 samples/01）。
 public enum ZcodeCredentialCopy {
 
-  /// 账号 provider 全 6 个内置 id 都补 standalone 键（ZCode 源码 BUILTIN_MODEL_PROVIDER_IDS，
-  /// packages/shared/src/model-provider-types.ts）。同一把 coding-plan api-key 靠 identity
-  /// 键放行全部 provider id（spike 01 实证单 key 双 id 放行）——用户在 Desktop 切任何
-  /// plan（如 start-plan）后手机续推才能解析会话存的模型选择（2026-11-22 真机实锤：
-  /// 只补两个 id 时 start-plan 会话炸 "Select a model"）。
-  public static let standaloneProviderIds = [
-    "account:zai-individual-coding-plan",
-    "account:zai-team-coding-plan",
-    "account:zai-start-plan",
-    "account:bigmodel-individual-coding-plan",
-    "account:bigmodel-team-coding-plan",
-    "account:bigmodel-start-plan",
+  /// 各家族的全部内置 plan provider id（ZCode 源码 BUILTIN_MODEL_PROVIDER_IDS，
+  /// packages/shared/src/model-provider-types.ts：zai/bigmodel × individual/team/start）。
+  public static let planIdsByFamily: [String: [String]] = [
+    "zai": [
+      "account:zai-individual-coding-plan",
+      "account:zai-team-coding-plan",
+      "account:zai-start-plan",
+    ],
+    "bigmodel": [
+      "account:bigmodel-individual-coding-plan",
+      "account:bigmodel-team-coding-plan",
+      "account:bigmodel-start-plan",
+    ],
   ]
+
+  /// 从 coding-plan api-key 条目路径解析 key 所属家族：
+  /// `account-provider:coding-plan:account:bigmodel-team-coding-plan:account:<uid>:api-key`
+  /// → "bigmodel"。键是账号级的，家族 = 它自己条目里写的那一族——补键只补本家族，
+  /// 跨家族键会劫持 CLI 的当前账号选择（2026-11-22 探针实锤：6 键全补后指定
+  /// bigmodel-individual 的请求被路由到 zai-individual=第一个授权 provider）。
+  public static func family(ofApiKeyEntry entry: String) -> String? {
+    let segments = entry.split(separator: ":")
+    // account-provider : coding-plan : account : <family>-<plan> : account : <uid> : api-key
+    guard segments.count >= 5, segments[0] == "account-provider", segments[1] == "coding-plan",
+      segments[2] == "account"
+    else { return nil }
+    let name = String(segments[3])
+    for family in planIdsByFamily.keys where name.hasPrefix("\(family)-") {
+      return family
+    }
+    return nil
+  }
 
   /// os 方案密文店 → env 方案副本 JSON：
   /// 每条 `enc:v2:os:` 解出重加密为 `enc:v2:env:`（keyId 不匹配即抛错——嗅探守卫
-  /// 的禁用条件之一）；非 os 密文原样透传；最后补 standalone 三键
+  /// 的禁用条件之一）；非 os 密文原样透传；最后按 key 的家族补 standalone 三键
   /// （identity / auth-source=manual / api-key，Desktop 登录不写、standalone 授权判定靠它们）。
   public static func translate(
     store: [String: String], osKey: Data, secret: String
@@ -125,7 +144,7 @@ public enum ZcodeCredentialCopy {
     let osKeyId = ZcCrypto.keyId(ofKey: osKey)
 
     var out: [String: String] = [:]
-    out.reserveCapacity(store.count + standaloneProviderIds.count * 3)
+    out.reserveCapacity(store.count + 9)
     for (key, value) in store {
       let prefix = ZcEncPrefix.parse(value)
       guard prefix?.scheme == "os" else {
@@ -142,8 +161,8 @@ public enum ZcodeCredentialCopy {
     }
 
     // coding-plan api-key：standalone 三键的根（identity 从它派生）。单账号现实下
-    // 该条目唯一；若未来多 coding-plan 条目并存，first 的取数未定义序（届时需按
-    // 当前登录账号定位，再补选择逻辑）
+    // 该条目唯一；若未来多家族条目并存，first 的取数未定义序（届时需按当前登录
+    // 账号定位并分别按家族补键——见 family(ofApiKeyEntry:) 注释里的劫持坑）
     guard let apiKeyEntry = store.keys.first(where: {
       $0.hasPrefix("account-provider:coding-plan:") && $0.hasSuffix(":api-key")
     }), let encValue = store[apiKeyEntry], let prefix = ZcEncPrefix.parse(encValue),
@@ -153,7 +172,11 @@ public enum ZcodeCredentialCopy {
     }
     let apiKeyPlain = try ZcCrypto.open(prefix.payload, key: osKey)
     let identity = "key-" + String(ZcCrypto.sha256Hex(apiKeyPlain).prefix(24))
-    for provider in standaloneProviderIds {
+    // 家族内全部 plan id 都补键：Desktop 切任何 plan（如 start-plan）后，resume
+    // 沿用会话存的模型选择都能解析（2026-11-22 真机实锤：只补两个 id 时
+    // start-plan 会话炸 "Select a model"）。跨家族不补——见 family(ofApiKeyEntry:)。
+    let family = family(ofApiKeyEntry: apiKeyEntry) ?? "bigmodel"
+    for provider in planIdsByFamily[family] ?? [] {
       out["account-provider:\(provider):identity"] = ZcEncPrefix.build(
         scheme: "env", keyId: envKeyId, payload: try ZcCrypto.seal(Data(identity.utf8), key: envKey)
       )

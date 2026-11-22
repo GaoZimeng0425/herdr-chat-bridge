@@ -104,11 +104,17 @@ struct ZcodeCredentialsTests {
       copy["account-provider:coding-plan:bigmodel-team-coding-plan:account:676017xx:api-key"] != nil
     )
 
-    // standalone 三键（全 6 个内置 provider 各一套；identity 从 api-key 派生，hex+dash 无需转义）。
+    // standalone 三键（本家族全部 plan id 各一套；identity 从 api-key 派生，hex+dash 无需转义）。
+    // 字面量锚定（评审 P2：迭代被测常量=自证，ZCode 侧演进时漂移即红）。
     // 2026-11-22 真机实锤：用户切到 start-plan 后手机续推炸 "Select a model"——只补两个
-    // 写死 id 的配方解析不了新 provider，必须覆盖全部内置 id
+    // 写死 id 的配方解析不了新 provider；必须覆盖家族内全部 plan id
     let identity = "key-" + String(ZcCrypto.sha256Hex(Data(apiKeyPlain.utf8)).prefix(24))
-    for provider in ZcodeCredentialCopy.standaloneProviderIds {
+    let expectedBigmodel = [
+      "account:bigmodel-individual-coding-plan",
+      "account:bigmodel-team-coding-plan",
+      "account:bigmodel-start-plan",
+    ]
+    for provider in expectedBigmodel {
       #expect(try open(copy["account-provider:\(provider):identity"]!, key: envKey) == identity)
       #expect(try open(copy["account-provider:\(provider):auth-source"]!, key: envKey) == "manual")
       let apiKeyEntry = copy[
@@ -116,8 +122,46 @@ struct ZcodeCredentialsTests {
       ]
       #expect(try open(apiKeyEntry!, key: envKey) == apiKeyPlain)
     }
-    // start-plan（用户实锤的失败面）必须在内
-    #expect(ZcodeCredentialCopy.standaloneProviderIds.contains("account:bigmodel-start-plan"))
+    #expect(expectedBigmodel.elementsEqual(
+      ZcodeCredentialCopy.planIdsByFamily["bigmodel"]!, by: { $0 == $1 }
+    ))
+
+    // 劫持回归钉（2026-11-22 探针实锤）：跨家族键会劫持 CLI 当前账号选择——
+    // bigmodel 家族的 key 绝不产出 zai 键，否则指定 bigmodel-* 的请求被路由到 zai
+    #expect(!copy.keys.contains { $0.contains("zai") })
+  }
+
+  @Test func familyParsesFromApiKeyEntryPath() {
+    #expect(
+      ZcodeCredentialCopy.family(
+        ofApiKeyEntry: "account-provider:coding-plan:account:bigmodel-team-coding-plan:account:676017xx:api-key"
+      ) == "bigmodel"
+    )
+    #expect(
+      ZcodeCredentialCopy.family(
+        ofApiKeyEntry: "account-provider:coding-plan:account:zai-start-plan:account:42:api-key"
+      ) == "zai"
+    )
+    #expect(ZcodeCredentialCopy.family(ofApiKeyEntry: "account-provider:misc:key") == nil)
+    #expect(ZcodeCredentialCopy.family(ofApiKeyEntry: "") == nil)
+  }
+
+  @Test func zaiFamilyEntryYieldsZaiKeysOnly() throws {
+    let secret = "s"
+    let envKey = ZcCrypto.envKey(forSecret: secret)
+    let osKeyId = ZcCrypto.keyId(ofKey: osKey)
+    let store = [
+      "account-provider:coding-plan:account:zai-team-coding-plan:account:42:api-key":
+        "enc:v2:os:\(osKeyId):\(try seal(apiKeyPlain, key: osKey))",
+    ]
+    let copy = try JSONDecoder().decode(
+      [String: String].self, from: Data(try ZcodeCredentialCopy.translate(
+        store: store, osKey: osKey, secret: secret
+      ).utf8)
+    )
+    #expect(try open(copy["account-provider:account:zai-start-plan:identity"]!, key: envKey) != nil)
+    #expect(try open(copy["account-provider:account:zai-individual-coding-plan:identity"]!, key: envKey) != nil)
+    #expect(!copy.keys.contains { $0.contains("bigmodel") })
   }
 
   @Test func translateThrowsOnKeyIdMismatch() throws {
