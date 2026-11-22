@@ -97,13 +97,13 @@ final class BridgeRuntime: ObservableObject {
         dbPath: ZcodeDb.defaultPath(), log: { LogSink.shared.write($0) },
         poller: zcodePoller
       )
-      let zcodeWriter = await Self.makeZcodeWriter(onDisabled: { [weak self] reason in
+      let zcodeAssets = await Self.makeZcodeAssets(onDisabled: { [weak self] reason in
         Task { @MainActor in self?.zcodeWriteDisabled = reason }
       })
       let zcodeChat = ZcodeChatSource(
         dbPath: ZcodeDb.defaultPath(), log: { LogSink.shared.write($0) },
         poller: zcodePoller,
-        writer: zcodeWriter
+        writer: zcodeAssets.writer
       )
 
       // 状态回流：hc up/down + 终端计数（回调在 HcClient 的执行上下文，跳回主演员）
@@ -132,6 +132,7 @@ final class BridgeRuntime: ObservableObject {
       let started = try await BridgeServer.start(
         agents: MultiAgentSource(primary: agents, secondary: zcodeAgents),
         chat: MultiChatSource(primary: chat, secondary: zcodeChat),
+        commands: zcodeAssets.commands,
         config: .init(host: host, port: config.listenPort, auth: auth)
       )
       server = started
@@ -145,7 +146,7 @@ final class BridgeRuntime: ObservableObject {
       zcodeDisabled = await zcodeAgents.disabledReason
       log.write(
         "bridge 启动：\(started.host):\(started.port)（hc \(config.hcCommand.first ?? "")；zcode 写路径 "
-          + (zcodeWriter != nil ? "就绪" : "不可用") + "）")
+          + (zcodeAssets.writer != nil ? "就绪" : "不可用") + "）")
     } catch {
       startupError = "启动失败：\(error)"
       log.write(startupError!)
@@ -178,25 +179,34 @@ final class BridgeRuntime: ObservableObject {
 
   // MARK: - 内部
 
-  /// zcode 写路径的 writer 装配：node 解释器找不到 = 写路径不可用（菜单可见，
-  /// send 走 UNIMPLEMENTED）；CLI 路径/凭据问题不在这里预判——首发送时的
-  /// 嗅探守卫识别后经 onDisabled 回流。
-  private static func makeZcodeWriter(
+  /// zcode 写路径 + 命令面板清单源的装配（共享同一 ZcodeTurnEnvFactory：凭据副本
+  /// 转译缓存共享，writer/lister 各自 prepare 出独立临时文件）：node 解释器找不到
+  /// = 写路径与 zcode 清单都不可用（菜单可见 / List 按次报错，Claude 清单不受影响）；
+  /// CLI 路径/凭据问题不在这里预判——首次调用时的嗅探守卫识别后经 onDisabled 回流。
+  private static func makeZcodeAssets(
     onDisabled: @escaping @Sendable (String) -> Void
-  ) async -> ZcodeWriter? {
+  ) async -> (writer: ZcodeWriter?, commands: SystemCommandLister) {
     guard let node = ZcodeCliLocator.nodePath() else {
       LogSink.shared.write("zcode 写路径不可用：找不到 node 解释器（fnm/homebrew/PATH 均无）")
-      return nil
+      return (nil, SystemCommandLister(zcode: nil))
     }
     let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("HerdrChatBridge/zcode-write", isDirectory: true)
+    let envFactory = ZcodeTurnEnvFactory(
+      deps: ZcodeTurnEnvFactory.liveDeps(supportDirectory: support)
+    )
     let writer = ZcodeWriter(config: .init(
       command: [node, ZcodeCliLocator.cliPath],
-      envFactory: ZcodeTurnEnvFactory(deps: ZcodeTurnEnvFactory.liveDeps(supportDirectory: support)),
+      envFactory: envFactory,
       log: { LogSink.shared.write($0) }
     ))
     await writer.setOnDisabled(onDisabled)
-    return writer
+    let lister = ZcodeSkillLister(config: .init(
+      command: [node, ZcodeCliLocator.cliPath],
+      envFactory: envFactory,
+      log: { LogSink.shared.write($0) }
+    ))
+    return (writer, SystemCommandLister(zcode: lister))
   }
 
   private func hcStateChanged(_ up: Bool) {

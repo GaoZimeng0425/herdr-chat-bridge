@@ -4,6 +4,7 @@
 argv 形状与真 CLI 一致：--resume <sid> -p "<text>" --output-format stream-json。
 行为由环境变量编排：
   FAKE_ZCODE_FRAMES        要在 stdout 回放的 stream-json 帧文件（NDJSON，逐行）
+  FAKE_ZCODE_STDOUT_FILE   整文件一次性倒进 stdout（skills list 清单回放）
   FAKE_ZCODE_FRAME_GAP_MS  帧间隔（默认 30ms）
   FAKE_ZCODE_HANG          =1 一字不吐、长睡（编排启动超时）
   FAKE_ZCODE_EXIT          退出码（默认 0；非 0 时可配 STDERR）
@@ -53,6 +54,13 @@ if frames_path:
             sys.stdout.write(line)
             sys.stdout.flush()
             time.sleep(gap)
+
+# 整文件一次性倒进 stdout（skills list --json 的清单回放，与逐行帧回放分开编排）
+dump_path = os.environ.get("FAKE_ZCODE_STDOUT_FILE")
+if dump_path:
+    with open(dump_path) as f:
+        sys.stdout.write(f.read())
+    sys.stdout.flush()
 
 stderr = os.environ.get("FAKE_ZCODE_STDERR")
 if stderr:

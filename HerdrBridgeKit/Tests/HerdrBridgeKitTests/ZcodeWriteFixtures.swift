@@ -3,12 +3,15 @@ import HerdrBridgeKit
 
 /// ZcodeWriter/ZcodeChatSource 写路径测试共用的脚手架：一套 fixture 凭据店 +
 /// builtin 树 + 真 ZcodeTurnEnvFactory + 假 CLI 的 argv/env 账本（照
-/// ZcodeCredentialsTests 的 fixture 造法，供两个测试文件复用）。
+/// ZcodeCredentialsTests 的 fixture 造法，供写路径与清单器测试复用）。
 struct ZcodeWriteScaffold {
   let writer: ZcodeWriter
   let root: URL
   let argvLog: URL
   let envLog: URL
+  /// 假 CLI 命令前缀 + 配好的 env 工厂（ZcodeSkillLister 测试复用同一套 fixture）。
+  let command: [String]
+  let envFactory: ZcodeTurnEnvFactory
 
   static let fakeCliPath = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent()
@@ -67,8 +70,9 @@ struct ZcodeWriteScaffold {
       supportDirectory: root.appendingPathComponent("support", isDirectory: true),
       builtinRoot: builtinRoot
     ))
+    let command = ["/usr/bin/python3", fakeCliPath]
     let writer = ZcodeWriter(config: ZcodeWriter.Config(
-      command: ["/usr/bin/python3", fakeCliPath],
+      command: command,
       envFactory: factory,
       acceptTimeout: acceptTimeout,
       extraEnv: extraCliEnv.merging([
@@ -77,7 +81,33 @@ struct ZcodeWriteScaffold {
       ]) { _, new in new },
       log: log
     ))
-    return ZcodeWriteScaffold(writer: writer, root: root, argvLog: argvLog, envLog: envLog)
+    return ZcodeWriteScaffold(
+      writer: writer, root: root, argvLog: argvLog, envLog: envLog,
+      command: command, envFactory: factory
+    )
+  }
+
+  /// 清单器测试的脚手架视图：同一套 fixture（凭据店/builtin/账本）+ 假 CLI。
+  /// extraCliEnv 同时进 writer 与 lister（账本路径走 writer 的 extraEnv，编排旋钮走 lister）。
+  static func buildLister(
+    extraCliEnv: [String: String] = [:],
+    timeout: Duration = .seconds(10),
+    log: @escaping @Sendable (String) -> Void = { _ in }
+  ) throws -> (lister: ZcodeSkillLister, scaffold: ZcodeWriteScaffold) {
+    let scaffold = try build(
+      extraCliEnv: extraCliEnv, log: log
+    )
+    let lister = ZcodeSkillLister(config: .init(
+      command: scaffold.command,
+      envFactory: scaffold.envFactory,
+      timeout: timeout,
+      extraEnv: extraCliEnv.merging([
+        "FAKE_ZCODE_ARGV_LOG": scaffold.argvLog.path,
+        "FAKE_ZCODE_ENV_LOG": scaffold.envLog.path,
+      ]) { _, new in new },
+      log: log
+    ))
+    return (lister, scaffold)
   }
 
   func argvLines() -> [String] {
