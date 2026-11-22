@@ -111,7 +111,8 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
 
 - **RowCard**（`ui/RowCard.kt`）：行卡壳 = surface-row 底 + 16 圆角 + 36dp 头像 +
   统一内外距。会话行与空间行共用，中间内容与 trailing 各自定义。`dim=true` 置灰
-  （空空间）。**加新列表行先想它。**
+  （空空间）。**加新列表行先想它。**设置页「断开连接」行同壳消费（`S.rowCard`）；
+  按压反馈裁形已修（总规矩 7 存量清理，ui-press-state 01 票）。
 - **ScreenHeader / SectionHeader / DotLabel / Tag / SourceBadge / EmptyState**（`ui/Common.kt`）：
   见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）。
   **SourceBadge**（zcode 06 票，2026-11-21 二轮改胶囊）：品牌色胶囊 + logo 矢量
@@ -200,6 +201,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 - `AgentRow(emphasized)` 参数已无视觉作用（底色统一后），待删
 - BridgeClient.State→色 的 when 映射在 InboxScreen 与 SettingsScreen 各一份（2026-11-21 review 发现，重构时收 Common.kt）
 - RowCard 头像白字 `0xFFF4F4F5`（=C.T1）与 Tag 边框 `0xFF303036` 未走 token 表（同上，收编时机：下次动到时）
+- rounded 内联值待逐票迁入 `S`（ui-press-state 01 票只收了 row-card 16dp；chips 18dp、avatar 12dp、CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
 - `EmptyState` 内多余的一层 Column（无害，顺手清）
 - ConnState 可改为 DotLabel 变体（颜色映射不同，暂保留）
 - iOS 端（07 票）接入 **token 层**：ios/HerdrChat/App/Theme.swift（颜色/圆角/

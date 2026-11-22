@@ -39,8 +39,9 @@ object C {
 }
 
 /**
- * 形状 token（DESIGN.md rounded 表的单点收编，ui-press-state 01 票）：
- * 组件引用这里，不散落内联 dp——改圆角=本对象+DESIGN.md rounded 表同一个 commit。
+ * 形状 token（DESIGN.md rounded 表的收编起点，ui-press-state 01 票）：
+ * 逐票收编中——已收 row-card；chip 18dp/avatar 12dp 等仍内联（DESIGN.md 已知偏差
+ * 段记账，动到时迁入）。改圆角=本对象+DESIGN.md rounded 表同一个 commit。
  */
 object S {
     val rowCard = RoundedCornerShape(16.dp) // rounded.row-card（行卡壳：会话行/空间行/断开行）
