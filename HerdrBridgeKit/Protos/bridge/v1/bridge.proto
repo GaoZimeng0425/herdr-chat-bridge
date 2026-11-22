@@ -57,6 +57,17 @@ service AgentsService {
   rpc Label(LabelRequest) returns (google.protobuf.Empty);
 }
 
+// 命令面板清单（command-palette 01）：按来源列可执行的 skills，手机 `/` 面板的数据源。
+// 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `、ZCode `/skill name `）
+// 仍走 ChatService.Send 送文本进会话。
+service CommandsService {
+  // 错误：INVALID_ARGUMENT = zcode 来源缺 workspace_path（skill 发现是 cwd 相对的）；
+  // UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
+  // 服务端缓存 per (source, workspace) TTL 60s。清单 = 磁盘实况：Claude 侧 skill 发现
+  // 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
+  rpc List(ListCommandsRequest) returns (ListCommandsReply);
+}
+
 message OpenRequest {
   string terminal = 1;  // 终端 id，如 "t16y"
   int32 limit = 2;      // 快照条数上限；0 = 服务端默认
@@ -101,6 +112,21 @@ message WatchRequest {}
 message LabelRequest {
   string terminal = 1;
   map<string, string> labels = 2;  // 键值都为字符串；值空串 = 删除该键
+}
+
+message ListCommandsRequest {
+  Source source = 1;        // 清单来源；UNSPECIFIED 按 claude_code 处理（Agent.source 同惯例）
+  string workspace_path = 2;  // 工作区绝对路径。Claude：空串 = 仅扫用户级；zcode：必填（INVALID_ARGUMENT）
+}
+
+message ListCommandsReply {
+  repeated CommandInfo commands = 1;  // 按 name 稳定排序；同名去重（项目级 > 用户级 > 系统级）
+}
+
+message CommandInfo {
+  string name = 1;
+  string description = 2;      // 可空（skill 没写 description）
+  optional string scope = 3;   // "project" | "user" | "system"（ZCode 原生口径，Claude 扫描器同词表）
 }
 
 // ── Open 流事件 ──────────────────────────────────────────────

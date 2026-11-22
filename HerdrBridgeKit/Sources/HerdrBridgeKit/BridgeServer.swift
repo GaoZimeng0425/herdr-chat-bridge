@@ -68,9 +68,12 @@ public struct BridgeServer: Sendable {
   private let serveTask: Task<Void, Error>
 
   /// 起服务端并等监听地址就绪（port=0 时由内核分配）。
+  /// commands：命令面板清单源（command-palette 01）；nil = 不挂 CommandsService
+  /// （客户端 List 得 UNIMPLEMENTED），测试不关心清单时省事。
   public static func start(
     agents: any AgentSource,
     chat: any ChatSource,
+    commands: (any CommandLister)? = nil,
     config: Config = Config()
   ) async throws -> BridgeServer {
     let transport = HTTP2ServerTransport.Posix(
@@ -89,12 +92,16 @@ public struct BridgeServer: Sendable {
         transportConfig.rpc.maxRequestPayloadSize = config.maxRequestPayloadBytes
       }
     )
+    var services: [any RegistrableRPCService] = [
+      ChatService(source: chat),
+      AgentsService(source: agents),
+    ]
+    if let commands {
+      services.append(CommandsService(catalog: CommandCatalog(lister: commands)))
+    }
     let server = GRPCServer(
       transport: transport,
-      services: [
-        ChatService(source: chat),
-        AgentsService(source: agents),
-      ],
+      services: services,
       interceptors: config.auth.map { [AuthServerInterceptor(config: $0)] } ?? []
     )
     let serveTask = Task { try await server.serve() }
