@@ -55,7 +55,7 @@ fade:
   list-top: 20dp                 # 列表上缘渐隐（android-pad 03 票；真 alpha mask 标准件）
   list-bottom: 28dp              # 列表下缘渐隐
 glass:
-  veil: "#52000000（悬浮件底 ≈32% 黑，用户拍板「微微看到背后」；Haze 1.6.10 接入——API 31+ 真背景模糊 20dp，API 30 自动回退 tint。顶部高光线刻意省略：veil+描边已足够，黑底上加高光近不可见）"
+  veil: "#1A000000（悬浮件底 ≈10% 黑，用户拍板「90% 透微见背后」；Haze 1.6.10 接入——API 31+ 真背景模糊 20dp+tint，API 30 回退仅圆角内 veil（Haze 回退 tint 会涂成方块底，实锤截图后改）。顶部高光线刻意省略：veil+描边已足够，黑底上加高光近不可见）"
   stroke: "1dp 白 8%"
   tab-height: 60dp               # 悬浮 Tab 胶囊最小高度（全圆；内容自适应但不低于此）
   tab-bottom: 14dp               # 胶囊距屏幕底

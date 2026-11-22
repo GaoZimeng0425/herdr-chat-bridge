@@ -1,5 +1,6 @@
 package dev.local.herdrchat
 
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -159,8 +160,9 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
 
 /** 主三 Tab = HorizontalPager + 悬浮玻璃胶囊（pad 05 票用户拍板 liquid glass 形态）：
  *  胶囊悬浮列表之上（穿行），列表自留 glass.list-clearance 底部余量保末项可点。
- *  Haze 1.x：列表层 hazeSource、胶囊层 hazeChild——API 31+ 真背景模糊，API 30
- *  （本机）自动回退 Haze 预设半透明。 */
+ *  Haze 1.x：API 31+ 走 hazeSource/hazeChild 真背景模糊（blur 20dp + veil tint）；
+ *  API 30（本机）Haze 的回退会把 tint 涂成方块底（实锤截图），故不走 hazeChild，
+ *  FloatingTabBar 自带的圆角内 GlassVeil 即为效果。 */
 @Composable
 private fun MainTabs(vm: AppViewModel, snapshot: Snapshot, nav: NavHostController) {
     val pagerState = rememberPagerState { MainTab.entries.size } // userScrollEnabled=false：禁横滑（用户拍板无动画）
@@ -187,20 +189,26 @@ private fun MainTabs(vm: AppViewModel, snapshot: Snapshot, nav: NavHostControlle
             tabs = MainTab.entries.map { TabSpec(it.label, it.filledIcon) },
             selected = pagerState.currentPage,
             onSelect = { index -> scope.launch { pagerState.scrollToPage(index) } },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 14.dp)
-                .hazeChild(
-                    hazeState,
-                    // 用户拍板「微微看到背后」：低不透明度黑 tint（≈32%）+ 20dp 模糊；
-                    // API 31+ 真模糊，API 30（本机）回退 tint 本身
-                    style = HazeStyle(
-                        backgroundColor = C.Bg,
-                        tints = listOf(HazeTint(Color.Black.copy(alpha = 0.32f))),
-                        blurRadius = 20.dp,
-                        noiseFactor = 0.04f,
-                    ),
-                ),
+            modifier = if (Build.VERSION.SDK_INT >= 31) {
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 14.dp)
+                    .hazeChild(
+                        hazeState,
+                        // API 31+ 真背景模糊：veil tint（用户拍板 ≈90% 透）+ 20dp blur
+                        style = HazeStyle(
+                            backgroundColor = C.Bg,
+                            tints = listOf(HazeTint(Color.Black.copy(alpha = 0.10f))),
+                            blurRadius = 20.dp,
+                            noiseFactor = 0.04f,
+                        ),
+                    )
+            } else {
+                // API 30：Haze 回退会把 tint 涂成方块底——只用圆角内 GlassVeil
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 14.dp)
+            },
         )
     }
 }
