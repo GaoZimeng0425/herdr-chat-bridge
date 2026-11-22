@@ -12,6 +12,11 @@ public struct HcRpcError: Error, CustomStringConvertible, Sendable {
 /// stdin 写 NDJSON 请求，stdout 读响应与通知。响应按 id 配对；
 /// 非响应帧（有 method 无 id）走 onNotification。坏行跳过不崩——
 /// hc 侧加新消息类型不能让 bridge 死。
+///
+/// 进程级副作用（宿主须知）：首个连接启动会把本进程的 SIGPIPE 处置置为忽略
+/// （09 票）——子进程死亡窗口期的 stdin 写会触发 write(2) 的默认终止动作，
+/// Darwin 管道无 per-fd 选项，进程级 SIG_IGN 是 libuv/Python 同款标准姿势；
+/// 置位后写已死管道转为 EPIPE 错误走善后。宿主若依赖 SIGPIPE 默认行为需自知。
 public actor HcConnection {
 
   public struct Options: Sendable {

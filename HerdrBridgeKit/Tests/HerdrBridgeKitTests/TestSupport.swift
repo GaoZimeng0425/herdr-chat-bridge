@@ -5,8 +5,8 @@ import Foundation
 /// FileHandle.bytes 饿死注记），固定睡 300ms 的断言是间歇红根因——事件会到、
 /// 只是晚到。5s 上限防真回归挂死。
 func awaitUntil(
-  _ cond: @Sendable () async -> Bool,
-  timeout: Duration = .seconds(5)
+  timeout: Duration = .seconds(5),
+  _ cond: @Sendable () async -> Bool
 ) async -> Bool {
   let deadline = ContinuousClock.now + timeout
   while ContinuousClock.now < deadline {

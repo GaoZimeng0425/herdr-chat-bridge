@@ -173,26 +173,14 @@ extension HcClientTests {
     try await withClient(snapshotEnv(100, [term("t1")])) { client, logPath in
       await client.start()
       // 事件连接 + 请求连接各自 spawn（start 只等事件连接首订阅，请求连接并行起）
-      #expect(try await pollUntil { self.happened(logPath, "connect") >= 2 })
-      // 满负载下子进程 spawn 有先后：重连完成度用轮询断言（判死 400ms + 退避 60ms 起）
-      try #expect(await pollUntil(timeout: .seconds(5)) { self.happened(logPath, "connect") >= 4 })
-      try #expect(await pollUntil(timeout: .seconds(5)) { self.happened(logPath, "subscribe") >= 2 })
+      #expect(await awaitUntil { self.happened(logPath, "connect") >= 2 })
+      // 满负载下子进程 spawn 有先后：重连完成度用轮询断言（判死 400ms + 退避 60ms 起；
+      // 09 票收编：原 pollUntil 与 TestSupport.awaitUntil 同义，统一走 awaitUntil）
+      #expect(await awaitUntil(timeout: .seconds(5)) { self.happened(logPath, "connect") >= 4 })
+      #expect(await awaitUntil(timeout: .seconds(5)) { self.happened(logPath, "subscribe") >= 2 })
       let hasT1 = await client.get("t1") != nil  // 重连后快照重新应用
       #expect(hasT1)
     }
-  }
-
-  /// 轮询断言：满负载并行测试下子进程 spawn 有先后，即时断言会竞态。
-  func pollUntil(
-    timeout: Duration = .seconds(3),
-    _ condition: @escaping @Sendable () -> Bool
-  ) async throws -> Bool {
-    let deadline = ContinuousClock.now + timeout
-    while ContinuousClock.now < deadline {
-      if condition() { return true }
-      try await Task.sleep(for: .milliseconds(50))
-    }
-    return condition()
   }
 
   @Test func subprocessDeathRestartsWithBackoff() async throws {

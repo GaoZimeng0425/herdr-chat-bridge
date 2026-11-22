@@ -108,22 +108,20 @@ struct HcConnectionTests {
     }
   }
 
-  @Test func requestAfterChildDeathFailsCleanlyNotBySignal() async throws {
-    // 09 票回归（signal 13 假红族）：writeLine 写已死子进程的 stdin 时 write(2)
-    // 默认动作是杀掉本进程——修前这条测试不红，而是直接把整个测试 runner 炸成
-    // signal 13；HcConnection.ignoreSigpipe 置 SIG_IGN 后转为 EPIPE → finish
-    // 善后 → 请求以错误收场（连接已死，不崩进程）。
+  @Test func startInstallsSigpipeIgnoreProcessWide() async throws {
+    // 09 票回归锁（signal 13 假红族）：writeLine 写已死子进程 stdin 的竞态窗
+    // （kill→finish 落地前的并发写）唯一防线=进程级 SIGPIPE 忽略。窗口本身是
+    // 竞态、无确定性测试缝（死透后的请求会被 request 入口的 dead 拦截，触达
+    // 不了 writeLine）——以信号处置断言直接锁修复点：重置默认 → 起连接 →
+    // 处置必须翻回 SIG_IGN。删掉 ignoreSigpipe 时本条确定性变红。
+    signal(SIGPIPE, SIG_DFL)
     try await withFake { conn in
       _ = try await conn.request("hello", params: ["generation": 1])
-      await conn.kill()
-      await conn.exited  // 死透：stdin 读端已关，下一写必撞 EPIPE 路径
-      do {
-        _ = try await conn.request("anything", params: [:])
-        Issue.record("对已死连接的请求应以错误收场")
-      } catch {
-        // 预期路径：连接关闭拒绝（能走到这里=本进程还活着）
-      }
     }
+    let previous = signal(SIGPIPE, SIG_IGN)  // 读当前处置并恢复忽略（后续测试的窗口防线）
+    // sig_t 是 C 函数指针（非 Equatable）——按位比较与 SIG_IGN 常量的一致性
+    let wasIgn = previous.map { unsafeBitCast($0, to: Int.self) } == unsafeBitCast(SIG_IGN, to: Int.self)
+    #expect(wasIgn)
   }
 }
 
