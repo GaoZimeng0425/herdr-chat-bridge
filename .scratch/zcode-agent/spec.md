@@ -115,3 +115,20 @@
 - 会话 id `sess_<uuid>`、回合 `turn_<uuid>`；`session/list` 与 Desktop 共库全量可见（读路径备份源）。
 - CLI 无 `--model` 旗标（unsupported）；`--surface terminal|desktop` 只是呈现面，与凭据无关。
 
+## Spike 08 结论（2026-11-22，issues/08，slash 命令程序注入实测）
+
+证据与复现在 `samples/06-slash-injection.md`；要点：
+
+- **Claude（hc 路径）零改动可用**：`hc terminal.send`=真键入+提交，`/cmd args` 走 REPL 原生
+  A 展开（`<command-*>` 标签串 + skill 正文 list text 块注入，transcriptReader 已兼容）；
+  未知命令 REPL 原生拒绝不进模型。
+- **ZCode（`-p` 路径）`/name` 裸发被拦**（command center 白名单、不进模型）；等价姿势=
+  `/skill name <task>`（改写为显式 `Skill` tool_call，B 路径）或 `$name` / `[$Label](path)`
+  mention（实测两种都通且等价）。手机发送侧对 zcode 会话轻改写 `/name`→`/skill name` 即两端对齐。
+- **local-only 命令**（/mode /model /resume /mcp 等）注入后**透传进模型**（不拦不执行，模型
+  自行解释「由界面处理」）——命令面板发送侧须过滤。
+- **清单源**：ZCode=`zcode skills list --json`（全量机器可读）；Claude=扫 skills 目录（无 CLI）。
+- **`-p --resume` 模式语义（源码）**：mode 恒作 modeOverride 压过会话存储
+  （`modeOverride ?? restoredMode ?? session.permission?.mode`）——手机续推回合一律 yolo，
+  与票 05「手机自驱回合永不 blocked」互为因果。
+
