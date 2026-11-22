@@ -16,7 +16,7 @@ ZCode DB 每条消息都有时间戳（协议 ChatMsg.ts 已下发），turn 耗
 
 **Blocked by:** 无（纯 Android，任何时刻可做；建议排 05 之后让块间距先统一）
 
-**Status:** ready-for-agent
+**Status:** done（2026-11-22；小票两轴合并评审 CHANGES_NEEDED→P2+P3×3 返修后过。真机眼验：turn 尾「⏱ Ns」、working 中不显、排队场景半程值不露）
 
 - [ ] 长回复 turn 尾见「⏱ Ns/Nm」小签、短回复(<1s)无
 - [ ] 快照首屏 / 加载更早 / 增量追加三路径都生效
