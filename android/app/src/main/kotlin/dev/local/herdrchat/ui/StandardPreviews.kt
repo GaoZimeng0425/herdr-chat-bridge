@@ -1,11 +1,16 @@
 package dev.local.herdrchat.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 
@@ -41,6 +46,24 @@ internal fun DotLabelPreview() {
 @Composable
 internal fun TagPreview() {
     HerdrTheme { Tag(text = "waiting") }
+}
+
+/** 列表渐隐（android-pad 03 票）：上下缘 fade，内容超出高度时可见。 */
+@Preview
+@Composable
+internal fun FadingEdgesPreview() {
+    HerdrTheme {
+        Column(
+            Modifier
+                .background(C.Bg)
+                .height(160.dp)
+                .fadingEdges(),
+        ) {
+            for (i in 1..12) {
+                Text("列表项 $i · 上下缘渐隐", fontSize = 14.sp, color = C.T1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            }
+        }
+    }
 }
 
 @Preview
