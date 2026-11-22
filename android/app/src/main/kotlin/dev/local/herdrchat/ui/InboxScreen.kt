@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +66,7 @@ fun InboxScreen(snapshot: Snapshot, onOpen: (String) -> Unit) {
                         fontSize = 12.5.sp,
                         color = if (on) C.OnLight else C.T2,
                         modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp)) // 总规矩 7：clip 先于 background/clickable
                             .background(if (on) C.Light else C.Surf, RoundedCornerShape(18.dp))
                             .clickable { filter = value }
                             .padding(horizontal = 15.dp, vertical = 7.dp),
