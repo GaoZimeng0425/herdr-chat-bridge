@@ -80,7 +80,11 @@ fun InboxScreen(snapshot: Snapshot, onOpen: (String) -> Unit) {
         if (filtered.isEmpty()) {
             EmptyState(if (snapshot.connState == BridgeState.Ready) "暂无 agent（Herdr 里没有在跑的 Claude）" else "未连接")
         } else {
-            LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
+            // 列表渐隐（android-pad 03 票）：上下缘真 alpha mask，token 刻度见 DESIGN.md
+            LazyColumn(
+                modifier = Modifier.fadingEdges(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp),
+            ) {
                 for (group in groups) {
                     val shown = group.agents
                     item(key = "h:${group.title}") {

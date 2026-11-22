@@ -51,12 +51,16 @@ spacing:
   avatar: 36dp                   # 方圆角头像
   gap-inline: 13dp               # 头像与内容列
   block-gap: 10dp                # 会话页列表层块间距（User/AI/工具簇/思考卡两两一致，05 票收编——组件不带块间外距）
+fade:
+  list-top: 20dp                 # 列表上缘渐隐（android-pad 03 票；真 alpha mask 标准件）
+  list-bottom: 28dp              # 列表下缘渐隐
 components:
   row-card: "会话行/空间行共用卡壳，见 §Components"
   screen-header: "三屏大标题"
   section-header: "分组小标题（间距单点 18dp）"
   dot-label: "状态点+文案"
   tag: "描边小签"
+  fading-edges: "列表上下缘渐隐 modifier（Offscreen+DstIn 真 mask 不依赖背景色；android-pad 03 票）"
   source-badge: "来源胶囊（品牌色 + logo 矢量复刻 + 名称：Claude 赤陶橙/星芒标、ZCode 深灰/倒角 Z 标）"
   empty-state: "空态占位"
   tool-cluster: "工具簇折叠卡（会话页私有，暂不抽）"

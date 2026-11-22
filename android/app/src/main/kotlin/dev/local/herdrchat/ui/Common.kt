@@ -16,17 +16,48 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.ui.theme.C
 
 // —— 通用 UI 小组件（各屏共用，样式单点） ——
+
+/**
+ * 列表上下缘渐隐（android-pad 03 票收编标准件；spike/pad-proto 53916bd 已验证）：
+ * 真 alpha mask——Offscreen 合成 + DstIn，等价 CSS mask-image 线性渐变，不依赖背景色
+ * （比 chips 行的「叠背景色渐变」手法通用）。刻度=DESIGN.md token 列表渐隐
+ * top 20dp / bottom 28dp；内容高度不超两段 fade 之和时不处理（短列表不整段透明）。
+ */
+fun Modifier.fadingEdges(top: Dp = 20.dp, bottom: Dp = 28.dp): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            val t = top.toPx()
+            val b = bottom.toPx()
+            drawContent()
+            if (size.height > t + b) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        t / size.height to Color.Black,
+                        1f - b / size.height to Color.Black,
+                        1f to Color.Transparent,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+        }
 
 /** 页面大标题（Inbox/Spaces/设置）。 */
 @Composable
