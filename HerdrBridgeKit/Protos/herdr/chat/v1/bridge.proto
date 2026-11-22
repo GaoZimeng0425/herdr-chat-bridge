@@ -198,6 +198,8 @@ message ChatMessage {
   string ts = 4;       // ISO 8601
   repeated Part parts = 5;
   Source source = 6;   // 会话来源（同 Agent.source；UNSPECIFIED 按 claude_code 处理）
+  optional bool queued = 7;  // 排队输入（jsonl 记录级 promptSource=="queued"，00 票）；
+                             // true=turn 进行中发出的输入，客户端显示「排队中」；缺省=普通输入
 }
 
 enum Role {

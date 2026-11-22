@@ -95,4 +95,27 @@ struct NormalizeTests {
     #expect(again.count == 4)
     #expect(again == messages)
   }
+
+  // MARK: - 排队标记（promptSource → queued，00 票）
+
+  static let queuedFixturePath = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent()  // NormalizeTests.swift
+    .deletingLastPathComponent()  // HerdrBridgeKitTests
+    .appendingPathComponent("Fixtures/session-queued.jsonl")
+
+  static let queuedFixtureLines: [String] = {
+    guard let text = try? String(contentsOf: queuedFixturePath, encoding: .utf8) else { return [] }
+    return text.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+  }()
+
+  @Test func queuedPromptSourceFlagsUserMessage() {
+    let msgs = normalizeRecords(Self.queuedFixtureLines, terminal: "t9")
+    #expect(msgs.map(\.id) == [
+      "q0001-0000-0000-0000-000000000001",
+      "q0002-0000-0000-0000-000000000002",
+      "q0003-0000-0000-0000-000000000003",
+    ])
+    // 记录级 promptSource:"queued" → true；typed / 缺省（旧版本）→ nil
+    #expect(msgs.map(\.queued) == [nil, true, nil])
+  }
 }
