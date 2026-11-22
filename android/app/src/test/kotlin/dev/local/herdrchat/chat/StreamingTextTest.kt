@@ -92,6 +92,25 @@ class StreamingTextTest {
         )
     }
 
+    @Test
+    fun `行中三反引号不算围栏`() {
+        // 贴 commonmark「行首才算围栏」：行中提及 ``` 字样不改变块归属
+        assertEquals(
+            listOf(StreamBlock.Closed("先说结论。"), StreamBlock.OpenText("文中提到 ``` 字样的情形")),
+            streamingBlocks("先说结论。\n\n文中提到 ``` 字样的情形"),
+        )
+    }
+
+    @Test
+    fun `单换行接围栏整块并入等宽 保守偏差锁定`() {
+        // commonmark 段落延续行不开围栏，完成边沿由完整渲染消歧；流式期间
+        // 整 chunk 等宽=稳定优先（「从围栏行起并入」按块粒度实现）
+        assertEquals(
+            listOf(StreamBlock.OpenCode("看这段\n```kotlin\nval x = 1")),
+            streamingBlocks("看这段\n```kotlin\nval x = 1"),
+        )
+    }
+
     // —— markdownSafe：错误边界预检 ——
 
     @Test

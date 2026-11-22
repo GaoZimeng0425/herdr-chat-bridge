@@ -110,12 +110,12 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val blocks = remember(snapshot.messages) { displayBlocks(snapshot.messages) }
     val lastAssistantId = snapshot.messages.lastOrNull { it.role == "assistant" }?.id
-    // 流式两段式后自动滚动触发条件=「行数或末行长度」（纯文本态测量便宜，
+    // 流式两段式后自动滚动触发条件=「行数与末行长度」（纯文本态测量便宜，
     // 等长更新不触发的问题随之解决）；Tools 仍按工具数
     val lastSig = when (val last = blocks.lastOrNull()) {
-        is DisplayBlock.Rich -> last.text.lines().let { it.size * 1000 + (it.lastOrNull()?.length ?: 0) }
-        is DisplayBlock.Tools -> last.tools.size
-        else -> 0
+        is DisplayBlock.Rich -> last.text.lines().let { it.size to (it.lastOrNull()?.length ?: 0) }
+        is DisplayBlock.Tools -> -1 to last.tools.size
+        else -> 0 to 0
     }
     LaunchedEffect(blocks.size, lastSig) {
         if (blocks.isNotEmpty()) listState.animateScrollToItem(blocks.size) // +1：首项是「加载更早」
@@ -298,8 +298,9 @@ private fun AiRich(text: String, streaming: Boolean) {
     }
 }
 
-/** 流式两段式（02 票）：已闭合块各自 Markdown——块内容不变则库内 remember 命中，
- *  重组成本=增量块数而非整条重解析；末块纯文本（OpenCode 等宽原样 / OpenText 同字体），
+/** 流式两段式（02 票）：已闭合块各自 Markdown——未变块靠 key(index, block) 整体
+ *  skip 不重解析（库内 produceState(text) 再兜一道），重组成本=增量块数而非整条
+ *  重解析；末块纯文本（OpenCode 等宽 / OpenText 沿用外层 ProvideTextStyle），
  *  未闭合围栏不进 Markdown 消除反复开合闪烁。块间距 7dp 对齐 md-spacing 段距。 */
 @Composable
 private fun AiStreaming(text: String) {
@@ -309,29 +310,25 @@ private fun AiStreaming(text: String) {
             key(index, block) {
                 when (block) {
                     is StreamBlock.Closed -> SafeMarkdown(block.markdown)
-                    is StreamBlock.OpenCode -> Text(
-                        block.content,
-                        fontSize = 14.5.sp,
-                        lineHeight = 23.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = C.T2,
-                    )
-                    is StreamBlock.OpenText -> Text(block.text, fontSize = 14.5.sp, lineHeight = 23.sp, color = C.T2)
+                    // 等宽覆盖外层样式，字号/行高/色沿用 ProvideTextStyle
+                    is StreamBlock.OpenCode -> Text(block.content, fontFamily = FontFamily.Monospace)
+                    is StreamBlock.OpenText -> Text(block.text)
                 }
             }
         }
     }
 }
 
-/** 单条 markdown 错误边界（02 票）：remember 里预跑解析+AST 转换，崩 → 纯文本降级，
- *  不炸整个列表（ZCode MessageResponseMarkdownBoundary 同思想）。 */
+/** 单条 markdown 错误边界（02 票）：remember 里预跑同渲染路径配置的解析
+ *  （markdownSafe），崩/深嵌套超阈 → 纯文本降级不炸整个列表（ZCode
+ *  MessageResponseMarkdownBoundary 同思想）。 */
 @Composable
 private fun SafeMarkdown(text: String) {
     val renderable = remember(text) { markdownSafe(text) }
     if (renderable) {
         RichText(style = AiMarkdownStyle) { Markdown(text) }
     } else {
-        Text(text, fontSize = 14.5.sp, lineHeight = 23.sp, color = C.T2)
+        Text(text)
     }
 }
 

@@ -1,14 +1,21 @@
 package dev.local.herdrchat.chat
 
+import org.commonmark.ext.autolink.AutolinkExtension
+import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
+import org.commonmark.ext.gfm.tables.TablesExtension
 import org.commonmark.node.Node
 import org.commonmark.parser.Parser
 
 /**
  * 流式两段式拆块（02 票，ZCode streaming-markdown-reveal 思想）：流式中的消息按
- * 块级单元拆——已闭合块交 Markdown 渲染（块内容不变即不重解析），仅末块纯文本；
- * 未闭合 ``` 围栏从围栏行起整体并入末块等宽原样，消除流式中码块反复开合闪烁。
- * 完成边沿（working→idle/done）由 UI 整条切完整渲染，不走本拆分。
- * 历史消息（chat.history 前插 / 打开首屏）一律直接完成态，也不走本拆分。
+ * 块级单元拆——已闭合块交 Markdown 渲染（未变块由 UI 侧 key() 整体 skip，
+ * 不重解析），仅末块纯文本；未闭合 ``` 围栏所在块起到结尾整体并入末块等宽原样，
+ * 消除流式中码块反复开合闪烁。完成边沿（working→idle/done）由 UI 整条切完整
+ * 渲染，不走本拆分。历史消息（chat.history 前插 / 打开首屏）一律直接完成态。
+ *
+ * 已知偏差（保守优先，与围栏行单换行连接的正文一起等宽）：commonmark 里段落
+ * 延续行上的 ``` 不开围栏，完成边沿由完整渲染消歧；流式期间整块等宽是稳定优先
+ * 的保守呈现，不追求与完成态逐字符一致。
  */
 sealed interface StreamBlock {
     /** 结构闭合的块级单元（段落/列表/表格/闭合码块），Markdown 渲染。 */
@@ -23,7 +30,12 @@ sealed interface StreamBlock {
 
 private const val FENCE = "```"
 
-private fun fenceCount(chunk: String): Int = chunk.split(FENCE).size - 1
+/** 围栏行数（行首 ``` 计一行一栏，贴 commonmark「行首才算围栏」；行中内联不算）。 */
+private fun fenceCount(chunk: String): Int =
+    chunk.lineSequence().count { it.trimStart(' ').startsWith(FENCE) }
+
+private fun hasFenceLine(chunk: String): Boolean =
+    chunk.lineSequence().any { it.trimStart(' ').startsWith(FENCE) }
 
 fun streamingBlocks(text: String): List<StreamBlock> {
     if (text.isBlank()) return emptyList()
@@ -43,21 +55,28 @@ fun streamingBlocks(text: String): List<StreamBlock> {
 
     // 全部围栏闭合：末块是围栏块=结构完整 → Closed；普通文本 → 进行中 OpenText
     val last = chunks.last()
-    val tail = if (last.contains(FENCE)) StreamBlock.Closed(last) else StreamBlock.OpenText(last)
+    val tail = if (hasFenceLine(last)) StreamBlock.Closed(last) else StreamBlock.OpenText(last)
     return chunks.dropLast(1).map { StreamBlock.Closed(it) } + tail
 }
 
 /**
- * 单条 markdown 错误边界预检（02 票）：commonmark 解析在此预跑，崩 → false；
- * 解析过但 AST 深度超阈值也 → false——richtext 的转换/渲染是递归的，深嵌套树
- * 进组合会爆栈（Parser 建树是循环式，爆点在下游）。UI 降级纯文本不炸列表
- * （ZCode MessageResponseMarkdownBoundary 同思想）。catch Throwable：栈溢出是
- * Error 不是 Exception。
+ * 单条 markdown 错误边界预检（02 票）：按渲染路径同款配置（gfm 表格/删除线/
+ * autolink 扩展——richtext Markdown 内部同款）预跑解析，崩 → false；解析过但
+ * AST 深度超阈值也 → false——richtext 的转换/渲染是递归的，深嵌套树进组合会
+ * 爆栈（Parser 建树是循环式，爆点在下游）。UI 降级纯文本不炸列表（ZCode
+ * MessageResponseMarkdownBoundary 同思想）。catch Throwable：栈溢出是 Error
+ * 不是 Exception。
  */
 fun markdownSafe(text: String): Boolean = try {
-    astDepth(Parser.builder().build().parse(text)) <= MAX_AST_DEPTH
+    astDepth(RENDER_PARSER.get().parse(text)) <= MAX_AST_DEPTH
 } catch (_: Throwable) {
     false
+}
+
+private val RENDER_PARSER: ThreadLocal<Parser> = ThreadLocal.withInitial {
+    Parser.builder()
+        .extensions(listOf(TablesExtension.create(), StrikethroughExtension.create(), AutolinkExtension.create()))
+        .build()
 }
 
 /** 渲染递归深度上限：真实 markdown 远达不到，超了就是畸形输入。 */
