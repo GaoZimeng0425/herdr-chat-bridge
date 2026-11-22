@@ -28,6 +28,10 @@
 - 两轴多轮亲跑全程未见 signal 13 本体——SIGPIPE 触发窗口可能随 suite 数变化漂移，
   紧 loop 复现时以「任何全量并行间歇红」为准入，别只盯 signal 13。
 
+- 复检轮再添一处：`HcClientTests.swift:134` 间歇 1 次（隔离 5 连绿，模块在票 05 diff 外）
+  ——三处观测（ChatHubTests:144 / HcClientTests:134 / watchStreamBehaviourAcrossServerRestart）
+  同族模式：全量并行才现、隔离恒绿、非票内引入。
+
 **复现/诊断路径（/diagnosing-bugs 匝道）：**
 
 - [ ] tight loop：`for i in $(seq 1 20); do swift test || break; done` 跑到红，记下败的 suite 组合

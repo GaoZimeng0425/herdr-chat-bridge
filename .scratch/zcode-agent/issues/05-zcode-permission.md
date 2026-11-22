@@ -87,7 +87,13 @@
   Roborazzi 基线；差分判据扩成 callId 变化**或**文案变化（迟 part 刷新）+ 重开重算与
   迟 part 两条测试；快照路径 MirrorGone 一次性 log；askByTerminal 一律 updateValue。
   samples/05-permission-notify.md 入档（复现命令 + 打码输出 + 源码引证）。
-- 复检：见下轮记录。
+- 复检（2026-11-22，两轴均亲验返修 commit 1f823e7）：**Standards APPROVED**
+  （gen-proto 幂等零 diff、Android 强制重跑绿 + ZcodeNotifyPreview 用例实证执行、
+  新范围 ChatScreen/基线补审合规；遗留可选 P3 = DESIGN.md 补 zcode 变体条目——
+  已随 4a8745d 补上）＋ **Spec APPROVED**（P1 来源分流/P2 双基线/samples/迟 part
+  刷新逐条亲验过，无新发现）。合并条件成立。
+
+**Status:** done（2026-11-22，两轴复检 APPROVED @1f823e7+4a8745d；真机眼验项待用户在场勾，见下）
 
 ## 验收清单
 
