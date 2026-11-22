@@ -226,6 +226,52 @@ public struct ZcodeDb: Sendable {
     }
   }
 
+  /// 等桌面确认的工具全集（05 票只通知信号源）：观测镜像 approval_status=
+  /// 'requested' 且 status='running'。全表过滤读（无索引列，86k 行 ~10ms 级），
+  /// 结果集通常个位数。tool_usage 是可弃的观测镜像（不在 ``zcodeRequiredSchema``
+  /// ——缺表时降级为无信号，读路径不受牵连）：表/列缺失 → 空 + detail 交调用方
+  /// 一次性记录；瞬时 IO 错误照抛（轮询侧保持上一拍状态，不闪卡片）。
+  public func pendingAsks() throws -> [ZcPendingAsk] {
+    do {
+      return try withOpen { db in
+        try query(
+          db,
+          """
+          SELECT session_id, tool_call_id, tool_name, started_at
+          FROM tool_usage
+          WHERE approval_status = 'requested' AND status = 'running'
+          ORDER BY started_at
+          """
+        ) { row in
+          ZcPendingAsk(
+            session: row.text(0), callId: row.text(1),
+            tool: row.text(2), startedAt: row.int64(3)
+          )
+        }
+      }
+    } catch let error as ZcodeSchemaError where error.detail.contains("no such table: tool_usage")
+      || error.detail.contains("no such column") {
+      throw ZcodeMirrorGoneError(detail: error.detail)
+    }
+  }
+
+  /// 待确认工具的 part 行（卡片的「在等什么」内容：input 问题/命令在
+  /// state.input）。AskUserQuestion 等 interaction 工具在等待期 part 已落库；
+  /// 部分工具 part 要到收尾才写——查不到返回 nil，卡片退化为工具名行。
+  public func part(sessionId: String, callId: String) throws -> ZcPartRow? {
+    try withOpen { db in
+      try query(
+        db,
+        """
+        SELECT \(Self.partColumns) FROM part
+        WHERE session_id = ? AND json_extract(data, '$.callID') = ?
+        LIMIT 1
+        """,
+        bind: [.text(sessionId), .text(callId)]
+      ) { Self.partRow($0).row }.first
+    }
+  }
+
   /// agent.turn 的替身：user 消息条数（一次分组查询喂全部活跃会话）。
   func userMessageCounts(sessionIds: [String]) throws -> [String: Int] {
     guard !sessionIds.isEmpty else { return [:] }

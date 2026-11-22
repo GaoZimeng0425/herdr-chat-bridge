@@ -250,7 +250,7 @@ fun ChatScreen(
         // SessionPane 同款 bottom dock 形态；iOS 现状同语义）
         Column {
             if (blocked && snapshot.prompt != null) {
-                ConfirmPanel(prompt = snapshot.prompt!!, onAnswer = onAnswer)
+                ConfirmPanel(prompt = snapshot.prompt!!, isZcode = isZcode, onAnswer = onAnswer)
             }
             // 标准输入栏（chatv2 01 票三态）：计时每秒跳一次（仅 working 时起闹钟）
             val working = agent?.state == "working"
@@ -766,10 +766,36 @@ internal fun DockedConfirmPreview() {
                     ).map { PromptOption(it, listOf("enter")) },
                 ),
                 onAnswer = {},
+                isZcode = false,
             )
             ComposerBar(
                 draft = "确认完接着发这条", onDraftChange = {},
                 working = false, isZcode = false, blocked = true, failed = false, elapsed = null,
+                onSend = {}, onInterrupt = {}, onRetry = {},
+            )
+        }
+    }
+}
+
+/** zcode 只通知卡（05 票 Roborazzi 基线）：标题按来源、options 恒空、
+ *  尾行「手机不能代答」；screen 文案取自真库 live 冒烟的实际形状。 */
+@Preview
+@Composable
+internal fun ZcodeNotifyPreview() {
+    HerdrTheme {
+        Column(Modifier.background(C.Bg)) {
+            ConfirmPanel(
+                prompt = Prompt(
+                    terminal = "sess_zc",
+                    screen = "ZCode 等桌面确认（手机不能代答）\n问题：逆向工程完成。接下来怎么做？\n选项：Approve / Request Changes",
+                    options = emptyList(),
+                ),
+                isZcode = true,
+                onAnswer = {},
+            )
+            ComposerBar(
+                draft = "", onDraftChange = {},
+                working = false, isZcode = true, blocked = true, failed = false, elapsed = null,
                 onSend = {}, onInterrupt = {}, onRetry = {},
             )
         }
@@ -817,19 +843,23 @@ private fun StreamingCursor() {
     Box(Modifier.width(3.dp).height(15.dp).background(C.Tint.copy(alpha = alpha)))
 }
 
-/** blocked 时的确认卡（04 票停靠式）：停靠输入栏上方的内联卡（不替换输入栏）；
- *  选项 FlowRow 自适应换行（≥5 个不再挤爆，对齐 iOS LazyVGrid 语义）；
- *  交互态裁形照总规矩 7。 */
+/** blocked 时的确认卡（04 票停靠式；05 票来源感知）：停靠输入栏上方的内联卡
+ *  （不替换输入栏）；选项 FlowRow 自适应换行（≥5 个不再挤爆，对齐 iOS LazyVGrid
+ *  语义）；交互态裁形照总规矩 7。zcode 只通知卡 options 恒空（05 票 mini-spike：
+ *  代答无通道），文案按来源区分。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ConfirmPanel(prompt: Prompt, onAnswer: (List<String>) -> Unit) {
+internal fun ConfirmPanel(prompt: Prompt, isZcode: Boolean, onAnswer: (List<String>) -> Unit) {
     Column(
         Modifier.fillMaxWidth().background(C.Sheet, RoundedCornerShape(26.dp, 26.dp, 0.dp, 0.dp))
             .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("⚠", fontSize = 15.sp, color = C.Warn)
-            Text("Claude 在等你确认", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.Warn)
+            Text(
+                if (isZcode) "ZCode 在等桌面确认" else "Claude 在等你确认",
+                fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.Warn,
+            )
         }
         Text(
             prompt.screen.take(600),
@@ -859,6 +889,8 @@ internal fun ConfirmPanel(prompt: Prompt, onAnswer: (List<String>) -> Unit) {
                     )
                 }
             }
+        } else if (isZcode) {
+            Text("手机不能代答 · 放行/拒绝请在 Mac 桌面完成", fontSize = 11.sp, color = C.T3, modifier = Modifier.padding(top = 4.dp))
         } else {
             Text("没有解析出选项 · 去 Mac 处理", fontSize = 11.sp, color = C.T3, modifier = Modifier.padding(top = 4.dp))
         }

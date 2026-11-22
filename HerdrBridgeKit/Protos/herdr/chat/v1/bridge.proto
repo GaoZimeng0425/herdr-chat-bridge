@@ -124,7 +124,7 @@ message ChatReset {}
 
 message ChatPrompt {
   string screen = 1;  // 触发确认的屏幕原文
-  repeated PromptOption options = 2;
+  repeated PromptOption options = 2;  // 空 = 只通知卡（zcode 05 票：只能桌面处理，客户端不画按钮、AnswerPrompt 恒 UNIMPLEMENTED）
 }
 
 message PromptOption {

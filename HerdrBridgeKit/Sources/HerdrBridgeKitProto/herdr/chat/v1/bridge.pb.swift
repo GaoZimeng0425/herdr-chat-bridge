@@ -412,6 +412,7 @@ public nonisolated struct Herdr_Chat_V1_ChatPrompt: Sendable {
   /// 触发确认的屏幕原文
   public var screen: String = String()
 
+  /// 空 = 只通知卡（zcode 05 票：只能桌面处理，客户端不画按钮、AnswerPrompt 恒 UNIMPLEMENTED）
   public var options: [Herdr_Chat_V1_PromptOption] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()

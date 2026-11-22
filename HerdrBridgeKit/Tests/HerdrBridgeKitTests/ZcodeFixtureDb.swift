@@ -77,6 +77,37 @@ struct ZcodeFixtureDb {
         data text not null
       )
       """)
+    fixture.exec("""
+      CREATE TABLE tool_usage (
+        id text primary key,
+        session_id text not null,
+        turn_id text,
+        trace_id text,
+        tool_call_id text not null,
+        tool_name text not null,
+        side_effect_scope text,
+        read_only integer,
+        destructive integer,
+        approval_status text,
+        status text not null,
+        started_at integer not null,
+        first_output_at integer,
+        completed_at integer,
+        duration_ms integer,
+        time_to_first_output_ms integer,
+        exit_code integer,
+        output_bytes integer not null default 0,
+        stdout_bytes integer not null default 0,
+        stderr_bytes integer not null default 0,
+        truncated integer not null default 0,
+        retry_count integer not null default 0,
+        retryable integer not null default 0,
+        cancelled_by_user integer not null default 0,
+        error_type text,
+        error_code text,
+        error_message text
+      )
+      """)
     return fixture
   }
 
@@ -168,6 +199,33 @@ struct ZcodeFixtureDb {
 
   func removePresence(sessionId: String) {
     exec("DELETE FROM session_runtime_presence WHERE session_id = '\(sessionId)'")
+  }
+
+  /// 05 票：待确认观测镜像行。approval_status 缺省 'requested' = 等桌面确认；
+  /// resolveAsk 把它翻成 allowed/denied（UPDATE 语义，驱动集合差分测试）。
+  @discardableResult
+  func insertToolUsage(
+    sessionId: String, callId: String, tool: String, startedAt: Int64,
+    approvalStatus: String? = "requested", status: String = "running"
+  ) {
+    exec("""
+      INSERT INTO tool_usage (id, session_id, tool_call_id, tool_name,
+        approval_status, status, started_at)
+      VALUES ('\(callId)', '\(sessionId)', '\(callId)', '\(tool)',
+        \(approvalStatus.map { "'\($0)'" } ?? "NULL"), '\(status)', \(startedAt))
+      """)
+  }
+
+  func resolveAsk(sessionId: String, callId: String, approval: String) {
+    exec("""
+      UPDATE tool_usage SET approval_status = '\(approval)', status = 'completed'
+      WHERE session_id = '\(sessionId)' AND tool_call_id = '\(callId)'
+      """)
+  }
+
+  /// 镜像不可用场景（升级后表没了）：05 票降级测试。
+  func dropToolUsage() {
+    exec("DROP TABLE tool_usage")
   }
 
   /// 诊断口：message 表 data 列原样。

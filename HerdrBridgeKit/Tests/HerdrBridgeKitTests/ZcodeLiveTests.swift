@@ -67,4 +67,21 @@ struct ZcodeLiveTests {
     #expect(idleMsPerTick < 100, "空转开销超出秒级轮询预算")
     _ = batch  // 本会话自身在写库，批次非空属正常；量级才是验收点
   }
+
+  /// 05 票：待确认镜像真库冒烟——查询可跑、形状合法（内容随 Desktop 现场
+  /// 而变，只钉信号源本身）。跑时 Desktop 常有 AskUserQuestion 等待行在库。
+  @Test func realDbPendingAsksSmoke() throws {
+    let db = ZcodeDb(path: ZcodeDb.defaultPath())
+    let asks = try db.pendingAsks()
+    print("zcode 真库待确认：\(asks.count) 行 \(asks.map(\.tool))")
+    #expect(asks.allSatisfy { !$0.callId.isEmpty && !$0.session.isEmpty })
+    // 有等待行时卡片内容链路也要通（part 缺席是合法退化，不算失败）
+    if let ask = asks.first {
+      let part = try db.part(sessionId: ask.session, callId: ask.callId)
+      let screen = zcodeAskScreen(ask: ask, partData: part?.data)
+      print("卡片文案示例：\n\(screen)")
+      // AskUserQuestion 分支有意不带工具名（内部黑话），统一盯「不能代答」标记
+      #expect(screen.contains("不能代答"))
+    }
+  }
 }

@@ -71,7 +71,7 @@ components:
   source-badge: "来源胶囊（品牌色 + logo 矢量复刻 + 名称：Claude 赤陶橙/星芒标、ZCode 深灰/倒角 Z 标）"
   empty-state: "空态占位"
   tool-cluster: "工具簇折叠卡（会话页私有，暂不抽）"
-  confirm-panel: "blocked 时的停靠式确认卡（Composer 上方，会话页私有；chatv2 04 票）"
+  confirm-panel: "blocked 时的停靠式确认卡（Composer 上方，会话页私有；chatv2 04 票）。zcode 只通知变体（zcode-agent 05 票）：标题按来源「ZCode 在等桌面确认」、options 恒空、尾行「手机不能代答 · 放行/拒绝请在 Mac 桌面完成」——代答无通道是 mini-spike 终审，非布局差异"
   scan-frame: "扫码取景框（扫码页私有）：居中 260dp 方形区域 + text-primary 色四角描边（臂长 14%·3dp），框下 C.Err 行内提示；相机权限被拒 = 空态文案 + Surf 底手动输入次按钮"
 ---
 

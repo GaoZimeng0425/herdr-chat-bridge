@@ -20,6 +20,9 @@ public actor ZcodeAgentSource: AgentSource, ZcodePollListener {
   private let poller: ZcodePoller?
   private var subscribers: [UUID: AsyncStream<Herdr_Chat_V1_AgentEvent.OneOf_Kind>.Continuation] = [:]
   private var pollerDrop: (@Sendable () async -> Void)?
+  /// 镜像不可用的一次性记录（恢复即复位；与 poller 侧各自独立——快照路径
+  /// 不经 poller 的 collect）
+  private var asksGoneLogged = false
   /// 增量维护的列表态（首轮 handle 或 snapshot 建基线）
   private var lastAgents: [String: Herdr_Chat_V1_Agent] = [:]
   private var lastSpacesKey: String?
@@ -44,12 +47,27 @@ public actor ZcodeAgentSource: AgentSource, ZcodePollListener {
       let presence = try db.presenceSessionIds()
       let signals = try db.lastMessageSignals()
       let turns = try db.userMessageCounts(sessionIds: sessions.map(\.id))
+      let asks: [ZcPendingAsk]
+      do {
+        asks = try db.pendingAsks()
+        asksGoneLogged = false
+      } catch let error as ZcodeMirrorGoneError {
+        asks = []
+        if !asksGoneLogged {  // 降级可见（对齐 poller 侧），瞬时 IO 失败按无信号静默重试
+          asksGoneLogged = true
+          log("zcode 待确认镜像不可用(只通知降级为无): \(error.detail)")
+        }
+      } catch {
+        asks = []
+      }
+      let asksBySession = Set(asks.map(\.session))
       let agents = sessions.map { session -> Herdr_Chat_V1_Agent in
         let signal = signals[session.id]
         let state = deriveZcodeState(
           presence: presence.contains(session.id),
           turnInFlight: zcodeTurnInFlight(lastRole: signal?.role, lastFinish: signal?.finish),
-          lastOutcome: session.lastOutcome
+          lastOutcome: session.lastOutcome,
+          pendingAsk: asksBySession.contains(session.id)
         )
         return toZcodeAgent(session, state: state, turnCount: turns[session.id] ?? 0)
       }
@@ -110,6 +128,7 @@ public actor ZcodeAgentSource: AgentSource, ZcodePollListener {
         turnCounts[entry.row.sessionId, default: 0] += 1
       }
       let sessions = try db.activeSessions(nowMs: nowMs)  // session 表小表全读，含 lastOutcome 更新
+      let asksBySession = Set(batch.pendingAsks.map(\.session))
       var agents: [Herdr_Chat_V1_Agent] = []
       agents.reserveCapacity(sessions.count)
       for session in sessions {
@@ -121,7 +140,8 @@ public actor ZcodeAgentSource: AgentSource, ZcodePollListener {
         let state = deriveZcodeState(
           presence: batch.presence.contains(session.id),
           turnInFlight: zcodeTurnInFlight(lastRole: signal?.role, lastFinish: signal?.finish),
-          lastOutcome: session.lastOutcome
+          lastOutcome: session.lastOutcome,
+          pendingAsk: asksBySession.contains(session.id)
         )
         agents.append(toZcodeAgent(session, state: state, turnCount: turnCounts[session.id] ?? 0))
       }
@@ -212,6 +232,13 @@ public actor ZcodeChatSource: ChatSource, ZcodePollListener {
 
   private var watches: [String: [UUID: Watch]] = [:]
   private var pollerDrop: (@Sendable () async -> Void)?
+  /// 每个被订阅终端的当前待确认（值为 nil = 算过、无卡；key 缺席 = 未算过）。
+  /// 差分判据 = callId 变化 **或** 卡片文案变化（同 ask 的 part 可能迟落库——
+  /// 工具名 fallback 行要能刷新成问题文本）；清空不推（客户端由 blocked 态
+  /// 门控自动藏卡）。写入一律走 ``updateValue``（显式存「值为 nil」，区别于
+  /// 下标赋 nil = 删 key；删 key 只发生在订阅全走的清理口）。
+  private var askByTerminal: [String: ZcPendingAsk?] = [:]
+  private var lastScreenByTerminal: [String: String] = [:]
 
   public init(
     dbPath: String = ZcodeDb.defaultPath(),
@@ -255,6 +282,14 @@ public actor ZcodeChatSource: ChatSource, ZcodePollListener {
       await poller.primeNow(upTo: baseline)
       // 窗口内还有 running 工具的行登记盯梢（结果落定触发 update）
       await registerUnsettled(for: page.messages.map(\.id), terminal: terminal)
+      // 打开时已在等桌面确认 → 首事件补 prompt（客户端 blocked 门控下立即出卡）
+      let asks = asksFor(terminal)
+      askByTerminal.updateValue(asks.min(by: { $0.startedAt < $1.startedAt }), forKey: terminal)
+      if let ask = askByTerminal[terminal, default: nil] {
+        let card = notifyCard(for: ask, sessionAsks: asks)
+        lastScreenByTerminal[terminal] = card.screen
+        continuation.yield(card.event)
+      }
     } else {
       continuation.finish()  // 无轮询器：02 形态纯快照
     }
@@ -285,6 +320,32 @@ public actor ZcodeChatSource: ChatSource, ZcodePollListener {
 
   public func handleZcodeChanges(_ batch: ZcodeChangeBatch) async {
     guard !watches.isEmpty else { return }
+    // 只通知卡差分（05 票）：被订阅终端的待确认变化 → prompt 事件。
+    // 判据 = callId 变化或文案变化（part 迟落库时 fallback 行刷新成问题文本）
+    for terminal in watches.keys {
+      let sessionAsks = batch.pendingAsks.filter {
+        $0.session == terminal && batch.presence.contains(terminal)
+      }
+      let fresh = sessionAsks.min(by: { $0.startedAt < $1.startedAt })
+      let prev = askByTerminal[terminal, default: nil]
+      if fresh == nil {
+        if prev != nil {
+          askByTerminal.updateValue(nil, forKey: terminal)
+          lastScreenByTerminal[terminal] = nil
+        }
+        continue  // 清空不推：blocked 态翻走后客户端自藏
+      }
+      guard let ask = fresh else { continue }
+      let card = notifyCard(for: ask, sessionAsks: sessionAsks)
+      if prev?.callId == ask.callId, lastScreenByTerminal[terminal] == card.screen {
+        continue  // 同 ask 同文案：不重推
+      }
+      askByTerminal.updateValue(ask, forKey: terminal)
+      lastScreenByTerminal[terminal] = card.screen
+      for watch in watches[terminal]?.values ?? [:].values {
+        watch.continuation.yield(card.event)
+      }
+    }
     let incoming = batch.newParts + batch.updatedParts.map { ($0.rowid, $0.row) }
     for (terminal, subs) in watches {
       for owner in subs.keys {
@@ -411,11 +472,35 @@ public actor ZcodeChatSource: ChatSource, ZcodePollListener {
     watches[terminal]?[owner] = nil
     if watches[terminal]?.isEmpty == true {
       watches[terminal] = nil
+      askByTerminal[terminal] = nil  // 订阅全走：下个订阅者按 open 时刻现算（删 key 语义）
+      lastScreenByTerminal[terminal] = nil
     }
     if watches.isEmpty, let drop = pollerDrop {
       Task { await drop() }
       pollerDrop = nil
     }
+  }
+
+  /// 该终端当前的待确认集（僵尸过滤：presence 不在场不算）。读失败按无信号
+  /// 处理——只影响本拍卡片内容，列表态走 Agent 源各自的失败路径。
+  private func asksFor(_ terminal: String) -> [ZcPendingAsk] {
+    guard let asks = try? db.pendingAsks(),
+      (try? db.presenceSessionIds())?.contains(terminal) == true else { return [] }
+    return asks.filter { $0.session == terminal }
+  }
+
+  /// 只通知卡：screen 带内容与「不能代答」声明，options 恒空（代答三路全死，
+  /// mini-spike 终审；AnswerPrompt 对 zcode 恒 UNIMPLEMENTED）。part 读失败/
+  /// 缺席 → 工具名行，不炸卡。extraCount = 同会话其余待确认数。
+  private func notifyCard(
+    for ask: ZcPendingAsk, sessionAsks: [ZcPendingAsk]
+  ) -> (event: Herdr_Chat_V1_ChatEvent.OneOf_Kind, screen: String) {
+    let part = (try? db.part(sessionId: ask.session, callId: ask.callId)) ?? nil
+    let screen = zcodeAskScreen(
+      ask: ask, partData: part?.data,
+      extraCount: sessionAsks.count { $0.callId != ask.callId }
+    )
+    return (.prompt(.with { $0.screen = screen }), screen)
   }
 
   /// 会话在但读取失败（BUSY/CORRUPT…）→ 空页 + log 一行（「按 id 查得到但快照
@@ -473,7 +558,8 @@ public actor ZcodeChatSource: ChatSource, ZcodePollListener {
   }
 
   public func answerPrompt(terminal: String, keys: [String]) async throws {
-    // `-p` 无权限应答 API（spike 01）；permission 前置状态也只从读路径派生 → 05 票
+    // 05 票终审：zcode 只有只通知卡（options 恒空），代答不可达——headless
+    // 不弹权限、Desktop 对话框无外部手柄、app-server 账号墙（mini-spike 三路全死）
     throw writeUnsupported()
   }
 
