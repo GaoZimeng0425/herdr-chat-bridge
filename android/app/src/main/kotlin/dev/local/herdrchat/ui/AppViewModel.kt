@@ -8,6 +8,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.local.herdrchat.chat.ChatStore
+import dev.local.herdrchat.chat.DraftStore
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.net.Agent
@@ -22,8 +23,10 @@ import dev.local.herdrchat.widget.widgetRows
 import dev.local.herdrchat.widget.writeWidgetState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private val Context.prefs by preferencesDataStore("bridge")
@@ -40,6 +43,8 @@ data class Snapshot(
     val openFailed: Boolean = false,
     val url: String = "",
     val token: String = "",
+    /** 当前会话草稿（chatv2 01 票：per-terminal，DataStore 持久化）。 */
+    val draft: String = "",
 )
 
 class AppViewModel(private val context: Context) : ViewModel() {
@@ -50,6 +55,21 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private val store = ChatStore()
     private var connState = BridgeState.Disconnected
     private var openJob: Job? = null
+
+    // 会话草稿（chatv2 01 票）：per-terminal 隔离 + DataStore 持久化（进程重启存活）；
+    // 写盘 300ms 去抖（逐键写太密），发送成功即清。
+    private val draftStore = DraftStore(object : DraftStore.Persist {
+        private fun key(terminal: String) = stringPreferencesKey("draft.$terminal")
+        override suspend fun read(terminal: String): String? = context.prefs.data.first()[key(terminal)]
+        override suspend fun write(terminal: String, draft: String) {
+            context.prefs.edit { it[key(terminal)] = draft }
+        }
+        override suspend fun remove(terminal: String) {
+            context.prefs.edit { it.remove(key(terminal)) }
+        }
+    })
+    private var currentDraft = ""
+    private var draftWriteJob: Job? = null
     private val client = GrpcBridgeClient(
         viewModelScope,
         onEvent = { event ->
@@ -109,9 +129,19 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
     /** 打开会话：Open 流挂起到断开为止（首快照 15s 不到 → 错误态 + 重试）。 */
     fun openChat(terminal: String) {
+        // 切走前把旧会话的去抖落盘补上（末 300ms 输入不丢），草稿先切到新会话内存值
+        // （首帧不串显旧草稿；进程刚起内存 miss 时先空、盘值 restore 到达后覆盖）
+        val previousTerminal = store.openTerminal
+        draftWriteJob?.cancel()
+        if (previousTerminal != null) {
+            viewModelScope.launch { draftStore.flush(previousTerminal) }
+        }
         store.open(terminal)
+        currentDraft = draftStore.draft(terminal)
         openJob?.cancel()
         openJob = viewModelScope.launch {
+            val restored = draftStore.restore(terminal) // 进程重启后从 DataStore 捞回
+            if (restored != currentDraft) publish()
             try {
                 client.openSession(terminal) // 事件经 onEvent 回流 store
                 // 正常返回 = 服务端收流。快照到过就只是流结束（等 onReady 重开）；
@@ -128,6 +158,19 @@ class AppViewModel(private val context: Context) : ViewModel() {
         publish()
     }
 
+    /** 输入区草稿变更：内存即时（切会话/组合内不丢），落盘 300ms 去抖。 */
+    fun updateDraft(text: String) {
+        currentDraft = text
+        val terminal = store.openTerminal ?: return publish()
+        draftStore.update(terminal, text)
+        draftWriteJob?.cancel()
+        draftWriteJob = viewModelScope.launch {
+            delay(300)
+            draftStore.flush(terminal)
+        }
+        publish()
+    }
+
     /** 加载失败后的「重试」：重新打开当前会话。 */
     fun reopenChat() {
         store.openTerminal?.let(::openChat)
@@ -136,6 +179,10 @@ class AppViewModel(private val context: Context) : ViewModel() {
     fun sendText(text: String) {
         val terminal = store.openTerminal ?: return
         store.send(text)
+        // 乐观清草稿（ZCode 同款；发送失败走占位 Failed + 重试路，不回填草稿）
+        currentDraft = ""
+        draftWriteJob?.cancel()
+        viewModelScope.launch { draftStore.clear(terminal) }
         sendAndReconcile(terminal, text)
     }
 
@@ -229,6 +276,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             openFailed = store.openFailed,
             url = url ?: _snapshot.value.url,
             token = token ?: _snapshot.value.token,
+            draft = currentDraft,
         )
     }
 }

@@ -60,14 +60,14 @@ fun DotLabel(color: Color, text: String, dotSize: Int = 7) {
     }
 }
 
-/** 描边小签（helpers / 看板分类）。 */
+/** 描边小签（helpers / 看板分类 / 排队小标）。 */
 @Composable
-fun Tag(text: String) {
+fun Tag(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         fontSize = 10.5.sp,
         color = C.T2,
-        modifier = Modifier
+        modifier = modifier
             .border(1.dp, Color(0xFF303036), RoundedCornerShape(7.dp))
             .padding(horizontal = 6.dp, vertical = 1.dp),
     )

@@ -23,12 +23,13 @@ class ChatStoreTest {
     private fun agent(t: String, state: String? = "idle") =
         Agent(terminal = t, title = "标题$t", where = "UI / 1", state = state, turn = 1)
 
-    private fun msg(id: String, role: String, text: String, terminal: String = "tA") = ChatMessage(
+    private fun msg(id: String, role: String, text: String, terminal: String = "tA", queued: Boolean = false) = ChatMessage(
         id = id,
         terminal = terminal,
         role = role,
         ts = "2026-11-20T12:00:00Z",
         parts = listOf(Part.Text(text)),
+        queued = queued,
     )
 
     private fun snapshot(vararg messages: ChatMessage, terminal: String = "tA", more: Boolean = false) =
@@ -127,6 +128,23 @@ class ChatStoreTest {
         assertEquals("m9", replaced.id)
         assertNull(replaced.sendState)
         assertEquals("2026-11-20T12:00:00Z", replaced.ts)
+    }
+
+    @Test
+    fun `排队标记穿透快照与回声替换 草稿占位不带标`() {
+        // chatv2 01 票：queued 随消息进 UiMessage；working 期间发出的排队输入以
+        // canonical 回声（queued=true）替换本地占位（占位本身不知道排队与否）
+        val store = ChatStore()
+        store.open("tA")
+        store.onEvent(snapshot(msg("q1", "user", "排队的输入", queued = true)))
+        assertEquals(true, store.messages.first().queued)
+
+        store.send("工作中发的")
+        store.markSendResult("工作中发的", ok = true)
+        assertEquals(false, store.messages.last().queued) // 占位不带标，等回声
+        store.onEvent(BridgeEvent.ChatAppended("tA", msg("q2", "user", "工作中发的", queued = true)))
+        assertEquals(true, store.messages.last().queued) // 回声替换带上排队标记
+        assertEquals("q2", store.messages.last().id)
     }
 
     @Test

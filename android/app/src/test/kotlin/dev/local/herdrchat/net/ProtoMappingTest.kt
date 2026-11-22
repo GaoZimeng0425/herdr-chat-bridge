@@ -126,4 +126,21 @@ class ProtoMappingTest {
         assertNull(ProtoMapping.watchEvent(Bridge.AgentEvent.getDefaultInstance())) // 未设 oneof
         assertNull(ProtoMapping.chatEvent(Bridge.ChatEvent.getDefaultInstance(), "tA"))
     }
+
+    @Test
+    fun `chat 消息 queued 透传 缺省与显式 false 归 false`() {
+        // chatv2 00/01 票：optional bool queued——jsonl promptSource=="queued" 的用户消息
+        val queued = Bridge.ChatMessage.newBuilder()
+            .setId("q1").setRole(Bridge.Role.ROLE_USER)
+            .setQueued(true)
+            .addParts(Bridge.Part.newBuilder().setText("排队消息"))
+            .build()
+        assertTrue(ProtoMapping.chatMessage(queued).queued)
+
+        // 缺省（老 bridge / 普通输入）与显式 false 都归 false
+        val plain = Bridge.ChatMessage.newBuilder().setId("q2").setRole(Bridge.Role.ROLE_USER).build()
+        assertEquals(false, ProtoMapping.chatMessage(plain).queued)
+        val explicitFalse = plain.toBuilder().setQueued(false).build()
+        assertEquals(false, ProtoMapping.chatMessage(explicitFalse).queued)
+    }
 }

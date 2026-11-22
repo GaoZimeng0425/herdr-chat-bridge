@@ -165,7 +165,10 @@ message Agent {
   string cwd = 5;
   string app = 6;     // 如 "claude-code"
   AgentState state = 7;         // UNSPECIFIED = 无状态（WS 的 null）
-  int64 state_since = 8;        // hc status_ms（epoch 毫秒）
+  int64 state_since = 8;        // 状态迁移时刻（epoch 毫秒；chatv2 01 票起语义=bridge 观察
+                               // 到迁移的本地时钟，status_ms 刷新/hc 重连不归零；冷启首见
+                               // working 用 jsonl 末行 timestamp 近似。Inbox 相对时间与
+                               // 「已工作 Xs」计时共用此锚）
   int32 turn = 9;
   bool with_transcript = 10;
   bool pinned = 11;             // labels["herdr.pinned"] == "1"（Herdr 置顶）

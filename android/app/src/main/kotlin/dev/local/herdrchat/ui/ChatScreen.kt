@@ -42,9 +42,11 @@ import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,6 +56,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -70,33 +74,43 @@ import com.halilibo.richtext.ui.ListStyle
 import com.halilibo.richtext.ui.RichTextStyle
 import com.halilibo.richtext.ui.material3.RichText
 import com.halilibo.richtext.ui.string.RichTextStringStyle
+import dev.local.herdrchat.chat.ComposerButton
 import dev.local.herdrchat.chat.DisplayBlock
 import dev.local.herdrchat.chat.Segment
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.StreamBlock
 import dev.local.herdrchat.chat.UiMessage
+import dev.local.herdrchat.chat.composerButton
+import dev.local.herdrchat.chat.composerPlaceholder
 import dev.local.herdrchat.chat.displayBlocks
 import dev.local.herdrchat.chat.headline
+import dev.local.herdrchat.chat.isClickableLink
 import dev.local.herdrchat.chat.markdownSafe
 import dev.local.herdrchat.chat.running
+import dev.local.herdrchat.chat.sanitizeMarkdownLinks
 import dev.local.herdrchat.chat.segmentParts
 import dev.local.herdrchat.chat.streamingBlocks
+import dev.local.herdrchat.chat.workingElapsed
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.ToolResult
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
+import kotlinx.coroutines.delay
 
 /**
  * 会话页（定稿 B · Grok 风）：AI 回复无气泡（secondary 色文本流，无 CLAUDE 标）；
  * 仅用户消息有容器；工具段跨消息合成一簇折叠卡；blocked 时确认面板覆盖 Composer；
- * 输入栏 = + / 输入框 / 发送（回复中变停止，两来源一致）；顶部「加载更早」。
+ * 输入栏 = + / 输入框 / 发送三态（chatv2 01 票：working+空草稿=停止、working+有草稿
+ * =发送=排队、idle=发送；占位符「已工作 Xs · 继续输入将排队」）；顶部「加载更早」。
  * 手工看板分类（⋯ 菜单）已删——idea/waiting 是固定语义分类，不手机手设（2026-11-21 用户拍板）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
     snapshot: Snapshot,
+    draft: String,
+    onDraftChange: (String) -> Unit,
     onBack: () -> Unit,
     onSend: (String) -> Unit,
     onRetry: () -> Unit,
@@ -106,7 +120,6 @@ fun ChatScreen(
     onLoadEarlier: () -> Unit,
 ) {
     val agent = snapshot.agents.firstOrNull { it.terminal == snapshot.openTerminal }
-    var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val blocks = remember(snapshot.messages) { displayBlocks(snapshot.messages) }
     val lastAssistantId = snapshot.messages.lastOrNull { it.role == "assistant" }?.id
@@ -175,7 +188,12 @@ fun ChatScreen(
                 }
                 items(blocks, key = { it.key }) { block ->
                     when (block) {
-                        is DisplayBlock.User -> UserBubble(block.message, onRetry = onRetry)
+                        is DisplayBlock.User -> UserBubble(
+                            block.message,
+                            // 排队小标（01 票）：queued 消息 + 会话 working 才显示，idle 自然消失
+                            showQueued = block.message.queued && agent?.state == "working",
+                            onRetry = onRetry,
+                        )
                         is DisplayBlock.Rich -> AiRich(
                             text = block.text,
                             streaming = block.messageId == lastAssistantId && agent?.state == "working",
@@ -189,72 +207,103 @@ fun ChatScreen(
         if (blocked && snapshot.prompt != null) {
             ConfirmPanel(prompt = snapshot.prompt!!, onAnswer = onAnswer)
         } else {
-            // 标准输入栏（2026-11-21 真机反馈拍板）：+ / 输入框 / 发送——回复中发送键
-            // 变停止键，两来源行为一致；zcode 进行中输入置灰「会话进行中」（首期仅
-            // 空闲可发），打断失败（Desktop 驱动无手柄）Toast 报错可见
+            // 标准输入栏（chatv2 01 票三态）：计时每秒跳一次（仅 working 时起闹钟）
             val working = agent?.state == "working"
-            val failed = snapshot.messages.lastOrNull { it.sendState == SendState.Failed } != null
-            val context = LocalContext.current
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = { Toast.makeText(context, "贴图即将支持", Toast.LENGTH_SHORT).show() },
-                    modifier = Modifier.size(38.dp),
-                ) {
-                    Icon(HerdrIcons.Add, "添加附件", tint = C.T2, modifier = Modifier.size(20.dp))
+            var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(working) {
+                while (working) {
+                    nowMs = System.currentTimeMillis()
+                    delay(1000)
                 }
-                Spacer(Modifier.width(8.dp))
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    modifier = Modifier.weight(1f),
-                    enabled = !zcodeBusy,
-                    placeholder = {
-                        Text(
-                            if (zcodeBusy) {
-                                "ZCode 会话进行中…"
-                            } else if (failed) {
-                                "发送失败，点发送重试"
-                            } else {
-                                "发一句话…"
-                            },
-                            fontSize = 14.sp,
-                            color = C.T3,
-                        )
-                    },
-                    maxLines = 4,
-                    shape = RoundedCornerShape(24.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = C.Surf,
-                        unfocusedContainerColor = C.Surf,
-                        focusedBorderColor = Color.Transparent,
-                        unfocusedBorderColor = Color.Transparent,
-                        cursorColor = C.Tint,
-                        disabledContainerColor = C.Surf,
-                        disabledBorderColor = Color.Transparent,
-                    ),
+            }
+            val elapsed = if (working) workingElapsed(nowMs, agent?.stateSince ?: 0L) else null
+            ComposerBar(
+                draft = draft,
+                onDraftChange = onDraftChange,
+                working = working,
+                isZcode = isZcode,
+                failed = snapshot.messages.lastOrNull { it.sendState == SendState.Failed } != null,
+                elapsed = elapsed,
+                onSend = onSend,
+                onInterrupt = onInterrupt,
+                onRetry = onRetry,
+            )
+        }
+    }
+}
+
+/**
+ * 标准输入栏（2026-11-21 真机反馈拍板 + chatv2 01 票三态）：+ / 输入框 / 发送——
+ * working+空草稿发送键变停止键；working+有草稿保持发送（语义=入队，两端 harness
+ * 自带排队）；zcode 首期仅空闲可发——进行中输入框置灰「ZCode 会话进行中…」，
+ * 停止键保持可点（打断失败 Toast 报错可见）；发送失败照常走「占位 Failed + 重试」路。
+ * 草稿由调用方持有（per-terminal 持久化在 VM/DataStore，01 票）。
+ */
+@Composable
+internal fun ComposerBar(
+    draft: String,
+    onDraftChange: (String) -> Unit,
+    working: Boolean,
+    isZcode: Boolean,
+    failed: Boolean,
+    elapsed: String?,
+    onSend: (String) -> Unit,
+    onInterrupt: (reportError: (String) -> Unit) -> Unit,
+    onRetry: () -> Unit,
+) {
+    val zcodeBusy = isZcode && working
+    val button = composerButton(working, isZcode, draftBlank = draft.isBlank())
+    val context = LocalContext.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(
+            onClick = { Toast.makeText(context, "贴图即将支持", Toast.LENGTH_SHORT).show() },
+            modifier = Modifier.size(38.dp),
+        ) {
+            Icon(HerdrIcons.Add, "添加附件", tint = C.T2, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(8.dp))
+        OutlinedTextField(
+            value = draft,
+            onValueChange = onDraftChange,
+            modifier = Modifier.weight(1f),
+            enabled = !zcodeBusy,
+            placeholder = {
+                Text(
+                    composerPlaceholder(zcodeBusy, failed, working, elapsed),
+                    fontSize = 14.sp,
+                    color = C.T3,
                 )
-                Spacer(Modifier.width(10.dp))
-                Box(
-                    Modifier.size(38.dp).background(C.Light, CircleShape).clickable {
-                        when {
-                            working -> onInterrupt { msg ->
-                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                            }
-                            input.isNotBlank() -> {
-                                onSend(input.trim())
-                                input = ""
-                            }
-                            failed -> onRetry()
-                        }
-                    },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (working) {
-                        Icon(HerdrIcons.Stop, "停止", tint = C.OnLight, modifier = Modifier.size(19.dp))
-                    } else {
-                        Icon(HerdrIcons.Send, "发送", tint = C.OnLight, modifier = Modifier.size(19.dp))
+            },
+            maxLines = 4,
+            shape = RoundedCornerShape(24.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = C.Surf,
+                unfocusedContainerColor = C.Surf,
+                focusedBorderColor = Color.Transparent,
+                unfocusedBorderColor = Color.Transparent,
+                cursorColor = C.Tint,
+                disabledContainerColor = C.Surf,
+                disabledBorderColor = Color.Transparent,
+            ),
+        )
+        Spacer(Modifier.width(10.dp))
+        Box(
+            Modifier.size(38.dp).clip(CircleShape).background(C.Light, CircleShape).clickable {
+                when {
+                    // 有草稿可发就发（working 时=排队；zcode 除外——首期仅空闲可发）
+                    button == ComposerButton.Send && draft.isNotBlank() -> onSend(draft.trim())
+                    button == ComposerButton.Stop -> onInterrupt { msg ->
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     }
+                    failed -> onRetry()
                 }
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (button == ComposerButton.Stop) {
+                Icon(HerdrIcons.Stop, "停止", tint = C.OnLight, modifier = Modifier.size(19.dp))
+            } else {
+                Icon(HerdrIcons.Send, "发送", tint = C.OnLight, modifier = Modifier.size(19.dp))
             }
         }
     }
@@ -287,7 +336,8 @@ private val AiMarkdownStyle = RichTextStyle(
 )
 
 /** AI = 无容器文本流，secondary 色与用户消息区分（弃 CLAUDE 小标，用户拍板）。
- *  流式态走两段式（AiStreaming），完成态/历史消息整条 SafeMarkdown。 */
+ *  流式态走两段式（AiStreaming，02 票），完成态/历史消息整条 SafeMarkdown；
+ *  链接白名单（01 票，决策 7）收口在 SafeMarkdown 单点——两条路径全覆盖。 */
 @Composable
 private fun AiRich(text: String, streaming: Boolean) {
     Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
@@ -319,28 +369,47 @@ private fun AiStreaming(text: String) {
     }
 }
 
-/** 单条 markdown 错误边界（02 票）：remember 里预跑同渲染路径配置的解析
- *  （markdownSafe），崩/深嵌套超阈 → 纯文本降级不炸整个列表（ZCode
- *  MessageResponseMarkdownBoundary 同思想）。 */
+/** 单条 markdown 错误边界（02 票）+ 链接白名单（01 票决策 7）：
+ *  remember 里预跑同渲染路径配置的解析（markdownSafe），崩/深嵌套超阈 → 纯文本
+ *  降级不炸整个列表（ZCode MessageResponseMarkdownBoundary 同思想）；
+ *  可渲染时文本层剥非 http(s) 的 []() 链接成纯文本 + LocalUriHandler 拦点击
+ *  （裸 autolink 等形态；库的 LocalOnLinkClicked 是 internal 用不了）——
+ *  自定义协议在 Android 点了会炸 ActivityNotFound。 */
 @Composable
 private fun SafeMarkdown(text: String) {
-    val renderable = remember(text) { markdownSafe(text) }
+    val (renderable, sanitized) = remember(text) { markdownSafe(text) to sanitizeMarkdownLinks(text) }
     if (renderable) {
-        RichText(style = AiMarkdownStyle) { Markdown(text) }
+        val realHandler = LocalUriHandler.current
+        val guardedHandler = remember(realHandler) {
+            object : UriHandler {
+                override fun openUri(uri: String) {
+                    if (isClickableLink(uri)) realHandler.openUri(uri)
+                }
+            }
+        }
+        CompositionLocalProvider(LocalUriHandler provides guardedHandler) {
+            RichText(style = AiMarkdownStyle) { Markdown(sanitized) }
+        }
     } else {
         Text(text)
     }
 }
 
-/** 用户 = 浅色容器右对齐（含发送中/失败态）。 */
+/** 用户 = 浅色容器右对齐（含发送中/失败态；working 期间的排队消息带「排队中」小标）。 */
 @Composable
-private fun UserBubble(message: UiMessage, onRetry: () -> Unit) {
+private fun UserBubble(message: UiMessage, showQueued: Boolean, onRetry: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         Surface(color = C.Surf2, shape = RoundedCornerShape(22.dp, 22.dp, 7.dp, 22.dp)) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                 for (seg in segmentParts(message.parts)) when (seg) {
                     is Segment.Text -> Text(seg.text, fontSize = 14.5.sp, lineHeight = 21.sp, color = C.T1)
                     is Segment.Tools -> ToolCluster(seg.tools)
+                }
+                if (showQueued) {
+                    Tag(
+                        "排队中 · 本轮结束后处理",
+                        modifier = Modifier.padding(top = 5.dp),
+                    )
                 }
                 when (message.sendState) {
                     SendState.Sending -> Text("发送中…", fontSize = 11.sp, color = C.T2, modifier = Modifier.padding(top = 3.dp))
@@ -500,6 +569,68 @@ internal fun AiRichStreamingT1Preview() {
 internal fun AiRichStreamingT2Preview() {
     HerdrTheme {
         Column(Modifier.background(C.Bg)) { AiRich(STREAM_T2, streaming = true) }
+    }
+}
+
+// —— chatv2 01 票 Roborazzi 基线（发送键三态 / 排队小标 / 链接白名单）——
+
+/** 三态四景：idle+草稿=发送 / working+空草稿=停止+计时占位 / working+草稿=发送（排队）/ zcode 进行中置灰。 */
+@Preview
+@Composable
+internal fun ComposerStatesPreview() {
+    HerdrTheme {
+        Column(Modifier.background(C.Bg)) {
+            ComposerBar(
+                draft = "帮我看下这个报错", onDraftChange = {},
+                working = false, isZcode = false, failed = false, elapsed = null,
+                onSend = {}, onInterrupt = {}, onRetry = {},
+            )
+            ComposerBar(
+                draft = "", onDraftChange = {},
+                working = true, isZcode = false, failed = false, elapsed = "3m05s",
+                onSend = {}, onInterrupt = {}, onRetry = {},
+            )
+            ComposerBar(
+                draft = "跑完顺手部署", onDraftChange = {},
+                working = true, isZcode = false, failed = false, elapsed = "3m05s",
+                onSend = {}, onInterrupt = {}, onRetry = {},
+            )
+            ComposerBar(
+                draft = "", onDraftChange = {},
+                working = true, isZcode = true, failed = false, elapsed = null,
+                onSend = {}, onInterrupt = {}, onRetry = {},
+            )
+        }
+    }
+}
+
+/** 排队小标：queued 用户消息在 working 会话里带「排队中」。 */
+@Preview
+@Composable
+internal fun QueuedBubblePreview() {
+    HerdrTheme {
+        Column(Modifier.background(C.Bg)) {
+            UserBubble(
+                UiMessage(id = "q1", role = "user", ts = "", parts = listOf(Part.Text("跑完部署")), queued = true),
+                showQueued = true,
+                onRetry = {},
+            )
+        }
+    }
+}
+
+/** 链接白名单：http(s) 保持 tint 可点，file:// 与自定义 scheme 剥成纯文本。 */
+@Preview
+@Composable
+internal fun LinkWhitelistPreview() {
+    HerdrTheme {
+        Column(Modifier.background(C.Bg)) {
+            AiRich(
+                text = "文档见 [官网](https://example.com/docs)；本地 [笔记](obsidian://open?vault=x)" +
+                    " 与 [截图](file:///tmp/shot.png) 渲染为纯文本。",
+                streaming = false,
+            )
+        }
     }
 }
 

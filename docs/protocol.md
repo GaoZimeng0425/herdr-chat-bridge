@@ -49,7 +49,9 @@ type Agent = {
   cwd: string
   app: 'claude-code' | string
   state: 'idle' | 'working' | 'done' | 'blocked' | 'error' | null
-  stateSince: number      // hc status_ms
+  stateSince: number      // 状态迁移时刻（epoch ms；chatv2 01 票起=bridge 观察到迁移的本地时钟，
+                          // status_ms 刷新/hc 重连不归零；冷启首见 working 用 jsonl 末行 timestamp
+                          // 近似。与 proto state_since 同语义——gRPC cutover 后以 proto 为契约源头）
   turn: number
   hasTranscript: boolean
   pinned: boolean         // labels["herdr.pinned"] == "1"（Herdr 置顶）

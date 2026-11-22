@@ -16,6 +16,8 @@ data class UiMessage(
     val ts: String,
     val parts: List<Part>,
     val sendState: SendState? = null,
+    // 排队输入（服务端消息才有意义；「queued && working」→ 气泡排队小标，idle 自然消失）
+    val queued: Boolean = false,
 )
 
 /**
@@ -122,7 +124,7 @@ class ChatStore {
                 val idx = messages.indexOfFirst { it.sendState != null && textOf(it.parts) == text }
                 messages = if (msg.role == "user" && idx >= 0) {
                     messages.toMutableList().also {
-                        it[idx] = it[idx].copy(id = msg.id, ts = msg.ts, sendState = null)
+                        it[idx] = it[idx].copy(id = msg.id, ts = msg.ts, sendState = null, queued = msg.queued)
                     }
                 } else {
                     messages + msg.toUi()
@@ -144,7 +146,7 @@ class ChatStore {
     private fun textOf(parts: List<Part>): String =
         parts.filterIsInstance<Part.Text>().joinToString("\n") { it.text }
 
-    private fun ChatMessage.toUi() = UiMessage(id = id, role = role, ts = ts, parts = parts)
+    private fun ChatMessage.toUi() = UiMessage(id = id, role = role, ts = ts, parts = parts, queued = queued)
 }
 
 /** 重连退避：1s 起、翻倍、封顶 30s（客户端契约；gRPC 内建重连外的流级重开节奏）。 */
