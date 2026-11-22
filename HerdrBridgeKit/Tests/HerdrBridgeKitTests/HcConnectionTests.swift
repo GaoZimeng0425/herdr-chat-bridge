@@ -107,6 +107,24 @@ struct HcConnectionTests {
       #expect(!alive)
     }
   }
+
+  @Test func requestAfterChildDeathFailsCleanlyNotBySignal() async throws {
+    // 09 票回归（signal 13 假红族）：writeLine 写已死子进程的 stdin 时 write(2)
+    // 默认动作是杀掉本进程——修前这条测试不红，而是直接把整个测试 runner 炸成
+    // signal 13；HcConnection.ignoreSigpipe 置 SIG_IGN 后转为 EPIPE → finish
+    // 善后 → 请求以错误收场（连接已死，不崩进程）。
+    try await withFake { conn in
+      _ = try await conn.request("hello", params: ["generation": 1])
+      await conn.kill()
+      await conn.exited  // 死透：stdin 读端已关，下一写必撞 EPIPE 路径
+      do {
+        _ = try await conn.request("anything", params: [:])
+        Issue.record("对已死连接的请求应以错误收场")
+      } catch {
+        // 预期路径：连接关闭拒绝（能走到这里=本进程还活着）
+      }
+    }
+  }
 }
 
 /// 跨 actor 收集通知 method 的小账本。

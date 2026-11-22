@@ -129,13 +129,23 @@ extension HcClientTests {
         changes.add(addrs, kind == .snapshot ? "snapshot" : "event")
       }
       await client.start()
-      try await Task.sleep(for: .milliseconds(300))
+      // 09 票：固定睡 300ms 改等条件（满载下三帧事件的处理可滞后；帧间隔 30ms）
+      let settled = await awaitUntil {
+        let t1 = await client.get("t1")
+        let hasT9 = await client.get("t9") != nil
+        let hasT2 = await client.get("t2") != nil
+        let addrs = changes.entries.flatMap(\.addrs)
+        return t1?.status == HcStatus(app: "claude-code", state: "working") &&
+          hasT9 && !hasT2 &&
+          addrs.contains("t1") && addrs.contains("t9") && addrs.contains("t2")
+      }
       let t1 = await client.get("t1")
       #expect(t1?.status == HcStatus(app: "claude-code", state: "working"))
       let hasT9 = await client.get("t9") != nil
       let hasT2 = await client.get("t2") != nil
       #expect(hasT9)
       #expect(!hasT2)
+      #expect(settled)
       let all = changes.entries.flatMap(\.addrs)
       #expect(all.contains("t1"))
       #expect(all.contains("t9"))
@@ -150,8 +160,10 @@ extension HcClientTests {
     let framesPath = try writeFrames(frames)
     try await withClient(snapshotEnv(100, [term("t1"), term("t2")]).merging(["FAKE_FRAMES": framesPath]) { _, new in new }) { client, _ in
       await client.start()
-      try await Task.sleep(for: .milliseconds(300))
+      // 09 票：同款固定睡改等条件（missed 通知触发的重建可滞后）
+      let rebuilt = await awaitUntil { await client.terminals().map(\.address) == ["t7"] }
       let terminals = await client.terminals()
+      #expect(rebuilt)
       #expect(terminals.map(\.address) == ["t7"])
     }
   }

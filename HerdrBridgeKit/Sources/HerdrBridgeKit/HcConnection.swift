@@ -57,6 +57,13 @@ public actor HcConnection {
     self.process = Process()
   }
 
+  /// 进程级忽略 SIGPIPE（幂等，每次连接启动置一次，开销=一次廉价 syscall）：
+  /// writeLine 写已死子进程的 stdin 时 write(2) 默认动作是杀掉本进程——曾把整个
+  /// 测试 helper（signal 13）与生产 bridge 炸死；置 SIG_IGN 后转为 EPIPE 错误，
+  /// 走 writeLine catch 的 finish 善后（09 票：Darwin write(2) 先投信号再谈
+  /// errno，那个 catch 原本是死代码）。
+  private static func ignoreSigpipe() { signal(SIGPIPE, SIG_IGN) }
+
   /// 起子进程并开始读管道（spawn 失败也返回连接：请求与 exited 走「已死」善后）。
   /// `onSpawn` 在进程真正 spawn 前同步回调——调用方（HcClient.stop）抢在
   /// hello 返回前也能登记并杀到这条连接，不留监督空窗。
@@ -72,6 +79,7 @@ public actor HcConnection {
 
   private func launch(onSpawn: (@Sendable (HcConnection) -> Void)?) {
     onSpawn?(self)
+    Self.ignoreSigpipe()
     process.executableURL = URL(fileURLWithPath: command[0])
     process.arguments = Array(command.dropFirst())
     if let env = options.env { process.environment = env }
