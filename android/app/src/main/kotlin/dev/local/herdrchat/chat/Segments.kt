@@ -106,24 +106,33 @@ sealed interface DisplayBlock {
         val durationMs: Long?,
     ) : DisplayBlock
 
-    data class Tools(override val key: String, val tools: List<Part.Tool>) : DisplayBlock
+    /** 工具簇（跨消息合并）。lastMessageId=最后加入工具的来源消息（07 票 turn 耗时锚）。 */
+    data class Tools(
+        override val key: String,
+        val tools: List<Part.Tool>,
+        val lastMessageId: String = "",
+    ) : DisplayBlock
 }
 
 fun displayBlocks(messages: List<UiMessage>): List<DisplayBlock> {
     val blocks = mutableListOf<DisplayBlock>()
     var pendingTools: MutableList<Part.Tool>? = null
+    var pendingToolsLastMsg: String? = null
     var pendingThinking: MutableList<Segment.Reasoning>? = null
     var pendingThinkingFirstMsg: String? = null
     var reasoningSeq = 0
 
     fun flushTools() {
+        val lastMsg = pendingToolsLastMsg
         pendingTools?.takeIf { it.isNotEmpty() }?.let {
             blocks += DisplayBlock.Tools(
                 key = "tools:" + it.joinToString(",") { t -> t.toolUseId },
                 tools = it.toList(),
+                lastMessageId = lastMsg ?: "",
             )
         }
         pendingTools = null
+        pendingToolsLastMsg = null
     }
 
     fun flushThinking() {
@@ -163,6 +172,7 @@ fun displayBlocks(messages: List<UiMessage>): List<DisplayBlock> {
                 }
                 is Segment.Tools -> {
                     flushThinking()
+                    pendingToolsLastMsg = message.id
                     (pendingTools ?: mutableListOf<Part.Tool>().also { pendingTools = it }).addAll(segment.tools)
                 }
             }
