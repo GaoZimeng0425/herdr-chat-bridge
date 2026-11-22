@@ -98,6 +98,13 @@
   （app-server 从主路线降为「协议参考 + 可能的 API-key 场景」）；权限确认卡的前提（能写）成立。
   注意 `-p` 无法推送「等权限」的实时通知——permission 状态仍从读路径（presence/permission 表）派生，确认动作
   走写路径入队，实时性受排队语义约束。
+  **（05 票终审修订，2026-11-22：完整确认不可行，降级开关落「只通知」并已实现。**
+  ①headless `-p` 从不弹权限（0.18.0 实测 guarded 下直过；开源仓 HEAD 为同步 deny，两版皆不挂起）
+  ——手机驱动回合永不 blocked；②Desktop 等确认**有**落库信号：`tool_usage` 观测镜像
+  `approval_status='requested' AND status='running'` + 等待期 part 的 input（权威请求体
+  只在宿主内存，够通知不够代答）；③代答三路全死（app-server 反向 RPC 单宿主不可旁挂、
+  规则库改动不触发重评、`-p` 输入排队卡冻结回合）。卡片 options 恒空 = 只通知语义，
+  AnswerPrompt 对 zcode 恒 UNIMPLEMENTED。机制与复现见 issues/05。）
 - **Q6 插话二期开关 = 有保留地放行**：排队机制现成且安全（不拒绝不冲突），但重叠窗口存在，「严格串行」
   不能当不变量；二期实现为「插话进队 + UI 标注排队中」，首期「围观优先、发送置灰」不变。
 

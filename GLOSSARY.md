@@ -21,3 +21,8 @@
 ## 只通知（Notify-only）
 
 权限确认的降级形态：手机仅展示「会话在等什么确认」，放行/拒绝动作必须在桌面端完成。与「完整远程确认」相对，触发条件是写路径技术验证失败。
+**zcode 侧终审（2026-11-22，票 05）：降级开关落此档**——信号源 = `tool_usage` 观测镜像（`approval_status='requested'` 且 `status='running'`）+ 等待期 part 的 input，卡片 options 恒空（代答三路全死）；只覆盖 Desktop 驱动的会话，手机自驱回合（`-p` 缺省 yolo）永不等待。完整远程确认留待官方开放本地宿主应答面再评估。
+
+## 排队（Queued Input）
+
+turn 进行中收到的用户输入：harness 缓冲起来，本轮结束后才作为下一轮处理。两源同构——Claude Code 发出即写入 transcript（带 `promptSource:"queued"` 标记，消费时不重写），ZCode 经 `-p` 注入进 pendingInputId 队列（尾部有 ~10s 重叠窗口，非严格串行）。
