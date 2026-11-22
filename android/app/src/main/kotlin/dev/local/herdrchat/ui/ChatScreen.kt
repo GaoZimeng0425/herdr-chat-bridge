@@ -176,7 +176,14 @@ fun ChatScreen(
             snapshot.messages.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(if (isZcode) "空会话" else "空会话 · 从手机发第一句", fontSize = 13.sp, color = C.T3)
             }
-            else -> LazyColumn(Modifier.weight(1f), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 6.dp)) {
+            // 05 票：块间距收编列表层统一 10dp（此前各组件自带外距拼出 0/6/12/18/24
+            // 五档且 User↔AI 不对称）；组件不再自带块间外距
+            else -> LazyColumn(
+                Modifier.weight(1f),
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 6.dp),
+            ) {
                 item(key = "earlier") {
                     Text(
                         "↑ 加载更早",
@@ -196,6 +203,11 @@ fun ChatScreen(
                         )
                         is DisplayBlock.Rich -> AiRich(
                             text = block.text,
+                            streaming = block.messageId == lastAssistantId && agent?.state == "working",
+                        )
+                        is DisplayBlock.Reasoning -> ThinkingCard(
+                            text = block.text,
+                            durationMs = block.durationMs,
                             streaming = block.messageId == lastAssistantId && agent?.state == "working",
                         )
                         is DisplayBlock.Tools -> ToolCluster(block.tools)
@@ -337,14 +349,66 @@ private val AiMarkdownStyle = RichTextStyle(
 
 /** AI = 无容器文本流，secondary 色与用户消息区分（弃 CLAUDE 小标，用户拍板）。
  *  流式态走两段式（AiStreaming，02 票），完成态/历史消息整条 SafeMarkdown；
- *  链接白名单（01 票，决策 7）收口在 SafeMarkdown 单点——两条路径全覆盖。 */
+ *  链接白名单（01 票，决策 7）收口在 SafeMarkdown 单点——两条路径全覆盖。
+ *  块间外距已收编列表层（05 票），组件不自带。 */
 @Composable
 private fun AiRich(text: String, streaming: Boolean) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         ProvideTextStyle(TextStyle(fontSize = 14.5.sp, lineHeight = 23.sp, color = C.T2)) {
             if (streaming) AiStreaming(text) else SafeMarkdown(text)
         }
         if (streaming) StreamingCursor()
+    }
+}
+
+/** 思考卡（05 票，ZCode reasoning.tsx 先例）：收起=「思考中…/已思考 Ns」+ 末行
+ *  非空文本摘要；展开=纯文本限高内滚（不走 markdown——防长思考重解析）；卡片
+ *  语系同工具簇（Surf 底 18dp 圆角、tertiary 弱化色）；展开态 rememberSaveable
+ *  keyed by messageId——流式追加内容不重置「用户点过」。时长两源精度差：
+ *  ZCode 有（part time 差）、Claude 无（不显示 Ns）。 */
+@Composable
+private fun ThinkingCard(text: String, durationMs: Long?, streaming: Boolean) {
+    var expanded by rememberSaveable(text.length, durationMs) { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(C.Surf, RoundedCornerShape(18.dp))
+            .clickable { expanded = !expanded }
+            .padding(horizontal = 15.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text(
+                if (streaming) {
+                    "思考中…"
+                } else {
+                    durationMs?.let { "已思考 ${it / 1000}s" } ?: "已思考"
+                },
+                fontSize = 11.5.sp,
+                color = C.T3,
+            )
+            if (!expanded) {
+                Text(
+                    text.lines().lastOrNull { it.isNotBlank() }?.trim() ?: "",
+                    fontSize = 11.5.sp,
+                    color = C.T3,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        if (expanded) {
+            Text(
+                text,
+                fontSize = 11.5.sp,
+                lineHeight = 17.sp,
+                color = C.T3,
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .heightIn(max = 200.dp)
+                    .verticalScroll(rememberScrollState()),
+            )
+        }
     }
 }
 
@@ -403,6 +467,7 @@ private fun UserBubble(message: UiMessage, showQueued: Boolean, onRetry: () -> U
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                 for (seg in segmentParts(message.parts)) when (seg) {
                     is Segment.Text -> Text(seg.text, fontSize = 14.5.sp, lineHeight = 21.sp, color = C.T1)
+                    is Segment.Reasoning -> ThinkingCard(text = seg.text, durationMs = seg.durationMs, streaming = false)
                     is Segment.Tools -> ToolCluster(seg.tools)
                 }
                 if (showQueued) {
@@ -428,12 +493,15 @@ private fun UserBubble(message: UiMessage, showQueued: Boolean, onRetry: () -> U
 
 /** 工具簇折叠卡：跨消息合并后的工具段一簇（默认折叠一行摘要，点击展开）。
  *  组头双态：运行中=当前工具摘要（随工具推进变化），闭合=动词化统计「浏览 N · 执行 M」
- *  （headline 纯函数带测试）；展开行带 resultPreview 预览区（失败时即错误视图，见 [ToolPreview]）。 */
+ *  （headline 纯函数带测试）；展开行带 resultPreview 预览区（失败时即错误视图，见
+ *  [ToolPreview]）；MCP 工具行带 providerExecuted 小签（06 票，组头不掺 MCP 字样）。
+ *  块间外距已收编列表层（05 票）。 */
 @Composable
 private fun ToolCluster(tools: List<Part.Tool>, expandInitially: Boolean = false) {
     var expanded by rememberSaveable(tools.joinToString { it.toolUseId }) { mutableStateOf(expandInitially) }
     Column(
-        Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp)
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
             .background(C.Surf, RoundedCornerShape(18.dp))
             .clickable { expanded = !expanded }
             .padding(horizontal = 15.dp, vertical = 12.dp),
@@ -465,6 +533,7 @@ private fun ToolCluster(tools: List<Part.Tool>, expandInitially: Boolean = false
                             Text(mark, fontSize = 12.sp, color = if (mark == "✓") C.Ok else C.Err)
                         }
                         Text(tool.name, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = C.T1)
+                        if (tool.providerExecuted) Tag("MCP")
                         Text(tool.summary, fontSize = 12.5.sp, color = C.T2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     }
                     ToolPreview(tool)
@@ -511,10 +580,11 @@ private fun ToolPreview(tool: Part.Tool) {
 // —— 工具簇 Roborazzi 基线（票 03 验收「截图入档」；@Preview 由
 // generateComposePreviewRobolectricTests 自动变截图回归，基线在 test resources）——
 
-private fun pvTool(id: String, name: String, summary: String, result: ToolResult? = null) =
-    Part.Tool(toolUseId = id, name = name, summary = summary, result = result)
+private fun pvTool(id: String, name: String, summary: String, result: ToolResult? = null, providerExecuted: Boolean = false) =
+    Part.Tool(toolUseId = id, name = name, summary = summary, result = result, providerExecuted = providerExecuted)
 
-/** 闭合簇折叠+展开：动词统计组头、成功/失败预览、无预览不出现空区。 */
+/** 闭合簇折叠+展开：动词统计组头、成功/失败预览、无预览不出现空区、MCP 签（06 票）。
+ *  spacedBy(10dp) 模拟列表层块距（05 票）。 */
 @Preview
 @Composable
 internal fun ToolClusterPreview() {
@@ -522,12 +592,29 @@ internal fun ToolClusterPreview() {
         pvTool("p1", "Read", "读 ChatScreen.kt", ToolResult(ok = true, preview = "@Composable\nfun ChatScreen(\n    snapshot: Snapshot,\n    onBack: () -> Unit,\n)")),
         pvTool("p2", "Bash", "跑单测", ToolResult(ok = true, preview = "SegmentsTest > 闭合摘要动词化统计 PASSED\nBUILD SUCCESSFUL in 9s")),
         pvTool("p3", "Bash", "npm run build", ToolResult(ok = false, preview = "sh: npm: command not found\ndid you mean: bun?")),
-        pvTool("p4", "WebSearch", "查 compose 剪贴板 API", ToolResult(ok = true)),
+        pvTool("p4", "analyze_image", "分析截图", ToolResult(ok = true, preview = "这是 Android 手机截图…"), providerExecuted = true),
+        pvTool("p5", "WebSearch", "查 compose 剪贴板 API", ToolResult(ok = true)),
     )
     HerdrTheme {
-        Column(Modifier.background(C.Bg)) {
+        Column(Modifier.background(C.Bg), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             ToolCluster(tools)
             ToolCluster(tools, expandInitially = true)
+        }
+    }
+}
+
+/** 思考卡三态（05 票）：流式「思考中…」/ 收起「已思考 Ns」+摘要 / 展开限高内滚
+ *  （Claude 无时长变体在 ThinkingCardPreviewCompact？——无时长即省 Ns，见第三卡）。 */
+@Preview
+@Composable
+internal fun ThinkingCardPreview() {
+    val longThought = (1..24).joinToString("\n\n") { "第 $it 段思考：考虑布局、间距与两源精度差的取舍，逐项排查候选方案。" }
+    HerdrTheme {
+        Column(Modifier.background(C.Bg), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ThinkingCard(text = "正在分析流式渲染的两段式结构……", durationMs = null, streaming = true)
+            ThinkingCard(text = "先确认协议里已有 resultPreview。", durationMs = 32_000, streaming = false)
+            ThinkingCard(text = "无时长变体（Claude 源）。", durationMs = null, streaming = false)
+            ThinkingCard(text = longThought, durationMs = 131_000, streaming = false)
         }
     }
 }

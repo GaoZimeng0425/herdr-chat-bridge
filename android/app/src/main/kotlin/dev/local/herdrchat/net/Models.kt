@@ -50,7 +50,12 @@ sealed interface Part {
         val name: String,
         val summary: String,
         val result: ToolResult? = null,
+        // MCP/外部 provider 执行标识（ZCode metadata.providerExecuted；false=内置。06 票）
+        val providerExecuted: Boolean = false,
     ) : Part
+
+    /** 思考块（Claude thinking / ZCode reasoning；服务端已截 2000 字。05 票）。 */
+    data class Reasoning(val text: String, val durationMs: Long? = null) : Part
 }
 
 data class Space(

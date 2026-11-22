@@ -133,8 +133,9 @@ public func mergeSpaces(
 
 /// ZCode 库消息 → 归一化 ChatMsg（易碎模块纪律：未知 part 类型静默跳过不抛错）。
 /// text → 文本块（空白跳过）；tool → 工具块（state.status completed/error 回填
-/// result，running/其它不回填）；reasoning/step-*/timeline/compaction/file 跳过。
-/// 零有效 part 的消息整条跳过（如纯 reasoning 的过渡消息）。
+/// result，running/其它不回填）；reasoning → 思考块（text 截 2000、时长=part
+/// time 差；05 票）；step-*/timeline/compaction/file 跳过。
+/// 零有效 part 的消息整条跳过。
 public func normalizeZcodeMessages(
   _ messages: [ZcMessageRow],
   partsByMessage: [String: [ZcPartRow]],
@@ -155,6 +156,14 @@ public func normalizeZcodeMessages(
         }
       case "tool":
         parts.append(.tool(toolCall(data)))
+      case "reasoning":
+        let text = data["text"]?.string ?? ""
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+          parts.append(.reasoning(ChatThinking(
+            text: truncateZcode(text, limit: 2_000),
+            durationMs: thinkingDurationMs(part)
+          )))
+        }
       default:
         continue
       }
@@ -173,7 +182,8 @@ public func normalizeZcodeMessages(
 }
 
 /// tool part.data → ChatToolCall。summary 优先 state.title（ZCode 自带的工具行
-/// 标题），preview 截 500（对齐 ``resultPreview(_:)`` 的额度）。
+/// 标题），preview 截 500（对齐 ``resultPreview(_:)`` 的额度）；
+/// metadata.providerExecuted 透传（MCP/外部 provider 执行标识，06 票）。
 private func toolCall(_ data: [String: HcJSON]) -> ChatToolCall {
   let state = data["state"]?.object ?? [:]
   let status = state["status"]?.string
@@ -187,8 +197,16 @@ private func toolCall(_ data: [String: HcJSON]) -> ChatToolCall {
     toolUseId: data["callID"]?.string ?? "",
     name: data["tool"]?.string ?? "",
     summary: truncateZcode(state["title"]?.string ?? data["tool"]?.string ?? "", limit: 80),
-    result: result
+    result: result,
+    providerExecuted: data["metadata"]?.object?["providerExecuted"]?.bool
   )
+}
+
+/// reasoning part 的思考耗时：part 行 time 差（创建=开始写、更新=收笔）；
+/// 快照老路径无时间字段 → nil（UI 显「已思考」不带 Ns）。
+private func thinkingDurationMs(_ part: ZcPartRow) -> Int64? {
+  guard let created = part.timeCreated, let updated = part.timeUpdated else { return nil }
+  return updated - created
 }
 
 private func zcodePreview(_ content: HcJSON?) -> String {

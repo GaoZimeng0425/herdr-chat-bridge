@@ -105,6 +105,18 @@ public enum Role: Equatable, Sendable {
 public enum Part: Equatable, Sendable {
   case text(String)
   case tool(ToolCall)
+  case reasoning(Thinking)  // 思考块（05 票）
+}
+
+/// 思考块：服务端已截 2000 字；durationMs 两源精度差（ZCode 有/Claude 无）。
+public struct Thinking: Equatable, Sendable {
+  public let text: String
+  public let durationMs: Int64?
+
+  public init(text: String, durationMs: Int64? = nil) {
+    self.text = text
+    self.durationMs = durationMs
+  }
 }
 
 public struct ToolCall: Equatable, Sendable {
@@ -112,12 +124,15 @@ public struct ToolCall: Equatable, Sendable {
   public let name: String
   public let summary: String
   public let result: ToolResult?
+  /// MCP/外部 provider 执行标识（06 票；false=内置）
+  public let providerExecuted: Bool
 
-  public init(toolUseID: String, name: String, summary: String, result: ToolResult? = nil) {
+  public init(toolUseID: String, name: String, summary: String, result: ToolResult? = nil, providerExecuted: Bool = false) {
     self.toolUseID = toolUseID
     self.name = name
     self.summary = summary
     self.result = result
+    self.providerExecuted = providerExecuted
   }
 }
 

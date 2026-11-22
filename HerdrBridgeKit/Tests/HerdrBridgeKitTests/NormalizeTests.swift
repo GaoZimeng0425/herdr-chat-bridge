@@ -53,7 +53,13 @@ struct NormalizeTests {
     let a = messages[1]
     #expect(a.id == "a0002-0000-0000-0000-000000000002")  // 首条记录的 uuid
     #expect(a.ts == "2026-11-20T10:00:02.000Z")  // 首条记录的时间
-    #expect(a.parts.map { if case .text = $0 { return "text" } else { return "tool" } } == ["text", "tool", "text"])
+    // 05 票起 thinking block 产出思考块：fixture 首条记录（msg_demo_A）是纯
+    // thinking（此前跳过），现排在最前
+    #expect(a.parts.map {
+      if case .text = $0 { return "text" }
+      if case .reasoning = $0 { return "thinking" }
+      return "tool"
+    } == ["thinking", "text", "tool", "text"])
     #expect(textParts(a).first == "我来看下日志。")
     #expect(textParts(a).last == "找到了，是 app.py 第 3 行的拼写问题。")
   }
@@ -94,6 +100,50 @@ struct NormalizeTests {
     let again = normalizeRecords(mixed, terminal: "t16y")
     #expect(again.count == 4)
     #expect(again == messages)
+  }
+
+  // MARK: - 思考块（thinking block → reasoning，05 票）
+
+  @Test func thinkingBlockProducesReasoningPartInOrder() {
+    let content = jsonEscaped([
+      ["type": "thinking", "thinking": "先想清楚再动"],
+      ["type": "text", "text": "结论如下"],
+    ])
+    let lines = [
+      "{\"type\":\"assistant\",\"timestamp\":\"2026-11-22T10:00:00.000Z\",\"message\":{\"id\":\"think-1\",\"content\":PLACEHOLDER}}".replacingOccurrences(of: "PLACEHOLDER", with: content),
+    ]
+    let msgs = normalizeRecords(lines, terminal: "t")
+    guard msgs.count == 1, msgs[0].parts.count == 2 else {
+      Issue.record("thinking 与 text 各成 part、顺序保持")
+      return
+    }
+    guard case .reasoning(let thinking)? = msgs[0].parts.first else {
+      Issue.record("首个 part 应为思考块")
+      return
+    }
+    #expect(thinking.text == "先想清楚再动")
+    #expect(thinking.durationMs == nil)  // Claude 侧无时长
+    guard case .text(let text)? = msgs[0].parts.last else { return }
+    #expect(text == "结论如下")
+  }
+
+  @Test func thinkingTextTruncatedTo2000() {
+    let long = String(repeating: "考", count: 2_500)
+    let content = jsonEscaped([["type": "thinking", "thinking": long]])
+    let lines = [
+      "{\"type\":\"assistant\",\"timestamp\":\"2026-11-22T10:00:00.000Z\",\"message\":{\"id\":\"think-2\",\"content\":PLACEHOLDER}}".replacingOccurrences(of: "PLACEHOLDER", with: content),
+    ]
+    guard case .reasoning(let thinking)? = normalizeRecords(lines, terminal: "t").first?.parts.first else {
+      Issue.record("应为思考块")
+      return
+    }
+    #expect(thinking.text.count == 2_001)  // 2000 + 省略号
+  }
+
+  /// 测试行内联 JSON 数组（jsonl content 字段是 JSON 字符串）。
+  private func jsonEscaped(_ blocks: [[String: String]]) -> String {
+    let data = try! JSONSerialization.data(withJSONObject: blocks)
+    return String(data: data, encoding: .utf8)!
   }
 
   // MARK: - 排队标记（promptSource → queued，00 票）

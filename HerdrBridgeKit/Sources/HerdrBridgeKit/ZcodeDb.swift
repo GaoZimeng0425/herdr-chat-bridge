@@ -177,7 +177,7 @@ public struct ZcodeDb: Sendable {
       try query(
         db,
         """
-        SELECT rowid, id, message_id, session_id, sequence, data
+        SELECT rowid, id, message_id, session_id, sequence, data, time_created, time_updated
         FROM part WHERE rowid > ? ORDER BY rowid LIMIT \(limit)
         """,
         bind: [.int64(rowid)]
@@ -186,7 +186,8 @@ public struct ZcodeDb: Sendable {
           rowid: row.int64(0),
           row: ZcPartRow(
             id: row.text(1), messageId: row.text(2), sequence: row.int64(4),
-            data: row.text(5), sessionId: row.textOrNull(3), rowid: row.int64(0)
+            data: row.text(5), sessionId: row.textOrNull(3), rowid: row.int64(0),
+            timeCreated: row.int64(6), timeUpdated: row.int64(7)
           )
         )
       }
@@ -214,7 +215,7 @@ public struct ZcodeDb: Sendable {
         out += try query(
           db,
           """
-          SELECT rowid, id, message_id, session_id, sequence, data
+          SELECT rowid, id, message_id, session_id, sequence, data, time_created, time_updated
           FROM part WHERE rowid IN (\(placeholders)) ORDER BY rowid
           """,
           bind: chunk.map { .int64($0) }
@@ -223,7 +224,8 @@ public struct ZcodeDb: Sendable {
             rowid: row.int64(0),
             row: ZcPartRow(
               id: row.text(1), messageId: row.text(2), sequence: row.int64(4),
-              data: row.text(5), sessionId: row.textOrNull(3), rowid: row.int64(0)
+              data: row.text(5), sessionId: row.textOrNull(3), rowid: row.int64(0),
+              timeCreated: row.int64(6), timeUpdated: row.int64(7)
             )
           )
         }
@@ -329,7 +331,7 @@ public struct ZcodeDb: Sendable {
         let rows: [ZcPartRow] = try query(
           db,
           """
-          SELECT id, message_id, sequence, data, rowid
+          SELECT id, message_id, sequence, data, rowid, time_created, time_updated
           FROM part WHERE message_id IN (\(placeholders))
           ORDER BY sequence
           """,
@@ -337,7 +339,8 @@ public struct ZcodeDb: Sendable {
         ) { row in
           ZcPartRow(
             id: row.text(0), messageId: row.text(1), sequence: row.int64(2),
-            data: row.text(3), rowid: row.int64(4)
+            data: row.text(3), rowid: row.int64(4),
+            timeCreated: row.int64(5), timeUpdated: row.int64(6)
           )
         }
         for part in rows {

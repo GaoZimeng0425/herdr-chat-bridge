@@ -644,6 +644,15 @@ public nonisolated struct Herdr_Chat_V1_Part: Sendable {
     set {kind = .tool(newValue)}
   }
 
+  /// 思考块（thinking/reasoning，两源透传；05 票）
+  public var reasoning: Herdr_Chat_V1_Reasoning {
+    get {
+      if case .reasoning(let v)? = kind {return v}
+      return Herdr_Chat_V1_Reasoning()
+    }
+    set {kind = .reasoning(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Kind: Equatable, Sendable {
@@ -651,10 +660,37 @@ public nonisolated struct Herdr_Chat_V1_Part: Sendable {
     case text(String)
     /// 工具块
     case tool(Herdr_Chat_V1_ToolCall)
+    /// 思考块（thinking/reasoning，两源透传；05 票）
+    case reasoning(Herdr_Chat_V1_Reasoning)
 
   }
 
   public init() {}
+}
+
+public nonisolated struct Herdr_Chat_V1_Reasoning: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// 服务端截 2000 字+…（折叠卡展开要能看实质内容）
+  public var text: String = String()
+
+  /// 思考耗时（ZCode part time 差可算；Claude 无，缺省）
+  public var durationMs: Int64 {
+    get {_durationMs ?? 0}
+    set {_durationMs = newValue}
+  }
+  /// Returns true if `durationMs` has been explicitly set.
+  public var hasDurationMs: Bool {self._durationMs != nil}
+  /// Clears the value of `durationMs`. Subsequent reads from it will return its default value.
+  public mutating func clearDurationMs() {self._durationMs = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _durationMs: Int64? = nil
 }
 
 public nonisolated struct Herdr_Chat_V1_ToolCall: Sendable {
@@ -679,11 +715,22 @@ public nonisolated struct Herdr_Chat_V1_ToolCall: Sendable {
   /// Clears the value of `result`. Subsequent reads from it will return its default value.
   public mutating func clearResult() {self._result = nil}
 
+  /// MCP/外部 provider 执行（ZCode metadata.providerExecuted；06 票）
+  public var providerExecuted: Bool {
+    get {_providerExecuted ?? false}
+    set {_providerExecuted = newValue}
+  }
+  /// Returns true if `providerExecuted` has been explicitly set.
+  public var hasProviderExecuted: Bool {self._providerExecuted != nil}
+  /// Clears the value of `providerExecuted`. Subsequent reads from it will return its default value.
+  public mutating func clearProviderExecuted() {self._providerExecuted = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _result: Herdr_Chat_V1_ToolResult? = nil
+  fileprivate var _providerExecuted: Bool? = nil
 }
 
 public nonisolated struct Herdr_Chat_V1_ToolResult: Sendable {
@@ -1616,7 +1663,7 @@ nonisolated extension Herdr_Chat_V1_ChatMessage: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Herdr_Chat_V1_Part: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Part"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}text\0\u{1}tool\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}text\0\u{1}tool\0\u{1}reasoning\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1645,6 +1692,19 @@ nonisolated extension Herdr_Chat_V1_Part: SwiftProtobuf.Message, SwiftProtobuf._
           self.kind = .tool(v)
         }
       }()
+      case 3: try {
+        var v: Herdr_Chat_V1_Reasoning?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .reasoning(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .reasoning(v)
+        }
+      }()
       default: break
       }
     }
@@ -1664,6 +1724,10 @@ nonisolated extension Herdr_Chat_V1_Part: SwiftProtobuf.Message, SwiftProtobuf._
       guard case .tool(let v)? = self.kind else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
     }()
+    case .reasoning?: try {
+      guard case .reasoning(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    }()
     case nil: break
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -1676,9 +1740,48 @@ nonisolated extension Herdr_Chat_V1_Part: SwiftProtobuf.Message, SwiftProtobuf._
   }
 }
 
+nonisolated extension Herdr_Chat_V1_Reasoning: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".Reasoning"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}text\0\u{3}duration_ms\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.text) }()
+      case 2: try { try decoder.decodeSingularInt64Field(value: &self._durationMs) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.text.isEmpty {
+      try visitor.visitSingularStringField(value: self.text, fieldNumber: 1)
+    }
+    try { if let v = self._durationMs {
+      try visitor.visitSingularInt64Field(value: v, fieldNumber: 2)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Herdr_Chat_V1_Reasoning, rhs: Herdr_Chat_V1_Reasoning) -> Bool {
+    if lhs.text != rhs.text {return false}
+    if lhs._durationMs != rhs._durationMs {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Herdr_Chat_V1_ToolCall: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ToolCall"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}tool_use_id\0\u{1}name\0\u{1}summary\0\u{1}result\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}tool_use_id\0\u{1}name\0\u{1}summary\0\u{1}result\0\u{3}provider_executed\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1690,6 +1793,7 @@ nonisolated extension Herdr_Chat_V1_ToolCall: SwiftProtobuf.Message, SwiftProtob
       case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.summary) }()
       case 4: try { try decoder.decodeSingularMessageField(value: &self._result) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self._providerExecuted) }()
       default: break
       }
     }
@@ -1712,6 +1816,9 @@ nonisolated extension Herdr_Chat_V1_ToolCall: SwiftProtobuf.Message, SwiftProtob
     try { if let v = self._result {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
     } }()
+    try { if let v = self._providerExecuted {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 5)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1720,6 +1827,7 @@ nonisolated extension Herdr_Chat_V1_ToolCall: SwiftProtobuf.Message, SwiftProtob
     if lhs.name != rhs.name {return false}
     if lhs.summary != rhs.summary {return false}
     if lhs._result != rhs._result {return false}
+    if lhs._providerExecuted != rhs._providerExecuted {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

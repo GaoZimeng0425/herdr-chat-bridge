@@ -34,6 +34,7 @@ typography:
   md-link: "tint 色 + 下划线"
   md-spacing: "段距 7sp / 列表项距 4sp"
   tool-line: "12.5sp（簇内工具行）"
+  thinking-card: "11.5sp tertiary（思考卡：收起=思考中…/已思考 Ns+末行摘要，展开=纯文本限高 200dp 内滚不走 markdown。05 票）"
 rounded:
   row-card: 16dp
   avatar: 12dp
@@ -48,6 +49,7 @@ spacing:
   section-indent: 34dp           # 分组标题左缩进（对齐卡片内文字）
   avatar: 36dp                   # 方圆角头像
   gap-inline: 13dp               # 头像与内容列
+  block-gap: 10dp                # 会话页列表层块间距（User/AI/工具簇/思考卡两两一致，05 票收编——组件不带块间外距）
 components:
   row-card: "会话行/空间行共用卡壳，见 §Components"
   screen-header: "三屏大标题"
@@ -98,7 +100,8 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   复刻（Canvas 直绘：Claude 星芒 12 辐条 / ZCode 倒角 Z）+ 9.5sp 名称；身份色走
   `source-identity` token（总规矩 6 同族：识别实体，非状态）；挂点 = 会话行
   where 之后、会话页头部标题旁。
-- **会话页私有**（单处使用，出现第二个调用方再抽）：ToolCluster（工具簇折叠卡，
+- **会话页私有**（单处使用，出现第二个调用方再抽）：ThinkingCard（思考卡，05 票，ZCode
+  reasoning 先例）、ToolCluster（工具簇折叠卡，
   **跨消息合并**：连续消息里的工具段合成一簇，默认折叠一行摘要 `Bash ×3 · Read ×1`，
   running 带转圈；合并逻辑 = `chat/displayBlocks` 纯函数带测试）、ConfirmPanel（blocked 时
   覆盖 Composer）、StreamingCursor、ConnState。

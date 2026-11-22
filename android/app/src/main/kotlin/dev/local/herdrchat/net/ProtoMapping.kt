@@ -53,6 +53,11 @@ object ProtoMapping {
                     name = p.tool.name,
                     summary = p.tool.summary,
                     result = if (p.tool.hasResult()) ToolResult(p.tool.result.ok, p.tool.result.preview) else null,
+                    providerExecuted = p.tool.hasProviderExecuted() && p.tool.providerExecuted,
+                )
+                Bridge.Part.KindCase.REASONING -> Part.Reasoning(
+                    text = p.reasoning.text,
+                    durationMs = if (p.reasoning.hasDurationMs()) p.reasoning.durationMs else null,
                 )
                 else -> null // 未知形态跳过不崩（易碎逻辑纪律）
             }
