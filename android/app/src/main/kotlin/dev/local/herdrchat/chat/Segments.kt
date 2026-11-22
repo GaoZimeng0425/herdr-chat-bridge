@@ -98,12 +98,14 @@ sealed interface DisplayBlock {
 
     data class Rich(override val key: String, val messageId: String, val text: String) : DisplayBlock
 
-    /** 思考卡（连续 reasoning 合并，跨消息也合并；text/tool/user 打断。05 票）。 */
+    /** 思考卡（连续 reasoning 合并，跨消息也合并；text/tool/user 打断。05 票）。
+     *  messageId=首条（saveable 锚）、lastMessageId=末条（07 票 turn 耗时锚）。 */
     data class Reasoning(
         override val key: String,
         val messageId: String,
         val text: String,
         val durationMs: Long?,
+        val lastMessageId: String = "",
     ) : DisplayBlock
 
     /** 工具簇（跨消息合并）。lastMessageId=最后加入工具的来源消息（07 票 turn 耗时锚）。 */
@@ -120,6 +122,7 @@ fun displayBlocks(messages: List<UiMessage>): List<DisplayBlock> {
     var pendingToolsLastMsg: String? = null
     var pendingThinking: MutableList<Segment.Reasoning>? = null
     var pendingThinkingFirstMsg: String? = null
+    var pendingThinkingLastMsg: String? = null
     var reasoningSeq = 0
 
     fun flushTools() {
@@ -137,6 +140,7 @@ fun displayBlocks(messages: List<UiMessage>): List<DisplayBlock> {
 
     fun flushThinking() {
         val first = pendingThinkingFirstMsg
+        val last = pendingThinkingLastMsg
         pendingThinking?.takeIf { it.isNotEmpty() }?.let {
             blocks += DisplayBlock.Reasoning(
                 // seq 保证同消息多段不撞 key；firstMsg 让卡内 rememberSaveable 跨内容追加稳定
@@ -144,11 +148,13 @@ fun displayBlocks(messages: List<UiMessage>): List<DisplayBlock> {
                 messageId = first ?: "",
                 text = it.joinToString("\n\n") { s -> s.text },
                 durationMs = it.mapNotNull { s -> s.durationMs }.takeIf { d -> d.isNotEmpty() }?.sum(),
+                lastMessageId = last ?: "",
             )
             reasoningSeq++
         }
         pendingThinking = null
         pendingThinkingFirstMsg = null
+        pendingThinkingLastMsg = null
     }
 
     for (message in messages) {
@@ -168,6 +174,7 @@ fun displayBlocks(messages: List<UiMessage>): List<DisplayBlock> {
                 is Segment.Reasoning -> {
                     flushTools()
                     if (pendingThinkingFirstMsg == null) pendingThinkingFirstMsg = message.id
+                    pendingThinkingLastMsg = message.id
                     (pendingThinking ?: mutableListOf<Segment.Reasoning>().also { pendingThinking = it }).add(segment)
                 }
                 is Segment.Tools -> {

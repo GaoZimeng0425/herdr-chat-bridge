@@ -37,7 +37,7 @@ fun turnLabels(messages: List<UiMessage>): Map<String, String> {
 
 private fun messageIdOf(block: DisplayBlock): String? = when (block) {
     is DisplayBlock.Rich -> block.messageId
-    is DisplayBlock.Reasoning -> block.messageId
+    is DisplayBlock.Reasoning -> block.lastMessageId.ifBlank { block.messageId }
     is DisplayBlock.Tools -> block.lastMessageId.ifBlank { null }
     is DisplayBlock.User -> block.message.id
 }

@@ -127,7 +127,7 @@ fun ChatScreen(
     val agent = snapshot.agents.firstOrNull { it.terminal == snapshot.openTerminal }
     val listState = rememberLazyListState()
     val blocks = remember(snapshot.messages) { displayBlocks(snapshot.messages) }
-    val turnLabelsMap = remember(snapshot.messages) { turnLabels(snapshot.messages) }
+    val turnLabelsMap = remember(blocks) { turnLabels(snapshot.messages) }
     val lastAssistantId = snapshot.messages.lastOrNull { it.role == "assistant" }?.id
     // 流式两段式后自动滚动触发条件=「行数与末行长度」（纯文本态测量便宜，
     // 等长更新不触发的问题随之解决）；Tools 仍按工具数
@@ -222,8 +222,16 @@ fun ChatScreen(
                             )
                             is DisplayBlock.Tools -> ToolCluster(block.tools)
                         }
-                        val workingTail = agent?.state == "working" && block.key == blocks.lastOrNull()?.key
-                        turnLabelsMap[block.key]?.takeIf { !workingTail }?.let {
+                        // working 抑制锚「正在流式的 turn」（尾块消息=最后一条 assistant）而非
+                        // 位置末块——working 中排队发消息（新 user 块垫后）不会让半程值露出
+                        val blockMsgId = when (block) {
+                            is DisplayBlock.Rich -> block.messageId
+                            is DisplayBlock.Reasoning -> block.lastMessageId.ifBlank { block.messageId }
+                            is DisplayBlock.Tools -> block.lastMessageId
+                            is DisplayBlock.User -> block.message.id
+                        }
+                        val streamingTurn = agent?.state == "working" && blockMsgId == lastAssistantId
+                        turnLabelsMap[block.key]?.takeIf { !streamingTurn }?.let {
                             Text(
                                 it,
                                 fontSize = 11.sp,
