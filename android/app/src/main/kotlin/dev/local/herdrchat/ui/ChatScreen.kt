@@ -208,7 +208,9 @@ fun ChatScreen(
                         is DisplayBlock.Reasoning -> ThinkingCard(
                             text = block.text,
                             durationMs = block.durationMs,
-                            streaming = block.messageId == lastAssistantId && agent?.state == "working",
+                            // 「思考中」只标流式末块：同消息被正文隔开的较早思考卡仍显「已思考」
+                            streaming = block.key == blocks.lastOrNull()?.key &&
+                                block.messageId == lastAssistantId && agent?.state == "working",
                         )
                         is DisplayBlock.Tools -> ToolCluster(block.tools)
                     }
@@ -363,12 +365,12 @@ private fun AiRich(text: String, streaming: Boolean) {
 
 /** 思考卡（05 票，ZCode reasoning.tsx 先例）：收起=「思考中…/已思考 Ns」+ 末行
  *  非空文本摘要；展开=纯文本限高内滚（不走 markdown——防长思考重解析）；卡片
- *  语系同工具簇（Surf 底 18dp 圆角、tertiary 弱化色）；展开态 rememberSaveable
- *  keyed by messageId——流式追加内容不重置「用户点过」。时长两源精度差：
- *  ZCode 有（part time 差）、Claude 无（不显示 Ns）。 */
+ *  语系同工具簇（Surf 底 18dp 圆角、tertiary 弱化色）。展开态不带内容型
+ *  inputs——稳定性由列表 item key 承担（key 变=新卡重置，内容追加=保留
+ *  「用户点过」，ZCode 同款）。时长两源精度差：ZCode 有、Claude 无（不显 Ns）。 */
 @Composable
 private fun ThinkingCard(text: String, durationMs: Long?, streaming: Boolean) {
-    var expanded by rememberSaveable(text.length, durationMs) { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
