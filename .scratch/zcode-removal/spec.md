@@ -1,6 +1,6 @@
 # Spec: 移除 zcode 来源支持
 
-Status: in-progress（2026-11-23 用户拍板）
+Status: done（2026-11-23，merge 1854084；两轴 APPROVED @fe4d322+057fca5+b8db2b2+3e10850。build.sh 已重部署；新 APK 已构建待手机回连装机）
 
 **决策记录**：ZCode 无法在手机端审批（05 票 mini-spike 终审：代答三路全死，tool_usage 只是观测镜像、无本地宿主应答 API、Desktop 内嵌进程不对外）——没法审批=手机侧只有围观价值。用户 2026-11-23 真机体验后拍板：「把 ZCode 相关代码全部都删除，没法审批就等于没有任何用处，还不如没有」。
 
