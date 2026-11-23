@@ -86,7 +86,7 @@ struct AgentLivenessTests {
     case .updated(let a): "updated:\(a.terminal)"
     case .gone(let t): "gone:\(t)"
     case .snapshot(let s): "snapshot[\(s.agents.map(\.terminal).joined(separator: ","))]"
-    case nil: "nil"
+    case .status, nil: "status"
     }
   }
 
@@ -127,7 +127,9 @@ struct AgentLivenessTests {
       let seen: [String] = try await agents.watch(request: .init(message: .init()), options: options) { stream in
         var out: [String] = []
         for try await event in stream.messages {
-          out.append(describe(event.kind))
+          let line = describe(event.kind)
+          if line == "status" { continue }  // bridge/hc 连接状态（07）与列表口径无关
+          out.append(line)
           if out.last == "gone:t1" || out.count == 4 { break }
         }
         return out
