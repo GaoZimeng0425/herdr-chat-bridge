@@ -23,7 +23,6 @@ public func toAgent(
     $0.pinned = labels["herdr.pinned"] == "1"
     $0.helpers = Int32(t.helpers ?? 0)
     $0.seen = labels["herdr.seen"].flatMap { Int32($0) } ?? 0
-    $0.source = .claudeCode
     // index 空 = 未分类（WS 的 null → proto 的缺省）
     if let index = labels["index"], !index.isEmpty {
       $0.index = index

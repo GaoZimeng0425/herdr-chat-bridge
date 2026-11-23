@@ -15,8 +15,6 @@ data class Agent(
     val space: String = "",
     val cwd: String = "",
     val app: String = "",
-    // "claude" | "zcode"（proto Source；UNSPECIFIED 按 claude 处理——zcode 06 票）
-    val source: String = "claude",
     // "idle" | "working" | "done" | "blocked" | "error"；null = 无状态（proto UNSPECIFIED）
     val state: String? = null,
     val stateSince: Long = 0,

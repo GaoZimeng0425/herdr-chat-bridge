@@ -1,11 +1,11 @@
 # herdr-chat-bridge
 
-手机聊天界面遥控 Mac 上 Herdr 里跑的 coding agent（Claude Code + ZCode）。
+手机聊天界面遥控 Mac 上 Herdr 里跑的 Claude Code。（zcode 第二来源已于 2026-11-23 移除。）
 
 ```
 Android(Kotlin/Compose) ─┐
                          ├─ gRPC bridge.v1 (h2c, :7790) ─→ HerdrChatBridge.app(菜单栏, 内嵌纯 Swift
-iOS(SwiftUI) ────────────┘                                 bridge: hc 协议 + Claude jsonl + ZCode SQLite)
+iOS(SwiftUI) ────────────┘                                 bridge: hc 协议 + Claude jsonl)
 ```
 
 | 目录 | 内容 |

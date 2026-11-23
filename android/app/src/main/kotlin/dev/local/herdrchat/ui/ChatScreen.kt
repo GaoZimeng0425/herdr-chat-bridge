@@ -89,7 +89,6 @@ import dev.local.herdrchat.chat.displayBlocks
 import dev.local.herdrchat.chat.headline
 import dev.local.herdrchat.chat.isClickableLink
 import dev.local.herdrchat.chat.markdownSafe
-import dev.local.herdrchat.chat.normalizeSource
 import dev.local.herdrchat.chat.paletteQuery
 import dev.local.herdrchat.chat.running
 import dev.local.herdrchat.chat.sanitizeMarkdownLinks
@@ -149,12 +148,6 @@ fun ChatScreen(
         if (blocks.isNotEmpty()) listState.animateScrollToItem(blocks.size) // +1：首项是「加载更早」
     }
     val blocked = agent?.state == "blocked"
-    // zcode 写路径（04 票）：空闲可发（bridge per-turn spawn）；进行中输入置灰
-    // 「会话进行中」（首期仅空闲会话可发）；停止键两来源同款——zcode 打断
-    // 自己的回合走信号，Desktop 驱动的回合无手柄（服务端 UNIMPLEMENTED，Toast 可见）
-    val isZcode = agent?.source == "zcode"
-    val zcodeBusy = isZcode && agent?.state == "working"
-
     Column(Modifier.fillMaxSize().imePadding()) {
         // 头部单行（2026-11-21 真机反馈拍板）：返回 + 标题 + 来源签；
         // 打断挪进输入栏（回复中发送键变停止键），状态行移除（列表已有状态点）；
@@ -172,7 +165,6 @@ fun ChatScreen(
                 color = C.T1,
                 modifier = Modifier.weight(1f),
             )
-            SourceBadge(agent?.source ?: "claude")
         }
 
         // 消息区三态：失败重试 > 加载中 > 空会话 > 消息列表（快照黑洞/断流时不再无声空白）
@@ -192,7 +184,7 @@ fun ChatScreen(
                 CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = C.Tint)
             }
             snapshot.messages.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(if (isZcode) "空会话" else "空会话 · 从手机发第一句", fontSize = 13.sp, color = C.T3)
+                Text("空会话 · 从手机发第一句", fontSize = 13.sp, color = C.T3)
             }
             // 05 票：块间距收编列表层统一 10dp（此前各组件自带外距拼出 0/6/12/18/24
             // 五档且 User↔AI 不对称）；组件不再自带块间外距
@@ -262,19 +254,17 @@ fun ChatScreen(
         // chips 行，依次停靠输入栏上方，输入栏常驻——blocked 时仍可打字备好下一条
         // （衔接 01 票排队语义），上下文不丢（ZCode SessionPane 同款 bottom dock 形态）
         Column {
-            val source = normalizeSource(agent?.source)
             val pickCommand: (String) -> Unit = { name ->
-                onDraftChange(applyCommand(draft, name, isZcode = isZcode))
+                onDraftChange(applyCommand(draft, name))
             }
-            // 面板触发：/ 开头（zcode 认 /skill 续选形态）且非 zcode 进行中——query 单次计算
-            val paletteQueryText = if (zcodeBusy) null else paletteQuery(draft, isZcode)
+            // 面板触发：/ 开头——query 单次计算
+            val paletteQueryText = paletteQuery(draft)
             if (blocked && snapshot.prompt != null) {
-                ConfirmPanel(prompt = snapshot.prompt!!, isZcode = isZcode, onAnswer = onAnswer)
+                ConfirmPanel(prompt = snapshot.prompt!!, onAnswer = onAnswer)
             } else if (paletteQueryText != null) {
                 CommandPalettePanel(
                     state = snapshot.commands,
                     query = paletteQueryText,
-                    source = source,
                     favorites = snapshot.favorites,
                     onPick = pickCommand,
                     onToggleFavorite = onToggleFavorite,
@@ -282,7 +272,7 @@ fun ChatScreen(
                 )
             } else {
                 CommandChipsRow(
-                    names = chipsFor(snapshot.favorites, source),
+                    names = chipsFor(snapshot.favorites),
                     onPick = pickCommand,
                 )
             }
@@ -300,7 +290,6 @@ fun ChatScreen(
                 draft = draft,
                 onDraftChange = onDraftChange,
                 working = working,
-                isZcode = isZcode,
                 blocked = blocked,
                 failed = snapshot.messages.lastOrNull { it.sendState == SendState.Failed } != null,
                 elapsed = elapsed,
@@ -316,8 +305,7 @@ fun ChatScreen(
  * 标准输入栏（2026-11-21 真机反馈拍板 + chatv2 01 票三态 + 04 票 blocked）：+ /
  * 输入框 / 发送——working+空草稿发送键变停止键；working+有草稿保持发送（语义=入队，
  * 两端 harness 自带排队）；blocked（04 票停靠式）输入可编辑不可发、占位符
- * 「等待确认中…」、停止键分支保留（仍可打断）；zcode 首期仅空闲可发——进行中输入框
- * 置灰「ZCode 会话进行中…」。发送失败照常走「占位 Failed + 重试」路；草稿由调用方
+ * 「等待确认中…」、停止键分支保留（仍可打断）。发送失败照常走「占位 Failed + 重试」路；草稿由调用方
  * 持有（per-terminal 持久化在 VM/DataStore，01 票）。
  */
 @Composable
@@ -325,7 +313,6 @@ internal fun ComposerBar(
     draft: String,
     onDraftChange: (String) -> Unit,
     working: Boolean,
-    isZcode: Boolean,
     blocked: Boolean,
     failed: Boolean,
     elapsed: String?,
@@ -333,11 +320,10 @@ internal fun ComposerBar(
     onInterrupt: (reportError: (String) -> Unit) -> Unit,
     onRetry: () -> Unit,
 ) {
-    val zcodeBusy = isZcode && working
-    val button = composerButton(working, isZcode, draftBlank = draft.isBlank(), blocked = blocked)
+    val button = composerButton(working, draftBlank = draft.isBlank(), blocked = blocked)
     val context = LocalContext.current
     // 一体化容器（b4d90b5 形 + chatv2 01 行为结合）：+/输入/发送嵌同一个 24 圆角容器，
-    // 多行生长时两侧按键贴底（Alignment.Bottom）；三态路由/排队/zcode 门控/计时占位全保留
+    // 多行生长时两侧按键贴底（Alignment.Bottom）；三态路由/排队/计时占位全保留
     Row(
         Modifier
             .fillMaxWidth()
@@ -363,7 +349,6 @@ internal fun ComposerBar(
             value = draft,
             onValueChange = onDraftChange,
             modifier = Modifier.weight(1f),
-            enabled = !zcodeBusy,
             cursorBrush = SolidColor(C.Tint),
             textStyle = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, color = C.T1),
             maxLines = 4,
@@ -374,7 +359,7 @@ internal fun ComposerBar(
                 ) {
                     if (draft.isEmpty()) {
                         Text(
-                            composerPlaceholder(zcodeBusy, failed, working, elapsed, blocked),
+                            composerPlaceholder(failed, working, elapsed, blocked),
                             fontSize = 14.sp,
                             color = C.T3,
                             maxLines = 1,
@@ -388,7 +373,7 @@ internal fun ComposerBar(
         Box(
             Modifier.size(38.dp).clip(CircleShape).background(C.Light).clickable {
                 when {
-                    // 有草稿可发就发（working 时=排队；zcode 除外——首期仅空闲可发）
+                    // 有草稿可发就发（working 时=排队）
                     button == ComposerButton.Send && draft.isNotBlank() -> onSend(draft.trim())
                     button == ComposerButton.Stop -> onInterrupt { msg ->
                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -631,7 +616,7 @@ private fun ToolCluster(tools: List<Part.Tool>, expandInitially: Boolean = false
 
 /** 工具结果预览区：resultPreview 桥侧已截 500 字，这里只限高内滚不二次截断；
  *  失败（ok=false）时预览即错误视图（✗ 在行首标识，长按复制全文）；
- *  无预览（纯确认类 / zcode 未产出）不渲染——不留空区。
+ *  无预览（纯确认类）不渲染——不留空区。
  *  刻度复用 md-code-block token（等宽 12sp/行高 18/10dp 圆角），底色按嵌套层级用 Surf2。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -747,7 +732,7 @@ internal fun AiRichStreamingT2Preview() {
 
 // —— chatv2 01 票 Roborazzi 基线（发送键三态 / 排队小标 / 链接白名单）——
 
-/** 三态四景：idle+草稿=发送 / working+空草稿=停止+计时占位 / working+草稿=发送（排队）/ zcode 进行中置灰。 */
+/** 三态三景：idle+草稿=发送 / working+空草稿=停止+计时占位 / working+草稿=发送（排队）。 */
 @Preview
 @Composable
 internal fun ComposerStatesPreview() {
@@ -755,22 +740,17 @@ internal fun ComposerStatesPreview() {
         Column(Modifier.background(C.Bg)) {
             ComposerBar(
                 draft = "帮我看下这个报错", onDraftChange = {},
-                working = false, isZcode = false, blocked = false, failed = false, elapsed = null,
+                working = false, blocked = false, failed = false, elapsed = null,
                 onSend = {}, onInterrupt = {}, onRetry = {},
             )
             ComposerBar(
                 draft = "", onDraftChange = {},
-                working = true, isZcode = false, blocked = false, failed = false, elapsed = "3m05s",
+                working = true, blocked = false, failed = false, elapsed = "3m05s",
                 onSend = {}, onInterrupt = {}, onRetry = {},
             )
             ComposerBar(
                 draft = "跑完顺手部署", onDraftChange = {},
-                working = true, isZcode = false, blocked = false, failed = false, elapsed = "3m05s",
-                onSend = {}, onInterrupt = {}, onRetry = {},
-            )
-            ComposerBar(
-                draft = "", onDraftChange = {},
-                working = true, isZcode = true, blocked = false, failed = false, elapsed = null,
+                working = true, blocked = false, failed = false, elapsed = "3m05s",
                 onSend = {}, onInterrupt = {}, onRetry = {},
             )
         }
@@ -800,36 +780,10 @@ internal fun DockedConfirmPreview() {
                     ).map { PromptOption(it, listOf("enter")) },
                 ),
                 onAnswer = {},
-                isZcode = false,
             )
             ComposerBar(
                 draft = "确认完接着发这条", onDraftChange = {},
-                working = false, isZcode = false, blocked = true, failed = false, elapsed = null,
-                onSend = {}, onInterrupt = {}, onRetry = {},
-            )
-        }
-    }
-}
-
-/** zcode 只通知卡（05 票 Roborazzi 基线）：标题按来源、options 恒空、
- *  尾行「手机不能代答」；screen 文案取自真库 live 冒烟的实际形状。 */
-@Preview
-@Composable
-internal fun ZcodeNotifyPreview() {
-    HerdrTheme {
-        Column(Modifier.background(C.Bg)) {
-            ConfirmPanel(
-                prompt = Prompt(
-                    terminal = "sess_zc",
-                    screen = "ZCode 等桌面确认（手机不能代答）\n问题：逆向工程完成。接下来怎么做？\n选项：Approve / Request Changes",
-                    options = emptyList(),
-                ),
-                isZcode = true,
-                onAnswer = {},
-            )
-            ComposerBar(
-                draft = "", onDraftChange = {},
-                working = false, isZcode = true, blocked = true, failed = false, elapsed = null,
+                working = false, blocked = true, failed = false, elapsed = null,
                 onSend = {}, onInterrupt = {}, onRetry = {},
             )
         }
@@ -877,13 +831,12 @@ private fun StreamingCursor() {
     Box(Modifier.width(3.dp).height(15.dp).background(C.Tint.copy(alpha = alpha)))
 }
 
-/** blocked 时的确认卡（04 票停靠式；05 票来源感知）：停靠输入栏上方的内联卡
- *  （不替换输入栏）；选项 FlowRow 自适应换行（≥5 个不再挤爆，对齐 iOS LazyVGrid
- *  语义）；交互态裁形照总规矩 7。zcode 只通知卡 options 恒空（05 票 mini-spike：
- *  代答无通道），文案按来源区分。 */
+/** blocked 时的确认卡（04 票停靠式）：停靠输入栏上方的内联卡（不替换输入栏）；
+ *  选项 FlowRow 自适应换行（≥5 个不再挤爆，对齐 iOS LazyVGrid 语义）；
+ *  交互态裁形照总规矩 7。zcode 只通知变体已随 zcode 支持移除（2026-11-23）。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ConfirmPanel(prompt: Prompt, isZcode: Boolean, onAnswer: (List<String>) -> Unit) {
+internal fun ConfirmPanel(prompt: Prompt, onAnswer: (List<String>) -> Unit) {
     Column(
         Modifier.fillMaxWidth().background(C.Sheet, S.confirmPanelTop)
             .padding(horizontal = 18.dp, vertical = 16.dp),
@@ -891,7 +844,7 @@ internal fun ConfirmPanel(prompt: Prompt, isZcode: Boolean, onAnswer: (List<Stri
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("⚠", fontSize = 15.sp, color = C.Warn)
             Text(
-                if (isZcode) "ZCode 在等桌面确认" else "Claude 在等你确认",
+                "Claude 在等你确认",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = C.Warn,
@@ -925,8 +878,6 @@ internal fun ConfirmPanel(prompt: Prompt, isZcode: Boolean, onAnswer: (List<Stri
                     )
                 }
             }
-        } else if (isZcode) {
-            Text("手机不能代答 · 放行/拒绝请在 Mac 桌面完成", fontSize = 11.sp, color = C.T3, modifier = Modifier.padding(top = 4.dp))
         } else {
             Text("没有解析出选项 · 去 Mac 处理", fontSize = 11.sp, color = C.T3, modifier = Modifier.padding(top = 4.dp))
         }

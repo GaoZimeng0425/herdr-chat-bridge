@@ -1,3 +1,7 @@
+# ⚠️ 本 feature 已整体移除（2026-11-23 用户拍板）
+
+用户决策原文：「把 ZCode 相关代码全部都删除吧, 没法审批就等于没有任何用处, 还不如没有」——05 票 mini-spike 终审代答三路全死，手机端只有围观价值。三端代码与 proto 已删（Source 枚举 ZCODE 值、Agent/ChatMsg source 字段 reserved）；本目录工单保留作历史档案。回滚钩子：官方开放本地宿主应答面后 git 历史全套可捞。
+
 # Spec: 手机遥控 ZCode（zcode-agent，第二个 agent 来源）
 
 > 2026-11-20/21 经 /grill-with-docs 两轮拷问定稿（十决策全按推荐拍板）。依赖：Swift 原生 bridge + gRPC

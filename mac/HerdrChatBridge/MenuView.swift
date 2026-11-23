@@ -14,12 +14,6 @@ struct MenuView: View {
                 if let listen = runtime.listen {
                     Text("\(listen) (gRPC)").font(.caption).foregroundStyle(.secondary)
                 }
-                if let zcode = runtime.zcodeDisabled {
-                    Text(zcode).font(.caption2).foregroundStyle(.orange)
-                }
-                if let write = runtime.zcodeWriteDisabled {
-                    Text("写路径：\(write)").font(.caption2).foregroundStyle(.orange)
-                }
                 Text("bridge \(runtime.bridgeVersion)").font(.caption2).foregroundStyle(.tertiary)
             } else if let error = runtime.startupError {
                 Text(error).font(.caption).foregroundStyle(.red)

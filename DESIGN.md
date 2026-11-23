@@ -5,11 +5,6 @@ platforms: [android, ios(待开工)]
 source-of-truth: "android/app/src/main/kotlin/dev/local/herdrchat/ui/theme/Theme.kt、ios/HerdrChat/App/Theme.swift 与本表同步修改"
   button-primary: "#F4F4F5"      # 主按钮/发送键 = 浅底黑字（Grok 标志）
   on-button-primary: "#000000"
-source-identity:                # 来源身份色（识别实体的品牌色，非状态色；source-badge 用）
-  claude-badge: "#D97757"        # Anthropic 赤陶橙
-  on-claude-badge: "#1F1A17"
-  zcode-badge: "#2A2A2F"         # ZCode 图标深灰（黑底上的抬升面）
-  on-zcode-badge: "#F4F4F5"
 identity-palette:               # space 身份色（识别实体，非状态）：按 space 名 hash 稳定取色
   - "#2E6E7E"                   # 青
   - "#3D5A99"                   # 蓝
@@ -74,10 +69,9 @@ components:
   tag: "描边小签"
   fading-edges: "列表上下缘渐隐 modifier（Offscreen+DstIn 真 mask 不依赖背景色；android-pad 03 票；聊天消息列表同挂 05 票）"
   floating-tab-bar: "悬浮玻璃胶囊 Tab 栏（android-pad 05 票，用户拍板 liquid glass 悬浮形态）：底部居中不贴底不贴左右、列表穿行其下、选中项=chip 语言浅底黑字小胶囊；pad 双栏左栏底部胶囊行同款复用（02 票）"
-  source-badge: "来源胶囊（品牌色 + logo 矢量复刻 + 名称：Claude 赤陶橙/星芒标、ZCode 深灰/倒角 Z 标）"
   empty-state: "空态占位"
   tool-cluster: "工具簇折叠卡（会话页私有，暂不抽）"
-  confirm-panel: "blocked 时的停靠式确认卡（Composer 上方，会话页私有；chatv2 04 票）。zcode 只通知变体（zcode-agent 05 票）：标题按来源「ZCode 在等桌面确认」、options 恒空、尾行「手机不能代答 · 放行/拒绝请在 Mac 桌面完成」——代答无通道是 mini-spike 终审，非布局差异"
+  confirm-panel: "blocked 时的停靠式确认卡（Composer 上方，会话页私有；chatv2 04 票）。options 空 = 解析失败只显屏幕原文 +「去 Mac 处理」（zcode 只通知变体已随 zcode 支持移除 2026-11-23）"
   scan-frame: "扫码取景框（扫码页私有）：居中 260dp 方形区域 + text-primary 色四角描边（臂长 14%·3dp），框下 C.Err 行内提示；相机权限被拒 = 空态文案 + Surf 底手动输入次按钮"
 ---
 
@@ -113,12 +107,9 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   统一内外距。会话行与空间行共用，中间内容与 trailing 各自定义。`dim=true` 置灰
   （空空间）。**加新列表行先想它。**设置页「断开连接」行同壳消费（`S.rowCard`）；
   按压反馈裁形已修（总规矩 7 存量清理，ui-press-state 01 票）。
-- **ScreenHeader / SectionHeader / DotLabel / Tag / SourceBadge / EmptyState**（`ui/Common.kt`）：
+- **ScreenHeader / SectionHeader / DotLabel / Tag / EmptyState**（`ui/Common.kt`）：
   见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）。
-  **SourceBadge**（zcode 06 票，2026-11-21 二轮改胶囊）：品牌色胶囊 + logo 矢量
-  复刻（Canvas 直绘：Claude 星芒 12 辐条 / ZCode 倒角 Z）+ 9.5sp 名称；身份色走
-  `source-identity` token（总规矩 6 同族：识别实体，非状态）；挂点 = 会话行
-  where 之后、会话页头部标题旁。
+  （SourceBadge 已随 zcode 支持移除，2026-11-23。）
 - **会话页私有**（单处使用，出现第二个调用方再抽）：ThinkingCard（思考卡，05 票，ZCode
   reasoning 先例）、ToolCluster（工具簇折叠卡，
   **跨消息合并**：连续消息里的工具段合成一簇，默认折叠一行摘要 `Bash ×3 · Read ×1`，
@@ -153,21 +144,17 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   去重按首现序——没有的 label 不出 chip（死分类 = bug 温床）。
 - **Inbox 分组序**：需要你（blocked/error，blocked 在前）→ 置顶 → 回复中 → 空闲 → 完成
   （全部直显，不折叠）。置顶条目不重复进状态组。
-- **会话页**：AI 无气泡（secondary 色文本流）；块级流（working 末条尾随光标，
-  两来源同判 `state == working`——zcode 的状态精度 03 票增量精化）；工具段跨消息
-  合成一簇、默认折叠；「↑ 加载更早」= chat.history。**头部单行**：返回 + 标题
-  （单行省略）+ SourceBadge；状态行移除（列表已有状态点）。
+- **会话页**：AI 无气泡（secondary 色文本流）；块级流（working 末条尾随光标）；
+  工具段跨消息合成一簇、默认折叠；「↑ 加载更早」= chat.history。**头部单行**：
+  返回 + 标题（单行省略）；状态行移除（列表已有状态点）。
 - **输入栏范式**（2026-11-21 真机反馈三轮拍板，grokbot 对齐；chatv2 01 行为 + 容器形
   2026-11-22 结合落地）：**一体化容器**——+ / 输入 / 发送嵌在同一个 24 圆角 surface
   容器内（不是三个独立按键），多行生长时两侧按键贴底；两来源行为一致；发送键三态见
-  下；+ = 附件/贴图占位（二期）；zcode 首期仅空闲可发——进行中输入框置灰「ZCode 会话
-  进行中…」，停止键保持可点（自己 spawn 的回合真打断；Desktop 驱动的回合无手柄 →
-  服务端 UNIMPLEMENTED、Toast 报错可见）；发送失败照常走「占位 Failed + 重试」路。
+  下；+ = 附件/贴图占位（二期）；发送失败照常走「占位 Failed + 重试」路。
 - **发送键三态**（chatv2 01 票，2026-11-22 拍板）：`idle=发送 / working+空草稿=停止
   （点击=打断）/ working+有草稿=发送（语义=排队，两端 harness 自带，协议零改动）`；
-  zcode 进行中恒停止键（首期仅空闲可发，不排队）；草稿 per-terminal 持久化（进程重启
-  存活）；排队中的用户气泡带「排队中 · 本轮结束后处理」小标（queued && working 才显，
-  会话 idle 自然消失）。
+  草稿 per-terminal 持久化（进程重启存活）；排队中的用户气泡带「排队中 · 本轮结束后处理」
+  小标（queued && working 才显，会话 idle 自然消失）。
 - **已工作计时占位符**（chatv2 01 票）：working 期间输入框占位符 =「已工作 Xs · 继续
   输入将排队」（计时入占位符不加独立行，2026-11-22 grill 拍板；blocked 让位等待确认
   文案）；idle 即隐；断连重连不归零——服务端 stateSince=状态迁移时刻（锚），手机只做
@@ -183,16 +170,14 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   SessionPane.tsx:6534-6551：权限卡必须与输入框共享 bottom dock，外层渲染挤占下半屏。）
 - **Spaces**：一列全部空间（含 0 agent，置灰沉底）；点进空间内列表（复用 Inbox
   分组 + tab 号序）。
-- **`/` 命令面板**（cmdpal 02 票）：草稿以 `/` 开头（zcode 认 `/skill <token>` 续选
-  形态）且非 zcode 进行中 → 输入栏上方停靠候选列（Sheet 底 + `confirm-panel-top`
+- **`/` 命令面板**（cmdpal 02 票）：草稿以 `/` 开头（无空格段） → 输入栏上方停靠候选列（Sheet 底 + `confirm-panel-top`
   顶圆角，ConfirmPanel 同款位；blocked 让位确认卡）。过滤 = 前缀>子串；**点选 =
-  补全名字不提交**（参数补完手动发——ZCode 范式）；按源模板：Claude 填 `/name `、
-  ZCode 填 `/skill name `（裸 `/name` 被 command center 白名单拦，spike 08）；清单 =
+  补全名字不提交**（参数补完手动发）；点选填 `/name `；清单 =
   打开会话拉 CommandsService.List（失败态可点重试；空态带「新装 skill 需重启会话
   生效」caveat——Claude 的 skill 发现是会话启动扫描）。
 - **快捷 chips 行**（cmdpal 02 票）：输入栏上方 LazyRow（Index chips 既有范式，
-  `S.chip` 裁形）；默认显示收藏（按会话 source 过滤），无收藏时一枚引导 chip 常驻；
-  面板条目长按收藏/取消（星标即时反馈）；收藏全局存 DataStore（name+source），
+  `S.chip` 裁形）；默认显示收藏，无收藏时一枚引导 chip 常驻；
+  面板条目长按收藏/取消（星标即时反馈）；收藏全局存 DataStore（name），
   重启仍在。
 
 ## 交互纪律

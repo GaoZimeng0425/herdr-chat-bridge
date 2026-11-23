@@ -69,17 +69,6 @@ internal fun FadingEdgesPreview() {
     }
 }
 
-@Preview
-@Composable
-internal fun SourceBadgePreview() {
-    HerdrTheme {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SourceBadge(source = "zcode")
-            SourceBadge(source = "claude")
-        }
-    }
-}
-
 /** 悬浮玻璃胶囊 Tab（android-pad 05 票）：穿行于列表之上、底部留隙。 */
 @Preview
 @Composable

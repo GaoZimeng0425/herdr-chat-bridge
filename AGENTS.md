@@ -1,6 +1,6 @@
 # AGENTS.md — herdr-chat-bridge
 
-手机聊天界面遥控 Mac 上 Herdr 里跑的 Claude Code 与 ZCode。**单进程纯 Swift bridge**（迁移
+手机聊天界面遥控 Mac 上 Herdr 里跑的 Claude Code。（zcode 第二来源已于 2026-11-23 移除——无法手机审批，用户拍板；git 历史可捞。）**单进程纯 Swift bridge**（迁移
 cutover 后，bun/TS 层已删）：`HerdrBridgeKit/`（仓根 SPM 包，三 target：HerdrBridgeKit 服务端 /
 HerdrBridgeKitProto 契约 / HerdrChatClient 客户端，mac app 与 iOS app 共用）、`mac/`（菜单栏 app，
 内嵌服务端）、`android/`（Compose）、`ios/`（SwiftUI）。平台门槛 **macOS 15+ / iOS 18+**
