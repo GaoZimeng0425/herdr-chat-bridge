@@ -127,6 +127,12 @@ public actor HcAgentSource: AgentSource {
     return toAgent(after, hasTranscript: transcriptOf(after), stateSince: await stateSince(after))
   }
 
+  /// 重推单个终端（挂起审批增删后 blocked 的 state_since 变了；10 票）。非 agent 不推。
+  public func refresh(terminal: String) async {
+    guard let row = await hc.get(terminal), row.isAgent else { return }
+    broadcast(.updated(toAgent(row, hasTranscript: transcriptOf(row), stateSince: await stateSince(row))))
+  }
+
   // MARK: - 内部
 
   /// 状态起点：blocked 取最早一条挂起审批的产生时刻（10 票），否则从会话 jsonl 推导

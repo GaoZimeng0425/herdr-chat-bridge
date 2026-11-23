@@ -38,8 +38,10 @@ public actor PendingApprovals {
   public struct Options: Sendable {
     /// 挂起上限：略短于 hook 配置的 timeout，赶在 Claude 杀 hook 之前给出 timedOut。
     public var timeout: Duration
-    /// 盯 jsonl 里 tool_result 的轮询间隔（电脑上作答后约 0.5s 写入）。
+    /// 盯 jsonl 里 tool_result 的轮询间隔（电脑上作答后约 0.5s 写入）；关联 tool_use 的重试同节奏。
     public var resultPollInterval: Duration
+    /// 关联 tool_use 最多重试几次（hook 触发前它通常已落盘，偶尔晚到）。
+    public var correlateAttempts: Int
     /// hc 离开 blocked 后再等多久才认定「已在别处作答」：连续两个权限请求之间 hc 会
     /// 短暂 blocked → working → blocked，宽限内回到 blocked 就不撤后一个的卡。
     public var leaveBlockedGrace: Duration
@@ -48,11 +50,13 @@ public actor PendingApprovals {
     public init(
       timeout: Duration = .seconds(PermissionHookSettings.timeoutSeconds - 10),
       resultPollInterval: Duration = .milliseconds(250),
+      correlateAttempts: Int = 8,
       leaveBlockedGrace: Duration = .milliseconds(1500),
       log: (@Sendable (String) -> Void)? = nil
     ) {
       self.timeout = timeout
       self.resultPollInterval = resultPollInterval
+      self.correlateAttempts = correlateAttempts
       self.leaveBlockedGrace = leaveBlockedGrace
       self.log = log
     }
@@ -66,6 +70,8 @@ public actor PendingApprovals {
     let continuation: CheckedContinuation<PermissionDecision?, Never>
     /// 挂起期间见过 hc 报 blocked（离开 blocked 这个信号只对它们算数）。
     var sawBlocked: Bool
+    /// 关联上的 tool_use（同终端两条同款请求不能认领同一个）。
+    var toolUseId: String?
     var watchers: [Task<Void, Never>] = []
   }
 
@@ -74,9 +80,15 @@ public actor PendingApprovals {
   private var subscribers: [String: [UUID: Sink]] = [:]
   private var blockedTerminals: Set<String> = []
   private var leaveTimers: [String: Task<Void, Never>] = [:]
+  private var onPendingChange: (@Sendable (String) async -> Void)?
 
   public init(options: Options = Options()) {
     self.options = options
+  }
+
+  /// 某终端的挂起集合变了（新增或结束）就回调：Watch 据此重推该终端（blocked 的 state_since）。
+  public func setOnPendingChange(_ callback: @escaping @Sendable (String) async -> Void) {
+    onPendingChange = callback
   }
 
   // MARK: - hook 侧
@@ -107,6 +119,9 @@ public actor PendingApprovals {
     _ requestId: String, request: PermissionHookRequest, prompt: Bridge_V1_ChatPrompt,
     continuation: CheckedContinuation<PermissionDecision?, Never>
   ) {
+    // 插入时 hc 已报 blocked 就算见过：hook 在终端弹框之后才 POST，hc 的 blocked 往往先到，
+    // 一律从 false 起会让最常见的情况失去这个信号。继承上一条请求残留的 blocked 时，
+    // 由 leaveBlockedGrace 兜住（本条的框已弹出，它的 blocked 会在宽限内到）。
     var entry = Entry(
       terminal: request.terminal, prompt: prompt, continuation: continuation,
       sawBlocked: blockedTerminals.contains(request.terminal)
@@ -125,19 +140,34 @@ public actor PendingApprovals {
     pending[requestId] = entry
     options.log?("approval: 挂起 \(request.terminal) \(request.toolName) \(requestId.prefix(8))")
     broadcast(request.terminal, .prompt(prompt))
+    notifyPendingChange(request.terminal)
     if Task.isCancelled { resolve(requestId, .cancelled) }
   }
 
-  /// 关联键：transcript 里最后一个还没有 tool_result、name 和 input 与负载一致的 tool_use
-  /// （负载没有 tool_use_id；hook 触发前 130–230ms 该 tool_use 已落盘）。之后只读新增字节，
-  /// 见到它的 tool_result 即「已在电脑上作答」。关联不上就只靠 hc 状态信号。
+  /// 关联键：transcript 里最后一个还没有 tool_result、name 和 input 与负载一致、且没被别的
+  /// 挂起认领的 tool_use（负载没有 tool_use_id；hook 触发前 130–230ms 该 tool_use 通常已落盘，
+  /// 偶尔晚到就短重试）。之后只读新增字节，见到它的 tool_result 即「已在电脑上作答」。
+  /// 关联不上就只靠 hc 状态信号。
   private func watchToolResult(
     requestId: String, path: URL, toolName: String, input: HcJSON
   ) -> Task<Void, Never> {
     let interval = options.resultPollInterval
+    let attempts = options.correlateAttempts
     let log = options.log
     return Task.detached { [weak self] in
-      guard let found = findPendingToolUse(path: path, name: toolName, input: input) else {
+      var claimed: (id: String, offset: Int)?
+      for _ in 0..<attempts where claimed == nil && !Task.isCancelled {
+        guard let self else { return }
+        let taken = await self.claimedToolUseIds()
+        if let found = findPendingToolUse(path: path, name: toolName, input: input, excluding: taken),
+          await self.claim(found.id, for: requestId)
+        {
+          claimed = found
+        } else {
+          try? await Task.sleep(for: interval)
+        }
+      }
+      guard let found = claimed else {
         log?("approval: \(requestId.prefix(8)) 关联不到 tool_use，只靠 hc 状态判定")
         return
       }
@@ -150,6 +180,17 @@ public actor PendingApprovals {
         try? await Task.sleep(for: interval)
       }
     }
+  }
+
+  private func claimedToolUseIds() -> Set<String> {
+    Set(pending.values.compactMap(\.toolUseId))
+  }
+
+  /// 认领 tool_use：已被别的挂起认领（或本条已结束）→ false。
+  private func claim(_ toolUseId: String, for requestId: String) -> Bool {
+    guard pending[requestId] != nil, !claimedToolUseIds().contains(toolUseId) else { return false }
+    pending[requestId]?.toolUseId = toolUseId
+    return true
   }
 
   // MARK: - 设备侧
@@ -244,6 +285,12 @@ public actor PendingApprovals {
       $0.requestID = requestId
       $0.outcome = outcome
     }))
+    notifyPendingChange(entry.terminal)
+  }
+
+  private func notifyPendingChange(_ terminal: String) {
+    guard let onPendingChange else { return }
+    Task { await onPendingChange(terminal) }
   }
 
   private func broadcast(_ terminal: String, _ event: Bridge_V1_ChatEvent.OneOf_Kind) {
@@ -257,8 +304,10 @@ public actor PendingApprovals {
 }
 
 /// 卡片上的入参摘要：Bash = 命令全文，文件类 = 完整路径，其余 = 入参 JSON（截断）。
+let permissionSummaryLimit = 600
+
 func permissionSummary(toolName: String, input: HcJSON) -> String {
-  let limit = 600
+  let limit = permissionSummaryLimit
   let text: String
   if let command = input["command"]?.string {
     text = command

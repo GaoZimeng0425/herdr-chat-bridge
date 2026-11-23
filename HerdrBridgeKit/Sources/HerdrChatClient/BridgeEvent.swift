@@ -21,5 +21,5 @@ public enum BridgeEvent: Equatable, Sendable {
   case chatReset(terminal: String)
   case promptShown(prompt: Prompt)
   /// 该确认已结束（任一端作答、电脑上答、超时、被打断）：按 requestId 撤卡。
-  case promptResolved(terminal: String, requestId: String, outcome: PromptOutcome)
+  case promptResolved(terminal: String, requestId: String)
 }

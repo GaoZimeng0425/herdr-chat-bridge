@@ -205,8 +205,9 @@ public final class ChatStore {
       guard prompt.terminal == openTerminal else { return }
       prompts.removeAll { $0.requestId == prompt.requestId }
       prompts.append(prompt)
+      promptError = nil
 
-    case .promptResolved(let terminal, let requestId, _):
+    case .promptResolved(let terminal, let requestId):
       guard terminal == openTerminal else { return }
       prompts.removeAll { $0.requestId == requestId }
     }

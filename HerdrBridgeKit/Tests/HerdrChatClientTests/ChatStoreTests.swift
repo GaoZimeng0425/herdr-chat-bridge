@@ -127,9 +127,9 @@ import Testing
     store.onEvent(.promptShown(prompt: permission("r1", "ls")))  // 重推不重复
     store.onEvent(.promptShown(prompt: permission("r9", "别的终端", terminal: "t2")))
     #expect(store.prompts.map(\.requestId) == ["r2", "r1"])
-    store.onEvent(.promptResolved(terminal: "t1", requestId: "r2", outcome: .answeredElsewhere))
+    store.onEvent(.promptResolved(terminal: "t1", requestId: "r2"))
     #expect(store.prompt?.requestId == "r1")
-    store.onEvent(.promptResolved(terminal: "t1", requestId: "r1", outcome: .answered))
+    store.onEvent(.promptResolved(terminal: "t1", requestId: "r1"))
     #expect(store.prompt == nil)
   }
 

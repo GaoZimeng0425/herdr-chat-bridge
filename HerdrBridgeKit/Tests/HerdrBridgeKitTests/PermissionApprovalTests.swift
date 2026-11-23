@@ -100,6 +100,7 @@ struct PermissionApprovalTests {
     )
     await agents.start()
     let dropFollow = await approvals.follow(hc)
+    await approvals.setOnPendingChange { await agents.refresh(terminal: $0) }
     let server = try await BridgeServer.start(agents: agents, chat: chat)
     let router = PermissionHookRouter(
       claudeDir: claudeDir,
@@ -461,9 +462,20 @@ struct PermissionApprovalTests {
         let stream = openStream(chat, log: log)
         defer { stream.cancel() }
         await eventually("快照") { await log.events.count > 0 }
+        // 已开着的 Watch：挂起一出现就收到该终端的 updated（hc 不再变也要推）
+        let watched: Task<Int64, Error> = Task {
+          try await agents.watch(request: .init(message: .init()), options: base.options) { stream in
+            for try await event in stream.messages {
+              if case .updated(let agent) = event.kind, agent.terminal == "t1" { return agent.stateSince }
+            }
+            return -1
+          }
+        }
+        try await Task.sleep(for: .milliseconds(200))
         let hook = try postHook(world)
         await eventually("prompt.shown") { await log.prompts.count == 1 }
         let shown = try #require(await log.prompts.first)
+        #expect(try await watched.value == shown.createdAt)
         let since: Int64 = try await agents.watch(request: .init(message: .init()), options: base.options) { stream in
           for try await event in stream.messages {
             if case .snapshot(let snap) = event.kind {

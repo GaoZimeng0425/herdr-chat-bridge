@@ -182,10 +182,6 @@ public struct Prompt: Equatable, Sendable {
   }
 }
 
-/// 确认如何结束（prompt.resolved）。
-public enum PromptOutcome: Equatable, Sendable {
-  case answered, answeredElsewhere, timedOut, cancelled, unknown
-}
 
 /// bridge 连接状态（Watch 第二条 + hc 迁移推送）：bridge 已连但 hc 未连时提示
 /// 「hc 未连接」（该去 Mac 上查 Herdr，而不是网络）；版本给设置页排障。

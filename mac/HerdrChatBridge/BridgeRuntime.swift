@@ -137,6 +137,7 @@ final class BridgeRuntime: ObservableObject {
       countsChanged(agents: a, terminals: t)
       log.write("bridge 启动：\(started.host):\(started.port)（hc \(config.hcCommand.first ?? "")）")
       dropApprovalsFollow = await approvals.follow(hc)
+      await approvals.setOnPendingChange { [agents] in await agents.refresh(terminal: $0) }
       await startHookEndpoint(hc: hc, approvals: approvals)
     } catch {
       startupError = "启动失败：\(error)"

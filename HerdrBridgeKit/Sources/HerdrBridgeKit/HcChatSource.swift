@@ -102,8 +102,7 @@ public actor HcChatSource: ChatSource {
   public func answerPrompt(
     terminal: String, requestId: String, answer: Bridge_V1_AnswerPromptRequest.OneOf_Answer?
   ) async throws {
-    guard let row = await hc.get(terminal) else { throw ChatSourceError.noSuchTerminal(terminal) }
-    guard row.isAgent else { throw ChatSourceError.notAnAgent(terminal) }
+    // 不先查终端表：终端结束时它的确认也已结束，作答该得「已被处理」（ABORTED）而不是 NOT_FOUND
     try await approvals.answer(terminal: terminal, requestId: requestId, answer: answer)
   }
 

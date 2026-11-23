@@ -367,7 +367,7 @@ struct HcChatSourceTests {
   }
 
   @Test func writeErrorsMapToStatusCodes() async throws {
-    // 三方法 × 三种拒绝：未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION；hc 报错 → UNAVAILABLE
+    // send/interrupt × 三种拒绝：未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION；hc 报错 → UNAVAILABLE
     try await withServer(
       extraTerminals: [plainTerm("t9")],
       lines: [userMsg("在", "0001")],
@@ -388,7 +388,8 @@ struct HcChatSourceTests {
           await self.expectCode(expected, "interrupt \(terminal)") {
             _ = try await chat.interrupt(.with { $0.terminal = terminal }, options: self.options)
           }
-          await self.expectCode(expected, "answerPrompt \(terminal)") {
+          // 作答不查终端表：终端没了它的确认也已结束 → 「已被处理」（10 票）
+          await self.expectCode(.aborted, "answerPrompt \(terminal)") {
             _ = try await chat.answerPrompt(
               .with { $0.terminal = terminal; $0.requestID = "r1"; $0.permission = .with { $0.allow = true } },
               options: self.options

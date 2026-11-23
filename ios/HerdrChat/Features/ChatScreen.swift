@@ -107,6 +107,14 @@ struct ChatScreen: View {
 
   private var bottomBar: some View {
     VStack(spacing: 8) {
+      if model.store.prompt == nil, let error = model.store.promptError {
+        // 卡已撤（多半别处先答了）：提示挂在卡外，后到的设备也看得见
+        Text(error)
+          .font(.caption)
+          .foregroundStyle(Theme.stateWarn)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, 16)
+      }
       if let prompt = model.store.prompt {
         PromptCard(prompt: prompt, error: model.store.promptError) { allow in
           model.answerPermission(allow: allow)
@@ -270,15 +278,14 @@ struct PromptCard: View {
         Text(summary)
           .font(.caption.monospaced())
           .foregroundStyle(Theme.textSecondary)
-          .lineLimit(8)
         if let error {
           Text(error)
             .font(.caption)
             .foregroundStyle(Theme.stateWarn)
         }
         HStack(spacing: 8) {
-          choice("拒绝") { onAnswer(false) }
-          choice("批准") { onAnswer(true) }
+          choice("拒绝", color: Theme.textPrimary) { onAnswer(false) }
+          choice("批准", color: Theme.tint) { onAnswer(true) }
         }
       case .unsupported:
         header("Claude 在等你确认")
@@ -303,13 +310,17 @@ struct PromptCard: View {
       .foregroundStyle(Theme.stateWarn)
   }
 
-  private func choice(_ label: String, action: @escaping () -> Void) -> some View {
+  /// DESIGN confirm-panel：等宽两键，surfaceEmphasis 底圆角 14，批准字色 tint。
+  private func choice(_ label: String, color: Color, action: @escaping () -> Void) -> some View {
     Button(action: action) {
       Text(label)
-        .font(.footnote)
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(color)
         .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background(Theme.surfaceEmphasis, in: RoundedRectangle(cornerRadius: 14))
+        .contentShape(RoundedRectangle(cornerRadius: 14))
     }
-    .buttonStyle(.bordered)
-    .tint(Theme.tint)
+    .buttonStyle(.plain)
   }
 }

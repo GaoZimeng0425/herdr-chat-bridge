@@ -174,6 +174,7 @@ class ChatStore {
             }
             is BridgeEvent.PromptShown -> if (event.prompt.terminal == openTerminal) {
                 prompts = prompts.filterNot { it.requestId == event.prompt.requestId } + event.prompt
+                promptError = null
             }
             is BridgeEvent.PromptResolved -> if (event.terminal == openTerminal) {
                 prompts = prompts.filterNot { it.requestId == event.requestId }

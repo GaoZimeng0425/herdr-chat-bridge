@@ -145,11 +145,12 @@ public enum PermissionHookScript {
     # bridge 不在时立即退出、不给 decision，Claude 照常在终端弹框。
     [ -r \(secret) ] || exit 0
     exec 3<&0
+    curl_pid=
+    trap '[ -n "$curl_pid" ] && kill "$curl_pid" 2>/dev/null; exit 0' TERM INT HUP
     /usr/bin/curl -sf --connect-timeout 2 --max-time \(PermissionHookSettings.timeoutSeconds) \\
       --unix-socket \(socket) -H @\(secret) -H 'Content-Type: application/json' \\
       --data-binary @- 'http://localhost\(HookEndpoint.permissionRequestPath)' <&3 2>/dev/null &
     curl_pid=$!
-    trap 'kill "$curl_pid" 2>/dev/null; exit 0' TERM INT HUP
     wait "$curl_pid"
     exit 0
 

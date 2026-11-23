@@ -3,11 +3,16 @@ import Foundation
 /// 权限请求 ↔ transcript 里的 tool_use 关联（stateless-bridge 10，01 spike 的关联规则）。
 /// 易碎逻辑：jsonl 格式无公开约定，坏行、未知形状一律跳过，永不抛错。
 
-/// 倒读 transcript，找最后一个还没有 tool_result、name 与 input 都和负载一致的 tool_use。
-/// 返回它的 id 与所在行的行首偏移（之后从这里往后盯它的 tool_result）。
-/// 只倒读末尾一段（hook 触发前 130–230ms 该 tool_use 刚落盘），读不到就当关联不上。
+/// 关联只倒读 transcript 末尾这么多字节（该 tool_use 刚落盘，不会埋得很深）。
+let correlationScanBytes = 8 * 1024 * 1024
+let correlationChunkBytes = 64 * 1024
+
+/// 倒读 transcript，找最后一个还没有 tool_result、name 与 input 都和负载一致、且不在 excluding
+/// （已被别的挂起认领）里的 tool_use。返回它的 id 与所在行的行首偏移（之后从这里往后盯
+/// 它的 tool_result）。读不到就当关联不上。
 func findPendingToolUse(
-  path: URL, name: String, input: HcJSON, maxBytes: Int = 8 * 1024 * 1024
+  path: URL, name: String, input: HcJSON, excluding: Set<String> = [],
+  maxBytes: Int = correlationScanBytes, chunkSize: Int = correlationChunkBytes
 ) -> (id: String, offset: Int)? {
   guard
     let handle = FileHandle(forReadingAtPath: path.path),
@@ -17,7 +22,7 @@ func findPendingToolUse(
   let end = Int(size)
   var answered = Set<String>()  // 比当前行更新的 tool_result
   var found: (id: String, offset: Int)?
-  _ = forEachLineBackward(handle, end: end, chunkSize: 64 * 1024) { bytes, start in
+  _ = forEachLineBackward(handle, end: end, chunkSize: chunkSize) { bytes, start in
     guard found == nil, end - start <= maxBytes else { return false }
     guard let record = HcJSON.parse(bytes), case .array(let blocks)? = record["message"]?["content"] else {
       return true
@@ -27,7 +32,7 @@ func findPendingToolUse(
       case "tool_result":
         if let id = block["tool_use_id"]?.string { answered.insert(id) }
       case "tool_use":
-        if let id = block["id"]?.string, !answered.contains(id),
+        if let id = block["id"]?.string, !answered.contains(id), !excluding.contains(id),
           block["name"]?.string == name, block["input"] == input
         {
           found = (id, start)
