@@ -50,6 +50,13 @@ class ChatStore {
     var openFailed: Boolean = false
         private set
 
+    /** 当前会话还有更早的可翻（History）：UI 据此显示「加载更早」。 */
+    var moreHistory: Boolean = false
+        private set
+
+    /** 服务端给的更早一页游标（不透明，原样带回）；空 = 没有更早。 */
+    private var cursor: String = ""
+
     private var localSeq = 0L
 
     /** 打开会话：清屏转圈；快照事件（ChatSnapshot）落地即解除。 */
@@ -59,6 +66,8 @@ class ChatStore {
         prompt = null
         loading = true
         openFailed = false
+        moreHistory = false
+        cursor = ""
     }
 
     /** 快照没回来（超时/流错误）：停转圈，UI 出错误 + 重试。 */
@@ -96,8 +105,11 @@ class ChatStore {
         messages = messages.toMutableList().also { it[idx] = it[idx].copy(sendState = state) }
     }
 
-    /** 往更早翻页：返回当前最旧消息 id（游标），无消息时 null。 */
-    fun oldestMessageId(): String? = messages.firstOrNull()?.id
+    /**
+     * 往更早翻页的游标（服务端给的，原样带回 History）；没有更早时 null。
+     * 服务端回游标失效（[dev.local.herdrchat.net.isCursorExpired]）时应重新打开会话。
+     */
+    fun historyCursor(): String? = cursor.ifEmpty { null }
 
     fun onEvent(event: BridgeEvent) {
         when (event) {
@@ -115,11 +127,15 @@ class ChatStore {
                 messages = event.messages.map { it.toUi() }
                 loading = false
                 openFailed = false
+                moreHistory = event.more
+                cursor = event.before
             }
             is BridgeEvent.HistoryPage -> if (event.terminal == openTerminal) {
                 val older = event.messages.map { it.toUi() }
                 val existingIds = messages.map { it.id }.toSet()
                 messages = older.filter { it.id !in existingIds } + messages
+                moreHistory = event.more
+                cursor = event.before
             }
             is BridgeEvent.ChatAppended -> {
                 if (event.terminal != openTerminal) return
@@ -143,6 +159,8 @@ class ChatStore {
             is BridgeEvent.ChatReset -> if (event.terminal == openTerminal) {
                 messages = emptyList()
                 prompt = null
+                moreHistory = false
+                cursor = ""
             }
             is BridgeEvent.PromptShown -> if (event.prompt.terminal == openTerminal) prompt = event.prompt
         }

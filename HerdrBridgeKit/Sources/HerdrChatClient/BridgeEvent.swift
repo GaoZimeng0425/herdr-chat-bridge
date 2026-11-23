@@ -12,9 +12,10 @@ public enum BridgeEvent: Equatable, Sendable {
   case bridgeStatus(BridgeStatus)
 
   /// Open 流首条（及 reset 后同流新快照）：整表替换该终端的消息。
-  case chatSnapshot(terminal: String, messages: [ChatMessage], more: Bool)
-  /// History 分页结果：往更早方向的前插页。
-  case historyPage(terminal: String, messages: [ChatMessage], more: Bool)
+  /// before = 更早一页的不透明游标（原样带回 History；空 = 没有更早）。
+  case chatSnapshot(terminal: String, messages: [ChatMessage], more: Bool, before: String = "")
+  /// History 分页结果：往更早方向的前插页；before 同上。
+  case historyPage(terminal: String, messages: [ChatMessage], more: Bool, before: String = "")
   case chatAppended(terminal: String, message: ChatMessage)
   case chatUpdated(terminal: String, message: ChatMessage)
   case chatReset(terminal: String)

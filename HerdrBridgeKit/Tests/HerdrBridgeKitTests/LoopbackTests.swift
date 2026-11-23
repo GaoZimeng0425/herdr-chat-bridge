@@ -348,16 +348,17 @@ struct LoopbackContractTests {
         #expect(snap.more)
 
         let page1 = try await chat.history(
-          .with { $0.terminal = "t1"; $0.before = "m4"; $0.limit = 2 }, options: options
+          .with { $0.terminal = "t1"; $0.before = snap.before; $0.limit = 2 }, options: options
         )
         #expect(page1.messages.map(\.id) == ["m2", "m3"])
         #expect(page1.more)
 
         let page2 = try await chat.history(
-          .with { $0.terminal = "t1"; $0.before = "m2"; $0.limit = 2 }, options: options
+          .with { $0.terminal = "t1"; $0.before = page1.before; $0.limit = 2 }, options: options
         )
         #expect(page2.messages.map(\.id) == ["m1"])
         #expect(!page2.more)
+        #expect(page2.before.isEmpty)
       }
     }
   }

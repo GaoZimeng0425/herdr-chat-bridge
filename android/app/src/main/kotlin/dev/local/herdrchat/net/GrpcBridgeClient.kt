@@ -145,11 +145,7 @@ class GrpcBridgeClient(
                 .build(),
             authMetadata(),
         )
-        return BridgeEvent.HistoryPage(
-            terminal = terminal,
-            messages = reply.messagesList.map(ProtoMapping::chatMessage),
-            more = reply.more,
-        )
+        return ProtoMapping.historyPage(reply, terminal)
     }
 
     suspend fun interrupt(terminal: String) {

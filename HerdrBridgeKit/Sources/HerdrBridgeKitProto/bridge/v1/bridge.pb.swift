@@ -149,7 +149,7 @@ public nonisolated struct Bridge_V1_HistoryRequest: Sendable {
 
   public var terminal: String = String()
 
-  /// 游标：当前最旧消息 id；空串 = 取最新一页
+  /// 不透明游标（ChatSnapshot/HistoryReply.before 原样带回）；空串 = 取最新一页
   public var before: String = String()
 
   public var limit: Int32 = 0
@@ -169,6 +169,9 @@ public nonisolated struct Bridge_V1_HistoryReply: Sendable {
 
   /// 还有更早的可翻
   public var more: Bool = false
+
+  /// 再往前一页的游标（下次 HistoryRequest.before 原样带回）；more=false 时为空
+  public var before: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -402,6 +405,9 @@ public nonisolated struct Bridge_V1_ChatSnapshot: Sendable {
 
   /// 还有更早的可翻（History）
   public var more: Bool = false
+
+  /// 更早一页的游标（HistoryRequest.before 原样带回）；more=false 时为空
+  public var before: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -854,7 +860,7 @@ nonisolated extension Bridge_V1_HistoryRequest: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Bridge_V1_HistoryReply: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".HistoryReply"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}messages\0\u{1}more\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}messages\0\u{1}more\0\u{1}before\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -864,6 +870,7 @@ nonisolated extension Bridge_V1_HistoryReply: SwiftProtobuf.Message, SwiftProtob
       switch fieldNumber {
       case 1: try { try decoder.decodeRepeatedMessageField(value: &self.messages) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self.more) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.before) }()
       default: break
       }
     }
@@ -876,12 +883,16 @@ nonisolated extension Bridge_V1_HistoryReply: SwiftProtobuf.Message, SwiftProtob
     if self.more != false {
       try visitor.visitSingularBoolField(value: self.more, fieldNumber: 2)
     }
+    if !self.before.isEmpty {
+      try visitor.visitSingularStringField(value: self.before, fieldNumber: 3)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Bridge_V1_HistoryReply, rhs: Bridge_V1_HistoryReply) -> Bool {
     if lhs.messages != rhs.messages {return false}
     if lhs.more != rhs.more {return false}
+    if lhs.before != rhs.before {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1330,7 +1341,7 @@ nonisolated extension Bridge_V1_ChatEvent: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Bridge_V1_ChatSnapshot: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ChatSnapshot"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}messages\0\u{1}more\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}messages\0\u{1}more\0\u{1}before\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1340,6 +1351,7 @@ nonisolated extension Bridge_V1_ChatSnapshot: SwiftProtobuf.Message, SwiftProtob
       switch fieldNumber {
       case 1: try { try decoder.decodeRepeatedMessageField(value: &self.messages) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self.more) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.before) }()
       default: break
       }
     }
@@ -1352,12 +1364,16 @@ nonisolated extension Bridge_V1_ChatSnapshot: SwiftProtobuf.Message, SwiftProtob
     if self.more != false {
       try visitor.visitSingularBoolField(value: self.more, fieldNumber: 2)
     }
+    if !self.before.isEmpty {
+      try visitor.visitSingularStringField(value: self.before, fieldNumber: 3)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Bridge_V1_ChatSnapshot, rhs: Bridge_V1_ChatSnapshot) -> Bool {
     if lhs.messages != rhs.messages {return false}
     if lhs.more != rhs.more {return false}
+    if lhs.before != rhs.before {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

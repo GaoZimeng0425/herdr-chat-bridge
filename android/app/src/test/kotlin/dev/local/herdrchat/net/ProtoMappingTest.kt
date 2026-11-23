@@ -2,6 +2,7 @@ package dev.local.herdrchat.net
 
 import bridge.v1.Bridge
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -96,11 +97,15 @@ class ProtoMappingTest {
     @Test
     fun `chat 事件分发 terminal 由流上下文提供`() {
         val snap = Bridge.ChatEvent.newBuilder()
-            .setSnapshot(Bridge.ChatSnapshot.newBuilder().setMore(true).addMessages(Bridge.ChatMessage.newBuilder().setId("m1")))
+            .setSnapshot(
+                Bridge.ChatSnapshot.newBuilder().setMore(true).setBefore("cur-1")
+                    .addMessages(Bridge.ChatMessage.newBuilder().setId("m1")),
+            )
             .build()
         val ev = ProtoMapping.chatEvent(snap, "tA") as BridgeEvent.ChatSnapshot
         assertEquals("tA", ev.terminal)
         assertTrue(ev.more)
+        assertEquals("cur-1", ev.before)
         assertEquals(listOf("m1"), ev.messages.map { it.id })
 
         val reset = Bridge.ChatEvent.newBuilder().setReset(Bridge.ChatReset.getDefaultInstance()).build()
@@ -141,5 +146,25 @@ class ProtoMappingTest {
         assertEquals(false, ProtoMapping.chatMessage(plain).queued)
         val explicitFalse = plain.toBuilder().setQueued(false).build()
         assertEquals(false, ProtoMapping.chatMessage(explicitFalse).queued)
+    }
+
+    @Test
+    fun `history 回复带回更早一页的游标`() {
+        val reply = Bridge.HistoryReply.newBuilder()
+            .setMore(true).setBefore("cur-2")
+            .addMessages(Bridge.ChatMessage.newBuilder().setId("m0"))
+            .build()
+        val page = ProtoMapping.historyPage(reply, "tA")
+        assertEquals(BridgeEvent.HistoryPage("tA", page.messages, more = true, before = "cur-2"), page)
+        assertEquals(listOf("m0"), page.messages.map { it.id })
+    }
+
+    @Test
+    fun `游标失效 = FAILED_PRECONDITION 加 cursor_expired 前缀 其余错误不算`() {
+        val expired = io.grpc.Status.FAILED_PRECONDITION.withDescription("cursor_expired: 游标失效（会话已切换）")
+        assertTrue(isCursorExpired(io.grpc.StatusException(expired)))
+        assertFalse(isCursorExpired(io.grpc.StatusException(io.grpc.Status.FAILED_PRECONDITION.withDescription("not_an_agent: t1"))))
+        assertFalse(isCursorExpired(io.grpc.StatusException(io.grpc.Status.UNAVAILABLE)))
+        assertFalse(isCursorExpired(IllegalStateException("x")))
     }
 }

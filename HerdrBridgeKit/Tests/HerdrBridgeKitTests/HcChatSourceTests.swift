@@ -162,11 +162,11 @@ struct HcChatSourceTests {
           Issue.record("末条应为 append，实际：\(String(describing: events.last))")
         }
 
-        // History 分页：before = 快照最旧那条（第2句），limit=1 → 第1句
+        // History 分页：before = 快照给的游标，limit=1 → 第1句
         let page = try await chat.history(
           .with {
             $0.terminal = "t1"
-            $0.before = snap.messages.first?.id ?? ""
+            $0.before = snap.before
             $0.limit = 1
           }, options: options
         )
@@ -454,8 +454,12 @@ struct HcChatSourceTests {
         )
       ) { grpc in
         let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
+        let latest = try await chat.history(
+          .with { $0.terminal = "t1"; $0.before = ""; $0.limit = 1 }, options: options
+        )
+        #expect(latest.messages.map { $0.parts.first?.text } == ["第2句"])
         let page = try await chat.history(
-          .with { $0.terminal = "t1"; $0.before = "u0002"; $0.limit = 10 }, options: options
+          .with { $0.terminal = "t1"; $0.before = latest.before; $0.limit = 10 }, options: options
         )
         #expect(page.messages.map { $0.parts.first?.text } == ["第1句"])
         #expect(!page.more)
@@ -465,7 +469,7 @@ struct HcChatSourceTests {
         )
         do {
           _ = try await chat.history(
-            .with { $0.terminal = "t1"; $0.before = "u0002"; $0.limit = 10 }, options: options
+            .with { $0.terminal = "t1"; $0.before = ""; $0.limit = 10 }, options: options
           )
           Issue.record("会话未落盘的 history 应返回 INVALID_ARGUMENT")
         } catch let error as RPCError {
@@ -507,8 +511,12 @@ struct HcChatSourceTests {
         }
         #expect(snap.messages.map { $0.parts.first?.text } == ["第1句", "第2句"])
 
+        let latest = try await chat.history(
+          .with { $0.terminal = "t1"; $0.before = ""; $0.limit = 1 }, options: options
+        )
+        #expect(latest.messages.map { $0.parts.first?.text } == ["第2句"])
         let page = try await chat.history(
-          .with { $0.terminal = "t1"; $0.before = "u0002"; $0.limit = 10 }, options: options
+          .with { $0.terminal = "t1"; $0.before = latest.before; $0.limit = 10 }, options: options
         )
         #expect(page.messages.map { $0.parts.first?.text } == ["第1句"])
       }

@@ -30,7 +30,7 @@ struct LiveClientTests {
     func apply(_ e: BridgeEvent) {
       switch e {
       case .agentsSnapshot(let a, let s): agents = a; spaces = s
-      case .chatSnapshot(let t, let m, let more): chatSnapshots.append((t, m.count, more))
+      case .chatSnapshot(let t, let m, let more, _): chatSnapshots.append((t, m.count, more))
       default: break
       }
     }

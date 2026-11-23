@@ -197,7 +197,7 @@ extension RecoveryDisciplineTests {
     defer { openTask.cancel() }
     let got = await waitUntil("大快照到达", timeout: 15) {
       await rec.events.contains {
-        if case .chatSnapshot(_, let msgs, _) = $0, let m = msgs.first, m.id == "big" {
+        if case .chatSnapshot(_, let msgs, _, _) = $0, let m = msgs.first, m.id == "big" {
           return true
         }
         return false

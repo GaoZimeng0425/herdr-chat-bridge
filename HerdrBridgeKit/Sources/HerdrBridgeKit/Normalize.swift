@@ -50,11 +50,45 @@ private func truncate(_ s: String, limit: Int) -> String {
 /// - assistant 按 message.id 合并多行 block（thinking 跳过），消息 id 取首条记录 uuid
 /// - isSidechain 子 agent 对话、未知 type（attachment/mode/ai-title/…）全部跳过
 public func normalizeRecords(_ lines: [String], terminal: String) -> [ChatMsg] {
+  normalizeIndexed(lines, terminal: terminal).messages
+}
+
+/// 一条记录若「开」一条消息，返回它所属消息组的键；不开消息的记录（tool_result / isMeta 的
+/// user、未知类型、坏行、sidechain）返回 nil。与 ``normalizeIndexed`` 的建消息条件同源——
+/// 倒读分页靠它计组，两边口径必须一致（stateless-bridge 05，spike 01 分组规则）。
+func messageGroupKey(_ line: String) -> String? {
+  guard let r = HcJSON.parse(Data(line.utf8))?.object else { return nil }
+  return messageGroupKey(record: r)
+}
+
+private func messageGroupKey(record r: [String: HcJSON]) -> String? {
+  if r["isSidechain"]?.bool == true { return nil }
+  let message = r["message"]
+  switch r["type"]?.string {
+  case "user":
+    guard userInputText(r) != nil else { return nil }
+    return "u:" + (r["uuid"]?.string ?? line(r))
+  case "assistant":
+    guard case .array? = message?["content"] else { return nil }
+    return "a:" + (message?["id"]?.string ?? r["uuid"]?.string ?? line(r))
+  default:
+    return nil
+  }
+}
+
+/// 无 id 的记录：用整条记录当键（不与别的记录合并）。
+private func line(_ r: [String: HcJSON]) -> String {
+  String(decoding: HcJSON.object(r).encoded(), as: UTF8.self)
+}
+
+/// ``normalizeRecords`` 加上每条消息首条记录在 lines 里的下标（分页切点）。
+func normalizeIndexed(_ lines: [String], terminal: String) -> (messages: [ChatMsg], firstLines: [Int]) {
   var messages: [ChatMsg] = []
+  var firstLines: [Int] = []
   var messageIndexById: [String: Int] = [:]  // message.id → messages 下标
   var partIndexByToolUseId: [String: (msg: Int, part: Int)] = [:]
 
-  for line in lines {
+  for (lineIndex, line) in lines.enumerated() {
     guard let r = HcJSON.parse(Data(line.utf8))?.object else {
       continue  // 坏行（含半行写入）静默跳过
     }
@@ -64,6 +98,7 @@ public func normalizeRecords(_ lines: [String], terminal: String) -> [ChatMsg] {
 
     if type == "user", let message {
       if let text = userInputText(r) {
+        firstLines.append(lineIndex)
         messages.append(ChatMsg(
           id: r["uuid"]?.string ?? UUID().uuidString,
           terminal: terminal,
@@ -84,6 +119,7 @@ public func normalizeRecords(_ lines: [String], terminal: String) -> [ChatMsg] {
       let key = message["id"]?.string ?? r["uuid"]?.string ?? UUID().uuidString
       var index = messageIndexById[key]
       if index == nil {
+        firstLines.append(lineIndex)
         messages.append(ChatMsg(
           id: r["uuid"]?.string ?? UUID().uuidString,
           terminal: terminal,
@@ -118,7 +154,7 @@ public func normalizeRecords(_ lines: [String], terminal: String) -> [ChatMsg] {
     }
     // 未知 type：跳过
   }
-  return messages
+  return (messages, firstLines)
 }
 
 private func attachToolResult(
@@ -145,6 +181,7 @@ private func attachToolResult(
 func userInputText(_ r: [String: HcJSON]) -> String? {
   guard
     r["isSidechain"]?.bool != true,
+    r["isMeta"]?.bool != true,  // 系统注入（图片元信息、local-command-caveat 等），不是用户说的话
     r["type"]?.string == "user",
     case .string(let content)? = r["message"]?["content"]
   else { return nil }

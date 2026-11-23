@@ -23,9 +23,10 @@ public actor HcChatSource: ChatSource {
     guard row.isAgent else { throw ChatSourceError.notAnAgent(terminal) }
     let (stream, continuation) = AsyncStream.makeStream(of: Bridge_V1_ChatEvent.OneOf_Kind.self)
     let claudeDir = options.claudeDir
+    let initial = resolveSession(pid: row.foreground?.pid ?? 0, claudeDir: claudeDir)
     let started = await TranscriptFollower.start(
       terminal: terminal,
-      initial: resolveSession(pid: row.foreground?.pid ?? 0, claudeDir: claudeDir),
+      initial: initial,
       locate: { [hc] in
         resolveSession(pid: await hc.get(terminal)?.foreground?.pid ?? 0, claudeDir: claudeDir)
       },
@@ -34,31 +35,42 @@ public actor HcChatSource: ChatSource {
     )
     continuation.onTermination = { _ in started.follower.stop() }
     return ChatSubscription(
-      snapshot: Self.snapshot(started.messages, limit: limit),
+      snapshot: Self.snapshot(started.transcript, session: initial?.sessionId ?? "", limit: limit),
       events: CancellableEventStream(stream: stream) { continuation.finish() }
     )
   }
 
-  /// 往上翻页：当场读会话文件、按消息 id 切页，不碰任何推送游标。
+  /// 往上翻页：从游标（空 = 文件末尾）往前按块读一页，算完即弃，不碰任何推送游标。
+  /// 游标属于某个会话：sessionId 不符、偏移越界或不在行首（文件被截断重写）→ 游标失效。
   public func history(
     terminal: String, before: String, limit: Int
   ) async throws -> Bridge_V1_HistoryReply? {
     // 终端不存在 → nil（NOT_FOUND）；存在但会话文件未落盘 → INVALID_ARGUMENT
     guard let row = await hc.get(terminal) else { return nil }
     guard
-      let path = resolveSession(pid: row.foreground?.pid ?? 0, claudeDir: options.claudeDir)?
-        .transcriptPath
+      let session = resolveSession(pid: row.foreground?.pid ?? 0, claudeDir: options.claudeDir),
+      let path = session.transcriptPath
     else {
       throw RPCError(code: .invalidArgument, message: "会话未落盘: \(terminal)")
     }
-    let all = readTranscript(path, terminal: terminal)
-    guard let idx = all.firstIndex(where: { $0.id == before }), idx > 0 else {
-      return .with { $0.messages = []; $0.more = false }
+    let end: Int
+    if before.isEmpty {
+      end = fileSize(path)
+    } else {
+      guard
+        let cursor = HistoryCursor(encoded: before),
+        cursor.sessionId == session.sessionId,
+        isLineStart(cursor.offset, in: path)
+      else {
+        throw RPCError(code: .failedPrecondition, message: "cursor_expired: 游标失效（会话已切换或被重写），请重新打开会话")
+      }
+      end = cursor.offset
     }
-    let start = max(0, idx - max(limit, 0))
+    let page = readPageBackward(path: path, terminal: terminal, end: end, limit: limit)
     return .with {
-      $0.messages = all[start..<idx].map(toProto)
-      $0.more = start > 0
+      $0.messages = page.messages.map(toProto)
+      $0.more = page.olderOffset != nil
+      $0.before = Self.cursor(session: session.sessionId, offset: page.olderOffset)
     }
   }
 
@@ -108,17 +120,30 @@ public actor HcChatSource: ChatSource {
       continuation.yield(.append(toProto(m)))
     case .update(let m):
       continuation.yield(.update(toProto(m)))
-    case .reset(let fresh):
+    case .reset(let fresh, let sessionId):
       continuation.yield(.reset(Bridge_V1_ChatReset()))
-      continuation.yield(.snapshot(snapshot(fresh, limit: limit)))
+      continuation.yield(.snapshot(snapshot(fresh, session: sessionId, limit: limit)))
     }
   }
 
-  private static func snapshot(_ all: [ChatMsg], limit: Int) -> Bridge_V1_ChatSnapshot {
-    let taken = limit > 0 ? all.suffix(limit) : all[...]
+  /// 更早一页的不透明游标；没有更早（nil）= 空串。
+  static func cursor(session: String, offset: Int?) -> String {
+    offset.map { HistoryCursor(sessionId: session, offset: $0).encoded } ?? ""
+  }
+
+  private func fileSize(_ path: URL) -> Int {
+    ((try? FileManager.default.attributesOfItem(atPath: path.path))?[.size] as? NSNumber)?.intValue ?? 0
+  }
+
+  /// 按这条流的 limit 截断，附更早一页的游标。
+  private static func snapshot(
+    _ all: IndexedTranscript, session: String, limit: Int
+  ) -> Bridge_V1_ChatSnapshot {
+    let page = all.lastPage(limit: limit)
     return .with {
-      $0.messages = taken.map(toProto)
-      $0.more = taken.count < all.count
+      $0.messages = page.messages.map(toProto)
+      $0.more = page.olderOffset != nil
+      $0.before = cursor(session: session, offset: page.olderOffset)
     }
   }
 }

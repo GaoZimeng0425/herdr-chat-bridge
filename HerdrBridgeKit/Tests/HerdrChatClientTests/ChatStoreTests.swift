@@ -119,11 +119,28 @@ import Testing
   @Test func historyPrependsWithDedup() {
     let store = ChatStore()
     store.open(terminal: "t1")
-    store.onEvent(.chatSnapshot(terminal: "t1", messages: [msg("new1", text: "新")], more: true))
+    store.onEvent(.chatSnapshot(terminal: "t1", messages: [msg("new1", text: "新")], more: true, before: "c-snap"))
+    #expect(store.historyCursor() == "c-snap")
     store.onEvent(.historyPage(terminal: "t1", messages: [msg("old1", text: "旧1"), msg("new1", text: "重复")], more: false))
     #expect(store.messages.map(\.id) == ["old1", "new1"])
     #expect(!store.moreHistory)
-    #expect(store.oldestMessageId() == "old1")
+    #expect(store.historyCursor() == nil)
+  }
+
+  /// 翻页用服务端给的不透明游标；reset / 重新打开清掉旧会话的游标。
+  @Test func historyCursorFollowsServerAndClearsOnReset() {
+    let store = ChatStore()
+    store.open(terminal: "t1")
+    store.onEvent(.chatSnapshot(terminal: "t1", messages: [msg("m3", text: "3")], more: true, before: "c1"))
+    store.onEvent(.historyPage(terminal: "t1", messages: [msg("m2", text: "2")], more: true, before: "c2"))
+    #expect(store.historyCursor() == "c2")
+    store.onEvent(.historyPage(terminal: "t2", messages: [msg("x", text: "别家")], more: false, before: ""))
+    #expect(store.historyCursor() == "c2")
+    store.onEvent(.chatReset(terminal: "t1"))
+    #expect(store.historyCursor() == nil)
+    store.onEvent(.chatSnapshot(terminal: "t1", messages: [msg("n1", text: "新")], more: true, before: "c-new"))
+    store.open(terminal: "t1")
+    #expect(store.historyCursor() == nil)
   }
 
   @Test func agentsSnapshotReplacesAndUpdates() {

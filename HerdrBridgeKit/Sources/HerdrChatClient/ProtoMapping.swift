@@ -77,7 +77,8 @@ public enum ProtoMapping {
       return .chatSnapshot(
         terminal: terminal,
         messages: snap.messages.compactMap(chatMessage),
-        more: snap.more
+        more: snap.more,
+        before: snap.before
       )
     case .append(let m):
       return chatMessage(m).map { .chatAppended(terminal: terminal, message: $0) }
@@ -147,7 +148,8 @@ public enum ProtoMapping {
     .historyPage(
       terminal: terminal,
       messages: reply.messages.compactMap(chatMessage),
-      more: reply.more
+      more: reply.more,
+      before: reply.before
     )
   }
 }

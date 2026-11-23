@@ -1,4 +1,5 @@
 import Foundation
+import GRPCCore
 import HerdrBridgeKitProto
 
 /// 会话数据后端 seam。
@@ -11,8 +12,9 @@ public protocol ChatSource: Sendable {
   /// 对齐 bun requireAgent 的两档错误；服务层映射 NOT_FOUND / FAILED_PRECONDITION）。
   func open(terminal: String, limit: Int) async throws -> ChatSubscription?
 
-  /// 往上翻页。before = 客户端持有的最旧消息 id；空串 = 取最新一页。
-  /// 返回 nil = 无此终端；会话未落盘等可抛错（服务层映射状态码）。
+  /// 往上翻页。before = 快照或上一页给的不透明游标；空串 = 取最新一页。
+  /// 返回 nil = 无此终端；游标失效抛 FAILED_PRECONDITION（message 前缀 `cursor_expired`），
+  /// 会话未落盘等其他错误同样以 RPCError 抛出。
   func history(terminal: String, before: String, limit: Int) async throws -> Bridge_V1_HistoryReply?
 
   /// 发一句话（04 票起真实现透传 hc terminal.send；假源只记账）。
@@ -73,11 +75,7 @@ public actor InMemoryChatSource: ChatSource {
 
   public func open(terminal: String, limit: Int) async -> ChatSubscription? {
     guard let all = messages[terminal] else { return nil }
-    let snapshot = Bridge_V1_ChatSnapshot.with {
-      let taken = limit > 0 ? all.suffix(limit) : all[...]
-      $0.messages = Array(taken)
-      $0.more = taken.count < all.count
-    }
+    let snapshot = Self.snapshot(all, limit: limit)
     let id = UUID()
     let (stream, continuation) = AsyncStream.makeStream(
       of: Bridge_V1_ChatEvent.OneOf_Kind.self
@@ -97,19 +95,20 @@ public actor InMemoryChatSource: ChatSource {
     terminal: String, before: String, limit: Int
   ) async throws -> Bridge_V1_HistoryReply? {
     guard let all = messages[terminal] else { return nil }
-    // all 旧 → 新；before 为空 = 最新一页
+    // all 旧 → 新；假源的游标就是「该页最旧消息 id」（对客户端仍不透明）；空 = 最新一页
     let older: ArraySlice<Bridge_V1_ChatMessage>
-    if let cursor = all.firstIndex(where: { $0.id == before }) {
-      older = all[..<cursor]
-    } else if before.isEmpty {
+    if before.isEmpty {
       older = all[...]
+    } else if let cursor = all.firstIndex(where: { $0.id == before }) {
+      older = all[..<cursor]
     } else {
-      older = []  // 游标不在本会话（已过期）：按空页处理，客户端以快照重建
+      throw RPCError(code: .failedPrecondition, message: "cursor_expired: 游标失效")
     }
     let page = limit > 0 ? older.suffix(limit) : older[...]
     return Bridge_V1_HistoryReply.with {
       $0.messages = Array(page)
       $0.more = page.count < older.count
+      $0.before = $0.more ? (page.first?.id ?? "") : ""
     }
   }
 
@@ -151,15 +150,16 @@ public actor InMemoryChatSource: ChatSource {
     messages[terminal] = newMessages
     broadcast(terminal, .reset(Bridge_V1_ChatReset()))
     for subscriber in subscribers[terminal]?.values ?? [:].values {
-      let taken = subscriber.limit > 0 ? newMessages.suffix(subscriber.limit) : newMessages[...]
-      subscriber.continuation.yield(
-        .snapshot(
-          Bridge_V1_ChatSnapshot.with {
-            $0.messages = Array(taken)
-            $0.more = taken.count < newMessages.count
-          }
-        )
-      )
+      subscriber.continuation.yield(.snapshot(Self.snapshot(newMessages, limit: subscriber.limit)))
+    }
+  }
+
+  private static func snapshot(_ all: [Bridge_V1_ChatMessage], limit: Int) -> Bridge_V1_ChatSnapshot {
+    let taken = limit > 0 ? all.suffix(limit) : all[...]
+    return .with {
+      $0.messages = Array(taken)
+      $0.more = taken.count < all.count
+      $0.before = $0.more ? (taken.first?.id ?? "") : ""
     }
   }
 
