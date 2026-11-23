@@ -220,7 +220,6 @@ fun ChatScreen(
                             )
                             is DisplayBlock.Reasoning -> ThinkingCard(
                                 text = block.text,
-                                durationMs = block.durationMs,
                                 // 「思考中」只标流式末块：同消息被正文隔开的较早思考卡仍显「已思考」
                                 streaming = block.key == blocks.lastOrNull()?.key &&
                                     block.messageId == lastAssistantId && agent?.state == "working",
@@ -432,13 +431,13 @@ private fun AiRich(text: String, streaming: Boolean) {
     }
 }
 
-/** 思考卡（05 票，ZCode reasoning.tsx 先例）：收起=「思考中…/已思考 Ns」+ 末行
+/** 思考卡（05 票，ZCode reasoning.tsx 先例）：收起=「思考中…/已思考」+ 末行
  *  非空文本摘要；展开=纯文本限高内滚（不走 markdown——防长思考重解析）；卡片
  *  语系同工具簇（Surf 底 18dp 圆角、tertiary 弱化色）。展开态不带内容型
  *  inputs——稳定性由列表 item key 承担（key 变=新卡重置，内容追加=保留
- *  「用户点过」，ZCode 同款）。时长两源精度差：ZCode 有、Claude 无（不显 Ns）。 */
+ *  「用户点过」，ZCode 同款）。 */
 @Composable
-private fun ThinkingCard(text: String, durationMs: Long?, streaming: Boolean) {
+private fun ThinkingCard(text: String, streaming: Boolean) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth()
@@ -449,11 +448,7 @@ private fun ThinkingCard(text: String, durationMs: Long?, streaming: Boolean) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             Text(
-                if (streaming) {
-                    "思考中…"
-                } else {
-                    durationMs?.let { "已思考 ${it / 1000}s" } ?: "已思考"
-                },
+                if (streaming) "思考中…" else "已思考",
                 fontSize = 11.5.sp,
                 color = C.T3,
             )
@@ -538,7 +533,7 @@ private fun UserBubble(message: UiMessage, showQueued: Boolean, onRetry: () -> U
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                 for (seg in segmentParts(message.parts)) when (seg) {
                     is Segment.Text -> Text(seg.text, fontSize = 14.5.sp, lineHeight = 21.sp, color = C.T1)
-                    is Segment.Reasoning -> ThinkingCard(text = seg.text, durationMs = seg.durationMs, streaming = false)
+                    is Segment.Reasoning -> ThinkingCard(text = seg.text, streaming = false)
                     is Segment.Tools -> ToolCluster(seg.tools)
                 }
                 if (showQueued) {
@@ -565,7 +560,7 @@ private fun UserBubble(message: UiMessage, showQueued: Boolean, onRetry: () -> U
 /** 工具簇折叠卡：跨消息合并后的工具段一簇（默认折叠一行摘要，点击展开）。
  *  组头双态：运行中=当前工具摘要（随工具推进变化），闭合=动词化统计「浏览 N · 执行 M」
  *  （headline 纯函数带测试）；展开行带 resultPreview 预览区（失败时即错误视图，见
- *  [ToolPreview]）；MCP 工具行带 providerExecuted 小签（06 票，组头不掺 MCP 字样）。
+ *  [ToolPreview]）。
  *  块间外距已收编列表层（05 票）。 */
 @Composable
 private fun ToolCluster(tools: List<Part.Tool>, expandInitially: Boolean = false) {
@@ -604,7 +599,6 @@ private fun ToolCluster(tools: List<Part.Tool>, expandInitially: Boolean = false
                             Text(mark, fontSize = 12.sp, color = if (mark == "✓") C.Ok else C.Err)
                         }
                         Text(tool.name, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = C.T1)
-                        if (tool.providerExecuted) Tag("MCP")
                         Text(tool.summary, fontSize = 12.5.sp, color = C.T2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     }
                     ToolPreview(tool)
@@ -651,10 +645,10 @@ private fun ToolPreview(tool: Part.Tool) {
 // —— 工具簇 Roborazzi 基线（票 03 验收「截图入档」；@Preview 由
 // generateComposePreviewRobolectricTests 自动变截图回归，基线在 test resources）——
 
-private fun pvTool(id: String, name: String, summary: String, result: ToolResult? = null, providerExecuted: Boolean = false) =
-    Part.Tool(toolUseId = id, name = name, summary = summary, result = result, providerExecuted = providerExecuted)
+private fun pvTool(id: String, name: String, summary: String, result: ToolResult? = null) =
+    Part.Tool(toolUseId = id, name = name, summary = summary, result = result)
 
-/** 闭合簇折叠+展开：动词统计组头、成功/失败预览、无预览不出现空区、MCP 签（06 票）。
+/** 闭合簇折叠+展开：动词统计组头、成功/失败预览、无预览不出现空区。
  *  spacedBy(10dp) 模拟列表层块距（05 票）。 */
 @Preview
 @Composable
@@ -663,7 +657,7 @@ internal fun ToolClusterPreview() {
         pvTool("p1", "Read", "读 ChatScreen.kt", ToolResult(ok = true, preview = "@Composable\nfun ChatScreen(\n    snapshot: Snapshot,\n    onBack: () -> Unit,\n)")),
         pvTool("p2", "Bash", "跑单测", ToolResult(ok = true, preview = "SegmentsTest > 闭合摘要动词化统计 PASSED\nBUILD SUCCESSFUL in 9s")),
         pvTool("p3", "Bash", "npm run build", ToolResult(ok = false, preview = "sh: npm: command not found\ndid you mean: bun?")),
-        pvTool("p4", "analyze_image", "分析截图", ToolResult(ok = true, preview = "这是 Android 手机截图…"), providerExecuted = true),
+        pvTool("p4", "analyze_image", "分析截图", ToolResult(ok = true, preview = "这是 Android 手机截图…")),
         pvTool("p5", "WebSearch", "查 compose 剪贴板 API", ToolResult(ok = true)),
     )
     HerdrTheme {
@@ -674,18 +668,16 @@ internal fun ToolClusterPreview() {
     }
 }
 
-/** 思考卡三态（05 票）：流式「思考中…」/ 收起「已思考 Ns」+摘要 / 展开限高内滚
- *  （Claude 无时长变体在 ThinkingCardPreviewCompact？——无时长即省 Ns，见第三卡）。 */
+/** 思考卡（05 票）：流式「思考中…」/ 收起「已思考」+摘要 / 长思考。 */
 @Preview
 @Composable
 internal fun ThinkingCardPreview() {
     val longThought = (1..24).joinToString("\n\n") { "第 $it 段思考：考虑布局、间距与两源精度差的取舍，逐项排查候选方案。" }
     HerdrTheme {
         Column(Modifier.background(C.Bg), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            ThinkingCard(text = "正在分析流式渲染的两段式结构……", durationMs = null, streaming = true)
-            ThinkingCard(text = "先确认协议里已有 resultPreview。", durationMs = 32_000, streaming = false)
-            ThinkingCard(text = "无时长变体（Claude 源）。", durationMs = null, streaming = false)
-            ThinkingCard(text = longThought, durationMs = 131_000, streaming = false)
+            ThinkingCard(text = "正在分析流式渲染的两段式结构……", streaming = true)
+            ThinkingCard(text = "先确认协议里已有 resultPreview。", streaming = false)
+            ThinkingCard(text = longThought, streaming = false)
         }
     }
 }

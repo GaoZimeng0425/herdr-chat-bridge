@@ -2151,7 +2151,7 @@ extension Bridge_V1_CommandsService {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 命令面板清单（command-palette 01）：按来源列可执行的 skills，手机 `/` 面板的数据源。
+    /// > 命令面板清单（command-palette 01）：列该终端所在项目可执行的 skills，手机 `/` 面板的数据源。
     /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `）仍走 ChatService.Send
     /// > 送文本进会话。zcode 清单源已随 zcode 支持移除（2026-11-23），现仅 Claude。
     public protocol StreamingServiceProtocol: GRPCCore.RegistrableRPCService {
@@ -2159,8 +2159,9 @@ extension Bridge_V1_CommandsService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 错误：UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
-        /// > 服务端缓存 per (source, workspace) TTL 60s。清单 = 磁盘实况：Claude 侧 skill 发现
+        /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
+        /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
+        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。清单 = 磁盘实况：Claude 侧 skill 发现
         /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
         ///
         /// - Parameters:
@@ -2186,7 +2187,7 @@ extension Bridge_V1_CommandsService {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 命令面板清单（command-palette 01）：按来源列可执行的 skills，手机 `/` 面板的数据源。
+    /// > 命令面板清单（command-palette 01）：列该终端所在项目可执行的 skills，手机 `/` 面板的数据源。
     /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `）仍走 ChatService.Send
     /// > 送文本进会话。zcode 清单源已随 zcode 支持移除（2026-11-23），现仅 Claude。
     public protocol ServiceProtocol: Bridge_V1_CommandsService.StreamingServiceProtocol {
@@ -2194,8 +2195,9 @@ extension Bridge_V1_CommandsService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 错误：UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
-        /// > 服务端缓存 per (source, workspace) TTL 60s。清单 = 磁盘实况：Claude 侧 skill 发现
+        /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
+        /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
+        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。清单 = 磁盘实况：Claude 侧 skill 发现
         /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
         ///
         /// - Parameters:
@@ -2219,7 +2221,7 @@ extension Bridge_V1_CommandsService {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 命令面板清单（command-palette 01）：按来源列可执行的 skills，手机 `/` 面板的数据源。
+    /// > 命令面板清单（command-palette 01）：列该终端所在项目可执行的 skills，手机 `/` 面板的数据源。
     /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `）仍走 ChatService.Send
     /// > 送文本进会话。zcode 清单源已随 zcode 支持移除（2026-11-23），现仅 Claude。
     public protocol SimpleServiceProtocol: Bridge_V1_CommandsService.ServiceProtocol {
@@ -2227,8 +2229,9 @@ extension Bridge_V1_CommandsService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 错误：UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
-        /// > 服务端缓存 per (source, workspace) TTL 60s。清单 = 磁盘实况：Claude 侧 skill 发现
+        /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
+        /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
+        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。清单 = 磁盘实况：Claude 侧 skill 发现
         /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
         ///
         /// - Parameters:
@@ -2306,7 +2309,7 @@ extension Bridge_V1_CommandsService {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 命令面板清单（command-palette 01）：按来源列可执行的 skills，手机 `/` 面板的数据源。
+    /// > 命令面板清单（command-palette 01）：列该终端所在项目可执行的 skills，手机 `/` 面板的数据源。
     /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `）仍走 ChatService.Send
     /// > 送文本进会话。zcode 清单源已随 zcode 支持移除（2026-11-23），现仅 Claude。
     public protocol ClientProtocol: Sendable {
@@ -2314,8 +2317,9 @@ extension Bridge_V1_CommandsService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 错误：UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
-        /// > 服务端缓存 per (source, workspace) TTL 60s。清单 = 磁盘实况：Claude 侧 skill 发现
+        /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
+        /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
+        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。清单 = 磁盘实况：Claude 侧 skill 发现
         /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
         ///
         /// - Parameters:
@@ -2344,7 +2348,7 @@ extension Bridge_V1_CommandsService {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 命令面板清单（command-palette 01）：按来源列可执行的 skills，手机 `/` 面板的数据源。
+    /// > 命令面板清单（command-palette 01）：列该终端所在项目可执行的 skills，手机 `/` 面板的数据源。
     /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `）仍走 ChatService.Send
     /// > 送文本进会话。zcode 清单源已随 zcode 支持移除（2026-11-23），现仅 Claude。
     public struct Client<Transport>: ClientProtocol where Transport: GRPCCore.ClientTransport {
@@ -2362,8 +2366,9 @@ extension Bridge_V1_CommandsService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 错误：UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
-        /// > 服务端缓存 per (source, workspace) TTL 60s。清单 = 磁盘实况：Claude 侧 skill 发现
+        /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
+        /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
+        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。清单 = 磁盘实况：Claude 侧 skill 发现
         /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
         ///
         /// - Parameters:
@@ -2403,8 +2408,9 @@ extension Bridge_V1_CommandsService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 错误：UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
-    /// > 服务端缓存 per (source, workspace) TTL 60s。清单 = 磁盘实况：Claude 侧 skill 发现
+    /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
+    /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
+    /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。清单 = 磁盘实况：Claude 侧 skill 发现
     /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
     ///
     /// - Parameters:
@@ -2438,8 +2444,9 @@ extension Bridge_V1_CommandsService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 错误：UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
-    /// > 服务端缓存 per (source, workspace) TTL 60s。清单 = 磁盘实况：Claude 侧 skill 发现
+    /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
+    /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
+    /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。清单 = 磁盘实况：Claude 侧 skill 发现
     /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
     ///
     /// - Parameters:

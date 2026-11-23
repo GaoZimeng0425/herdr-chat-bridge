@@ -103,7 +103,7 @@ public struct BridgeServer: Sendable {
         AgentsService(source: agents),
       ]
       if let commands {
-        services.append(CommandsService(catalog: CommandCatalog(lister: commands)))
+        services.append(CommandsService(agents: agents, catalog: CommandCatalog(lister: commands)))
       }
       let server = GRPCServer(
         transport: transport,

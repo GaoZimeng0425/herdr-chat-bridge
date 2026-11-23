@@ -125,17 +125,11 @@ public enum ProtoMapping {
           summary: call.summary,
           result: call.hasResult
             ? ToolResult(ok: call.result.ok, preview: call.result.preview)
-            : nil,
-          providerExecuted: call.hasProviderExecuted && call.providerExecuted
+            : nil
         )
       )
     case .reasoning(let reasoning):
-      return .reasoning(
-        Thinking(
-          text: reasoning.text,
-          durationMs: reasoning.hasDurationMs ? reasoning.durationMs : nil
-        )
-      )
+      return .reasoning(Thinking(text: reasoning.text))
     case nil:
       return nil
     }

@@ -57,12 +57,13 @@ service AgentsService {
   rpc Label(LabelRequest) returns (google.protobuf.Empty);
 }
 
-// 命令面板清单（command-palette 01）：按来源列可执行的 skills，手机 `/` 面板的数据源。
+// 命令面板清单（command-palette 01）：列该终端所在项目可执行的 skills，手机 `/` 面板的数据源。
 // 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `）仍走 ChatService.Send
 // 送文本进会话。zcode 清单源已随 zcode 支持移除（2026-11-23），现仅 Claude。
 service CommandsService {
-  // 错误：UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
-  // 服务端缓存 per (source, workspace) TTL 60s。清单 = 磁盘实况：Claude 侧 skill 发现
+  // workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
+  // 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
+  // 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。清单 = 磁盘实况：Claude 侧 skill 发现
   // 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
   rpc List(ListCommandsRequest) returns (ListCommandsReply);
 }
@@ -114,8 +115,8 @@ message LabelRequest {
 }
 
 message ListCommandsRequest {
-  Source source = 1;        // 清单来源（现仅 CLAUDE_CODE）；UNSPECIFIED 按 claude_code 处理
-  string workspace_path = 2;  // 工作区绝对路径。空串 = 仅扫用户级
+  reserved 1, 2; reserved "source", "workspace_path";  // 来源维度随 zcode 移除；路径改由服务端推导
+  string terminal = 3;  // 终端 id；服务端用该终端 cwd 扫描（cwd 空 = 仅扫用户级）
 }
 
 message ListCommandsReply {
@@ -125,7 +126,7 @@ message ListCommandsReply {
 message CommandInfo {
   string name = 1;
   string description = 2;      // 可空（skill 没写 description）
-  optional string scope = 3;   // "project" | "user" | "system"（ZCode 原生口径，Claude 扫描器同词表）
+  optional string scope = 3;   // "project" | "user" | "system"
 }
 
 // ── Open 流事件 ──────────────────────────────────────────────
@@ -203,14 +204,6 @@ message Agent {
   reserved 15; reserved "source";  // 会话来源字段已删（zcode 移除，2026-11-23）
 }
 
-// 清单来源（CommandsService 用）。曾含 SOURCE_ZCODE——zcode 支持已整体移除
-// （2026-11-23，用户拍板：无法手机审批=无价值）；将来第二来源重新加值。
-enum Source {
-  SOURCE_UNSPECIFIED = 0;
-  SOURCE_CLAUDE_CODE = 1;
-  reserved 2; reserved "SOURCE_ZCODE";
-}
-
 enum AgentState {
   AGENT_STATE_UNSPECIFIED = 0;
   AGENT_STATE_IDLE = 1;
@@ -247,7 +240,7 @@ message Part {
 
 message Reasoning {
   string text = 1;               // 服务端截 2000 字+…（折叠卡展开要能看实质内容）
-  optional int64 duration_ms = 2; // 思考耗时（ZCode part time 差可算；Claude 无，缺省）
+  reserved 2; reserved "duration_ms";  // 思考耗时：仅 zcode 能算，随其移除
 }
 
 message ToolCall {
@@ -255,7 +248,7 @@ message ToolCall {
   string name = 2;
   string summary = 3;              // 工具行摘要（description）
   optional ToolResult result = 4;  // 未回填时缺省
-  optional bool provider_executed = 5;  // MCP/外部 provider 执行（ZCode metadata.providerExecuted；06 票）
+  reserved 5; reserved "provider_executed";  // MCP 执行标识：仅 zcode 赋值，随其移除
 }
 
 message ToolResult {

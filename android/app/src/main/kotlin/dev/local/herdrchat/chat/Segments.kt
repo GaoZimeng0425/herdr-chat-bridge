@@ -9,7 +9,7 @@ import dev.local.herdrchat.net.Part
  */
 sealed interface Segment {
     data class Text(val text: String) : Segment
-    data class Reasoning(val text: String, val durationMs: Long?) : Segment
+    data class Reasoning(val text: String) : Segment
     data class Tools(val tools: List<Part.Tool>) : Segment
 }
 
@@ -24,10 +24,7 @@ fun segmentParts(parts: List<Part>): List<Segment> {
     }
     fun flushThinking() {
         thinking?.takeIf { it.isNotEmpty() }?.let {
-            segments += Segment.Reasoning(
-                text = it.joinToString("\n\n") { r -> r.text },
-                durationMs = it.mapNotNull { r -> r.durationMs }.takeIf { d -> d.isNotEmpty() }?.sum(),
-            )
+            segments += Segment.Reasoning(text = it.joinToString("\n\n") { r -> r.text })
         }
         thinking = null
     }
@@ -57,7 +54,7 @@ fun segmentParts(parts: List<Part>): List<Segment> {
 val List<Part.Tool>.running: Boolean
     get() = any { it.result == null }
 
-/** 工具名 → 动词（Claude 工具名；ZCode 工具名不同，null=不计入）。
+/** 工具名 → 动词（Claude 工具名；未知工具 null=不计入）。
  *  有序表：动词首次出现的顺序即摘要语序（浏览 → 执行 → 修改）。 */
 private val TOOL_VERBS: Map<String, String> = linkedMapOf(
     "Read" to "浏览",
@@ -104,7 +101,6 @@ sealed interface DisplayBlock {
         override val key: String,
         val messageId: String,
         val text: String,
-        val durationMs: Long?,
         val lastMessageId: String = "",
     ) : DisplayBlock
 
@@ -147,7 +143,6 @@ fun displayBlocks(messages: List<UiMessage>): List<DisplayBlock> {
                 key = "reasoning:$reasoningSeq:${first ?: ""}",
                 messageId = first ?: "",
                 text = it.joinToString("\n\n") { s -> s.text },
-                durationMs = it.mapNotNull { s -> s.durationMs }.takeIf { d -> d.isNotEmpty() }?.sum(),
                 lastMessageId = last ?: "",
             )
             reasoningSeq++
