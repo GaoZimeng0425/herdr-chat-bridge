@@ -130,7 +130,7 @@ Status: ready-for-agent
 
 ### hook 端点与安装
 
-- **端点**：bridge 在本机回环地址开一个 hook 端点，hook 脚本通过它上报事件。
+- **端点**：bridge 在本机开一个 hook 端点，hook 脚本通过它上报事件。**形态为 Unix 域套接字**（`~/.config/herdr-chat-bridge/hook.sock`，目录 700；09 票评审时用户拍板）：TCP 回环端口在 bridge 不在时可被本机任意进程抢占，收走密钥并回伪造 allow。
 - **防伪造**：端点用安装时生成的密钥做鉴权，密钥只放在 hook 脚本能读到的位置。没有正确密钥的请求一律拒绝。
 - **bridge 不在时快速失败**：hook 脚本连不上端点时立即退出、不给 decision，Claude 照常在终端弹框。脚本自身的连接超时要很短，用秒计。
 - **session 到终端的映射**：hook 负载只带 `session_id` 和 `transcript_path`。bridge 反查 sessionId 对应的 pid，再在 hc 终端表里按 `foreground.pid` 找到终端（这是会话解析的反向查找，与正向查找共用同一份 sessions 目录解析）。找不到对应终端（不在 Herdr 里运行的 Claude）时，立即放行（不给 decision），也不推送给设备。
