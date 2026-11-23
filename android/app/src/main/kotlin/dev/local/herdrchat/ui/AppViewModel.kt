@@ -57,9 +57,9 @@ data class Snapshot(
     val token: String = "",
     /** 当前会话草稿（chatv2 01 票：per-terminal，DataStore 持久化）。 */
     val draft: String = "",
-    /** 命令面板清单（cmdpal 02 票）：按打开会话的 source 拉取。 */
+    /** 命令面板清单（cmdpal 02 票）：按打开会话的终端拉取（服务端用其 cwd 扫描）。 */
     val commands: CommandCatalogUi = CommandCatalogUi.Idle,
-    /** 命令收藏（全局列表；chips 展示按会话 source 过滤）。 */
+    /** 命令收藏（全局列表）。 */
     val favorites: List<FavoriteCommand> = emptyList(),
 )
 
@@ -87,7 +87,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private var currentDraft = ""
     private var draftWriteJob: Job? = null
 
-    // 命令收藏（cmdpal 02 票）：全局列表（name+source）存 DataStore，toggle 即落盘
+    // 命令收藏（cmdpal 02 票）：全局列表（name）存 DataStore，toggle 即落盘
     private val favoriteStore = FavoriteStore(object : FavoriteStore.Persist {
         private val key = stringSetPreferencesKey("cmdpal.favorites")
 
@@ -269,20 +269,12 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
     /** 命令面板清单拉取（打开会话 / 失败重试共用；spec 决策 2：服务端 60s TTL 兜重复）。 */
     fun refreshCommands(terminal: String) {
-        val agent = store.agents.firstOrNull { it.terminal == terminal }
-        if (agent == null) {
-            // agent 表尚未到达（极端时序）：显式失败而不是沿用上一会话的清单——
-            // 清单口径=该会话 source，旧清单会误导
-            commandsUi = CommandCatalogUi.Failed
-            publish()
-            return
-        }
         commandsUi = CommandCatalogUi.Loading
         launchUnary(
             "listCommands",
             onFail = { commandsUi = CommandCatalogUi.Failed },
         ) {
-            val entries = client.listCommands(agent.cwd)
+            val entries = client.listCommands(terminal)
             commandsUi = CommandCatalogUi.Ready(
                 entries.map { PaletteCommand(it.name, it.description, if (it.hasScope()) it.scope else null) },
             )

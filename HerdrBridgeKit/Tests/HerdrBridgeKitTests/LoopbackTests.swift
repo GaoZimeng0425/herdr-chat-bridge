@@ -369,13 +369,13 @@ struct LoopbackContractTests {
     }
   }
 
-  // MARK: - Commands List（command-palette 01；zcode 清单源已移除 2026-11-23，仅 Claude）
+  // MARK: - Commands List（command-palette 01；stateless-bridge 08：workspace 按终端 cwd 推导）
 
   /// 计数假清单源：记录调用。
   actor CountingCommandLister: CommandLister {
     private var calls: [String] = []
 
-    func list(source: CatalogSource, workspace: String?) async throws -> [CatalogCommand] {
+    func list(workspace: String?) async throws -> [CatalogCommand] {
       calls.append("\(workspace ?? "")")
       return [
         CatalogCommand(name: "alpha", description: "claude-条目", scope: "project")
@@ -385,21 +385,57 @@ struct LoopbackContractTests {
     func recordedCalls() -> [String] { calls }
   }
 
-  @Test func commandsListServesAndCacheAbsorbsRepeat() async throws {
+  func agent(_ terminal: String, cwd: String) -> Bridge_V1_Agent {
+    .with { $0.terminal = terminal; $0.cwd = cwd }
+  }
+
+  @Test func commandsListScansTerminalCwdAndCacheAbsorbsRepeat() async throws {
+    let lister = CountingCommandLister()
+    let agents = InMemoryAgentSource(agents: [agent("t1", cwd: "/tmp/ws")])
+    try await withServer(agents: agents, commands: lister) { server, _, _ in
+      try await withClient(server) { client in
+        let commands = Bridge_V1_CommandsService.Client(wrapping: client)
+        let reply = try await commands.list(.with { $0.terminal = "t1" }, options: options)
+        #expect(reply.commands.map(\.name) == ["alpha"])
+        #expect(reply.commands.first?.scope == "project")
+        // TTL 内重复 List = 缓存命中，不重复扫描
+        _ = try await commands.list(.with { $0.terminal = "t1" }, options: options)
+        #expect(await lister.recordedCalls() == ["/tmp/ws"])
+      }
+    }
+  }
+
+  @Test func commandsListReturnsSkillsUnderTerminalCwd() async throws {
+    let fixtures = ClaudeSkillScannerTests.fixtureRoot
+    let proj = fixtures.appendingPathComponent("proj").path
+    let emptyHome = FileManager.default.temporaryDirectory
+      .appendingPathComponent("cmd-home-\(UUID().uuidString)")
+    let agents = InMemoryAgentSource(agents: [agent("t1", cwd: proj), agent("t2", cwd: "")])
+    try await withServer(agents: agents, commands: SystemCommandLister(home: emptyHome)) { server, _, _ in
+      try await withClient(server) { client in
+        let commands = Bridge_V1_CommandsService.Client(wrapping: client)
+        let inProject = try await commands.list(.with { $0.terminal = "t1" }, options: options)
+        #expect(inProject.commands.contains { $0.name == "alpha-full" })
+        #expect(inProject.commands.allSatisfy { $0.scope == "project" })
+        // cwd 未知的终端只扫用户级（假家目录为空）
+        let noCwd = try await commands.list(.with { $0.terminal = "t2" }, options: options)
+        #expect(noCwd.commands.isEmpty)
+      }
+    }
+  }
+
+  @Test func commandsListUnknownTerminalIsNotFound() async throws {
     let lister = CountingCommandLister()
     try await withServer(commands: lister) { server, _, _ in
       try await withClient(server) { client in
         let commands = Bridge_V1_CommandsService.Client(wrapping: client)
-        let claude = try await commands.list(
-          .with { $0.source = .claudeCode; $0.workspacePath = "/tmp/ws" }, options: options
-        )
-        #expect(claude.commands.map(\.name) == ["alpha"])
-        #expect(claude.commands.first?.scope == "project")
-        // TTL 内重复 List = 缓存命中，不重复扫描
-        _ = try await commands.list(
-          .with { $0.source = .claudeCode; $0.workspacePath = "/tmp/ws" }, options: options
-        )
-        #expect(await lister.recordedCalls() == ["/tmp/ws"])
+        do {
+          _ = try await commands.list(.with { $0.terminal = "ghost" }, options: options)
+          Issue.record("未知终端应 NOT_FOUND")
+        } catch let error as RPCError {
+          #expect(error.code == .notFound)
+        }
+        #expect(await lister.recordedCalls().isEmpty, "未知终端不扫描")
       }
     }
   }
@@ -407,17 +443,16 @@ struct LoopbackContractTests {
   @Test func commandsListFailurePropagatesAsUnavailableForRetry() async throws {
     // 失败如实透传（不吞空清单），UI 显示「清单拉取失败可重试」
     struct FailingLister: CommandLister {
-      func list(source: CatalogSource, workspace: String?) async throws -> [CatalogCommand] {
+      func list(workspace: String?) async throws -> [CatalogCommand] {
         throw RPCError(code: .unavailable, message: "清单拉取失败 (exit 3)")
       }
     }
-    try await withServer(commands: FailingLister()) { server, _, _ in
+    let agents = InMemoryAgentSource(agents: [agent("t1", cwd: "/tmp/ws")])
+    try await withServer(agents: agents, commands: FailingLister()) { server, _, _ in
       try await withClient(server) { client in
         let commands = Bridge_V1_CommandsService.Client(wrapping: client)
         do {
-          _ = try await commands.list(
-            .with { $0.source = .claudeCode; $0.workspacePath = "/tmp/ws" }, options: options
-          )
+          _ = try await commands.list(.with { $0.terminal = "t1" }, options: options)
           Issue.record("后端失败应透传")
         } catch let error as RPCError {
           #expect(error.code == .unavailable)

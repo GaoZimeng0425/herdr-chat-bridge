@@ -30,7 +30,7 @@ typography:
   md-spacing: "段距 7sp / 列表项距 4sp"
   tool-line: "12.5sp（簇内工具行）"
   micro-label: "11sp tertiary（微标注：排队/发送中/展开收起/turn 耗时签）"
-  thinking-card: "11.5sp tertiary（思考卡：收起=思考中…/已思考 Ns+末行摘要，展开=纯文本限高 200dp 内滚不走 markdown。05 票）"
+  thinking-card: "11.5sp tertiary（思考卡：收起=思考中…/已思考+末行摘要，展开=纯文本限高 200dp 内滚不走 markdown。05 票）"
 rounded:
   row-card: 16dp
   avatar: 12dp

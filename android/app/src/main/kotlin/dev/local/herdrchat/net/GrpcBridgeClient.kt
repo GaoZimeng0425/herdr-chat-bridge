@@ -170,11 +170,11 @@ class GrpcBridgeClient(
         )
     }
 
-    /** 命令清单（cmdpal 01 协议；unary 15s）。以异常冒出，调用方出失败重试态。 */
-    suspend fun listCommands(workspace: String): List<Bridge.CommandInfo> {
+    /** 命令清单（unary 15s）：服务端按终端 cwd 扫描。以异常冒出，调用方出失败重试态。 */
+    suspend fun listCommands(terminal: String): List<Bridge.CommandInfo> {
         val ch = requireChannel()
         val request = Bridge.ListCommandsRequest.newBuilder()
-            .setWorkspacePath(workspace)
+            .setTerminal(terminal)
             .build()
         val stub = CommandsServiceGrpcKt.CommandsServiceCoroutineStub(
             ch,

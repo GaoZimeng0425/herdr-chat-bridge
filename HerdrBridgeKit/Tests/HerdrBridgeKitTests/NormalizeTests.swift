@@ -125,7 +125,6 @@ struct NormalizeTests {
       return
     }
     #expect(thinking.text == "先想清楚再动")
-    #expect(thinking.durationMs == nil)  // Claude 侧无时长
     guard case .text(let text)? = msgs[0].parts.last else { return }
     #expect(text == "结论如下")
   }

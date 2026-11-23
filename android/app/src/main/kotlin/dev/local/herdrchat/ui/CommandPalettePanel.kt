@@ -192,7 +192,7 @@ private fun PanelHint(text: String, hint: String?, onTap: (() -> Unit)? = null) 
 
 /**
  * 快捷 chips 行（cmdpal 02 票）：输入栏上方 LazyRow（Index chips 既有范式；
- * S.chip 裁形）。默认显示收藏（按会话 source 过滤——spec 决策 5）；无收藏时
+ * S.chip 裁形）。默认显示收藏（全局列表——spec 决策 5）；无收藏时
  * 一枚引导 chip 常驻（指向面板的长按收藏）。点按 = 面板同款补全不提交。
  */
 @Composable

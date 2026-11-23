@@ -42,7 +42,7 @@ Task {
       switch part {
       case .text(let t): parts.append(t)
       case .tool(let c): parts.append("[\(c.name) \(c.summary)]\(c.result.map { " → \($0.preview.prefix(80))" } ?? "")")
-      case .reasoning(let th): parts.append("[thinking\(th.durationMs.map { " \($0/1000)s" } ?? "")] \(th.text.prefix(80))")
+      case .reasoning(let th): parts.append("[thinking] \(th.text.prefix(80))")
       }
     }
     print("\(head) | \(parts.joined(separator: " "))")

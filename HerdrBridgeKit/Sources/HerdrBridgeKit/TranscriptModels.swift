@@ -24,28 +24,22 @@ public struct ChatToolCall: Equatable, Sendable {
   public var summary: String
   /// tool_result 事后挂回（未回填时缺省）
   public var result: ChatToolResult?
-  /// MCP/外部 provider 执行（ZCode metadata.providerExecuted；nil=不标）。06 票。
-  public var providerExecuted: Bool?
 
-  public init(toolUseId: String, name: String, summary: String, result: ChatToolResult? = nil, providerExecuted: Bool? = nil) {
+  public init(toolUseId: String, name: String, summary: String, result: ChatToolResult? = nil) {
     self.toolUseId = toolUseId
     self.name = name
     self.summary = summary
     self.result = result
-    self.providerExecuted = providerExecuted
   }
 }
 
-/// 思考块（Claude thinking block / ZCode reasoning part）。05 票。
+/// 思考块（Claude thinking block）。05 票。
 public struct ChatThinking: Equatable, Sendable {
-  /// 服务端截 2000 字+…（两源归一化统一额度）
+  /// 服务端截 2000 字+…
   public var text: String
-  /// 思考耗时（ZCode part time 差；Claude 无=nil）
-  public var durationMs: Int64?
 
-  public init(text: String, durationMs: Int64? = nil) {
+  public init(text: String) {
     self.text = text
-    self.durationMs = durationMs
   }
 }
 
@@ -99,15 +93,11 @@ public func toProto(_ m: ChatMsg) -> Bridge_V1_ChatMessage {
                 $0.preview = result.preview
               }
             }
-            if let providerExecuted = call.providerExecuted { $0.providerExecuted = providerExecuted }
           }
         }
       case .reasoning(let thinking):
         return .with {
-          $0.reasoning = .with {
-            $0.text = thinking.text
-            if let durationMs = thinking.durationMs { $0.durationMs = durationMs }
-          }
+          $0.reasoning = .with { $0.text = thinking.text }
         }
       }
     }

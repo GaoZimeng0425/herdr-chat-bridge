@@ -38,42 +38,6 @@ fileprivate nonisolated struct _GeneratedWithProtocGenSwiftVersion: SwiftProtobu
   typealias Version = _2
 }
 
-/// 清单来源（CommandsService 用）。曾含 SOURCE_ZCODE——zcode 支持已整体移除
-/// （2026-11-23，用户拍板：无法手机审批=无价值）；将来第二来源重新加值。
-public nonisolated enum Bridge_V1_Source: SwiftProtobuf.Enum, Swift.CaseIterable {
-  public typealias RawValue = Int
-  case unspecified // = 0
-  case claudeCode // = 1
-  case UNRECOGNIZED(Int)
-
-  public init() {
-    self = .unspecified
-  }
-
-  public init?(rawValue: Int) {
-    switch rawValue {
-    case 0: self = .unspecified
-    case 1: self = .claudeCode
-    default: self = .UNRECOGNIZED(rawValue)
-    }
-  }
-
-  public var rawValue: Int {
-    switch self {
-    case .unspecified: return 0
-    case .claudeCode: return 1
-    case .UNRECOGNIZED(let i): return i
-    }
-  }
-
-  // The compiler won't synthesize support with the UNRECOGNIZED case.
-  public static let allCases: [Bridge_V1_Source] = [
-    .unspecified,
-    .claudeCode,
-  ]
-
-}
-
 public nonisolated enum Bridge_V1_AgentState: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case unspecified // = 0
@@ -309,11 +273,8 @@ public nonisolated struct Bridge_V1_ListCommandsRequest: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// 清单来源（现仅 CLAUDE_CODE）；UNSPECIFIED 按 claude_code 处理
-  public var source: Bridge_V1_Source = .unspecified
-
-  /// 工作区绝对路径。空串 = 仅扫用户级
-  public var workspacePath: String = String()
+  /// 终端 id；服务端用该终端 cwd 扫描（cwd 空 = 仅扫用户级）
+  public var terminal: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -343,7 +304,7 @@ public nonisolated struct Bridge_V1_CommandInfo: Sendable {
   /// 可空（skill 没写 description）
   public var description_p: String = String()
 
-  /// "project" | "user" | "system"（ZCode 原生口径，Claude 扫描器同词表）
+  /// "project" | "user" | "system"
   public var scope: String {
     get {_scope ?? String()}
     set {_scope = newValue}
@@ -724,21 +685,9 @@ public nonisolated struct Bridge_V1_Reasoning: Sendable {
   /// 服务端截 2000 字+…（折叠卡展开要能看实质内容）
   public var text: String = String()
 
-  /// 思考耗时（ZCode part time 差可算；Claude 无，缺省）
-  public var durationMs: Int64 {
-    get {_durationMs ?? 0}
-    set {_durationMs = newValue}
-  }
-  /// Returns true if `durationMs` has been explicitly set.
-  public var hasDurationMs: Bool {self._durationMs != nil}
-  /// Clears the value of `durationMs`. Subsequent reads from it will return its default value.
-  public mutating func clearDurationMs() {self._durationMs = nil}
-
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
-
-  fileprivate var _durationMs: Int64? = nil
 }
 
 public nonisolated struct Bridge_V1_ToolCall: Sendable {
@@ -763,22 +712,11 @@ public nonisolated struct Bridge_V1_ToolCall: Sendable {
   /// Clears the value of `result`. Subsequent reads from it will return its default value.
   public mutating func clearResult() {self._result = nil}
 
-  /// MCP/外部 provider 执行（ZCode metadata.providerExecuted；06 票）
-  public var providerExecuted: Bool {
-    get {_providerExecuted ?? false}
-    set {_providerExecuted = newValue}
-  }
-  /// Returns true if `providerExecuted` has been explicitly set.
-  public var hasProviderExecuted: Bool {self._providerExecuted != nil}
-  /// Clears the value of `providerExecuted`. Subsequent reads from it will return its default value.
-  public mutating func clearProviderExecuted() {self._providerExecuted = nil}
-
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _result: Bridge_V1_ToolResult? = nil
-  fileprivate var _providerExecuted: Bool? = nil
 }
 
 public nonisolated struct Bridge_V1_ToolResult: Sendable {
@@ -798,10 +736,6 @@ public nonisolated struct Bridge_V1_ToolResult: Sendable {
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "bridge.v1"
-
-nonisolated extension Bridge_V1_Source: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0SOURCE_UNSPECIFIED\0\u{1}SOURCE_CLAUDE_CODE\0")
-}
 
 nonisolated extension Bridge_V1_AgentState: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0AGENT_STATE_UNSPECIFIED\0\u{1}AGENT_STATE_IDLE\0\u{1}AGENT_STATE_WORKING\0\u{1}AGENT_STATE_DONE\0\u{1}AGENT_STATE_BLOCKED\0\u{1}AGENT_STATE_ERROR\0")
@@ -1142,7 +1076,7 @@ nonisolated extension Bridge_V1_LabelRequest: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Bridge_V1_ListCommandsRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ListCommandsRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}source\0\u{3}workspace_path\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{3}terminal\0\u{b}source\0\u{b}workspace_path\0\u{c}\u{1}\u{1}\u{c}\u{2}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1150,26 +1084,21 @@ nonisolated extension Bridge_V1_ListCommandsRequest: SwiftProtobuf.Message, Swif
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularEnumField(value: &self.source) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.workspacePath) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.terminal) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if self.source != .unspecified {
-      try visitor.visitSingularEnumField(value: self.source, fieldNumber: 1)
-    }
-    if !self.workspacePath.isEmpty {
-      try visitor.visitSingularStringField(value: self.workspacePath, fieldNumber: 2)
+    if !self.terminal.isEmpty {
+      try visitor.visitSingularStringField(value: self.terminal, fieldNumber: 3)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Bridge_V1_ListCommandsRequest, rhs: Bridge_V1_ListCommandsRequest) -> Bool {
-    if lhs.source != rhs.source {return false}
-    if lhs.workspacePath != rhs.workspacePath {return false}
+    if lhs.terminal != rhs.terminal {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1889,7 +1818,7 @@ nonisolated extension Bridge_V1_Part: SwiftProtobuf.Message, SwiftProtobuf._Mess
 
 nonisolated extension Bridge_V1_Reasoning: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Reasoning"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}text\0\u{3}duration_ms\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}text\0\u{b}duration_ms\0\u{c}\u{2}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1898,29 +1827,20 @@ nonisolated extension Bridge_V1_Reasoning: SwiftProtobuf.Message, SwiftProtobuf.
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.text) }()
-      case 2: try { try decoder.decodeSingularInt64Field(value: &self._durationMs) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
     if !self.text.isEmpty {
       try visitor.visitSingularStringField(value: self.text, fieldNumber: 1)
     }
-    try { if let v = self._durationMs {
-      try visitor.visitSingularInt64Field(value: v, fieldNumber: 2)
-    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Bridge_V1_Reasoning, rhs: Bridge_V1_Reasoning) -> Bool {
     if lhs.text != rhs.text {return false}
-    if lhs._durationMs != rhs._durationMs {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1928,7 +1848,7 @@ nonisolated extension Bridge_V1_Reasoning: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Bridge_V1_ToolCall: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ToolCall"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}tool_use_id\0\u{1}name\0\u{1}summary\0\u{1}result\0\u{3}provider_executed\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}tool_use_id\0\u{1}name\0\u{1}summary\0\u{1}result\0\u{b}provider_executed\0\u{c}\u{5}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1940,7 +1860,6 @@ nonisolated extension Bridge_V1_ToolCall: SwiftProtobuf.Message, SwiftProtobuf._
       case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.summary) }()
       case 4: try { try decoder.decodeSingularMessageField(value: &self._result) }()
-      case 5: try { try decoder.decodeSingularBoolField(value: &self._providerExecuted) }()
       default: break
       }
     }
@@ -1963,9 +1882,6 @@ nonisolated extension Bridge_V1_ToolCall: SwiftProtobuf.Message, SwiftProtobuf._
     try { if let v = self._result {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
     } }()
-    try { if let v = self._providerExecuted {
-      try visitor.visitSingularBoolField(value: v, fieldNumber: 5)
-    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1974,7 +1890,6 @@ nonisolated extension Bridge_V1_ToolCall: SwiftProtobuf.Message, SwiftProtobuf._
     if lhs.name != rhs.name {return false}
     if lhs.summary != rhs.summary {return false}
     if lhs._result != rhs._result {return false}
-    if lhs._providerExecuted != rhs._providerExecuted {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -250,7 +250,6 @@ struct ToolLine: View {
 }
 
 /// 确认卡（IA ⑦ 最小版）：屏幕原文 + 选项按钮（选项来自服务端 prompt 事件）。
-/// zcode 只通知变体已随 zcode 支持移除（2026-11-23）。
 struct PromptCard: View {
   let prompt: Prompt
   let onAnswer: (PromptOption) -> Void
