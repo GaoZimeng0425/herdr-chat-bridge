@@ -177,7 +177,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   生效」caveat——Claude 的 skill 发现是会话启动扫描）。
 - **快捷 chips 行**（cmdpal 02 票）：输入栏上方 LazyRow（Index chips 既有范式，
   `S.chip` 裁形）；默认显示收藏，无收藏时一枚引导 chip 常驻；
-  面板条目长按收藏/取消（星标即时反馈）；收藏全局存 DataStore（name+source），
+  面板条目长按收藏/取消（星标即时反馈）；收藏全局存 DataStore（name），
   重启仍在。
 
 ## 交互纪律
