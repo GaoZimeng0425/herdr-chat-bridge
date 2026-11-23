@@ -2,87 +2,66 @@ import Foundation
 import GRPCCore
 import HerdrBridgeKitProto
 
-/// ChatSource 的真 hc 实现（01 票内存假源的生产替代）：
-/// hc 终端表查 pid → ChatHub（resolver/reader/normalize）出快照与增量，
-/// Open 流事件 = hub 事件的协议映射；reset 后按各订阅的 limit 同参推新快照
-/// （01 票契约：reset 后同一条流推新快照，客户端无需重开）。
-/// 写路径（send/interrupt/answerPrompt）透传 hc，错误语义对齐 bun forwardToHc。
+/// ChatSource 的真 hc 实现：hc 终端表查 pid → Claude 会话文件。
+///
+/// 查询即算、推送各管各（stateless-bridge 03）：Open 的首页与 History 都是当场读文件、
+/// 算完即弃；每条 Open 流自带私有推送游标（``TranscriptFollower``），流结束即销毁。
+/// 本类型不持有任何每终端、每订阅的共享状态。写路径（send/interrupt/answerPrompt）透传 hc。
 public actor HcChatSource: ChatSource {
 
-  private struct Subscriber {
-    let continuation: AsyncStream<Bridge_V1_ChatEvent.OneOf_Kind>.Continuation
-    let limit: Int
-    let dropHub: @Sendable () async -> Void
-  }
-
   private let hc: HcClient
-  private let hub: ChatHub
-  private var subscribers: [String: [UUID: Subscriber]] = [:]
+  private let options: TranscriptOptions
 
-  public init(hc: HcClient, hub: ChatHub) {
+  public init(hc: HcClient, options: TranscriptOptions = TranscriptOptions()) {
     self.hc = hc
-    self.hub = hub
+    self.options = options
   }
 
   public func open(terminal: String, limit: Int) async throws -> ChatSubscription? {
-    // 对齐 bun requireAgent 两档：不在表 → nil（NOT_FOUND）；
-    // 在表但 status 没上报过（非 agent）→ notAnAgent（FAILED_PRECONDITION）
+    // 不在表 → nil（NOT_FOUND）；在表但 status 没上报过（非 agent）→ notAnAgent
     guard let row = await hc.get(terminal) else { return nil }
     guard row.status != nil else { throw ChatSourceError.notAnAgent(terminal) }
-    let id = UUID()
     let (stream, continuation) = AsyncStream.makeStream(of: Bridge_V1_ChatEvent.OneOf_Kind.self)
-    continuation.onTermination = { [weak self] _ in
-      Task { await self?.drop(terminal: terminal, id: id) }
-    }
-    // 原子「快照 + 订阅」：hub 单次 actor 调用内完成（open/subscribe 分两跳的
-    // 间隙里 poll 到的增量会 emit 给零个 listener，之后永不再推）
     guard
-      let opened = await hub.openAndSubscribe(
-        terminal: terminal,
-        pid: row.foreground?.pid ?? 0,
-        limit: limit,
-        listener: { [weak self] event in
-          await self?.handle(terminal: terminal, event: event)
-        }
+      let session = resolveSession(pid: row.foreground?.pid ?? 0, claudeDir: options.claudeDir),
+      let started = await TranscriptFollower.start(
+        terminal: terminal, session: session, options: options,
+        emit: { event in Self.push(event, limit: limit, to: continuation) }
       )
     else {
-      // jsonl 未落盘（claude 刚起还没说过话）：对齐 bun 的「空会话页」语义——
-      // 空快照 + 无订阅（不建 hub entry），客户端可发消息，落盘后重开才有历史
-      let (emptyStream, _) = AsyncStream.makeStream(of: Bridge_V1_ChatEvent.OneOf_Kind.self)
+      // jsonl 未落盘（claude 刚起还没说过话）：空快照、流不推送（落盘后的跟随见 04 票）
       return ChatSubscription(
-        snapshot: .with {
-          $0.messages = []
-          $0.more = false
-        },
-        events: CancellableEventStream(stream: emptyStream) {}
+        snapshot: Self.snapshot([], limit: limit),
+        events: CancellableEventStream(stream: stream) { continuation.finish() }
       )
     }
-    subscribers[terminal, default: [:]][id] = Subscriber(
-      continuation: continuation,
-      limit: limit,
-      dropHub: opened.drop
-    )
+    continuation.onTermination = { _ in started.follower.stop() }
     return ChatSubscription(
-      snapshot: .with {
-        $0.messages = opened.page.messages.map(toProto)
-        $0.more = opened.page.hasMore
-      },
+      snapshot: Self.snapshot(started.messages, limit: limit),
       events: CancellableEventStream(stream: stream) { continuation.finish() }
     )
   }
 
+  /// 往上翻页：当场读会话文件、按消息 id 切页，不碰任何推送游标。
   public func history(
     terminal: String, before: String, limit: Int
   ) async throws -> Bridge_V1_HistoryReply? {
-    // 终端不存在 → nil（服务层 NOT_FOUND）；存在但会话未打开/未落盘 →
-    // INVALID_ARGUMENT（对齐 bun「会话未打开」bad_request，而非误报终端不存在）
-    guard await hc.get(terminal) != nil else { return nil }
-    guard let page = await hub.history(terminal: terminal, before: before, limit: limit) else {
-      throw RPCError(code: .invalidArgument, message: "会话未打开: \(terminal)")
+    // 终端不存在 → nil（NOT_FOUND）；存在但会话文件未落盘 → INVALID_ARGUMENT
+    guard let row = await hc.get(terminal) else { return nil }
+    guard
+      let path = resolveSession(pid: row.foreground?.pid ?? 0, claudeDir: options.claudeDir)?
+        .transcriptPath
+    else {
+      throw RPCError(code: .invalidArgument, message: "会话未落盘: \(terminal)")
     }
+    let all = readTranscript(path, terminal: terminal)
+    guard let idx = all.firstIndex(where: { $0.id == before }), idx > 0 else {
+      return .with { $0.messages = []; $0.more = false }
+    }
+    let start = max(0, idx - max(limit, 0))
     return .with {
-      $0.messages = page.messages.map(toProto)
-      $0.more = page.hasMore
+      $0.messages = all[start..<idx].map(toProto)
+      $0.more = start > 0
     }
   }
 
@@ -122,41 +101,27 @@ public actor HcChatSource: ChatSource {
 
   // MARK: - 内部
 
-  private func handle(terminal: String, event: HubEvent) async {
+  /// 私有游标事件 → 这一条流的协议事件；reset 后紧跟按这条流 limit 截断的新快照。
+  private static func push(
+    _ event: FollowEvent, limit: Int,
+    to continuation: AsyncStream<Bridge_V1_ChatEvent.OneOf_Kind>.Continuation
+  ) {
     switch event {
     case .append(let m):
-      broadcast(terminal, .append(toProto(m)))
+      continuation.yield(.append(toProto(m)))
     case .update(let m):
-      broadcast(terminal, .update(toProto(m)))
+      continuation.yield(.update(toProto(m)))
     case .reset(let fresh):
-      // reset 事件自带新会话全量（ChatHub 已换好 reader）：同步广播 reset + 新快照，
-      // 中间无挂起点，并发事件插不进来（01 契约：reset 后同流推按订阅 limit 截断的快照）
-      broadcast(terminal, .reset(Bridge_V1_ChatReset()))
-      for subscriber in (subscribers[terminal] ?? [:]).values {
-        let taken = subscriber.limit > 0 ? fresh.suffix(subscriber.limit) : fresh[...]
-        subscriber.continuation.yield(
-          .snapshot(.with {
-            $0.messages = taken.map(toProto)
-            $0.more = taken.count < fresh.count
-          })
-        )
-      }
+      continuation.yield(.reset(Bridge_V1_ChatReset()))
+      continuation.yield(.snapshot(snapshot(fresh, limit: limit)))
     }
   }
 
-  private func broadcast(_ terminal: String, _ event: Bridge_V1_ChatEvent.OneOf_Kind) {
-    for subscriber in (subscribers[terminal] ?? [:]).values {
-      subscriber.continuation.yield(event)
-    }
-  }
-
-  private func drop(terminal: String, id: UUID) {
-    if let subscriber = subscribers[terminal]?[id] {
-      Task { await subscriber.dropHub() }
-    }
-    subscribers[terminal]?[id] = nil
-    if subscribers[terminal]?.isEmpty == true {
-      subscribers[terminal] = nil
+  private static func snapshot(_ all: [ChatMsg], limit: Int) -> Bridge_V1_ChatSnapshot {
+    let taken = limit > 0 ? all.suffix(limit) : all[...]
+    return .with {
+      $0.messages = taken.map(toProto)
+      $0.more = taken.count < all.count
     }
   }
 }

@@ -2,17 +2,17 @@ import Foundation
 import HerdrBridgeKitProto
 
 /// 会话数据后端 seam。
-/// 01 为内存假实现（``InMemoryChatSource``）；02/03 票换成真 ChatHub
-/// （resolveSession → TranscriptReader → normalize，快照与增量同源）。
+/// 内存假实现 ``InMemoryChatSource``（契约测试）；真实现 ``HcChatSource``
+/// （查询当场读文件，每条 Open 流私有推送游标）。
 public protocol ChatSource: Sendable {
   /// 打开会话：原子地取快照（已按 limit 截断，带 more）并订阅增量。
-  /// 消费方释放流或调用 cancel() = 退订（真实现里最后一个订阅者离开即拆 reader）。
+  /// 消费方释放流或调用 cancel() = 退订（真实现里这条流的私有游标随之销毁）。
   /// 返回 nil = 无此终端；终端在但非 agent 抛 ``ChatSourceError/notAnAgent``（04 票
   /// 对齐 bun requireAgent 的两档错误；服务层映射 NOT_FOUND / FAILED_PRECONDITION）。
   func open(terminal: String, limit: Int) async throws -> ChatSubscription?
 
   /// 往上翻页。before = 客户端持有的最旧消息 id；空串 = 取最新一页。
-  /// 返回 nil = 无此终端；会话未打开等可抛错（服务层映射状态码）。
+  /// 返回 nil = 无此终端；会话未落盘等可抛错（服务层映射状态码）。
   func history(terminal: String, before: String, limit: Int) async throws -> Bridge_V1_HistoryReply?
 
   /// 发一句话（04 票起真实现透传 hc terminal.send；假源只记账）。

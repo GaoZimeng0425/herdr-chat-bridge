@@ -130,10 +130,9 @@ struct LiveChatTests {
   }
 
   @Test func liveOpenIncrementalAndSessionSwitch() async throws {
-    // 真链路：HcClient（真 hc）→ ChatHub（真 ~/.claude）→ HcChatSource → BridgeServer
+    // 真链路：HcClient（真 hc）→ HcChatSource（真 ~/.claude，默认 2s 轮询 + 500ms 会话监视）→ BridgeServer
     let hcClient = HcClient(options: .init(command: [Self.hcBin, "connect"]))
-    let hub = ChatHub(options: .init())  // 真实默认间隔（2s 轮询 + 500ms 会话监视）
-    let chatSource = HcChatSource(hc: hcClient, hub: hub)
+    let chatSource = HcChatSource(hc: hcClient)
     // 真 hasTranscript 装配（05 票 mac app 同款）
     let agents = HcAgentSource(hc: hcClient, hasTranscript: { pid in
       resolveSession(pid: pid)?.transcriptPath != nil
@@ -162,7 +161,6 @@ struct LiveChatTests {
 
     let server = try await BridgeServer.start(agents: agents, chat: chatSource)
     defer { server.stop() }
-    defer { Task { await hub.stop() } }
     defer { Task { await agents.stop() } }
 
     try await withGRPCClient(
@@ -271,8 +269,7 @@ struct LiveChatTests {
   /// 05 票 mac app 同款 hasTranscript）。
   func withLiveWorld(_ body: (BridgeServer, HcClient) async throws -> Void) async throws {
     let hcClient = HcClient(options: .init(command: [Self.hcBin, "connect"]))
-    let hub = ChatHub(options: .init())
-    let chatSource = HcChatSource(hc: hcClient, hub: hub)
+    let chatSource = HcChatSource(hc: hcClient)
     let agents = HcAgentSource(hc: hcClient, hasTranscript: { pid in
       resolveSession(pid: pid)?.transcriptPath != nil
     })
@@ -282,12 +279,10 @@ struct LiveChatTests {
       try await body(server, hcClient)
     } catch {
       server.stop()
-      await hub.stop()
       await agents.stop()
       throw error
     }
     server.stop()
-    await hub.stop()
     await agents.stop()
   }
 

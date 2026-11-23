@@ -78,12 +78,13 @@ struct HcChatSourceTests {
     try handle.write(contentsOf: Data(text.utf8))
   }
 
-  /// 起全套：fake hc + ChatHub(临时 claudeDir) + HcChatSource + BridgeServer。
+  /// 起全套：fake hc + HcChatSource(临时 claudeDir) + BridgeServer。
   /// hcEnv 额外编排 fake hc 行为（FAKE_REQ_LOG / FAKE_FAIL_METHODS 等）。
   func withServer<R: Sendable>(
     extraTerminals: [HcJSON] = [],
     lines: [String],
     hcEnv: [String: String] = [:],
+    pollInterval: Duration = .milliseconds(40),
     _ body: (BridgeServer, URL, String) async throws -> R
   ) async throws -> R {
     let (claudeDir, sessionId) = try makeWorld(lines: lines)
@@ -96,24 +97,21 @@ struct HcChatSourceTests {
       heartbeatTimeout: .seconds(10),
       requestTimeout: .seconds(2)
     ))
-    let hub = ChatHub(options: .init(
+    let source = HcChatSource(hc: hcClient, options: .init(
       claudeDir: claudeDir,
-      pollInterval: .milliseconds(40),
+      pollInterval: pollInterval,
       watchInterval: .milliseconds(60)
     ))
-    let source = HcChatSource(hc: hcClient, hub: hub)
     let agents = HcAgentSource(hc: hcClient)
     await agents.start()
     let server = try await BridgeServer.start(agents: agents, chat: source)
     do {
       let result = try await body(server, claudeDir, sessionId)
       server.stop()
-      await hub.stop()
       await agents.stop()
       return result
     } catch {
       server.stop()
-      await hub.stop()
       await agents.stop()
       throw error
     }
@@ -444,9 +442,11 @@ struct HcChatSourceTests {
     }
   }
 
-  @Test func historyOnUnopenedSessionIsInvalidArgument() async throws {
-    // 错误码全表补档：INVALID_ARGUMENT（会话未打开，03 票实装）此前无测试钉住
-    try await withServer(lines: [userMsg("在", "0001")]) { server, _, _ in
+  @Test func historyIsStatelessQueryWithoutOpen() async throws {
+    // 查询无副作用（stateless-bridge 03）：不需要先 Open；会话文件未落盘 → INVALID_ARGUMENT
+    try await withServer(
+      lines: [userMsg("第1句", "0001"), userMsg("第2句", "0002")]
+    ) { server, claudeDir, sessionId in
       try await withGRPCClient(
         transport: .http2NIOPosix(
           target: .ipv4(host: server.host, port: server.port),
@@ -454,14 +454,23 @@ struct HcChatSourceTests {
         )
       ) { grpc in
         let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
+        let page = try await chat.history(
+          .with { $0.terminal = "t1"; $0.before = "u0002"; $0.limit = 10 }, options: options
+        )
+        #expect(page.messages.map { $0.parts.first?.text } == ["第1句"])
+        #expect(!page.more)
+
+        try FileManager.default.removeItem(
+          at: claudeDir.appendingPathComponent("projects/-Users-demo/\(sessionId).jsonl")
+        )
         do {
           _ = try await chat.history(
-            .with { $0.terminal = "t1"; $0.before = ""; $0.limit = 10 }, options: options
+            .with { $0.terminal = "t1"; $0.before = "u0002"; $0.limit = 10 }, options: options
           )
-          Issue.record("未打开会话的 history 应返回 INVALID_ARGUMENT")
+          Issue.record("会话未落盘的 history 应返回 INVALID_ARGUMENT")
         } catch let error as RPCError {
           #expect(error.code == .invalidArgument)
-          #expect(error.message.contains("会话未打开"))
+          #expect(error.message.contains("会话未落盘"))
         }
       }
     }

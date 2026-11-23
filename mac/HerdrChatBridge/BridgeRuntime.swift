@@ -2,7 +2,7 @@ import Foundation
 import HerdrBridgeKit
 import SwiftUI
 
-/// 单进程 bridge 运行时（05 票收编）：HcClient + ChatHub + Agent/Chat source +
+/// 单进程 bridge 运行时（05 票收编）：HcClient + Agent/Chat source +
 /// gRPC 服务端全在 app 进程内，随菜单启停。替代 BridgeProcess 的「壳 + 子进程
 /// 自愈」体系——崩溃面缩到本进程；hc 连接层的死亡重连由 HcClient 自己监督。
 @MainActor
@@ -26,7 +26,6 @@ final class BridgeRuntime: ObservableObject {
   private lazy var versionBox = VersionBox(bridge: bridgeVersion)
 
   private var hcClient: HcClient?
-  private var hub: ChatHub?
   private var agentsSource: HcAgentSource?
   private var server: BridgeServer?
   private var dropHcState: (@Sendable () async -> Void)?
@@ -73,7 +72,6 @@ final class BridgeRuntime: ObservableObject {
         command: config.hcCommand,
         log: { LogSink.shared.write($0) }
       ))
-      let hub = ChatHub(options: .init(log: { LogSink.shared.write($0) }))
       let agents = HcAgentSource(
         hc: hc,
         bridgeVersion: bridgeVersion,
@@ -83,7 +81,7 @@ final class BridgeRuntime: ObservableObject {
         // 冷启首见 working 的兜底锚：jsonl 末行 timestamp（chatv2 01 票「已工作」计时）
         workingSinceFallback: { pid in lastRecordTs(pid: pid) }
       )
-      let chat = HcChatSource(hc: hc, hub: hub)
+      let chat = HcChatSource(hc: hc, options: .init(log: { LogSink.shared.write($0) }))
 
       // 状态回流：hc up/down + 终端计数（回调在 HcClient 的执行上下文，跳回主演员）
       dropHcState = await hc.onHcState { [weak self] state in
@@ -105,7 +103,6 @@ final class BridgeRuntime: ObservableObject {
       )
       // 先登记再起服务端：teardown 要能抓到这套东西（05 票评审 P1）
       hcClient = hc
-      self.hub = hub
       agentsSource = agents
       let started = try await BridgeServer.start(
         agents: agents,
@@ -145,10 +142,8 @@ final class BridgeRuntime: ObservableObject {
     if let drop = dropHcState { await drop(); dropHcState = nil }
     if let drop = dropHcChange { await drop(); dropHcChange = nil }
     if let agents = agentsSource { await agents.stop() }  // 内含 hc.stop()（杀两条连接）
-    if let hub { await hub.stop() }
     agentsSource = nil
     hcClient = nil
-    self.hub = nil
   }
 
   // MARK: - 内部
