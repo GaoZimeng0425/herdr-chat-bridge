@@ -56,6 +56,12 @@ final class BridgeRuntime: ObservableObject {
     guard server == nil else { return }
     startupError = nil
     refreshHookInstalled()
+    // 升级后旧脚本可能落后于当前版本（10 票：打断时要带走 curl），装着就刷新
+    do {
+      try hookInstaller.refreshScriptIfInstalled()
+    } catch {
+      log.write("hook: 刷新脚本失败：\(error)")
+    }
     let config = BridgeConfig.load()
     let host = config.listenHost
 

@@ -43,10 +43,7 @@ public struct PermissionHookInstaller: Sendable {
     try FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: supportDir.path)
     _ = try HookSecret.ensure(at: secretURL)
-    try writeFile(
-      Data(PermissionHookScript.render(socketPath: socketURL.path, secretPath: secretURL.path).utf8),
-      to: scriptURL, permissions: 0o700
-    )
+    try writeScript()
 
     let current = try? Data(contentsOf: settingsURL)
     let parsed: HcJSON
@@ -91,7 +88,24 @@ public struct PermissionHookInstaller: Sendable {
     }
   }
 
+  /// 已安装时把脚本刷成当前版本（bridge 升级后启动时调；内容没变不写）。
+  /// 只动脚本，不碰 settings.json；没装就什么都不做。
+  public func refreshScriptIfInstalled() throws {
+    guard isInstalled() else { return }
+    let current = try? String(contentsOf: scriptURL, encoding: .utf8)
+    guard current != renderedScript else { return }
+    try writeScript()
+  }
+
   // MARK: - 内部
+
+  private var renderedScript: String {
+    PermissionHookScript.render(socketPath: socketURL.path, secretPath: secretURL.path)
+  }
+
+  private func writeScript() throws {
+    try writeFile(Data(renderedScript.utf8), to: scriptURL, permissions: 0o700)
+  }
 
   private func sibling(suffix: String) -> URL {
     settingsURL.deletingLastPathComponent().appendingPathComponent(settingsURL.lastPathComponent + suffix)

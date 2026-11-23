@@ -95,4 +95,23 @@ struct PermissionHookInstallerTests {
     // 安装前没有这个文件 → 卸载后也没有（「回到安装前」）
     #expect(!FileManager.default.fileExists(atPath: installer.settingsURL.path))
   }
+
+  /// 升级后 bridge 启动时刷新已安装的脚本（旧版脚本漏 trap，打断收不到 cancelled）；
+  /// 没装就什么都不写，settings.json 一字不动。
+  @Test func refreshScriptRewritesStaleScriptOnlyWhenInstalled() throws {
+    let installer = try makeInstaller(settings: original)
+    try installer.refreshScriptIfInstalled()
+    #expect(!FileManager.default.fileExists(atPath: installer.scriptURL.path))
+
+    try installer.install()
+    let settingsBefore = try Data(contentsOf: installer.settingsURL)
+    try Data("#!/bin/sh\nexit 0\n".utf8).write(to: installer.scriptURL)
+    try installer.refreshScriptIfInstalled()
+    let script = try String(contentsOf: installer.scriptURL, encoding: .utf8)
+    #expect(script == PermissionHookScript.render(
+      socketPath: installer.socketURL.path, secretPath: installer.secretURL.path
+    ))
+    #expect(permissions(installer.scriptURL) == 0o700)
+    #expect(try Data(contentsOf: installer.settingsURL) == settingsBefore)
+  }
 }
