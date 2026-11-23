@@ -165,7 +165,6 @@ fun AgentRow(agent: Agent, emphasized: Boolean = false, onClick: () -> Unit) {
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(top = 3.dp)) {
             Text(agent.where, fontSize = 12.sp, color = C.T2)
-            SourceBadge(agent.source)
             if (agent.helpers > 0) Tag("${agent.helpers} helper")
             agent.index?.let { Tag(it) }
         }

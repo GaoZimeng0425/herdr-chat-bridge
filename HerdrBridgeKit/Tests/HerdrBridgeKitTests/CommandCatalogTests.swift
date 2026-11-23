@@ -4,6 +4,7 @@ import Testing
 
 /// CommandCatalog（command-palette 01）：TTL 缓存三性——命中不打后端、过期重拉、
 /// 失败不进缓存（重试要真的会重试）；并发合并为一次后端调用。
+/// zcode 清单源已移除（2026-11-23），多 key 维度改用 workspace 区分（缓存语义等价）。
 @Suite
 struct CommandCatalogTests {
 
@@ -21,9 +22,9 @@ struct CommandCatalogTests {
       try? await Task.sleep(for: delay)
       let shouldFail = failNext
       failNext = false
-      calls.append("\(source == .zcode ? "z" : "c"):\(workspace ?? "")")
+      calls.append("\(workspace ?? "")")
       if shouldFail { throw CatalogTestError.boom }
-      return [CatalogCommand(name: "\(source == .zcode ? "z" : "c")-\(workspace ?? "none")", description: "")]
+      return [CatalogCommand(name: "c-\(workspace ?? "none")", description: "")]
     }
 
     func recordedCalls() -> [String] { calls }
@@ -37,13 +38,13 @@ struct CommandCatalogTests {
     let lister = CountingLister()
     let catalog = CommandCatalog(lister: lister, ttl: .milliseconds(120))
 
-    _ = try await catalog.list(source: .zcode, workspace: "/ws")
-    _ = try await catalog.list(source: .zcode, workspace: "/ws")
-    #expect(await lister.recordedCalls() == ["z:/ws"], "TTL 窗口内重复 List 不打后端")
+    _ = try await catalog.list(source: .claudeCode, workspace: "/ws")
+    _ = try await catalog.list(source: .claudeCode, workspace: "/ws")
+    #expect(await lister.recordedCalls() == ["/ws"], "TTL 窗口内重复 List 不打后端")
 
     try await Task.sleep(for: .milliseconds(200))  // 过 TTL
-    _ = try await catalog.list(source: .zcode, workspace: "/ws")
-    #expect(await lister.recordedCalls() == ["z:/ws", "z:/ws"], "过期后重拉")
+    _ = try await catalog.list(source: .claudeCode, workspace: "/ws")
+    #expect(await lister.recordedCalls() == ["/ws", "/ws"], "过期后重拉")
   }
 
   @Test func failureIsNotCachedSoRetryReinvokes() async throws {
@@ -69,14 +70,14 @@ struct CommandCatalogTests {
 
     // 用 task group 并发两个同 key List
     let result = try await withThrowingTaskGroup(of: [CatalogCommand].self) { group in
-      group.addTask { try await catalog.list(source: .zcode, workspace: "/ws") }
-      group.addTask { try await catalog.list(source: .zcode, workspace: "/ws") }
+      group.addTask { try await catalog.list(source: .claudeCode, workspace: "/ws") }
+      group.addTask { try await catalog.list(source: .claudeCode, workspace: "/ws") }
       var first: [CatalogCommand]?
       for try await result in group { first = first ?? result }
       return first!
     }
-    #expect(result.first?.name == "z-/ws")
-    #expect(await lister.recordedCalls() == ["z:/ws"], "并发同 key 合并为一次后端调用")
+    #expect(result.first?.name == "c-/ws")
+    #expect(await lister.recordedCalls() == ["/ws"], "并发同 key 合并为一次后端调用")
   }
 
   @Test func nilAndEmptyWorkspaceAreTheSameCacheKey() async throws {
@@ -85,15 +86,15 @@ struct CommandCatalogTests {
 
     _ = try await catalog.list(source: .claudeCode, workspace: nil)
     _ = try await catalog.list(source: .claudeCode, workspace: "")
-    #expect(await lister.recordedCalls() == ["c:"], "nil 与空串同一缓存 key")
+    #expect(await lister.recordedCalls() == [""], "nil 与空串同一缓存 key")
   }
 
-  @Test func differentSourcesHaveSeparateCacheEntries() async throws {
+  @Test func differentWorkspacesHaveSeparateCacheEntries() async throws {
     let lister = CountingLister()
     let catalog = CommandCatalog(lister: lister, ttl: .seconds(60))
 
     _ = try await catalog.list(source: .claudeCode, workspace: "/ws")
-    _ = try await catalog.list(source: .zcode, workspace: "/ws")
-    #expect(await lister.recordedCalls() == ["c:/ws", "z:/ws"])
+    _ = try await catalog.list(source: .claudeCode, workspace: "/other")
+    #expect(await lister.recordedCalls() == ["/ws", "/other"])
   }
 }

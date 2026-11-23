@@ -13,9 +13,6 @@ public struct Agent: Identifiable, Equatable, Hashable, Sendable {
   public let space: String
   public let cwd: String
   public let app: String
-  /// 会话来源（07 票）：Claude=hc 终端、ZCode=Desktop 会话；UNSPECIFIED 按
-  /// claude（proto 迁移期旧 bridge 不带 source，对齐 Android 同判）
-  public let source: Source
   /// nil = 无状态（proto UNSPECIFIED）
   public let state: AgentState?
   public let stateSince: Int64
@@ -37,7 +34,6 @@ public struct Agent: Identifiable, Equatable, Hashable, Sendable {
     space: String = "",
     cwd: String = "",
     app: String = "",
-    source: Source = .claude,
     state: AgentState? = nil,
     stateSince: Int64 = 0,
     turn: Int32 = 0,
@@ -53,7 +49,6 @@ public struct Agent: Identifiable, Equatable, Hashable, Sendable {
     self.space = space
     self.cwd = cwd
     self.app = app
-    self.source = source
     self.state = state
     self.stateSince = stateSince
     self.turn = turn
@@ -63,12 +58,6 @@ public struct Agent: Identifiable, Equatable, Hashable, Sendable {
     self.seen = seen
     self.index = index
   }
-}
-
-/// 会话来源（07 票）：决定徽章/输入栏门控/确认卡文案的分流维度。
-public enum Source: Equatable, Sendable, CaseIterable {
-  case claude
-  case zcode
 }
 
 /// proto AgentState 的 UI 侧形态：UNRECOGNIZED / UNSPECIFIED → nil。

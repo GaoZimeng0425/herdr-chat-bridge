@@ -38,12 +38,12 @@ fileprivate nonisolated struct _GeneratedWithProtocGenSwiftVersion: SwiftProtobu
   typealias Version = _2
 }
 
-/// 会话来源。首期只实现 CLAUDE_CODE；proto 加字段向后兼容，ZCode 作为独立 feature 骑上。
+/// 清单来源（CommandsService 用）。曾含 SOURCE_ZCODE——zcode 支持已整体移除
+/// （2026-11-23，用户拍板：无法手机审批=无价值）；将来第二来源重新加值。
 public nonisolated enum Bridge_V1_Source: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case unspecified // = 0
   case claudeCode // = 1
-  case zcode // = 2
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -54,7 +54,6 @@ public nonisolated enum Bridge_V1_Source: SwiftProtobuf.Enum, Swift.CaseIterable
     switch rawValue {
     case 0: self = .unspecified
     case 1: self = .claudeCode
-    case 2: self = .zcode
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -63,7 +62,6 @@ public nonisolated enum Bridge_V1_Source: SwiftProtobuf.Enum, Swift.CaseIterable
     switch self {
     case .unspecified: return 0
     case .claudeCode: return 1
-    case .zcode: return 2
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -72,7 +70,6 @@ public nonisolated enum Bridge_V1_Source: SwiftProtobuf.Enum, Swift.CaseIterable
   public static let allCases: [Bridge_V1_Source] = [
     .unspecified,
     .claudeCode,
-    .zcode,
   ]
 
 }
@@ -312,10 +309,10 @@ public nonisolated struct Bridge_V1_ListCommandsRequest: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// 清单来源；UNSPECIFIED 按 claude_code 处理（Agent.source 同惯例）
+  /// 清单来源（现仅 CLAUDE_CODE）；UNSPECIFIED 按 claude_code 处理
   public var source: Bridge_V1_Source = .unspecified
 
-  /// 工作区绝对路径。Claude：空串 = 仅扫用户级；zcode：必填（INVALID_ARGUMENT）
+  /// 工作区绝对路径。空串 = 仅扫用户级
   public var workspacePath: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -468,7 +465,7 @@ public nonisolated struct Bridge_V1_ChatPrompt: Sendable {
   /// 触发确认的屏幕原文
   public var screen: String = String()
 
-  /// 空 = 只通知卡（zcode 05 票：只能桌面处理，客户端不画按钮、AnswerPrompt 恒 UNIMPLEMENTED）
+  /// 空 = 无可选项（解析失败或只能桌面处理：客户端不画按钮）
   public var options: [Bridge_V1_PromptOption] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -629,9 +626,6 @@ public nonisolated struct Bridge_V1_Agent: Sendable {
   /// Clears the value of `index`. Subsequent reads from it will return its default value.
   public mutating func clearIndex() {self._index = nil}
 
-  /// 会话来源（spec：为 ZCode provider 铺路）；UNSPECIFIED 按 claude_code 处理
-  public var source: Bridge_V1_Source = .unspecified
-
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -655,9 +649,6 @@ public nonisolated struct Bridge_V1_ChatMessage: Sendable {
   public var ts: String = String()
 
   public var parts: [Bridge_V1_Part] = []
-
-  /// 会话来源（同 Agent.source；UNSPECIFIED 按 claude_code 处理）
-  public var source: Bridge_V1_Source = .unspecified
 
   /// 排队输入（jsonl 记录级 promptSource=="queued"，00 票）；
   public var queued: Bool {
@@ -809,7 +800,7 @@ public nonisolated struct Bridge_V1_ToolResult: Sendable {
 fileprivate nonisolated let _protobuf_package = "bridge.v1"
 
 nonisolated extension Bridge_V1_Source: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0SOURCE_UNSPECIFIED\0\u{1}SOURCE_CLAUDE_CODE\0\u{1}SOURCE_ZCODE\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0SOURCE_UNSPECIFIED\0\u{1}SOURCE_CLAUDE_CODE\0")
 }
 
 nonisolated extension Bridge_V1_AgentState: SwiftProtobuf._ProtoNameProviding {
@@ -1661,7 +1652,7 @@ nonisolated extension Bridge_V1_Space: SwiftProtobuf.Message, SwiftProtobuf._Mes
 
 nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Agent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}title\0\u{1}where\0\u{1}space\0\u{1}cwd\0\u{1}app\0\u{1}state\0\u{3}state_since\0\u{1}turn\0\u{3}with_transcript\0\u{1}pinned\0\u{1}helpers\0\u{1}seen\0\u{1}index\0\u{1}source\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}title\0\u{1}where\0\u{1}space\0\u{1}cwd\0\u{1}app\0\u{1}state\0\u{3}state_since\0\u{1}turn\0\u{3}with_transcript\0\u{1}pinned\0\u{1}helpers\0\u{1}seen\0\u{1}index\0\u{b}source\0\u{c}\u{f}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1683,7 +1674,6 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
       case 12: try { try decoder.decodeSingularInt32Field(value: &self.helpers) }()
       case 13: try { try decoder.decodeSingularInt32Field(value: &self.seen) }()
       case 14: try { try decoder.decodeSingularStringField(value: &self._index) }()
-      case 15: try { try decoder.decodeSingularEnumField(value: &self.source) }()
       default: break
       }
     }
@@ -1736,9 +1726,6 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
     try { if let v = self._index {
       try visitor.visitSingularStringField(value: v, fieldNumber: 14)
     } }()
-    if self.source != .unspecified {
-      try visitor.visitSingularEnumField(value: self.source, fieldNumber: 15)
-    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1757,7 +1744,6 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
     if lhs.helpers != rhs.helpers {return false}
     if lhs.seen != rhs.seen {return false}
     if lhs._index != rhs._index {return false}
-    if lhs.source != rhs.source {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1765,7 +1751,7 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
 
 nonisolated extension Bridge_V1_ChatMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ChatMessage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}terminal\0\u{1}role\0\u{1}ts\0\u{1}parts\0\u{1}source\0\u{1}queued\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}terminal\0\u{1}role\0\u{1}ts\0\u{1}parts\0\u{2}\u{2}queued\0\u{b}source\0\u{c}\u{6}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1778,7 +1764,6 @@ nonisolated extension Bridge_V1_ChatMessage: SwiftProtobuf.Message, SwiftProtobu
       case 3: try { try decoder.decodeSingularEnumField(value: &self.role) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.ts) }()
       case 5: try { try decoder.decodeRepeatedMessageField(value: &self.parts) }()
-      case 6: try { try decoder.decodeSingularEnumField(value: &self.source) }()
       case 7: try { try decoder.decodeSingularBoolField(value: &self._queued) }()
       default: break
       }
@@ -1805,9 +1790,6 @@ nonisolated extension Bridge_V1_ChatMessage: SwiftProtobuf.Message, SwiftProtobu
     if !self.parts.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.parts, fieldNumber: 5)
     }
-    if self.source != .unspecified {
-      try visitor.visitSingularEnumField(value: self.source, fieldNumber: 6)
-    }
     try { if let v = self._queued {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 7)
     } }()
@@ -1820,7 +1802,6 @@ nonisolated extension Bridge_V1_ChatMessage: SwiftProtobuf.Message, SwiftProtobu
     if lhs.role != rhs.role {return false}
     if lhs.ts != rhs.ts {return false}
     if lhs.parts != rhs.parts {return false}
-    if lhs.source != rhs.source {return false}
     if lhs._queued != rhs._queued {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true

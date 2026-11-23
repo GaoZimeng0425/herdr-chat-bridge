@@ -48,7 +48,6 @@ import dev.local.herdrchat.ui.theme.S
 internal fun CommandPalettePanel(
     state: CommandCatalogUi,
     query: String,
-    source: String,
     favorites: List<FavoriteCommand>,
     onPick: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
@@ -87,9 +86,7 @@ internal fun CommandPalettePanel(
                             filtered.forEach { command ->
                                 CommandRow(
                                     command = command,
-                                    favorited = favorites.any {
-                                        it.name == command.name && it.source == source
-                                    },
+                                    favorited = favorites.any { it.name == command.name },
                                     onPick = { onPick(command.name) },
                                     onToggleFavorite = { onToggleFavorite(command.name) },
                                 )
@@ -246,9 +243,9 @@ private val sampleCommands = listOf(
 )
 
 private val sampleFavorites = listOf(
-    FavoriteCommand("code-review", "claude"),
-    FavoriteCommand("tdd", "claude"),
-    FavoriteCommand("archify", "zcode"),
+    FavoriteCommand("code-review"),
+    FavoriteCommand("tdd"),
+    FavoriteCommand("archify"),
 )
 
 /** 面板就绪态：过滤（gr 前缀命中置顶）+ 收藏星标 + 引导脚注。 */
@@ -260,7 +257,6 @@ internal fun CommandPaletteReadyPreview() {
             CommandPalettePanel(
                 state = CommandCatalogUi.Ready(sampleCommands),
                 query = "gr",
-                source = "claude",
                 favorites = sampleFavorites,
                 onPick = {},
                 onToggleFavorite = {},
@@ -279,7 +275,6 @@ internal fun CommandPaletteStatesPreview() {
             CommandPalettePanel(
                 CommandCatalogUi.Loading,
                 "",
-                "claude",
                 emptyList(),
                 {},
                 {},
@@ -288,7 +283,6 @@ internal fun CommandPaletteStatesPreview() {
             CommandPalettePanel(
                 CommandCatalogUi.Failed,
                 "",
-                "claude",
                 emptyList(),
                 {},
                 {},
@@ -297,7 +291,6 @@ internal fun CommandPaletteStatesPreview() {
             CommandPalettePanel(
                 CommandCatalogUi.Ready(emptyList()),
                 "",
-                "claude",
                 emptyList(),
                 {},
                 {},
@@ -306,7 +299,6 @@ internal fun CommandPaletteStatesPreview() {
             CommandPalettePanel(
                 CommandCatalogUi.Ready(sampleCommands),
                 "zzz",
-                "claude",
                 emptyList(),
                 {},
                 {},
@@ -316,18 +308,18 @@ internal fun CommandPaletteStatesPreview() {
     }
 }
 
-/** chips 行三态：有收藏（按 source 过滤）/ 无收藏引导 / 与输入栏组合（选中填入后）。 */
+/** chips 行三态：有收藏 / 无收藏引导 / 与输入栏组合（选中填入后）。 */
 @Preview
 @Composable
 internal fun CommandChipsRowPreview() {
     HerdrTheme {
         Column(Modifier.background(C.Bg), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            CommandChipsRow(chipsFor(sampleFavorites, "claude")) {}
+            CommandChipsRow(chipsFor(sampleFavorites)) {}
             CommandChipsRow(emptyList()) {}
             ComposerBar(
-                draft = applyCommand("/gr", "grill-with-docs", isZcode = false),
+                draft = applyCommand("/gr", "grill-with-docs"),
                 onDraftChange = {},
-                working = false, isZcode = false, blocked = false, failed = false, elapsed = null,
+                working = false, blocked = false, failed = false, elapsed = null,
                 onSend = {}, onInterrupt = {}, onRetry = {},
             )
         }

@@ -18,10 +18,6 @@ final class BridgeRuntime: ObservableObject {
   @Published private(set) var listenPort: Int?
   @Published private(set) var startupError: String?
   @Published private(set) var hcVersionText = ""
-  /// zcode 源禁用原因（US12 通知）：nil = 正常。Claude 侧不受它影响。
-  @Published private(set) var zcodeDisabled: String?
-  /// zcode 写路径禁用原因（04 票嗅探守卫）：nil = 可写。读路径不受它影响。
-  @Published private(set) var zcodeWriteDisabled: String?
 
   private(set) var bridgeVersion: String = {
     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
@@ -85,26 +81,6 @@ final class BridgeRuntime: ObservableObject {
         workingSinceFallback: { pid in lastRecordTs(pid: pid) }
       )
       let chat = HcChatSource(hc: hc, hub: hub)
-      // zcode 第二来源（zcode-agent 票 02 快照 + 03 增量轮询 + 04 写路径）：rowid 游标 +
-      // UPDATE 盯梢（空转 ~10ms/2s）；首个订阅者起拍、全退订停拍；
-      // 禁用只影响 zcode 侧（日志一行 + 菜单栏提示），hc 侧零变化。
-      // 写路径 = per-turn spawn（node + zcode.cjs + 四 env 凭据配方），
-      // 嗅探禁用回调跳回主演员进菜单（zcodeWriteDisabled）
-      let zcodePoller = ZcodePoller(
-        dbPath: ZcodeDb.defaultPath(), log: { LogSink.shared.write($0) }
-      )
-      let zcodeAgents = ZcodeAgentSource(
-        dbPath: ZcodeDb.defaultPath(), log: { LogSink.shared.write($0) },
-        poller: zcodePoller
-      )
-      let zcodeAssets = await Self.makeZcodeAssets(onDisabled: { [weak self] reason in
-        Task { @MainActor in self?.zcodeWriteDisabled = reason }
-      })
-      let zcodeChat = ZcodeChatSource(
-        dbPath: ZcodeDb.defaultPath(), log: { LogSink.shared.write($0) },
-        poller: zcodePoller,
-        writer: zcodeAssets.writer
-      )
 
       // 状态回流：hc up/down + 终端计数（回调在 HcClient 的执行上下文，跳回主演员）
       dropHcState = await hc.onHcState { [weak self] state in
@@ -130,9 +106,9 @@ final class BridgeRuntime: ObservableObject {
       self.hub = hub
       agentsSource = agents
       let started = try await BridgeServer.start(
-        agents: MultiAgentSource(primary: agents, secondary: zcodeAgents),
-        chat: MultiChatSource(primary: chat, secondary: zcodeChat),
-        commands: zcodeAssets.commands,
+        agents: agents,
+        chat: chat,
+        commands: SystemCommandLister(zcode: nil),
         config: .init(host: host, port: config.listenPort, auth: auth)
       )
       server = started
@@ -141,12 +117,7 @@ final class BridgeRuntime: ObservableObject {
       listenPort = started.port
       let (a, t) = await Self.counts(of: hc)
       countsChanged(agents: a, terminals: t)
-      // 启动即探一次 zcode 库（无客户端 Watch 也让守卫红起来进菜单）
-      _ = await zcodeAgents.snapshot()
-      zcodeDisabled = await zcodeAgents.disabledReason
-      log.write(
-        "bridge 启动：\(started.host):\(started.port)（hc \(config.hcCommand.first ?? "")；zcode 写路径 "
-          + (zcodeAssets.writer != nil ? "就绪" : "不可用") + "）")
+      log.write("bridge 启动：\(started.host):\(started.port)（hc \(config.hcCommand.first ?? "")）")
     } catch {
       startupError = "启动失败：\(error)"
       log.write(startupError!)
@@ -161,8 +132,6 @@ final class BridgeRuntime: ObservableObject {
     listen = nil
     listenHost = nil
     listenPort = nil
-    zcodeDisabled = nil
-    zcodeWriteDisabled = nil
   }
 
   private func teardown() async {
@@ -178,36 +147,6 @@ final class BridgeRuntime: ObservableObject {
   }
 
   // MARK: - 内部
-
-  /// zcode 写路径 + 命令面板清单源的装配（共享同一 ZcodeTurnEnvFactory：凭据副本
-  /// 转译缓存共享，writer/lister 各自 prepare 出独立临时文件）：node 解释器找不到
-  /// = 写路径与 zcode 清单都不可用（菜单可见 / List 按次报错，Claude 清单不受影响）；
-  /// CLI 路径/凭据问题不在这里预判——首次调用时的嗅探守卫识别后经 onDisabled 回流。
-  private static func makeZcodeAssets(
-    onDisabled: @escaping @Sendable (String) -> Void
-  ) async -> (writer: ZcodeWriter?, commands: SystemCommandLister) {
-    guard let node = ZcodeCliLocator.nodePath() else {
-      LogSink.shared.write("zcode 写路径不可用：找不到 node 解释器（fnm/homebrew/PATH 均无）")
-      return (nil, SystemCommandLister(zcode: nil))
-    }
-    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("HerdrChatBridge/zcode-write", isDirectory: true)
-    let envFactory = ZcodeTurnEnvFactory(
-      deps: ZcodeTurnEnvFactory.liveDeps(supportDirectory: support)
-    )
-    let writer = ZcodeWriter(config: .init(
-      command: [node, ZcodeCliLocator.cliPath],
-      envFactory: envFactory,
-      log: { LogSink.shared.write($0) }
-    ))
-    await writer.setOnDisabled(onDisabled)
-    let lister = ZcodeSkillLister(config: .init(
-      command: [node, ZcodeCliLocator.cliPath],
-      envFactory: envFactory,
-      log: { LogSink.shared.write($0) }
-    ))
-    return (writer, SystemCommandLister(zcode: lister))
-  }
 
   private func hcStateChanged(_ up: Bool) {
     hcUp = up

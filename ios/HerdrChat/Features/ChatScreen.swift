@@ -11,10 +11,7 @@ struct ChatScreen: View {
   @FocusState private var inputFocused: Bool
 
   private var blocked: Bool { model.store.prompt != nil }
-  private var isZcode: Bool { model.currentAgent?.source == .zcode }
-  /// zcode 围观优先（07 票）：Desktop 驱动的活回合只看不发——首期拍板，
   /// 输入置灰防排队误解（04 票忙闸在服务端双保险）
-  private var zcodeBusy: Bool { isZcode && model.currentAgent?.state == .working }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -38,10 +35,6 @@ struct ChatScreen: View {
 
   private var stateChip: some View {
     HStack(spacing: 6) {
-      // 来源徽章挂头部（07 票，对齐 Android ChatScreen 头部挂点）
-      if let agent = model.currentAgent {
-        SourceBadge(source: agent.source)
-      }
       Text(agentStateLabel)
         .font(.caption)
         .foregroundStyle(Theme.stateColor(model.currentAgent?.state))
@@ -114,7 +107,7 @@ struct ChatScreen: View {
   private var bottomBar: some View {
     VStack(spacing: 8) {
       if let prompt = model.store.prompt {
-        PromptCard(prompt: prompt, isZcode: isZcode) { option in
+        PromptCard(prompt: prompt) { option in
           model.answer(option)
         }
       }
@@ -127,7 +120,6 @@ struct ChatScreen: View {
           .background(Theme.surfaceSheet, in: Capsule())
           .focused($inputFocused)
           .onSubmit(send)
-          .disabled(zcodeBusy)
         Button(action: send) {
           Image(systemName: "arrow.up.circle.fill")
             .font(.title2)
@@ -146,13 +138,12 @@ struct ChatScreen: View {
   }
 
   private var placeholder: String {
-    if zcodeBusy { return "ZCode 会话进行中…" }
-    if blocked { return isZcode ? "等待确认中…" : "blocked，去 Mac 处理或先回答确认" }
-    return isZcode ? "发一句话给 ZCode…" : "发一句话给 Claude…"
+    if blocked { return "blocked，去 Mac 处理或先回答确认" }
+    return "发一句话给 Claude…"
   }
 
   private var canSend: Bool {
-    !blocked && !zcodeBusy && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    !blocked && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 
   private func send() {
@@ -258,17 +249,16 @@ struct ToolLine: View {
   }
 }
 
-/// 确认卡（IA ⑦ 最小版 + 07 票来源分流）：屏幕原文 + 选项按钮（选项来自服务端
-/// prompt 事件）。zcode 只通知变体（05 票）：options 恒空、标题/尾行按来源。
+/// 确认卡（IA ⑦ 最小版）：屏幕原文 + 选项按钮（选项来自服务端 prompt 事件）。
+/// zcode 只通知变体已随 zcode 支持移除（2026-11-23）。
 struct PromptCard: View {
   let prompt: Prompt
-  let isZcode: Bool
   let onAnswer: (PromptOption) -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       Label(
-        isZcode ? "ZCode 在等桌面确认" : "Claude 在等你确认",
+        "Claude 在等你确认",
         systemImage: "exclamationmark.bubble"
       )
       .font(.subheadline)
@@ -282,10 +272,6 @@ struct PromptCard: View {
       }
       if !prompt.options.isEmpty {
         FlowButtons(options: prompt.options, onAnswer: onAnswer)
-      } else if isZcode {
-        Text("手机不能代答 · 放行/拒绝请在 Mac 桌面完成")
-          .font(.caption2)
-          .foregroundStyle(Theme.textTertiary)
       }
     }
     .padding(12)

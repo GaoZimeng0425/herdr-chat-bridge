@@ -35,7 +35,6 @@ struct AgentViewTests {
     #expect(agent.helpers == 0)
     #expect(agent.seen == 4)
     #expect(agent.hasIndex && agent.index == "看板A")
-    #expect(agent.source == .claudeCode)
   }
 
   @Test func toAgentDefaultsWhenStatusless() {

@@ -16,13 +16,8 @@ struct CommandsService: Bridge_V1_CommandsService.SimpleServiceProtocol {
     request: Bridge_V1_ListCommandsRequest,
     context: ServerContext
   ) async throws -> Bridge_V1_ListCommandsReply {
-    let source: CatalogSource = request.source == .zcode ? .zcode : .claudeCode
+    let source = CatalogSource.claudeCode
     let workspace = request.workspacePath.isEmpty ? nil : request.workspacePath
-    // 契约校验在服务层钉死（proto 注释），不依赖后端实现记得查
-    if source == .zcode, workspace == nil {
-      throw RPCError(
-        code: .invalidArgument, message: "zcode 清单需要 workspace_path（skill 发现按 cwd）")
-    }
     let commands = try await catalog.list(source: source, workspace: workspace)
     return .with {
       $0.commands = commands.map { command in

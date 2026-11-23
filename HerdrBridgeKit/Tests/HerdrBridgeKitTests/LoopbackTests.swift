@@ -369,27 +369,23 @@ struct LoopbackContractTests {
     }
   }
 
-  // MARK: - Commands List（command-palette 01）
+  // MARK: - Commands List（command-palette 01；zcode 清单源已移除 2026-11-23，仅 Claude）
 
-  /// 计数假清单源：两源各回一条，记录调用。
+  /// 计数假清单源：记录调用。
   actor CountingCommandLister: CommandLister {
     private var calls: [String] = []
 
     func list(source: CatalogSource, workspace: String?) async throws -> [CatalogCommand] {
-      calls.append("\(source == .zcode ? "z" : "c"):\(workspace ?? "")")
+      calls.append("\(workspace ?? "")")
       return [
-        CatalogCommand(
-          name: source == .zcode ? "beta" : "alpha",
-          description: "\(source)-条目",
-          scope: "project"
-        )
+        CatalogCommand(name: "alpha", description: "claude-条目", scope: "project")
       ]
     }
 
     func recordedCalls() -> [String] { calls }
   }
 
-  @Test func commandsListServesBothSourcesAndCacheAbsorbsRepeat() async throws {
+  @Test func commandsListServesAndCacheAbsorbsRepeat() async throws {
     let lister = CountingCommandLister()
     try await withServer(commands: lister) { server, _, _ in
       try await withClient(server) { client in
@@ -399,29 +395,11 @@ struct LoopbackContractTests {
         )
         #expect(claude.commands.map(\.name) == ["alpha"])
         #expect(claude.commands.first?.scope == "project")
-        let zcode = try await commands.list(
-          .with { $0.source = .zcode; $0.workspacePath = "/tmp/ws" }, options: options
-        )
-        #expect(zcode.commands.map(\.name) == ["beta"])
-        // TTL 内重复 List = 缓存命中，不重复 spawn/扫描
+        // TTL 内重复 List = 缓存命中，不重复扫描
         _ = try await commands.list(
-          .with { $0.source = .zcode; $0.workspacePath = "/tmp/ws" }, options: options
+          .with { $0.source = .claudeCode; $0.workspacePath = "/tmp/ws" }, options: options
         )
-        #expect(await lister.recordedCalls() == ["c:/tmp/ws", "z:/tmp/ws"])
-      }
-    }
-  }
-
-  @Test func commandsListZcodeWithoutWorkspaceIsInvalidArgument() async throws {
-    try await withServer(commands: CountingCommandLister()) { server, _, _ in
-      try await withClient(server) { client in
-        let commands = Bridge_V1_CommandsService.Client(wrapping: client)
-        do {
-          _ = try await commands.list(.with { $0.source = .zcode }, options: options)
-          Issue.record("zcode 缺 workspace 应返回 INVALID_ARGUMENT")
-        } catch let error as RPCError {
-          #expect(error.code == .invalidArgument)
-        }
+        #expect(await lister.recordedCalls() == ["/tmp/ws"])
       }
     }
   }
@@ -430,7 +408,7 @@ struct LoopbackContractTests {
     // 失败如实透传（不吞空清单），UI 显示「清单拉取失败可重试」
     struct FailingLister: CommandLister {
       func list(source: CatalogSource, workspace: String?) async throws -> [CatalogCommand] {
-        throw RPCError(code: .unavailable, message: "zcode skills list 失败 (exit 3)")
+        throw RPCError(code: .unavailable, message: "清单拉取失败 (exit 3)")
       }
     }
     try await withServer(commands: FailingLister()) { server, _, _ in
@@ -438,7 +416,7 @@ struct LoopbackContractTests {
         let commands = Bridge_V1_CommandsService.Client(wrapping: client)
         do {
           _ = try await commands.list(
-            .with { $0.source = .zcode; $0.workspacePath = "/tmp/ws" }, options: options
+            .with { $0.source = .claudeCode; $0.workspacePath = "/tmp/ws" }, options: options
           )
           Issue.record("后端失败应透传")
         } catch let error as RPCError {
@@ -505,7 +483,6 @@ extension LoopbackContractTests {
       $0.pinned = false
       $0.helpers = 1
       $0.seen = 0
-      $0.source = .claudeCode
     }
   }
 
@@ -534,7 +511,6 @@ extension LoopbackContractTests {
       $0.role = role
       $0.ts = "2026-11-20T12:00:00Z"
       $0.parts = texts.map(textPart)
-      $0.source = .claudeCode
     }
   }
 

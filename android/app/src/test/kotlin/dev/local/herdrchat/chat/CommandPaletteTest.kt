@@ -5,9 +5,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** command-palette 02 票：面板纯逻辑——/ 触发判定（含 zcode /skill 形态）、
- *  过滤（前缀>子串）、按源模板改写（spike 08：ZCode 裸 /name 被白名单拦）、
- *  chips 按会话 source 过滤。 */
+/** command-palette 02 票：面板纯逻辑——/ 触发判定、过滤（前缀>子串）、模板补全。
+ *  zcode /skill 形态与 chips 按源过滤已随 zcode 支持移除（2026-11-23）。 */
 class CommandPaletteTest {
 
     private val cmds = listOf(
@@ -23,27 +22,16 @@ class CommandPaletteTest {
 
     @Test
     fun queryTriggeredOnSlashToken() {
-        assertEquals("", paletteQuery("/", isZcode = false)) // 全量面板
-        assertEquals("gr", paletteQuery("/gr", isZcode = false)) // 过滤中
-        assertNull(paletteQuery("看下这个", isZcode = false)) // 普通文本
-        assertNull(paletteQuery("", isZcode = false))
+        assertEquals("", paletteQuery("/")) // 全量面板
+        assertEquals("gr", paletteQuery("/gr")) // 过滤中
+        assertNull(paletteQuery("看下这个")) // 普通文本
+        assertNull(paletteQuery(""))
     }
 
     @Test
     fun queryHiddenOnceArgsStarted() {
         // 参数段（命令名已定）：面板退场，参数补完手动发
-        assertNull(paletteQuery("/grill-with-docs 改一下", isZcode = false))
-        assertNull(paletteQuery("/skill grill-with-docs 改一下", isZcode = true))
-    }
-
-    @Test
-    fun queryUnderstandsZcodeSkillForm() {
-        // zcode 已改写形态继续过滤：/skill <token>（无参数段）
-        assertEquals("gr", paletteQuery("/skill gr", isZcode = true))
-        assertEquals("", paletteQuery("/skill ", isZcode = true))
-        // claude 侧 /skill 不是特殊形态——按普通命令 token 处理
-        assertEquals("skill", paletteQuery("/skill", isZcode = false))
-        assertNull(paletteQuery("/skill gr", isZcode = false))
+        assertNull(paletteQuery("/grill-with-docs 改一下"))
     }
 
     // —— 过滤 ——
@@ -69,46 +57,25 @@ class CommandPaletteTest {
     // —— 点选补全（不提交） ——
 
     @Test
-    fun applyClaudeTemplate() {
-        assertEquals("/grill-with-docs ", applyCommand("/gr", "grill-with-docs", isZcode = false))
+    fun applyTemplate() {
+        assertEquals("/grill-with-docs ", applyCommand("/gr", "grill-with-docs"))
         // 已有参数段保留
-        assertEquals("/grill-with-docs 改一下", applyCommand("/gr 改一下", "grill-with-docs", isZcode = false))
-    }
-
-    @Test
-    fun applyZcodeTemplateRewritesToSkillForm() {
-        // 裸写起点 → 改写 /skill 形（spike 08：command center 只认 /skill）
-        assertEquals("/skill grill-with-docs ", applyCommand("/gr", "grill-with-docs", isZcode = true))
-        // 从 /skill 形态续选：旧 token 换新名，参数段保留
-        assertEquals(
-            "/skill grill-with-docs 改一下",
-            applyCommand("/skill gr 改一下", "grill-with-docs", isZcode = true),
-        )
+        assertEquals("/grill-with-docs 改一下", applyCommand("/gr 改一下", "grill-with-docs"))
     }
 
     // —— chips ——
 
     @Test
-    fun chipsFilterBySessionSourceKeepingStoredOrder() {
+    fun chipsKeepStoredOrder() {
         val favorites = listOf(
-            FavoriteCommand("code-review", "claude"),
-            FavoriteCommand("archify", "zcode"),
-            FavoriteCommand("grill-me", "claude"),
+            FavoriteCommand("code-review"),
+            FavoriteCommand("grill-me"),
         )
-        assertEquals(listOf("code-review", "grill-me"), chipsFor(favorites, "claude"))
-        assertEquals(listOf("archify"), chipsFor(favorites, "zcode"))
+        assertEquals(listOf("code-review", "grill-me"), chipsFor(favorites))
     }
 
     @Test
-    fun chipsEmptyWhenNoFavoriteForSource() {
-        assertTrue(chipsFor(listOf(FavoriteCommand("archify", "zcode")), "claude").isEmpty())
-    }
-
-    @Test
-    fun normalizeSourceCollapsesUnknownToClaude() {
-        assertEquals("zcode", normalizeSource("zcode"))
-        assertEquals("claude", normalizeSource("claude"))
-        assertEquals("claude", normalizeSource(null))
-        assertEquals("claude", normalizeSource("未来来源"))
+    fun chipsEmptyWhenNoFavorite() {
+        assertTrue(chipsFor(emptyList()).isEmpty())
     }
 }

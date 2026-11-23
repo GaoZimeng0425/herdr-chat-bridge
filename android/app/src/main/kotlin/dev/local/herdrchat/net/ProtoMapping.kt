@@ -22,7 +22,6 @@ object ProtoMapping {
         space = a.space,
         cwd = a.cwd,
         app = a.app,
-        source = if (a.source == Bridge.Source.SOURCE_ZCODE) "zcode" else "claude",
         state = agentState(a.state),
         stateSince = a.stateSince,
         turn = a.turn.toLong(),

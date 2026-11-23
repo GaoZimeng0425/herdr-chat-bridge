@@ -15,7 +15,6 @@ import dev.local.herdrchat.chat.FavoriteStore
 import dev.local.herdrchat.chat.PaletteCommand
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.UiMessage
-import dev.local.herdrchat.chat.normalizeSource
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.BridgeState
@@ -91,18 +90,16 @@ class AppViewModel(private val context: Context) : ViewModel() {
     // 命令收藏（cmdpal 02 票）：全局列表（name+source）存 DataStore，toggle 即落盘
     private val favoriteStore = FavoriteStore(object : FavoriteStore.Persist {
         private val key = stringSetPreferencesKey("cmdpal.favorites")
-        private fun encode(f: FavoriteCommand) = "${f.source}|${f.name}"
-        private fun decode(raw: String): FavoriteCommand? {
-            val sep = raw.indexOf('|')
-            if (sep <= 0 || sep >= raw.length - 1) return null
-            return FavoriteCommand(name = raw.substring(sep + 1), source = raw.substring(0, sep))
-        }
+
+        // 旧存量是 "source|name" 编码（zcode 移除前）：读时剥前缀迁移，写只存裸 name
+        private fun decode(raw: String): FavoriteCommand? =
+            FavoriteCommand(name = raw.substringAfter('|', raw))
 
         override suspend fun read(): List<FavoriteCommand> =
             context.prefs.data.first()[key].orEmpty().mapNotNull(::decode)
 
         override suspend fun write(favorites: List<FavoriteCommand>) {
-            context.prefs.edit { it[key] = favorites.map(::encode).toSet() }
+            context.prefs.edit { it[key] = favorites.map { it.name }.toSet() }
         }
     })
     private var favorites: List<FavoriteCommand> = emptyList()
@@ -285,8 +282,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             "listCommands",
             onFail = { commandsUi = CommandCatalogUi.Failed },
         ) {
-            val source = normalizeSource(agent.source)
-            val entries = client.listCommands(source, agent.cwd)
+            val entries = client.listCommands(agent.cwd)
             commandsUi = CommandCatalogUi.Ready(
                 entries.map { PaletteCommand(it.name, it.description, if (it.hasScope()) it.scope else null) },
             )
@@ -298,14 +294,10 @@ class AppViewModel(private val context: Context) : ViewModel() {
         store.openTerminal?.let(::refreshCommands)
     }
 
-    /** 面板条目长按收藏/取消（全局列表；chips 按会话 source 过滤展示）。 */
+    /** 面板条目长按收藏/取消（全局列表）。 */
     fun toggleFavorite(name: String) {
-        val terminal = store.openTerminal ?: return
-        val source = normalizeSource(
-            store.agents.firstOrNull { it.terminal == terminal }?.source,
-        )
         viewModelScope.launch {
-            favorites = favoriteStore.toggle(name, source)
+            favorites = favoriteStore.toggle(name)
             publish()
         }
     }

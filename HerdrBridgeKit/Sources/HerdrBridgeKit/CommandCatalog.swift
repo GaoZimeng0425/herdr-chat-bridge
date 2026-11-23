@@ -2,17 +2,17 @@ import Foundation
 import GRPCCore
 
 // command-palette 01：命令清单的数据层。清单口径 = 只列 skills（spec 决策 1）：
-// Claude = 目录扫描（``ClaudeSkillScanner``），ZCode = spawn `zcode skills list
-// --json`（``ZcodeSkillLister``，复用 04 写路径的四 env 配方基建）。
+// Claude = 目录扫描（``ClaudeSkillScanner``）。
+// zcode 清单源（ZcodeSkillLister）已随 zcode 支持整体移除（2026-11-23 用户拍板）。
 // ``CommandCatalog`` 在外面套 per (source, workspace) TTL 缓存（spec 决策 2）：
-// spawn 贵、目录扫描便宜但也没必要每开一次会话扫一遍。失败不进缓存——
+// 目录扫描便宜但也没必要每开一次会话扫一遍。失败不进缓存——
 // UI 的「清单拉取失败可重试」要真的会重试。
 
 /// 面板命令条目（proto CommandInfo 的 kit 侧形态）。
 public struct CatalogCommand: Equatable, Sendable {
   public var name: String
   public var description: String
-  /// "project" | "user" | "system"（ZCode 原生口径，Claude 扫描器同词表）
+  /// "project" | "user" | "system"
   public var scope: String?
 
   public init(name: String, description: String, scope: String? = nil) {
@@ -22,10 +22,9 @@ public struct CatalogCommand: Equatable, Sendable {
   }
 }
 
-/// 清单来源（proto Source 的 kit 侧形态；只取有清单语义的两个）。
+/// 清单来源（proto Source 的 kit 侧形态；现仅 Claude）。
 public enum CatalogSource: Equatable, Hashable, Sendable {
   case claudeCode
-  case zcode
 }
 
 /// 清单提供方（``CommandCatalog`` 的后端；测试注入计数假件）。
@@ -33,28 +32,14 @@ public protocol CommandLister: Sendable {
   func list(source: CatalogSource, workspace: String?) async throws -> [CatalogCommand]
 }
 
-/// 两源门面：Claude = 扫描器（自足），ZCode = spawn 清单器（nil = 不可用，
-/// 如 node 解释器找不到——按次抛错，不连坐 Claude 侧）。
+/// Claude 清单门面（扫描器自足）。
 public struct SystemCommandLister: CommandLister {
-  let zcode: ZcodeSkillLister?
-
-  public init(zcode: ZcodeSkillLister?) {
-    self.zcode = zcode
-  }
+  public init() {}
 
   public func list(source: CatalogSource, workspace: String?) async throws -> [CatalogCommand] {
     switch source {
     case .claudeCode:
       return ClaudeSkillScanner().scan(workspacePath: workspace ?? "")
-    case .zcode:
-      guard let zcode else {
-        throw RPCError(code: .unavailable, message: "zcode 清单源不可用（node 解释器缺位）")
-      }
-      guard let workspace, !workspace.isEmpty else {
-        throw RPCError(
-          code: .invalidArgument, message: "zcode 清单需要 workspace_path（skill 发现按 cwd）")
-      }
-      return try await zcode.list(workspace: workspace)
     }
   }
 }

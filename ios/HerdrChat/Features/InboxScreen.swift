@@ -114,7 +114,6 @@ struct AgentRow: View {
           }
           // 来源徽章恒挂（US1；Android 同判——where/turn 是数据可空的，
           // 徽章可见性不随它们走）
-          SourceBadge(source: agent.source)
         }
       }
     }

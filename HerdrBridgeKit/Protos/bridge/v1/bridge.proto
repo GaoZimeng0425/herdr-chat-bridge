@@ -58,11 +58,10 @@ service AgentsService {
 }
 
 // 命令面板清单（command-palette 01）：按来源列可执行的 skills，手机 `/` 面板的数据源。
-// 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `、ZCode `/skill name `）
-// 仍走 ChatService.Send 送文本进会话。
+// 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `）仍走 ChatService.Send
+// 送文本进会话。zcode 清单源已随 zcode 支持移除（2026-11-23），现仅 Claude。
 service CommandsService {
-  // 错误：INVALID_ARGUMENT = zcode 来源缺 workspace_path（skill 发现是 cwd 相对的）；
-  // UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
+  // 错误：UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
   // 服务端缓存 per (source, workspace) TTL 60s。清单 = 磁盘实况：Claude 侧 skill 发现
   // 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
   rpc List(ListCommandsRequest) returns (ListCommandsReply);
@@ -115,8 +114,8 @@ message LabelRequest {
 }
 
 message ListCommandsRequest {
-  Source source = 1;        // 清单来源；UNSPECIFIED 按 claude_code 处理（Agent.source 同惯例）
-  string workspace_path = 2;  // 工作区绝对路径。Claude：空串 = 仅扫用户级；zcode：必填（INVALID_ARGUMENT）
+  Source source = 1;        // 清单来源（现仅 CLAUDE_CODE）；UNSPECIFIED 按 claude_code 处理
+  string workspace_path = 2;  // 工作区绝对路径。空串 = 仅扫用户级
 }
 
 message ListCommandsReply {
@@ -150,7 +149,7 @@ message ChatReset {}
 
 message ChatPrompt {
   string screen = 1;  // 触发确认的屏幕原文
-  repeated PromptOption options = 2;  // 空 = 只通知卡（zcode 05 票：只能桌面处理，客户端不画按钮、AnswerPrompt 恒 UNIMPLEMENTED）
+  repeated PromptOption options = 2;  // 空 = 无可选项（解析失败或只能桌面处理：客户端不画按钮）
 }
 
 message PromptOption {
@@ -201,14 +200,15 @@ message Agent {
   int32 helpers = 12;           // 子 agent 数（hc status.records）
   int32 seen = 13;              // labels["herdr.seen"] 计数（已读游标）
   optional string index = 14;   // 自定义看板分类（labels.index）；缺省 = 未分类（WS 的 null）
-  Source source = 15;           // 会话来源（spec：为 ZCode provider 铺路）；UNSPECIFIED 按 claude_code 处理
+  reserved 15; reserved "source";  // 会话来源字段已删（zcode 移除，2026-11-23）
 }
 
-// 会话来源。首期只实现 CLAUDE_CODE；proto 加字段向后兼容，ZCode 作为独立 feature 骑上。
+// 清单来源（CommandsService 用）。曾含 SOURCE_ZCODE——zcode 支持已整体移除
+// （2026-11-23，用户拍板：无法手机审批=无价值）；将来第二来源重新加值。
 enum Source {
   SOURCE_UNSPECIFIED = 0;
   SOURCE_CLAUDE_CODE = 1;
-  SOURCE_ZCODE = 2;
+  reserved 2; reserved "SOURCE_ZCODE";
 }
 
 enum AgentState {
@@ -226,7 +226,7 @@ message ChatMessage {
   Role role = 3;
   string ts = 4;       // ISO 8601
   repeated Part parts = 5;
-  Source source = 6;   // 会话来源（同 Agent.source；UNSPECIFIED 按 claude_code 处理）
+  reserved 6; reserved "source";  // 会话来源字段已删（zcode 移除，2026-11-23）
   optional bool queued = 7;  // 排队输入（jsonl 记录级 promptSource=="queued"，00 票）；
                              // true=turn 进行中发出的输入，客户端显示「排队中」；缺省=普通输入
 }

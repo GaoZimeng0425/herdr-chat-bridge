@@ -2152,15 +2152,14 @@ extension Bridge_V1_CommandsService {
     /// > Source IDL Documentation:
     /// >
     /// > 命令面板清单（command-palette 01）：按来源列可执行的 skills，手机 `/` 面板的数据源。
-    /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `、ZCode `/skill name `）
-    /// > 仍走 ChatService.Send 送文本进会话。
+    /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `）仍走 ChatService.Send
+    /// > 送文本进会话。zcode 清单源已随 zcode 支持移除（2026-11-23），现仅 Claude。
     public protocol StreamingServiceProtocol: GRPCCore.RegistrableRPCService {
         /// Handle the "List" method.
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 错误：INVALID_ARGUMENT = zcode 来源缺 workspace_path（skill 发现是 cwd 相对的）；
-        /// > UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
+        /// > 错误：UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
         /// > 服务端缓存 per (source, workspace) TTL 60s。清单 = 磁盘实况：Claude 侧 skill 发现
         /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
         ///
@@ -2188,15 +2187,14 @@ extension Bridge_V1_CommandsService {
     /// > Source IDL Documentation:
     /// >
     /// > 命令面板清单（command-palette 01）：按来源列可执行的 skills，手机 `/` 面板的数据源。
-    /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `、ZCode `/skill name `）
-    /// > 仍走 ChatService.Send 送文本进会话。
+    /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `）仍走 ChatService.Send
+    /// > 送文本进会话。zcode 清单源已随 zcode 支持移除（2026-11-23），现仅 Claude。
     public protocol ServiceProtocol: Bridge_V1_CommandsService.StreamingServiceProtocol {
         /// Handle the "List" method.
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 错误：INVALID_ARGUMENT = zcode 来源缺 workspace_path（skill 发现是 cwd 相对的）；
-        /// > UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
+        /// > 错误：UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
         /// > 服务端缓存 per (source, workspace) TTL 60s。清单 = 磁盘实况：Claude 侧 skill 发现
         /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
         ///
@@ -2222,15 +2220,14 @@ extension Bridge_V1_CommandsService {
     /// > Source IDL Documentation:
     /// >
     /// > 命令面板清单（command-palette 01）：按来源列可执行的 skills，手机 `/` 面板的数据源。
-    /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `、ZCode `/skill name `）
-    /// > 仍走 ChatService.Send 送文本进会话。
+    /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `）仍走 ChatService.Send
+    /// > 送文本进会话。zcode 清单源已随 zcode 支持移除（2026-11-23），现仅 Claude。
     public protocol SimpleServiceProtocol: Bridge_V1_CommandsService.ServiceProtocol {
         /// Handle the "List" method.
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 错误：INVALID_ARGUMENT = zcode 来源缺 workspace_path（skill 发现是 cwd 相对的）；
-        /// > UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
+        /// > 错误：UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
         /// > 服务端缓存 per (source, workspace) TTL 60s。清单 = 磁盘实况：Claude 侧 skill 发现
         /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
         ///
@@ -2310,15 +2307,14 @@ extension Bridge_V1_CommandsService {
     /// > Source IDL Documentation:
     /// >
     /// > 命令面板清单（command-palette 01）：按来源列可执行的 skills，手机 `/` 面板的数据源。
-    /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `、ZCode `/skill name `）
-    /// > 仍走 ChatService.Send 送文本进会话。
+    /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `）仍走 ChatService.Send
+    /// > 送文本进会话。zcode 清单源已随 zcode 支持移除（2026-11-23），现仅 Claude。
     public protocol ClientProtocol: Sendable {
         /// Call the "List" method.
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 错误：INVALID_ARGUMENT = zcode 来源缺 workspace_path（skill 发现是 cwd 相对的）；
-        /// > UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
+        /// > 错误：UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
         /// > 服务端缓存 per (source, workspace) TTL 60s。清单 = 磁盘实况：Claude 侧 skill 发现
         /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
         ///
@@ -2349,8 +2345,8 @@ extension Bridge_V1_CommandsService {
     /// > Source IDL Documentation:
     /// >
     /// > 命令面板清单（command-palette 01）：按来源列可执行的 skills，手机 `/` 面板的数据源。
-    /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `、ZCode `/skill name `）
-    /// > 仍走 ChatService.Send 送文本进会话。
+    /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `）仍走 ChatService.Send
+    /// > 送文本进会话。zcode 清单源已随 zcode 支持移除（2026-11-23），现仅 Claude。
     public struct Client<Transport>: ClientProtocol where Transport: GRPCCore.ClientTransport {
         private let client: GRPCCore.GRPCClient<Transport>
 
@@ -2366,8 +2362,7 @@ extension Bridge_V1_CommandsService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 错误：INVALID_ARGUMENT = zcode 来源缺 workspace_path（skill 发现是 cwd 相对的）；
-        /// > UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
+        /// > 错误：UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
         /// > 服务端缓存 per (source, workspace) TTL 60s。清单 = 磁盘实况：Claude 侧 skill 发现
         /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
         ///
@@ -2408,8 +2403,7 @@ extension Bridge_V1_CommandsService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 错误：INVALID_ARGUMENT = zcode 来源缺 workspace_path（skill 发现是 cwd 相对的）；
-    /// > UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
+    /// > 错误：UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
     /// > 服务端缓存 per (source, workspace) TTL 60s。清单 = 磁盘实况：Claude 侧 skill 发现
     /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
     ///
@@ -2444,8 +2438,7 @@ extension Bridge_V1_CommandsService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 错误：INVALID_ARGUMENT = zcode 来源缺 workspace_path（skill 发现是 cwd 相对的）；
-    /// > UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
+    /// > 错误：UNAVAILABLE / DEADLINE_EXCEEDED = 清单源拉取失败（spawn 失败/超时/解析失败），可重试。
     /// > 服务端缓存 per (source, workspace) TTL 60s。清单 = 磁盘实况：Claude 侧 skill 发现
     /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
     ///
