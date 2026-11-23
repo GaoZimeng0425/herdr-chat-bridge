@@ -2161,8 +2161,8 @@ extension Bridge_V1_CommandsService {
         /// >
         /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
         /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
-        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。清单 = 磁盘实况：Claude 侧 skill 发现
-        /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
+        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。
+        /// > 清单 = 磁盘实况：Claude 侧 skill 发现在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
         ///
         /// - Parameters:
         ///   - request: A streaming request of `Bridge_V1_ListCommandsRequest` messages.
@@ -2197,8 +2197,8 @@ extension Bridge_V1_CommandsService {
         /// >
         /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
         /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
-        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。清单 = 磁盘实况：Claude 侧 skill 发现
-        /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
+        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。
+        /// > 清单 = 磁盘实况：Claude 侧 skill 发现在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_ListCommandsRequest` message.
@@ -2231,8 +2231,8 @@ extension Bridge_V1_CommandsService {
         /// >
         /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
         /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
-        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。清单 = 磁盘实况：Claude 侧 skill 发现
-        /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
+        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。
+        /// > 清单 = 磁盘实况：Claude 侧 skill 发现在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
         ///
         /// - Parameters:
         ///   - request: A `Bridge_V1_ListCommandsRequest` message.
@@ -2319,8 +2319,8 @@ extension Bridge_V1_CommandsService {
         /// >
         /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
         /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
-        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。清单 = 磁盘实况：Claude 侧 skill 发现
-        /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
+        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。
+        /// > 清单 = 磁盘实况：Claude 侧 skill 发现在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_ListCommandsRequest` message.
@@ -2368,8 +2368,8 @@ extension Bridge_V1_CommandsService {
         /// >
         /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
         /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
-        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。清单 = 磁盘实况：Claude 侧 skill 发现
-        /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
+        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。
+        /// > 清单 = 磁盘实况：Claude 侧 skill 发现在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_ListCommandsRequest` message.
@@ -2410,8 +2410,8 @@ extension Bridge_V1_CommandsService.ClientProtocol {
     /// >
     /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
     /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
-    /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。清单 = 磁盘实况：Claude 侧 skill 发现
-    /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
+    /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。
+    /// > 清单 = 磁盘实况：Claude 侧 skill 发现在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
     ///
     /// - Parameters:
     ///   - request: A request containing a single `Bridge_V1_ListCommandsRequest` message.
@@ -2446,8 +2446,8 @@ extension Bridge_V1_CommandsService.ClientProtocol {
     /// >
     /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
     /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
-    /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。清单 = 磁盘实况：Claude 侧 skill 发现
-    /// > 在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
+    /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。
+    /// > 清单 = 磁盘实况：Claude 侧 skill 发现在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
     ///
     /// - Parameters:
     ///   - message: request message to send.

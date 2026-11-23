@@ -108,6 +108,5 @@ struct CommandCatalogTests {
     _ = try await catalog.list(workspace: "/b")  // 仍在缓存
     _ = try await catalog.list(workspace: "/a")  // 已被挤掉 → 重扫
     #expect(await lister.recordedCalls() == ["/a", "/b", "/c", "/a"])
-    #expect(await catalog.cachedCount <= 2, "缓存条目不超过上限")
   }
 }

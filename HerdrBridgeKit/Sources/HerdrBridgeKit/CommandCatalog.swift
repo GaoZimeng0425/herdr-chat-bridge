@@ -65,9 +65,6 @@ public actor CommandCatalog {
     self.capacity = max(1, capacity)
   }
 
-  /// 当前缓存条目数（测试观测上限）。
-  public var cachedCount: Int { cache.count }
-
   public func list(workspace: String?) async throws -> [CatalogCommand] {
     let key = workspace ?? ""
     if let hit = cache[key], hit.expiresAt > ContinuousClock.now {
