@@ -135,12 +135,12 @@ extension HcClientTests {
         let hasT9 = await client.get("t9") != nil
         let hasT2 = await client.get("t2") != nil
         let addrs = changes.entries.flatMap(\.addrs)
-        return t1?.status == HcStatus(app: "claude-code", state: "working") &&
+        return t1?.status == HcStatus(app: "claude-code", state: .working) &&
           hasT9 && !hasT2 &&
           addrs.contains("t1") && addrs.contains("t9") && addrs.contains("t2")
       }
       let t1 = await client.get("t1")
-      #expect(t1?.status == HcStatus(app: "claude-code", state: "working"))
+      #expect(t1?.status == HcStatus(app: "claude-code", state: .working))
       let hasT9 = await client.get("t9") != nil
       let hasT2 = await client.get("t2") != nil
       #expect(hasT9)

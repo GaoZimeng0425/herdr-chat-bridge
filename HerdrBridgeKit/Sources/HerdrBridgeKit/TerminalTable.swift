@@ -51,7 +51,7 @@ public struct TerminalTable: Sendable, Equatable {
       row.finishedMs = ev.data["finished_ms"]?.int64
       row.reason = ev.data["reason"]?.string
       row.signal = ev.data["signal"]?.string
-      row.state = "finished"
+      row.state = .finished
       rows[ev.terminal] = row
       return [ev.terminal]
     case "status":

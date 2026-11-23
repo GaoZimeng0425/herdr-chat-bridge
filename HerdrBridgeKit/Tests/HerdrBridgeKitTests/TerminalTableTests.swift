@@ -9,7 +9,7 @@ struct TerminalTableTests {
   // 实测快照形状（裁剪）
   let snapTerm = HcTerminal(
     address: "t47",
-    state: "live",
+    state: .live,
     statusMs: 1_793_880_646_891,
     turn: 4,
     title: "aa00930@MacBook-Pro:~/Documents/Learn/macos/pulse",
@@ -25,7 +25,7 @@ struct TerminalTableTests {
 
   let createdData = HcTerminal(
     address: "t178",
-    state: "live",
+    state: .live,
     turn: 0,
     title: "",
     cwd: "/Users/aa00930/Documents/Learn/macos/herdr-chat-bridge",
@@ -47,7 +47,7 @@ struct TerminalTableTests {
     #expect(changed == ["t178"])
     let row = table.get("t178")
     #expect(row?.name == "zcode_probe2")
-    #expect(row?.state == "live")
+    #expect(row?.state == .live)
   }
 
   @Test func foregroundEventMergesIntoRow() {
@@ -72,7 +72,7 @@ struct TerminalTableTests {
         ]
       )
     )
-    #expect(table.get("t47")?.status == HcStatus(app: "claude-code", state: "working"))
+    #expect(table.get("t47")?.status == HcStatus(app: "claude-code", state: .working))
     #expect(table.get("t47")?.statusMs == 1_793_880_646_891)
   }
 
@@ -86,7 +86,7 @@ struct TerminalTableTests {
       )
     )
     let row = table.get("t178")
-    #expect(row?.state == "finished")
+    #expect(row?.state == .finished)
     #expect(row?.exitCode == 0)
     #expect(row?.reason == "exited")
   }

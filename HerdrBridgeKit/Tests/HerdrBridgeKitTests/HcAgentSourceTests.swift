@@ -108,14 +108,10 @@ struct HcAgentSourceTests {
         "seq": 101, "terminal": "t1", "type": "status",
         "data": ["status": ["app": "claude-code", "state": "blocked"]],
       ]],
-      // t1 status 清空（data.status 缺席但 records 空、reported 有）→ 仍 updated？——
-      // bun 语义：get(t) && t.status != null → update；status 没清就还是 update
-      // t9 移除 → gone
+      // t9 移除 → gone（finished → gone 的口径见 AgentLivenessTests）
       ["jsonrpc": "2.0", "method": "event", "params": [
         "seq": 102, "terminal": "t9", "type": "removed", "data": [:],
       ]],
-      // t1 finished → gone（state=finished 仍在表，但不再是 agent？——bun：finished
-      // 事件后 status 仍在 → 依旧 update。真正的 gone 来自 removed 或 status 清空
     ]
     let framesPath = try writeFrames(frames)
     let env = snapshotEnv([agentTerm("t1", whereLabel: "MEETING / 1"), agentTerm("t9", whereLabel: "MEETING / 9", pid: 109)])

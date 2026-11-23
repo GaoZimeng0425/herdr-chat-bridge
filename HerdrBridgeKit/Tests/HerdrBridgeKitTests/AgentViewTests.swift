@@ -9,7 +9,7 @@ struct AgentViewTests {
   @Test func toAgentMapsAllFields() {
     let t = HcTerminal(
       address: "t16y",
-      status: HcStatus(app: "claude-code", state: "working"),
+      status: HcStatus(app: "claude-code", state: .working),
       statusMs: 1_795_143_988_887,
       turn: 3,
       title: "herdr-app 通过 Tailscale 连接手机",
@@ -60,11 +60,11 @@ struct AgentViewTests {
 
   @Test func spacesCountTerminalsAndAgentsSeparately() {
     let spaces = toSpaces([
-      term("t1", whereLabel: "MEETING / 1", status: HcStatus(app: "claude-code", state: "working")),
+      term("t1", whereLabel: "MEETING / 1", status: HcStatus(app: "claude-code", state: .working)),
       term("t2", whereLabel: "MEETING / 2"),
-      term("t3", whereLabel: "MEETING / 3", status: HcStatus(app: "claude-code", state: "done")),
+      term("t3", whereLabel: "MEETING / 3", status: HcStatus(app: "claude-code", state: .done)),
       term("t4", whereLabel: "pulse / 1"),
-      term("t5", whereLabel: "UI / 1", status: HcStatus(app: "claude-code", state: "idle")),
+      term("t5", whereLabel: "UI / 1", status: HcStatus(app: "claude-code", state: .idle)),
     ])
     func line(_ s: Bridge_V1_Space) -> String {
       "\(s.name) \(s.terminals)/\(s.agents) \(s.hottest)"
@@ -78,10 +78,10 @@ struct AgentViewTests {
 
   @Test func finishedTerminalsExcludedAndBlockedIsHottest() {
     let spaces = toSpaces([
-      term("t1", state: "finished", whereLabel: "OLD / 1", status: HcStatus(app: "x", state: "idle")),
+      term("t1", state: .finished, whereLabel: "OLD / 1", status: HcStatus(app: "x", state: .idle)),
       term("t2"),
-      term("t3", whereLabel: "A / 1", status: HcStatus(app: "x", state: "blocked")),
-      term("t4", whereLabel: "A / 2", status: HcStatus(app: "x", state: "working")),
+      term("t3", whereLabel: "A / 1", status: HcStatus(app: "x", state: .blocked)),
+      term("t4", whereLabel: "A / 2", status: HcStatus(app: "x", state: .working)),
     ])
     func line(_ s: Bridge_V1_Space) -> String {
       "\(s.name) \(s.terminals)/\(s.agents) \(s.hottest)"
@@ -93,7 +93,7 @@ struct AgentViewTests {
   }
 
   private func term(
-    _ address: String, state: String = "live", whereLabel: String? = nil,
+    _ address: String, state: HcTerminalState = .live, whereLabel: String? = nil,
     status: HcStatus? = nil
   ) -> HcTerminal {
     HcTerminal(

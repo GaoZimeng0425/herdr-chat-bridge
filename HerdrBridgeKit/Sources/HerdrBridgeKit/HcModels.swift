@@ -136,13 +136,85 @@ extension HcJSON:
 
 // MARK: - hc 协议类型子集
 
+/// hc 字符串枚举的共同形状：已知值一一对应，未知值原样留在 `.unknown`
+/// （hc 加新值不崩；判定处把 `.unknown` 一律视为「不可识别」）。
+public protocol HcStringEnum: Sendable, Hashable, Codable {
+  init(raw: String)
+  var raw: String { get }
+}
+
+extension HcStringEnum {
+  public init(from decoder: Decoder) throws {
+    self.init(raw: try decoder.singleValueContainer().decode(String.self))
+  }
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(raw)
+  }
+}
+
+/// agent 上报的状态（hc `status.state`），入口解析一次。
+public enum HcAgentState: HcStringEnum {
+  case idle, working, done, blocked, error
+  case unknown(String)
+
+  public init(raw: String) {
+    switch raw {
+    case "idle": self = .idle
+    case "working": self = .working
+    case "done": self = .done
+    case "blocked": self = .blocked
+    case "error": self = .error
+    default: self = .unknown(raw)
+    }
+  }
+
+  public var raw: String {
+    switch self {
+    case .idle: "idle"
+    case .working: "working"
+    case .done: "done"
+    case .blocked: "blocked"
+    case .error: "error"
+    case .unknown(let raw): raw
+    }
+  }
+
+  public var isRecognized: Bool {
+    if case .unknown = self { return false }
+    return true
+  }
+}
+
+/// 终端生命周期（hc 终端 `state`），入口解析一次；未知值不算 live。
+public enum HcTerminalState: HcStringEnum {
+  case live, finished
+  case unknown(String)
+
+  public init(raw: String) {
+    switch raw {
+    case "live": self = .live
+    case "finished": self = .finished
+    default: self = .unknown(raw)
+    }
+  }
+
+  public var raw: String {
+    switch self {
+    case .live: "live"
+    case .finished: "finished"
+    case .unknown(let raw): raw
+    }
+  }
+}
+
 /// agent 上报状态（实测形状：{app, state, msg?}）。
 public struct HcStatus: Sendable, Equatable, Codable {
   public var app: String
-  public var state: String
+  public var state: HcAgentState
   public var msg: String?
 
-  public init(app: String, state: String, msg: String? = nil) {
+  public init(app: String, state: HcAgentState, msg: String? = nil) {
     self.app = app
     self.state = state
     self.msg = msg
@@ -150,7 +222,7 @@ public struct HcStatus: Sendable, Equatable, Codable {
 
   init?(json: HcJSON) {
     guard let app = json["app"]?.string, let state = json["state"]?.string else { return nil }
-    self.init(app: app, state: state, msg: json["msg"]?.string)
+    self.init(app: app, state: HcAgentState(raw: state), msg: json["msg"]?.string)
   }
 }
 
@@ -186,7 +258,7 @@ public struct HcForeground: Sendable, Equatable, Codable {
 /// helpers/退出字段是 bridge 归约产物，非 hc 原生。
 public struct HcTerminal: Sendable, Equatable, Codable {
   public var address: String
-  public var state: String  // "live" / "finished"
+  public var state: HcTerminalState
   public var status: HcStatus?
   public var statusMs: Int64?
   public var turn: Int
@@ -205,7 +277,7 @@ public struct HcTerminal: Sendable, Equatable, Codable {
 
   public init(
     address: String,
-    state: String = "live",
+    state: HcTerminalState = .live,
     status: HcStatus? = nil,
     statusMs: Int64? = nil,
     turn: Int = 0,
@@ -250,7 +322,7 @@ public struct HcTerminal: Sendable, Equatable, Codable {
     guard let address = json["address"]?.string ?? fallbackAddress, !address.isEmpty else { return nil }
     self.init(
       address: address,
-      state: json["state"]?.string ?? "live",
+      state: json["state"]?.string.map(HcTerminalState.init(raw:)) ?? .live,
       status: json["status"].flatMap(HcStatus.init(json:)),
       statusMs: json["status_ms"]?.int64,
       turn: json["turn"]?.int64.map(Int.init) ?? 0,
@@ -260,6 +332,14 @@ public struct HcTerminal: Sendable, Equatable, Codable {
       name: json["name"]?.string,
       foreground: json["foreground"].map(HcForeground.init(json:))
     )
+  }
+}
+
+extension HcTerminal {
+  /// 「是 agent」的唯一定义：status 上报过、状态可识别、终端仍 live。
+  /// 列表/增量/空间统计/会话打开/写路径权限全部引用它。
+  public var isAgent: Bool {
+    state == .live && status?.state.isRecognized == true
   }
 }
 

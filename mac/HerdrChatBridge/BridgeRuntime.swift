@@ -166,7 +166,7 @@ final class BridgeRuntime: ObservableObject {
 
   private static func counts(of hc: HcClient) async -> (agents: Int, terminals: Int) {
     let terminals = await hc.terminals()
-    let agents = terminals.filter { $0.status != nil }.count
+    let agents = terminals.filter(\.isAgent).count
     return (agents, terminals.count)
   }
 

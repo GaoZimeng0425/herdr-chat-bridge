@@ -20,7 +20,7 @@ public actor HcAgentSource: AgentSource {
   /// 冷启/hc 重建首见即 working 的终端：jsonl 末行 timestamp 兜底锚（epoch ms）。
   private let workingSinceFallback: @Sendable (Int32) -> Int64?
   /// terminal → (状态, 迁移锚)。状态未变锚不动（status_ms 刷新、hc 重连重推都不归零）。
-  private var anchors: [String: (state: String, sinceMs: Int64)] = [:]
+  private var anchors: [String: (state: HcAgentState?, sinceMs: Int64)] = [:]
   private var subscribers: [UUID: AsyncStream<Bridge_V1_AgentEvent.OneOf_Kind>.Continuation] = [:]
   private var lastSpacesKey: String?
   private var dropHcChange: (@Sendable () async -> Void)?
@@ -112,10 +112,10 @@ public actor HcAgentSource: AgentSource {
   }
 
   public func setLabel(terminal: String, labels: [String: String]) async throws -> Bridge_V1_Agent? {
-    // 未知终端 → nil（服务层 NOT_FOUND）；非 agent（status 没上报过）→ notAnAgent
+    // 未知终端 → nil（服务层 NOT_FOUND）；非 agent（HcTerminal.isAgent）→ notAnAgent
     // （FAILED_PRECONDITION；04 票对齐 bun requireAgent 的两档）
     guard let row = await hc.get(terminal) else { return nil }
-    guard row.status != nil else { throw ChatSourceError.notAnAgent(terminal) }
+    guard row.isAgent else { throw ChatSourceError.notAnAgent(terminal) }
     try await hc.passthrough(
       "terminal.label",
       params: [
@@ -136,12 +136,12 @@ public actor HcAgentSource: AgentSource {
   /// - 首见即 working → jsonl 末行兜底（bridge 冷启时 turn 早已开始，本地时钟会低估）
   /// - 其余迁移 → 本地时钟
   private func anchor(_ t: HcTerminal) -> Int64 {
-    let state = t.status?.state ?? ""
+    let state = t.status?.state
     if let old = anchors[t.address], old.state == state {
       return old.sinceMs
     }
     let since: Int64
-    if anchors[t.address] == nil, state == "working",
+    if anchors[t.address] == nil, state == .working,
       let pid = t.foreground?.pid, let fallback = workingSinceFallback(pid)
     {
       since = fallback
@@ -152,13 +152,10 @@ public actor HcAgentSource: AgentSource {
     return since
   }
 
-  /// 快照里的 agents：status 上报过且状态已知（WS 的 AGENT_STATES 过滤）。
+  /// 快照里的 agents：HcTerminal.isAgent。
   private func agentsList(_ terminals: [HcTerminal]) -> [Bridge_V1_Agent] {
     terminals
-      .filter { t in
-        guard let status = t.status else { return false }
-        return agentStates.contains(status.state)
-      }
+      .filter(\.isAgent)
       .map { toAgent($0, hasTranscript: transcriptOf($0), stateSince: anchor($0)) }
   }
 
@@ -190,10 +187,10 @@ public actor HcAgentSource: AgentSource {
         broadcast(makeSnapshotEvent(terminals))
       }
       for addr in addrs {
-        if let row = await hc.get(addr), row.status != nil {
+        if let row = await hc.get(addr), row.isAgent {
           broadcast(.updated(toAgent(row, hasTranscript: transcriptOf(row), stateSince: anchor(row))))
         } else {
-          // finished / removed / status 清空 → 手机端移出列表；锚表同步清
+          // finished / removed / 不再是 agent → 手机端移出列表；锚表同步清
           anchors[addr] = nil
           broadcast(.gone(addr))
         }
