@@ -63,6 +63,16 @@ struct SessionResolverTests {
     #expect(resolveSession(pid: 123, claudeDir: dir) == nil)
   }
 
+  @Test func trailingResidueAfterObjectStillYieldsSessionId() throws {
+    // 13 票：覆写变短留残尾。标题里的 `}` 和转义引号不能被当成对象边界。
+    let dir = try tempClaude()
+    try FileManager.default.createDirectory(at: dir.appendingPathComponent("sessions"), withIntermediateDirectories: true)
+    try #"{"name":"修 {bug} \"x}\"","sessionId":"resid-0001","status":"idle"}}"#.write(
+      to: dir.appendingPathComponent("sessions/321.json"), atomically: true, encoding: .utf8
+    )
+    #expect(resolveSession(pid: 321, claudeDir: dir)?.sessionId == "resid-0001")
+  }
+
   @Test func lastRecordTsReadsFinalCompleteLineTimestamp() throws {
     // 01 票「已工作」计时兜底锚：jsonl 末行 timestamp（epoch ms）。
     // 期望值取 epoch 锚定日期（1 天 = 86_400_000 ms + 1.25 s）可手算核对。

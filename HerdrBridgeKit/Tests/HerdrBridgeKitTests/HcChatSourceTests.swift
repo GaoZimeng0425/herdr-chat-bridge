@@ -475,4 +475,43 @@ struct HcChatSourceTests {
       }
     }
   }
+
+  @Test func pidFileWithTrailingResidueStillOpensRealSession() async throws {
+    // 13 票：Claude 原地覆写 pid 文件、新内容比旧的短 → 合法 JSON 后残留一个 `}`（2026-11-23 实测）。
+    // 严格解析会把它当无会话，手机显示「空会话」；应照常拿到真快照与 History。
+    try await withServer(
+      lines: [userMsg("第1句", "0001"), userMsg("第2句", "0002")]
+    ) { server, claudeDir, sessionId in
+      let pidJson: HcJSON = ["pid": .number(Double(pid)), "sessionId": .string(sessionId)]
+      try (String(decoding: pidJson.encoded(), as: UTF8.self) + "}").write(
+        to: claudeDir.appendingPathComponent("sessions/\(pid).json"), atomically: true, encoding: .utf8
+      )
+      try await withGRPCClient(
+        transport: .http2NIOPosix(
+          target: .ipv4(host: server.host, port: server.port),
+          transportSecurity: .plaintext
+        )
+      ) { grpc in
+        let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
+        let first: Bridge_V1_ChatEvent? = try await chat.open(
+          request: .init(message: .with { $0.terminal = "t1"; $0.limit = 10 }), options: options
+        ) { stream in
+          for try await event in stream.messages {
+            return event
+          }
+          return nil
+        }
+        guard case .snapshot(let snap) = first?.kind else {
+          Issue.record("首条应为快照，实际：\(String(describing: first))")
+          return
+        }
+        #expect(snap.messages.map { $0.parts.first?.text } == ["第1句", "第2句"])
+
+        let page = try await chat.history(
+          .with { $0.terminal = "t1"; $0.before = "u0002"; $0.limit = 10 }, options: options
+        )
+        #expect(page.messages.map { $0.parts.first?.text } == ["第1句"])
+      }
+    }
+  }
 }
