@@ -3,30 +3,30 @@ import Foundation
 /// hook 安装器的文件 I/O 层（09 票）：合并/撤回交给 `PermissionHookSettings` 纯函数，
 /// 这里只管落盘纪律——写 settings.json 前整份备份、原子写、首次安装留安装前快照
 /// （卸载时字节级复原用），以及 hook 脚本与密钥文件的生成和清理。
+/// 脚本、密钥、端点套接字同在 `supportDir`（属主独占 700）。
 public struct PermissionHookInstaller: Sendable {
 
   public var settingsURL: URL
-  /// 脚本与密钥所在目录（默认 `~/.config/herdr-chat-bridge`，与 token 同处）。
+  /// 脚本、密钥、套接字所在目录（默认 `~/.config/herdr-chat-bridge`，与 token 同处）。
   public var supportDir: URL
-  public var hookPort: Int
 
-  public init(settingsURL: URL, supportDir: URL, hookPort: Int) {
+  public init(settingsURL: URL, supportDir: URL) {
     self.settingsURL = settingsURL
     self.supportDir = supportDir
-    self.hookPort = hookPort
   }
 
-  public static func standard(hookPort: Int) -> PermissionHookInstaller {
+  public static func standard() -> PermissionHookInstaller {
     let home = FileManager.default.homeDirectoryForCurrentUser
     return PermissionHookInstaller(
       settingsURL: home.appendingPathComponent(".claude/settings.json"),
-      supportDir: home.appendingPathComponent(".config/herdr-chat-bridge"),
-      hookPort: hookPort
+      supportDir: home.appendingPathComponent(".config/herdr-chat-bridge")
     )
   }
 
   public var scriptURL: URL { supportDir.appendingPathComponent("\(PermissionHookSettings.marker).sh") }
   public var secretURL: URL { supportDir.appendingPathComponent("hook-secret") }
+  /// bridge 的 hook 端点（`HookEndpoint`）。
+  public var socketURL: URL { supportDir.appendingPathComponent("hook.sock") }
   /// 每次改写前的整份备份（覆盖式，总是「上一次写之前」的样子）。
   public var backupURL: URL { sibling(suffix: ".herdr-chat-bridge.bak") }
   /// 首次安装前的原文件（卸载复原的依据，卸载后删除）。
@@ -41,9 +41,10 @@ public struct PermissionHookInstaller: Sendable {
 
   public func install() throws {
     try FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: supportDir.path)
     _ = try HookSecret.ensure(at: secretURL)
     try writeFile(
-      Data(PermissionHookScript.render(port: hookPort, secretPath: secretURL.path).utf8),
+      Data(PermissionHookScript.render(socketPath: socketURL.path, secretPath: secretURL.path).utf8),
       to: scriptURL, permissions: 0o700
     )
 
@@ -106,20 +107,22 @@ public struct PermissionHookInstaller: Sendable {
 }
 
 /// hook 脚本（09 票）。阻塞式：bridge 的响应体原样当 hook stdout（空 = 不给 decision）。
-/// - 连不上端点 → curl 在 connect 阶段立刻失败，`exit 0` 不给 decision，终端照常弹框；
+/// - 连不上端点（套接字不在 / 没人听）→ curl 在 connect 阶段立刻失败，`exit 0` 不给
+///   decision，终端照常弹框；
 /// - 密钥经 `-H @文件` 传给 curl，不出现在进程参数里（`ps` 看不到）；
 /// - 鉴权失败等 HTTP 错误码 → `-f` 不输出响应体，同样不给 decision。
 public enum PermissionHookScript {
-  public static func render(port: Int, secretPath: String) -> String {
+  public static func render(socketPath: String, secretPath: String) -> String {
     let secret = shellQuote(secretPath)
+    let socket = shellQuote(socketPath)
     return """
     #!/bin/sh
     # \(PermissionHookSettings.marker)：由 HerdrChatBridge 菜单栏 app 生成，卸载请走菜单。
     # bridge 不在时立即退出、不给 decision，Claude 照常在终端弹框。
     [ -r \(secret) ] || exit 0
     /usr/bin/curl -sf --connect-timeout 2 --max-time \(PermissionHookSettings.timeoutSeconds) \\
-      -H @\(secret) -H 'Content-Type: application/json' \\
-      --data-binary @- 'http://127.0.0.1:\(port)\(HookEndpoint.permissionRequestPath)' 2>/dev/null
+      --unix-socket \(socket) -H @\(secret) -H 'Content-Type: application/json' \\
+      --data-binary @- 'http://localhost\(HookEndpoint.permissionRequestPath)' 2>/dev/null
     exit 0
 
     """

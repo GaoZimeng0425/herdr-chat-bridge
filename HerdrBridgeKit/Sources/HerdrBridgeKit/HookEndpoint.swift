@@ -3,10 +3,12 @@ import NIOCore
 import NIOHTTP1
 import NIOPosix
 
-/// bridge 的本机 hook 端点（09 票）：只绑 127.0.0.1，hook 脚本把 PermissionRequest
-/// 负载 POST 上来，响应体原样成为 hook 的 stdout（空 = 不给 decision）。
+/// bridge 的本机 hook 端点（09 票）：Unix 域套接字上的 HTTP/1，hook 脚本把
+/// PermissionRequest 负载 POST 上来，响应体原样成为 hook 的 stdout（空 = 不给 decision）。
 ///
-/// 防伪造：每个请求都要带 `HookSecret.header`，值与安装时生成的密钥逐字节相等；
+/// 为什么不用 TCP 回环（用户拍板）：bridge 不在时本机任何进程都能抢占回环端口，
+/// 收走密钥并回伪造的 allow。套接字放在属主独占（700）的目录里，别人既抢不到也连不上。
+/// 防伪造另一层：每个请求都要带 `HookSecret.header`，值与安装时生成的密钥逐字节相等；
 /// 密钥缺失、头缺失、值不对一律 401，不进 handler。一请求一连接（`Connection: close`）。
 public final class HookEndpoint: Sendable {
 
@@ -28,22 +30,26 @@ public final class HookEndpoint: Sendable {
 
   public typealias Handler = @Sendable (Data) async -> Response
 
-  public let port: Int
+  public let socketURL: URL
   private let channel: any Channel
 
-  private init(port: Int, channel: any Channel) {
-    self.port = port
+  private init(socketURL: URL, channel: any Channel) {
+    self.socketURL = socketURL
     self.channel = channel
   }
 
-  /// port = 0 时由内核分配（测试用）。`secret` 每个请求现取，nil = 拒绝一切。
+  /// 起端点：所在目录收紧到 700，残留的旧套接字文件先清掉再绑，套接字本身 600。
+  /// `secret` 每个请求现取（安装/重装后无需重启），nil = 拒绝一切。
   public static func start(
-    port: Int,
+    socketURL: URL,
     secret: @escaping @Sendable () -> String?,
     handler: @escaping Handler
   ) async throws -> HookEndpoint {
+    let fm = FileManager.default
+    let dir = socketURL.deletingLastPathComponent()
+    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
     let channel = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
-      .serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
       .childChannelInitializer { child in
         child.eventLoop.makeCompletedFuture {
           try child.pipeline.syncOperations.configureHTTPServerPipeline()
@@ -52,17 +58,16 @@ public final class HookEndpoint: Sendable {
           )
         }
       }
-      .bind(host: "127.0.0.1", port: port)
+      .bind(unixDomainSocketPath: socketURL.path, cleanupExistingSocketFile: true)
       .get()
-    guard let bound = channel.localAddress?.port else {
-      try? await channel.close()
-      throw HookEndpointError(message: "hook 端点未拿到监听端口")
-    }
-    return HookEndpoint(port: bound, channel: channel)
+    try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: socketURL.path)
+    return HookEndpoint(socketURL: socketURL, channel: channel)
   }
 
+  /// 停机并删掉套接字文件（之后脚本 connect 立即失败、不给 decision）。
   public func stop() async {
     try? await channel.close()
+    try? FileManager.default.removeItem(at: socketURL)
   }
 }
 

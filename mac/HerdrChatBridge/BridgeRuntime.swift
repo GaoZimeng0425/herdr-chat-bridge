@@ -32,7 +32,7 @@ final class BridgeRuntime: ObservableObject {
   private var agentsSource: HcAgentSource?
   private var server: BridgeServer?
   private var hookEndpoint: HookEndpoint?
-  private let hookInstaller = PermissionHookInstaller.standard(hookPort: BridgeConfig.load().hookPort)
+  private let hookInstaller = PermissionHookInstaller.standard()
   private var dropHcState: (@Sendable () async -> Void)?
   private var dropHcChange: (@Sendable () async -> Void)?
   private let log = LogSink.shared
@@ -124,7 +124,7 @@ final class BridgeRuntime: ObservableObject {
       let (a, t) = await Self.counts(of: hc)
       countsChanged(agents: a, terminals: t)
       log.write("bridge 启动：\(started.host):\(started.port)（hc \(config.hcCommand.first ?? "")）")
-      await startHookEndpoint(port: config.hookPort, hc: hc)
+      await startHookEndpoint(hc: hc)
     } catch {
       startupError = "启动失败：\(error)"
       log.write(startupError!)
@@ -179,9 +179,10 @@ final class BridgeRuntime: ObservableObject {
     refreshHookInstalled()
   }
 
-  /// 端点起不来（端口被占）只影响 hook：脚本连不上就快速放行，bridge 其余照常。
-  private func startHookEndpoint(port: Int, hc: HcClient) async {
+  /// 端点起不来只影响 hook：脚本连不上就快速放行，bridge 其余照常。
+  private func startHookEndpoint(hc: HcClient) async {
     let secretURL = hookInstaller.secretURL
+    let socketURL = hookInstaller.socketURL
     let router = PermissionHookRouter(
       terminals: { await hc.terminals() },
       log: { LogSink.shared.write($0) },
@@ -189,13 +190,13 @@ final class BridgeRuntime: ObservableObject {
     )
     do {
       hookEndpoint = try await HookEndpoint.start(
-        port: port,
+        socketURL: socketURL,
         secret: { HookSecret.load(from: secretURL) },
         handler: router.handle
       )
-      log.write("hook 端点：127.0.0.1:\(port)")
+      log.write("hook 端点：\(socketURL.path)")
     } catch {
-      log.write("hook 端点启动失败（127.0.0.1:\(port)）：\(error)；hook 将直接放行")
+      log.write("hook 端点启动失败（\(socketURL.path)）：\(error)；hook 将直接放行")
     }
   }
 

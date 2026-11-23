@@ -27,7 +27,7 @@ struct PermissionHookInstallerTests {
     let settingsURL = claude.appendingPathComponent("settings.json")
     if let settings { try settings.write(to: settingsURL) }
     return PermissionHookInstaller(
-      settingsURL: settingsURL, supportDir: root.appendingPathComponent("support"), hookPort: 7791
+      settingsURL: settingsURL, supportDir: root.appendingPathComponent("support")
     )
   }
 
@@ -45,7 +45,8 @@ struct PermissionHookInstallerTests {
     #expect(permissions(installer.secretURL) == 0o600)
     #expect(HookSecret.load(from: installer.secretURL)?.count == 64)
     let script = try String(contentsOf: installer.scriptURL, encoding: .utf8)
-    #expect(script.contains("127.0.0.1:7791"))
+    #expect(script.contains("--unix-socket '\(installer.socketURL.path)'"))
+    #expect(permissions(installer.supportDir) == 0o700)
     // 他人 hook 还在
     let settings = try #require(HcJSON.parse(Data(contentsOf: installer.settingsURL)))
     #expect(settings["hooks"]?["PermissionRequest"]?.array?.count == 2)

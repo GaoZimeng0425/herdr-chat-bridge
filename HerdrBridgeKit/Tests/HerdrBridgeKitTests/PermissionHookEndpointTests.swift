@@ -43,7 +43,7 @@ struct PermissionHookEndpointTests {
       terminals: { terminals },
       onRequest: { await recorder.add($0) }
     )
-    let endpoint = try await HookEndpoint.start(port: 0, secret: { configured }, handler: router.handle)
+    let endpoint = try await HookEndpoint.start(socketURL: tempSocket(), secret: { configured }, handler: router.handle)
     do {
       try await body(endpoint)
     } catch {
@@ -64,15 +64,43 @@ struct PermissionHookEndpointTests {
     return json.encoded()
   }
 
+  /// Unix 套接字路径上限 104 字节：目录名取短。
+  func tempSocket() throws -> URL {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("hs-\(UUID().uuidString.prefix(8))")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir.appendingPathComponent("hook.sock")
+  }
+
+  /// 像 hook 脚本那样经 curl --unix-socket 发请求（URLSession 不支持 Unix 套接字）。
   func post(
     _ endpoint: HookEndpoint, body: Data, secret: String?, path: String = HookEndpoint.permissionRequestPath
   ) async throws -> (status: Int, body: Data) {
-    var request = URLRequest(url: URL(string: "http://127.0.0.1:\(endpoint.port)\(path)")!)
-    request.httpMethod = "POST"
-    request.httpBody = body
-    if let secret { request.setValue(secret, forHTTPHeaderField: HookSecret.header) }
-    let (data, response) = try await URLSession.shared.data(for: request)
-    return ((response as? HTTPURLResponse)?.statusCode ?? -1, data)
+    var args = ["-s", "--unix-socket", endpoint.socketURL.path, "--data-binary", "@-", "-w", "\n%{http_code}"]
+    if let secret { args += ["-H", "\(HookSecret.header): \(secret)"] }
+    args.append("http://localhost\(path)")
+    let out = try runProcess("/usr/bin/curl", args, stdin: body).stdout
+    let text = String(decoding: out, as: UTF8.self)
+    guard let split = text.range(of: "\n", options: .backwards) else { return (-1, out) }
+    return (Int(text[split.upperBound...]) ?? -1, Data(text[..<split.lowerBound].utf8))
+  }
+
+  func runProcess(_ exe: String, _ args: [String], stdin: Data) throws -> (stdout: Data, status: Int32, seconds: Double) {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: exe)
+    process.arguments = args
+    let input = Pipe()
+    let output = Pipe()
+    process.standardInput = input
+    process.standardOutput = output
+    process.standardError = FileHandle.nullDevice
+    let started = Date()
+    try process.run()
+    input.fileHandleForWriting.write(stdin)
+    try input.fileHandleForWriting.close()
+    let out = output.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    return (out, process.terminationStatus, Date().timeIntervalSince(started))
   }
 
   func herdrTerminal(pid: Int32 = 4242, state: String = "live") -> HcTerminal {
@@ -107,6 +135,15 @@ struct PermissionHookEndpointTests {
     let world = try makeWorld()
     try await withEndpoint(world: world, terminals: [], secret: secret) { (endpoint: HookEndpoint) async throws in
       #expect(try await post(endpoint, body: payload(), secret: secret, path: "/other").status == 404)
+    }
+  }
+
+  @Test func socketLivesInOwnerOnlyDirectory() async throws {
+    let world = try makeWorld()
+    try await withEndpoint(world: world, terminals: [], secret: secret) { (endpoint: HookEndpoint) async throws in
+      let dir = endpoint.socketURL.deletingLastPathComponent().path
+      let perms = try FileManager.default.attributesOfItem(atPath: dir)[.posixPermissions] as? Int
+      #expect(perms == 0o700)
     }
   }
 
@@ -162,27 +199,12 @@ struct PermissionHookEndpointTests {
 
   // MARK: - hook 脚本（真跑 /bin/sh + curl）
 
-  func runScript(port: Int, secretFile: URL, stdin: Data) throws -> (stdout: Data, status: Int32, seconds: Double) {
-    let dir = secretFile.deletingLastPathComponent()
-    let script = dir.appendingPathComponent("hook.sh")
-    try PermissionHookScript.render(port: port, secretPath: secretFile.path).write(
+  func runScript(socket: URL, secretFile: URL, stdin: Data) throws -> (stdout: Data, status: Int32, seconds: Double) {
+    let script = secretFile.deletingLastPathComponent().appendingPathComponent("hook.sh")
+    try PermissionHookScript.render(socketPath: socket.path, secretPath: secretFile.path).write(
       to: script, atomically: true, encoding: .utf8
     )
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/bin/sh")
-    process.arguments = [script.path]
-    let input = Pipe()
-    let output = Pipe()
-    process.standardInput = input
-    process.standardOutput = output
-    process.standardError = FileHandle.nullDevice
-    let started = Date()
-    try process.run()
-    input.fileHandleForWriting.write(stdin)
-    try input.fileHandleForWriting.close()
-    let out = output.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    return (out, process.terminationStatus, Date().timeIntervalSince(started))
+    return try runProcess("/bin/sh", [script.path], stdin: stdin)
   }
 
   func tempSecretFile(_ value: String) throws -> URL {
@@ -193,12 +215,14 @@ struct PermissionHookEndpointTests {
     return url
   }
 
-  @Test func scriptExitsFastWithoutDecisionWhenBridgeIsDown() async throws {
-    // 先占一个端口再关掉，保证没人在听
-    let endpoint = try await HookEndpoint.start(port: 0, secret: { nil }, handler: { _ in .passThrough })
-    let port = endpoint.port
+  @Test(arguments: [false, true])
+  func scriptExitsFastWithoutDecisionWhenBridgeIsDown(staleSocketFile: Bool) async throws {
+    // 起过再停：套接字文件被删（正常退出）；或残留一个没人听的文件（崩溃退出）
+    let endpoint = try await HookEndpoint.start(socketURL: tempSocket(), secret: { nil }, handler: { _ in .passThrough })
+    let socket = endpoint.socketURL
     await endpoint.stop()
-    let result = try runScript(port: port, secretFile: try tempSecretFile(secret), stdin: payload())
+    if staleSocketFile { try Data().write(to: socket) }
+    let result = try runScript(socket: socket, secretFile: try tempSecretFile(secret), stdin: payload())
     #expect(result.status == 0)
     #expect(result.stdout.isEmpty)
     // 连接被拒是毫秒级（01 spike 实测 26ms）；阈值留给满载下 /bin/sh+curl 的 spawn 开销，
@@ -208,11 +232,12 @@ struct PermissionHookEndpointTests {
 
   @Test func scriptRelaysResponseBodyAndAuthenticatesViaSecretFile() async throws {
     let decision = Data(#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}"#.utf8)
-    let endpoint = try await HookEndpoint.start(port: 0, secret: { secret }, handler: { body in
+    let expected = secret
+    let endpoint = try await HookEndpoint.start(socketURL: tempSocket(), secret: { expected }, handler: { body in
       HcJSON.parse(body)?["session_id"] == nil ? .init(status: 400) : .init(status: 200, body: decision)
     })
-    let good = try runScript(port: endpoint.port, secretFile: try tempSecretFile(secret), stdin: payload())
-    let bad = try runScript(port: endpoint.port, secretFile: try tempSecretFile("wrong"), stdin: payload())
+    let good = try runScript(socket: endpoint.socketURL, secretFile: try tempSecretFile(secret), stdin: payload())
+    let bad = try runScript(socket: endpoint.socketURL, secretFile: try tempSecretFile("wrong"), stdin: payload())
     await endpoint.stop()
     #expect(good.status == 0)
     #expect(good.stdout == decision)
@@ -224,7 +249,8 @@ struct PermissionHookEndpointTests {
     let missing = FileManager.default.temporaryDirectory
       .appendingPathComponent("hook-script-\(UUID().uuidString)/hook-secret")
     try FileManager.default.createDirectory(at: missing.deletingLastPathComponent(), withIntermediateDirectories: true)
-    let result = try runScript(port: 1, secretFile: missing, stdin: payload())
+    let result = try runScript(socket: missing.deletingLastPathComponent().appendingPathComponent("none.sock"),
+                               secretFile: missing, stdin: payload())
     #expect(result.status == 0)
     #expect(result.stdout.isEmpty)
   }
