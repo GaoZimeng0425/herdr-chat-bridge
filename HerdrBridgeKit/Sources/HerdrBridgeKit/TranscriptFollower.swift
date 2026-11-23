@@ -66,20 +66,49 @@ final class TranscriptFollower: Sendable {
   }
 
   /// 循环内的可变跟随状态：当前会话、它的 reader 与 vnode 监听。
+  /// 两个 mutating 入口把信号翻译成这条流该推的事件，循环只管 emit。
   private struct Attachment {
-    var sessionId: String?
-    var reader: TranscriptReader?
-    var fileWatcher: FileVNodeWatcher?
+    let terminal: String
+    let onWrite: @Sendable () -> Void
+    private(set) var sessionId: String?
+    private(set) var reader: TranscriptReader?
+    private(set) var fileWatcher: FileVNodeWatcher?
 
-    init(_ session: ResolvedSession?, terminal: String, onWrite: @escaping @Sendable () -> Void) {
+    init(terminal: String, onWrite: @escaping @Sendable () -> Void) {
+      self.terminal = terminal
+      self.onWrite = onWrite
+    }
+
+    /// 挂到某个会话（nil = 还不存在），返回它当前的全量。
+    mutating func attach(_ session: ResolvedSession?) -> [ChatMsg] {
+      fileWatcher?.stop()
       sessionId = session?.sessionId
       reader = session?.transcriptPath.map { TranscriptReader(filePath: $0.path, terminal: terminal) }
       fileWatcher = session?.transcriptPath.flatMap { FileVNodeWatcher(path: $0.path, handler: onWrite) }
+      return reader?.readAll() ?? []
     }
 
-    /// 已经跟着这个会话（或者它还没落盘、没什么可跟）就不用重挂。
-    func covers(_ session: ResolvedSession) -> Bool {
-      session.sessionId == sessionId && (reader != nil || session.transcriptPath == nil)
+    /// 文件有变化：只读新增字节。
+    mutating func poll() -> [FollowEvent] {
+      guard let delta = reader?.poll() else { return [] }
+      if delta.reset {
+        return [.reset(fresh: reader?.currentMessages ?? [])]  // 截断重写：整份重来
+      }
+      return delta.appended.map(FollowEvent.append) + delta.updated.map(FollowEvent.update)
+    }
+
+    /// 会话位置变化：sessionId 变或 pid 变都走这里。
+    mutating func follow(_ resolved: ResolvedSession?) -> [FollowEvent] {
+      // pid 文件暂缺（Claude 重启的间隙）不算切换，等新会话出现；
+      // 已经跟着这个会话（或它还没落盘、没什么可跟）也不用重挂
+      guard
+        let resolved,
+        resolved.sessionId != sessionId || (reader == nil && resolved.transcriptPath != nil)
+      else { return [] }
+      let showingOldContent = reader != nil
+      let fresh = attach(resolved)
+      // 显示着旧会话 → reset + 新全量；此前是空快照（未落盘）→ 接着往下 append
+      return showingOldContent ? [.reset(fresh: fresh)] : fresh.map(FollowEvent.append)
     }
   }
 
@@ -96,10 +125,9 @@ final class TranscriptFollower: Sendable {
   ) async -> (messages: [ChatMsg], follower: TranscriptFollower) {
     let (stream, signals) = AsyncStream.makeStream(of: Signal.self)
     let (firstPage, firstPageSink) = AsyncStream.makeStream(of: [ChatMsg].self)
-    let onWrite: @Sendable () -> Void = { signals.yield(.fileChanged) }
     let task = Task {
-      var current = Attachment(initial, terminal: terminal, onWrite: onWrite)
-      firstPageSink.yield(current.reader?.readAll() ?? [])
+      var current = Attachment(terminal: terminal) { signals.yield(.fileChanged) }
+      firstPageSink.yield(current.attach(initial))
       firstPageSink.finish()
       let ticker = Task {
         while !Task.isCancelled {
@@ -116,29 +144,18 @@ final class TranscriptFollower: Sendable {
         current.fileWatcher?.stop()
       }
       for await signal in stream {
+        let events: [FollowEvent]
         switch signal {
         case .fileChanged:
-          guard let delta = current.reader?.poll() else { continue }
-          if delta.reset {
-            emit(.reset(fresh: current.reader?.currentMessages ?? []))  // 截断重写：整份重来
-            continue
-          }
-          delta.appended.forEach { emit(.append($0)) }
-          delta.updated.forEach { emit(.update($0)) }
+          events = current.poll()
         case .session(let resolved):
-          // pid 文件暂缺（Claude 重启的间隙）不算切换，等新会话出现
-          guard let resolved, !current.covers(resolved) else { continue }
-          let showingOldContent = current.reader != nil
-          current.fileWatcher?.stop()
-          current = Attachment(resolved, terminal: terminal, onWrite: onWrite)
-          let fresh = current.reader?.readAll() ?? []
-          if showingOldContent {
-            options.log?("chat: \(terminal) 会话切换 → \(resolved.sessionId.prefix(8))")
-            emit(.reset(fresh: fresh))
-          } else {
-            fresh.forEach { emit(.append($0)) }  // 未落盘 → 落盘：接着空快照往下推
+          let before = current.sessionId
+          events = current.follow(resolved)
+          if current.sessionId != before, let id = current.sessionId {
+            options.log?("chat: \(terminal) 会话切换 → \(id.prefix(8))")
           }
         }
+        events.forEach(emit)
       }
     }
     var messages: [ChatMsg] = []
