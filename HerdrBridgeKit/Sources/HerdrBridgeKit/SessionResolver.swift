@@ -24,15 +24,36 @@ public func defaultClaudeDir() -> URL {
 public func resolveSession(pid: Int32, claudeDir: URL? = nil) -> ResolvedSession? {
   let dir = claudeDir ?? defaultClaudeDir()
   let pidFile = dir.appendingPathComponent("sessions/\(pid).json")
-  guard let data = try? Data(contentsOf: pidFile) else { return nil }
+  guard let sessionId = readSessionId(pidFile: pidFile) else {
+    return nil  // 缺文件/坏文件：当没起来
+  }
+  return ResolvedSession(pid: pid, sessionId: sessionId, transcriptPath: findTranscript(claudeDir: dir, sessionId: sessionId))
+}
+
+/// 反向解析（09 票 hook 负载只带 session_id）：扫 sessions/*.json，返回 sessionId
+/// 相符的 pid（同一会话可能被多个进程 resume，全给调用方按终端表挑）。
+/// 与 `resolveSession` 共用同一份 pid 文件解析。
+public func pids(forSession sessionId: String, claudeDir: URL? = nil) -> [Int32] {
+  let sessionsDir = (claudeDir ?? defaultClaudeDir()).appendingPathComponent("sessions")
   guard
+    !sessionId.isEmpty,
+    let names = try? FileManager.default.contentsOfDirectory(atPath: sessionsDir.path)
+  else { return [] }
+  return names.compactMap { name in
+    guard name.hasSuffix(".json"), let pid = Int32(name.dropLast(".json".count)) else { return nil }
+    let file = sessionsDir.appendingPathComponent(name)
+    return readSessionId(pidFile: file) == sessionId ? pid : nil
+  }.sorted()
+}
+
+private func readSessionId(pidFile: URL) -> String? {
+  guard
+    let data = try? Data(contentsOf: pidFile),
     let json = (try? JSONSerialization.jsonObject(with: firstTopLevelObject(data))) as? [String: Any],
     let sessionId = json["sessionId"] as? String,
     !sessionId.isEmpty
-  else {
-    return nil  // 坏文件：当没起来
-  }
-  return ResolvedSession(pid: pid, sessionId: sessionId, transcriptPath: findTranscript(claudeDir: dir, sessionId: sessionId))
+  else { return nil }
+  return sessionId
 }
 
 /// Claude 偶发原地覆写 pid 文件、新内容比旧的短 → 合法 JSON 后留残尾（实测多一个 `}`）。

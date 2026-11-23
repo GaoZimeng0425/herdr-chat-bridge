@@ -46,6 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        // 进程退出即带走服务端与 hc 连接（单进程体系，无子进程要收）
+        // 进程退出即带走服务端与 hc 连接（单进程体系，无子进程要收）；
+        // 唯独 hook 套接字文件会留在磁盘上，同步删掉（残留也只是 connect 被拒，属整洁）
+        try? FileManager.default.removeItem(at: runtime.hookInstaller.socketURL)
     }
 }
