@@ -18,9 +18,9 @@ public actor HcChatSource: ChatSource {
   }
 
   public func open(terminal: String, limit: Int) async throws -> ChatSubscription? {
-    // 不在表 → nil（NOT_FOUND）；在表但 status 没上报过（非 agent）→ notAnAgent
+    // 不在表 → nil（NOT_FOUND）；在表但非 agent（HcTerminal.isAgent）→ notAnAgent
     guard let row = await hc.get(terminal) else { return nil }
-    guard row.status != nil else { throw ChatSourceError.notAnAgent(terminal) }
+    guard row.isAgent else { throw ChatSourceError.notAnAgent(terminal) }
     let (stream, continuation) = AsyncStream.makeStream(of: Bridge_V1_ChatEvent.OneOf_Kind.self)
     let claudeDir = options.claudeDir
     let started = await TranscriptFollower.start(
@@ -92,7 +92,7 @@ public actor HcChatSource: ChatSource {
     terminal: String, method: String, failPrefix: String, params: HcJSON
   ) async throws {
     guard let row = await hc.get(terminal) else { throw ChatSourceError.noSuchTerminal(terminal) }
-    guard row.status != nil else { throw ChatSourceError.notAnAgent(terminal) }
+    guard row.isAgent else { throw ChatSourceError.notAnAgent(terminal) }
     try await hc.passthrough(method, params: params, failPrefix: failPrefix)
   }
 

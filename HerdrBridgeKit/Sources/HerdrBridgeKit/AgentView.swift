@@ -32,39 +32,36 @@ public func toAgent(
   }
 }
 
-/// hc 状态串 → 协议枚举；未知串归 UNSPECIFIED（hc 加新状态不炸客户端）。
-func mapAgentState(_ state: String?) -> Bridge_V1_AgentState {
+/// hc 状态 → 协议枚举；未知值归 UNSPECIFIED（hc 加新状态不炸客户端）。
+func mapAgentState(_ state: HcAgentState?) -> Bridge_V1_AgentState {
   switch state {
-  case "idle": .idle
-  case "working": .working
-  case "done": .done
-  case "blocked": .blocked
-  case "error": .error
-  default: .unspecified
+  case .idle: .idle
+  case .working: .working
+  case .done: .done
+  case .blocked: .blocked
+  case .error: .error
+  case .unknown, nil: .unspecified
   }
 }
 
-/// 进入聊天列表的 agent 状态集合（快照过滤用；WS server.ts 的 AGENT_STATES）。
-let agentStates: Set<String> = ["idle", "working", "done", "blocked", "error"]
-
-/// 从 hc 终端表聚合空间列表（移植 spaceView.ts）：where 前缀为名，全部终端计数
-/// （含普通终端），agent 数与最热状态只看上报过 status 的。live 状态才计。
+/// 从 hc 终端表聚合空间列表（移植 spaceView.ts）：where 前缀为名，live 终端全部计数
+/// （含普通终端）；agent 数与最热状态只看 `isAgent`（与 Agent 列表同一口径）。
 /// 顺序 = 首次出现的顺序（对齐 bun Map 语义）。
 public func toSpaces(_ terminals: [HcTerminal]) -> [Bridge_V1_Space] {
-  let hotOrder = ["blocked", "working", "idle", "done", "error"]
-  func rank(_ state: String) -> Int {
+  let hotOrder: [HcAgentState] = [.blocked, .working, .idle, .done, .error]
+  func rank(_ state: HcAgentState) -> Int {
     hotOrder.firstIndex(of: state) ?? 99
   }
 
   var order: [String] = []
-  var byName: [String: (terminals: Int32, agents: Int32, states: [String])] = [:]
-  for t in terminals where t.state == "live" {
+  var byName: [String: (terminals: Int32, agents: Int32, states: [HcAgentState])] = [:]
+  for t in terminals where t.state == .live {
     let prefix = (t.labels["where"] ?? "").components(separatedBy: " /").first ?? ""
     let name = prefix.isEmpty ? "—" : prefix
     if byName[name] == nil { order.append(name) }
     var entry = byName[name] ?? (terminals: 0, agents: 0, states: [])
     entry.terminals += 1
-    if let status = t.status {
+    if t.isAgent, let status = t.status {
       entry.agents += 1
       entry.states.append(status.state)
     }
@@ -73,7 +70,7 @@ public func toSpaces(_ terminals: [HcTerminal]) -> [Bridge_V1_Space] {
   return order.map { name in
     let entry = byName[name]!
     // reduce 语义：rank 相等保留先出现的
-    let hottest = entry.states.reduce(nil as String?) { acc, s in
+    let hottest = entry.states.reduce(nil as HcAgentState?) { acc, s in
       guard let acc else { return s }
       return rank(acc) <= rank(s) ? acc : s
     }

@@ -93,7 +93,7 @@ struct AgentViewTests {
   }
 
   private func term(
-    _ address: String, state: String = "live", whereLabel: String? = nil,
+    _ address: String, state: HcTerminalState = .live, whereLabel: String? = nil,
     status: HcStatus? = nil
   ) -> HcTerminal {
     HcTerminal(
