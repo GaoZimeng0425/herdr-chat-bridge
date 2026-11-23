@@ -4,7 +4,7 @@
 
 **Blocked by:** None（与 04 同碰 `SessionResolver.swift`，注意合并顺序）
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] `resolveSession` 容忍尾部残留：取首个完整顶层 JSON 对象（或最短可解析前缀）读 sessionId；真坏文件仍按无会话处理，不抛错
 - [ ] seam 测试：pid 文件写成 `{…}}` 时 Open 返回真实快照，History 正常
