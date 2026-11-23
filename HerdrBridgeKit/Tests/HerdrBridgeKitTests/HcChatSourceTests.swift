@@ -511,8 +511,12 @@ struct HcChatSourceTests {
         }
         #expect(snap.messages.map { $0.parts.first?.text } == ["第1句", "第2句"])
 
+        let latest = try await chat.history(
+          .with { $0.terminal = "t1"; $0.before = ""; $0.limit = 1 }, options: options
+        )
+        #expect(latest.messages.map { $0.parts.first?.text } == ["第2句"])
         let page = try await chat.history(
-          .with { $0.terminal = "t1"; $0.before = "u0002"; $0.limit = 10 }, options: options
+          .with { $0.terminal = "t1"; $0.before = latest.before; $0.limit = 10 }, options: options
         )
         #expect(page.messages.map { $0.parts.first?.text } == ["第1句"])
       }
