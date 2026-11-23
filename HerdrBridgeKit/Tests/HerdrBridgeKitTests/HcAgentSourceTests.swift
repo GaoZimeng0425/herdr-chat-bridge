@@ -132,6 +132,7 @@ struct HcAgentSourceTests {
         case .updated(let a): "updated:\(a.terminal):\(a.state)"
         case .gone(let t): "gone:\(t)"
         case .snapshot(let s): "snapshot[\(s.agents.map(\.terminal).joined(separator: ","))]"
+        case .status(let s): "status:\(s.hcConnected)"
         }
       }
       // 对齐 bun onHcChange：spaces 变化（含 hottest）→ 整表刷新；随后逐 addr 照发 update/gone

@@ -146,6 +146,15 @@ import Testing
     #expect(store.spaces.isEmpty)
   }
 
+  @Test func bridgeStatusTracksHcConnectivity() {
+    let store = ChatStore()
+    #expect(store.bridgeStatus == nil)  // Watch 还没回：未知，不提示 hc 未连接
+    store.onEvent(.bridgeStatus(BridgeStatus(hcConnected: false, bridgeVersion: "1.4.0", hcVersion: "")))
+    #expect(store.bridgeStatus?.hcConnected == false)
+    store.onEvent(.bridgeStatus(BridgeStatus(hcConnected: true, bridgeVersion: "1.4.0", hcVersion: "0.1.21")))
+    #expect(store.bridgeStatus?.hcVersion == "0.1.21")
+  }
+
   @Test func backoffScalesAndCaps() {
     #expect(backoffMs(0) == 1_000)
     #expect(backoffMs(2) == 4_000)

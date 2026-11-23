@@ -12,6 +12,15 @@ enum Theme {
   static let stateOk = Color(hex: 0x4A_DE_80)
   static let stateWarn = Color(hex: 0xFB_BF_24)  // 待确认/连接中
   static let stateErr = Color(hex: 0xF8_71_71)  // 断开/失败
+
+  /// 连接指示色调 → 状态点颜色（ConnIndicator 共用件）。
+  static func tone(_ tone: ConnTone) -> Color {
+    switch tone {
+    case .ok: stateOk
+    case .warn: stateWarn
+    case .err: stateErr
+    }
+  }
   static let textPrimary = Color(hex: 0xF4_F4_F5)
   static let textSecondary = Color(hex: 0x9B_9B_A3)
   static let textTertiary = Color(hex: 0x5F_5F_66)  // 分组标题/占位

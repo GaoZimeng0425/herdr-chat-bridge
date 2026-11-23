@@ -51,7 +51,8 @@ fun InboxScreen(snapshot: Snapshot, onOpen: (String) -> Unit) {
     val groups = inboxGroups(filtered)
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Inbox") { ConnState(snapshot.connState) }
+        val conn = connIndicator(snapshot.connState, snapshot.bridgeStatus)
+        ScreenHeader("Inbox") { ConnState(conn) }
 
         // 看板筛选：单行横向滚动 + 右缘渐隐
         Box(Modifier.padding(bottom = 4.dp)) {
@@ -86,6 +87,8 @@ fun InboxScreen(snapshot: Snapshot, onOpen: (String) -> Unit) {
             // 筛选下空 ≠ 没有 agent：chips 是动态的，只有筛选瞬间的竞态才会到这
             val text = when {
                 active != null -> "「${filterOptions.firstOrNull { it.first == active }?.second ?: active}」下暂无会话"
+                snapshot.connState == BridgeState.Ready && snapshot.bridgeStatus?.hcConnected == false ->
+                    "hc 未连接（到 Mac 上检查 Herdr 是否在运行）"
                 snapshot.connState == BridgeState.Ready -> "暂无 agent（Herdr 里没有在跑的 Claude）"
                 else -> "未连接"
             }
@@ -114,27 +117,10 @@ fun InboxScreen(snapshot: Snapshot, onOpen: (String) -> Unit) {
 }
 
 @Composable
-private fun ConnState(state: BridgeState) {
+private fun ConnState(conn: ConnIndicator) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Box(
-            Modifier.size(7.dp).background(
-                when (state) {
-                    BridgeState.Ready -> C.Ok
-                    BridgeState.Connecting -> C.Warn
-                    BridgeState.Disconnected -> C.Err
-                },
-                RoundedCornerShape(4.dp),
-            ),
-        )
-        Text(
-            when (state) {
-                BridgeState.Ready -> "已连接"
-                BridgeState.Connecting -> "连接中"
-                BridgeState.Disconnected -> "未连接"
-            },
-            fontSize = 11.5.sp,
-            color = C.T2,
-        )
+        Box(Modifier.size(7.dp).background(conn.tone.color(), RoundedCornerShape(4.dp)))
+        Text(conn.label, fontSize = 11.5.sp, color = C.T2)
     }
 }
 

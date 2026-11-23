@@ -27,6 +27,9 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
         }
       }
     )
+    // 第二条恒为连接状态：hc 未连时手机据此提示「hc 未连接」（而非误判 Mac 离线）
+    let status = await source.bridgeStatus()
+    try await response.write(.with { $0.status = status })
     // 客户端关流/断开 → RPC 任务取消 → finish() 事件流，for-await 才能退出（退订）
     try await withTaskCancellationHandler {
       for await event in updates.stream {

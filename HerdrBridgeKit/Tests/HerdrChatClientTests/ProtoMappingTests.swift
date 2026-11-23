@@ -109,6 +109,16 @@ import Testing
     #expect(ProtoMapping.chatMessage(m) == nil)
   }
 
+  @Test func bridgeStatusMaps() throws {
+    let proto = Bridge_V1_AgentEvent.with {
+      $0.status = .with { $0.hcConnected = false; $0.bridgeVersion = "1.4.0"; $0.hcVersion = "0.1.21" }
+    }
+    let wire = try Bridge_V1_AgentEvent(serializedData: proto.serializedData())
+    #expect(ProtoMapping.watchEvent(wire) == .bridgeStatus(
+      BridgeStatus(hcConnected: false, bridgeVersion: "1.4.0", hcVersion: "0.1.21")
+    ))
+  }
+
   @Test func unknownOneofSkipped() {
     // kind=nil（proto3 oneof 未设置 / 未知分支落 unknownFields）：事件丢弃
     #expect(ProtoMapping.chatEvent(Bridge_V1_ChatEvent(), terminal: "t1") == nil)
