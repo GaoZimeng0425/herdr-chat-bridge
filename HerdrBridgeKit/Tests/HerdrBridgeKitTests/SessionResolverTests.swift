@@ -73,37 +73,6 @@ struct SessionResolverTests {
     #expect(resolveSession(pid: 321, claudeDir: dir)?.sessionId == "resid-0001")
   }
 
-  @Test func lastRecordTsReadsFinalCompleteLineTimestamp() throws {
-    // 01 票「已工作」计时兜底锚：jsonl 末行 timestamp（epoch ms）。
-    // 期望值取 epoch 锚定日期（1 天 = 86_400_000 ms + 1.25 s）可手算核对。
-    let dir = try tempClaude()
-    try makeSession(claudeDir: dir, sessionId: "ts000000-0000-0000-0000-000000000001")
-    let jsonl = [
-      "{\"type\":\"user\",\"timestamp\":\"1970-01-01T00:00:00.500Z\"}",
-      "{\"type\":\"assistant\",\"timestamp\":\"1970-01-02T00:00:01.250Z\"}",
-      // 末尾半行（claude 正在写）：解析要跳过它取上一条完整记录
-      "{\"type\":\"user\",\"timestamp\":\"1970-01-03T00:0",
-    ].joined(separator: "\n")
-    try jsonl.write(
-      to: dir.appendingPathComponent("projects/-Users-demo-project/ts000000-0000-0000-0000-000000000001.jsonl"),
-      atomically: true, encoding: .utf8
-    )
-    #expect(lastRecordTs(pid: pid, claudeDir: dir) == 86_401_250)
-  }
-
-  @Test func lastRecordTsNilWithoutTranscriptOrTimestamp() throws {
-    let dir = try tempClaude()
-    try makeSession(claudeDir: dir, sessionId: "ts000000-0000-0000-0000-000000000002", withTranscript: false)
-    #expect(lastRecordTs(pid: pid, claudeDir: dir) == nil)
-    // 有 jsonl 但没有一行带 timestamp → nil（易碎模块纪律：不抛错）
-    try makeSession(claudeDir: dir, sessionId: "ts000000-0000-0000-0000-000000000003")
-    try "{\"type\":\"user\"}\n{\"type\":\"assistant\"}".write(
-      to: dir.appendingPathComponent("projects/-Users-demo-project/ts000000-0000-0000-0000-000000000003.jsonl"),
-      atomically: true, encoding: .utf8
-    )
-    #expect(lastRecordTs(pid: pid, claudeDir: dir) == nil)
-  }
-
   @Test func watchSessionFiresNullWhenPidFileDisappears() async throws {
     // pid 文件消失（claude 退了）→ 回调 null（Open 流的跟随收到后保留已有内容）
     let dir = try tempClaude()

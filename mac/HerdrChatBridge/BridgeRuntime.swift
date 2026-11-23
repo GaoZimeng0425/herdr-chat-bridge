@@ -77,9 +77,7 @@ final class BridgeRuntime: ObservableObject {
         bridgeVersion: bridgeVersion,
         hasTranscript: { pid in
           resolveSession(pid: pid)?.transcriptPath != nil
-        },
-        // 冷启首见 working 的兜底锚：jsonl 末行 timestamp（chatv2 01 票「已工作」计时）
-        workingSinceFallback: { pid in lastRecordTs(pid: pid) }
+        }
       )
       let chat = HcChatSource(hc: hc, options: .init(log: { LogSink.shared.write($0) }))
 
