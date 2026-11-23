@@ -74,6 +74,16 @@ struct StateSinceTests {
     #expect(try await stateSince(state: "working", claudeDir: dir) == epochMs("2026-11-23T02:00:00.500Z"))
   }
 
+  @Test func workingIgnoresIsMetaUserRecords() async throws {
+    // isMeta 的 user 记录（贴图的图片元信息等）是系统注入，不算用户输入（05 票的统一口径）
+    let dir = try makeClaudeDir(lines: [
+      userInput("看这张图", "2026-11-23T02:00:00.500Z"),
+      #"{"type":"user","uuid":"meta","isMeta":true,"timestamp":"2026-11-23T02:00:00.600Z","message":{"role":"user","content":"[Image: original 3024x1896]"}}"#,
+      assistant("看到了", "2026-11-23T02:00:05.000Z"),
+    ])
+    #expect(try await stateSince(state: "working", claudeDir: dir) == epochMs("2026-11-23T02:00:00.500Z"))
+  }
+
   @Test func missingSessionFileIsZero() async throws {
     // pid 文件在、jsonl 未落盘 → 0
     let unwritten = try makeClaudeDir(lines: nil)
