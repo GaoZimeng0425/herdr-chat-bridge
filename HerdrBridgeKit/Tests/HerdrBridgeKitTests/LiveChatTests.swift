@@ -443,7 +443,7 @@ struct LiveChatTests {
             }, options: options
           )
           let working = try await waitUntil(.seconds(60)) {
-            await hcClient.get(terminal)?.status?.state == "working"
+            await hcClient.get(terminal)?.status?.state == .working
           }
           #expect(working, "长任务应让会话进入 working")
           guard working else { return }
@@ -453,11 +453,11 @@ struct LiveChatTests {
           // 回合被掐也算「这轮结束」；idle 是完整回复后的常态——两者都收）
           let settled = try await waitUntil(.seconds(60)) {
             let state = await hcClient.get(terminal)?.status?.state
-            return state == "idle" || state == "done"
+            return state == .idle || state == .done
           }
           #expect(settled, "interrupt 后应脱离 working 落回终态")
           let finalState = await hcClient.get(terminal)?.status?.state
-          print("LIVE interrupt 后状态 \(finalState ?? "nil")")
+          print("LIVE interrupt 后状态 \(finalState?.raw ?? "nil")")
 
           // 自然跑完会有 3 个「150」行；被掐 < 3（区分打断生效 vs 任务自己跑完）
           let pid = await hcClient.get(terminal)?.foreground?.pid ?? 0

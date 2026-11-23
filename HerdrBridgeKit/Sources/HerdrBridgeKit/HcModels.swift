@@ -138,13 +138,12 @@ extension HcJSON:
 
 /// hc 字符串枚举的共同形状：已知值一一对应，未知值原样留在 `.unknown`
 /// （hc 加新值不崩；判定处把 `.unknown` 一律视为「不可识别」）。
-public protocol HcStringEnum: Sendable, Hashable, Codable, ExpressibleByStringLiteral {
+public protocol HcStringEnum: Sendable, Hashable, Codable {
   init(raw: String)
   var raw: String { get }
 }
 
 extension HcStringEnum {
-  public init(stringLiteral value: String) { self.init(raw: value) }
   public init(from decoder: Decoder) throws {
     self.init(raw: try decoder.singleValueContainer().decode(String.self))
   }
