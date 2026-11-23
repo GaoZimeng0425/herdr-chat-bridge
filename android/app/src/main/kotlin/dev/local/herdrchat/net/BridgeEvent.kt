@@ -16,18 +16,23 @@ sealed interface BridgeEvent {
     /** bridge/hc 连接状态与版本（Watch 第二条，hc 连上/断开各一条）。 */
     data class BridgeStatusChanged(val status: BridgeStatus) : BridgeEvent
 
-    /** Open 流首条（及 reset 后同流新快照）：整表替换该终端的消息。 */
+    /**
+     * Open 流首条（及 reset 后同流新快照）：整表替换该终端的消息。
+     * [before] = 更早一页的不透明游标（原样带回 History；空 = 没有更早）。
+     */
     data class ChatSnapshot(
         val terminal: String,
         val messages: List<ChatMessage>,
         val more: Boolean = false,
+        val before: String = "",
     ) : BridgeEvent
 
-    /** History 分页结果：往更早方向的前插页。 */
+    /** History 分页结果：往更早方向的前插页；[before] 同上。 */
     data class HistoryPage(
         val terminal: String,
         val messages: List<ChatMessage>,
         val more: Boolean = false,
+        val before: String = "",
     ) : BridgeEvent
 
     data class ChatAppended(val terminal: String, val message: ChatMessage) : BridgeEvent

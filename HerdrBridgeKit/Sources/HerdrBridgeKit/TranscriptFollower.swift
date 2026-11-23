@@ -22,11 +22,12 @@ public struct TranscriptOptions: Sendable {
   }
 }
 
-/// 私有推送游标产出的事件。reset 自带新会话全量，由这条流按自己的 limit 截断。
+/// 私有推送游标产出的事件。reset 自带新会话全量（带偏移与 sessionId，供快照的翻历史游标），
+/// 由这条流按自己的 limit 截断。
 enum FollowEvent: Sendable {
   case append(ChatMsg)
   case update(ChatMsg)
-  case reset(fresh: [ChatMsg])
+  case reset(fresh: IndexedTranscript, sessionId: String)
 }
 
 /// 单个 jsonl 的 vnode 写事件监听（失败或文件被原子替换时由轮询兜底）。
@@ -79,20 +80,22 @@ final class TranscriptFollower: Sendable {
       self.onWrite = onWrite
     }
 
-    /// 挂到某个会话（nil = 还不存在），返回它当前的全量。
-    mutating func attach(_ session: ResolvedSession?) -> [ChatMsg] {
+    /// 挂到某个会话（nil = 还不存在），返回它当前的全量（带各消息首条记录偏移）。
+    mutating func attach(_ session: ResolvedSession?) -> IndexedTranscript {
       fileWatcher?.stop()
       sessionId = session?.sessionId
       reader = session?.transcriptPath.map { TranscriptReader(filePath: $0.path, terminal: terminal) }
       fileWatcher = session?.transcriptPath.flatMap { FileVNodeWatcher(path: $0.path, handler: onWrite) }
-      return reader?.readAll() ?? []
+      _ = reader?.readAll()
+      return reader?.currentTranscript ?? .empty
     }
 
     /// 文件有变化：只读新增字节。
     mutating func poll() -> [FollowEvent] {
       guard let delta = reader?.poll() else { return [] }
       if delta.reset {
-        return [.reset(fresh: reader?.currentMessages ?? [])]  // 截断重写：整份重来
+        // 截断重写：整份重来
+        return [.reset(fresh: reader?.currentTranscript ?? .empty, sessionId: sessionId ?? "")]
       }
       return delta.appended.map(FollowEvent.append) + delta.updated.map(FollowEvent.update)
     }
@@ -108,7 +111,8 @@ final class TranscriptFollower: Sendable {
       let showingOldContent = reader != nil
       let fresh = attach(resolved)
       // 显示着旧会话 → reset + 新全量；此前是空快照（未落盘）→ 接着往下 append
-      return showingOldContent ? [.reset(fresh: fresh)] : fresh.map(FollowEvent.append)
+      return showingOldContent
+        ? [.reset(fresh: fresh, sessionId: resolved.sessionId)] : fresh.messages.map(FollowEvent.append)
     }
   }
 
@@ -122,9 +126,9 @@ final class TranscriptFollower: Sendable {
     locate: @escaping @Sendable () async -> ResolvedSession?,
     options: TranscriptOptions,
     emit: @escaping @Sendable (FollowEvent) -> Void
-  ) async -> (messages: [ChatMsg], follower: TranscriptFollower) {
+  ) async -> (transcript: IndexedTranscript, follower: TranscriptFollower) {
     let (stream, signals) = AsyncStream.makeStream(of: Signal.self)
-    let (firstPage, firstPageSink) = AsyncStream.makeStream(of: [ChatMsg].self)
+    let (firstPage, firstPageSink) = AsyncStream.makeStream(of: IndexedTranscript.self)
     let task = Task {
       var current = Attachment(terminal: terminal) { signals.yield(.fileChanged) }
       firstPageSink.yield(current.attach(initial))
@@ -158,9 +162,9 @@ final class TranscriptFollower: Sendable {
         events.forEach(emit)
       }
     }
-    var messages: [ChatMsg] = []
-    for await page in firstPage { messages = page }
-    return (messages, TranscriptFollower(task: task, signals: signals))
+    var transcript = IndexedTranscript.empty
+    for await page in firstPage { transcript = page }
+    return (transcript, TranscriptFollower(task: task, signals: signals))
   }
 
   private init(task: Task<Void, Never>, signals: AsyncStream<Signal>.Continuation) {
@@ -172,9 +176,4 @@ final class TranscriptFollower: Sendable {
     signals.finish()
     task.cancel()
   }
-}
-
-/// 当场读一个会话的全量归一化消息，算完即弃（查询无副作用）。
-func readTranscript(_ path: URL, terminal: String) -> [ChatMsg] {
-  TranscriptReader(filePath: path.path, terminal: terminal).readAll()
 }

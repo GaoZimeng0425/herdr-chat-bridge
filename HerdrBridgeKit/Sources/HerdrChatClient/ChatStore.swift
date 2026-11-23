@@ -47,6 +47,8 @@ public final class ChatStore {
   public private(set) var openFailed = false
   /// 当前会话还有更早的可翻（History）。
   public private(set) var moreHistory = false
+  /// 服务端给的更早一页游标（不透明，原样带回 History）；空 = 没有更早。
+  private var cursor = ""
 
   private var localSeq = 0
 
@@ -60,6 +62,7 @@ public final class ChatStore {
     loading = true
     openFailed = false
     moreHistory = false
+    cursor = ""
   }
 
   /// 关闭会话（返回 Inbox）：解绑当前终端，事件不再落地。
@@ -70,6 +73,7 @@ public final class ChatStore {
     loading = false
     openFailed = false
     moreHistory = false
+    cursor = ""
   }
 
   /// 快照没回来（超时/流错误）：停转圈，UI 出错误 + 重试。
@@ -113,9 +117,10 @@ public final class ChatStore {
     )
   }
 
-  /// 往更早翻页：返回当前最旧消息 id（游标），无消息时 nil。
-  public func oldestMessageId() -> String? {
-    messages.first?.id
+  /// 往更早翻页的游标（服务端给的，原样带回 History）；没有更早时 nil。
+  /// 服务端回游标失效（FAILED_PRECONDITION + `cursor_expired`）时客户端应重新 Open。
+  public func historyCursor() -> String? {
+    cursor.isEmpty ? nil : cursor
   }
 
   public func onEvent(_ event: BridgeEvent) {
@@ -137,7 +142,7 @@ public final class ChatStore {
     case .bridgeStatus(let status):
       bridgeStatus = status
 
-    case .chatSnapshot(let terminal, let messages, let more):
+    case .chatSnapshot(let terminal, let messages, let more, let before):
       guard terminal == openTerminal else { return }
       // 整表替换；但未对账的本地占位（sending/sent，canonical 回声未到）保留在
       // 尾部——Open 租约幂等重发在健康链路上不丢用户刚发的话（07 票）。
@@ -152,13 +157,15 @@ public final class ChatStore {
       loading = false
       openFailed = false
       moreHistory = more
+      cursor = before
 
-    case .historyPage(let terminal, let messages, let more):
+    case .historyPage(let terminal, let messages, let more, let before):
       guard terminal == openTerminal else { return }
       let existing = Set(self.messages.map(\.id))
       self.messages = messages.filter { !existing.contains($0.id) }.map(Self.uiMessage)
         + self.messages
       moreHistory = more
+      cursor = before
 
     case .chatAppended(let terminal, let message):
       guard terminal == openTerminal else { return }
@@ -185,6 +192,7 @@ public final class ChatStore {
       messages = []
       prompt = nil
       moreHistory = false
+      cursor = ""
 
     case .promptShown(let prompt):
       guard prompt.terminal == openTerminal else { return }

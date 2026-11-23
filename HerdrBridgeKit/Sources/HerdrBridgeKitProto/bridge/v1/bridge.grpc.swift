@@ -179,7 +179,9 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 往上翻页。before = 客户端当前持有的最旧消息 id（游标）；空串 = 取最新一页。
+        /// > 往上翻页。before = 服务端给的不透明游标（快照或上一页 HistoryReply 的 before，原样带回、
+        /// > 不得解析）；空串 = 取最新一页。游标属于某个会话：会话已切换（/clear、/resume、Claude
+        /// > 重启）或文件被截断重写时返回 FAILED_PRECONDITION（message 含「游标失效」），客户端应重新 Open。
         ///
         /// - Parameters:
         ///   - request: A streaming request of `Bridge_V1_HistoryRequest` messages.
@@ -303,7 +305,9 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 往上翻页。before = 客户端当前持有的最旧消息 id（游标）；空串 = 取最新一页。
+        /// > 往上翻页。before = 服务端给的不透明游标（快照或上一页 HistoryReply 的 before，原样带回、
+        /// > 不得解析）；空串 = 取最新一页。游标属于某个会话：会话已切换（/clear、/resume、Claude
+        /// > 重启）或文件被截断重写时返回 FAILED_PRECONDITION（message 含「游标失效」），客户端应重新 Open。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_HistoryRequest` message.
@@ -426,7 +430,9 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 往上翻页。before = 客户端当前持有的最旧消息 id（游标）；空串 = 取最新一页。
+        /// > 往上翻页。before = 服务端给的不透明游标（快照或上一页 HistoryReply 的 before，原样带回、
+        /// > 不得解析）；空串 = 取最新一页。游标属于某个会话：会话已切换（/clear、/resume、Claude
+        /// > 重启）或文件被截断重写时返回 FAILED_PRECONDITION（message 含「游标失效」），客户端应重新 Open。
         ///
         /// - Parameters:
         ///   - request: A `Bridge_V1_HistoryRequest` message.
@@ -786,7 +792,9 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 往上翻页。before = 客户端当前持有的最旧消息 id（游标）；空串 = 取最新一页。
+        /// > 往上翻页。before = 服务端给的不透明游标（快照或上一页 HistoryReply 的 before，原样带回、
+        /// > 不得解析）；空串 = 取最新一页。游标属于某个会话：会话已切换（/clear、/resume、Claude
+        /// > 重启）或文件被截断重写时返回 FAILED_PRECONDITION（message 含「游标失效」），客户端应重新 Open。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_HistoryRequest` message.
@@ -957,7 +965,9 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 往上翻页。before = 客户端当前持有的最旧消息 id（游标）；空串 = 取最新一页。
+        /// > 往上翻页。before = 服务端给的不透明游标（快照或上一页 HistoryReply 的 before，原样带回、
+        /// > 不得解析）；空串 = 取最新一页。游标属于某个会话：会话已切换（/clear、/resume、Claude
+        /// > 重启）或文件被截断重写时返回 FAILED_PRECONDITION（message 含「游标失效」），客户端应重新 Open。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_HistoryRequest` message.
@@ -1162,7 +1172,9 @@ extension Bridge_V1_ChatService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 往上翻页。before = 客户端当前持有的最旧消息 id（游标）；空串 = 取最新一页。
+    /// > 往上翻页。before = 服务端给的不透明游标（快照或上一页 HistoryReply 的 before，原样带回、
+    /// > 不得解析）；空串 = 取最新一页。游标属于某个会话：会话已切换（/clear、/resume、Claude
+    /// > 重启）或文件被截断重写时返回 FAILED_PRECONDITION（message 含「游标失效」），客户端应重新 Open。
     ///
     /// - Parameters:
     ///   - request: A request containing a single `Bridge_V1_HistoryRequest` message.
@@ -1345,7 +1357,9 @@ extension Bridge_V1_ChatService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 往上翻页。before = 客户端当前持有的最旧消息 id（游标）；空串 = 取最新一页。
+    /// > 往上翻页。before = 服务端给的不透明游标（快照或上一页 HistoryReply 的 before，原样带回、
+    /// > 不得解析）；空串 = 取最新一页。游标属于某个会话：会话已切换（/clear、/resume、Claude
+    /// > 重启）或文件被截断重写时返回 FAILED_PRECONDITION（message 含「游标失效」），客户端应重新 Open。
     ///
     /// - Parameters:
     ///   - message: request message to send.

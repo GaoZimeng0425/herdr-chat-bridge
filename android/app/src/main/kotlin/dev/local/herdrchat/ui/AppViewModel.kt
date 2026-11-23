@@ -21,6 +21,7 @@ import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.net.GrpcBridgeClient
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.Prompt
+import dev.local.herdrchat.net.isCursorExpired
 import dev.local.herdrchat.widget.WidgetRenderer
 import dev.local.herdrchat.widget.WidgetState
 import dev.local.herdrchat.widget.widgetRows
@@ -55,6 +56,8 @@ data class Snapshot(
     val prompt: Prompt? = null,
     val loading: Boolean = false,
     val openFailed: Boolean = false,
+    /** 还有更早的可翻：显示「加载更早」。 */
+    val moreHistory: Boolean = false,
     val url: String = "",
     val token: String = "",
     /** 当前会话草稿（chatv2 01 票：per-terminal，DataStore 持久化）。 */
@@ -248,11 +251,14 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     }
 
-    /** 往更早翻一页（History unary；失败静默——列表不动即可，下次再翻）。 */
+    /**
+     * 往更早翻一页（History unary，带服务端给的游标）。游标失效（会话已切换）→ 重新打开
+     * 会话回到最新一页；其他失败静默——列表不动即可，下次再翻。
+     */
     fun loadEarlier() {
         val terminal = store.openTerminal ?: return
-        val before = store.oldestMessageId() ?: return
-        launchUnary("history") {
+        val before = store.historyCursor() ?: return
+        launchUnary("history", onFail = { if (isCursorExpired(it) && store.openTerminal == terminal) openChat(terminal) }) {
             store.onEvent(client.history(terminal, before))
         }
     }
@@ -345,6 +351,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             prompt = store.prompt,
             loading = store.loading,
             openFailed = store.openFailed,
+            moreHistory = store.moreHistory,
             url = url ?: _snapshot.value.url,
             token = token ?: _snapshot.value.token,
             draft = currentDraft,

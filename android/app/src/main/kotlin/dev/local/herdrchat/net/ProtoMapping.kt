@@ -86,12 +86,21 @@ object ProtoMapping {
         else -> null
     }
 
+    /** History 回复 → 前插页（带更早一页的不透明游标）。 */
+    fun historyPage(reply: Bridge.HistoryReply, terminal: String) = BridgeEvent.HistoryPage(
+        terminal = terminal,
+        messages = reply.messagesList.map(::chatMessage),
+        more = reply.more,
+        before = reply.before,
+    )
+
     /** Open 流事件（terminal 由流上下文提供，proto 事件里不带）。 */
     fun chatEvent(ev: Bridge.ChatEvent, terminal: String): BridgeEvent? = when {
         ev.snapshotOrNull != null -> BridgeEvent.ChatSnapshot(
             terminal = terminal,
             messages = ev.snapshot.messagesList.map(::chatMessage),
             more = ev.snapshot.more,
+            before = ev.snapshot.before,
         )
         ev.appendOrNull != null -> BridgeEvent.ChatAppended(terminal, chatMessage(ev.append))
         ev.updateOrNull != null -> BridgeEvent.ChatUpdated(terminal, chatMessage(ev.update))
@@ -111,3 +120,13 @@ object ProtoMapping {
         -> null
     }
 }
+
+/**
+ * History 回游标失效：会话已切换（/clear、/resume、Claude 重启）或文件被重写。
+ * 服务端约定 FAILED_PRECONDITION + message 前缀 `cursor_expired`（同码的 `not_an_agent` 不算）；
+ * 客户端收到后重新打开会话回到最新一页。
+ */
+fun isCursorExpired(error: Throwable): Boolean =
+    error is io.grpc.StatusException &&
+        error.status.code == io.grpc.Status.Code.FAILED_PRECONDITION &&
+        error.status.description.orEmpty().startsWith("cursor_expired")

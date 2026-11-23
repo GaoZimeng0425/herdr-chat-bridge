@@ -93,10 +93,10 @@ struct PrivateCursorTests {
           try (lines + [base.userMsg("第4句", "0004")]).joined(separator: "\n")
             .appending("\n").write(to: jsonl, atomically: true, encoding: .utf8)
           let page = try await chat.history(
-            .with { $0.terminal = "t1"; $0.before = "u0002"; $0.limit = 10 },
+            .with { $0.terminal = "t1"; $0.before = ""; $0.limit = 1 },
             options: base.options
           )
-          #expect(page.messages.map { $0.parts.first?.text } == ["第1句"])
+          #expect(page.messages.map { $0.parts.first?.text } == ["第4句"])
           var results: [[Bridge_V1_ChatEvent]] = []
           for try await events in group { results.append(events) }
           #expect(results.count == 2)

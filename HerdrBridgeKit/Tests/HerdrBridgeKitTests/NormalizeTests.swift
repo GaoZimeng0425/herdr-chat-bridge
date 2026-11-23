@@ -170,4 +170,14 @@ struct NormalizeTests {
     // 记录级 promptSource:"queued" → true；typed / 缺省（旧版本）→ nil
     #expect(msgs.map(\.queued) == [nil, true, nil])
   }
+
+  /// isMeta 的 user 记录是系统注入（图片元信息、local-command-caveat），不是用户说的话
+  /// （stateless-bridge 05：spike 01 的分组规则，否则分页切点会落进一条助手消息中间）。
+  @Test func isMetaUserRecordIsNotABubble() {
+    let lines = [
+      #"{"type":"user","uuid":"u1","timestamp":"t","message":{"role":"user","content":"真问题"}}"#,
+      #"{"type":"user","uuid":"m1","isMeta":true,"timestamp":"t","message":{"role":"user","content":"[Image: original 3024x1896]"}}"#,
+    ]
+    #expect(normalizeRecords(lines, terminal: "t1").map(\.id) == ["u1"])
+  }
 }

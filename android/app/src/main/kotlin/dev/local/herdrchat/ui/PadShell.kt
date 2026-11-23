@@ -287,6 +287,7 @@ internal fun padPreviewSnapshot(selected: String? = null): Snapshot {
             dev.local.herdrchat.net.Space(name = "DOCS", terminals = 1, agents = 0, hottest = null),
         ),
         openTerminal = selected,
+        moreHistory = selected != null,
         messages = if (selected == null) {
             emptyList()
         } else {

@@ -39,14 +39,16 @@ import Testing
           },
         ]
         $0.more = true
+        $0.before = "cur-1"
       }
     }
-    guard case .chatSnapshot(let terminal, let messages, let more) = try ProtoMapping.chatEvent(roundtrip(proto), terminal: "t1") else {
+    guard case .chatSnapshot(let terminal, let messages, let more, let before) = try ProtoMapping.chatEvent(roundtrip(proto), terminal: "t1") else {
       Issue.record("应为 chatSnapshot")
       return
     }
     #expect(terminal == "t1")
     #expect(more)
+    #expect(before == "cur-1")
     #expect(messages.count == 2)
     #expect(messages[0].parts == [.text("第一句"), .tool(ToolCall(toolUseID: "tu1", name: "Bash", summary: "ls", result: ToolResult(ok: true, preview: "file")))])
     #expect(messages[1].role == .assistant)
@@ -144,13 +146,15 @@ import Testing
       $0.messages = [
         Bridge_V1_ChatMessage.with { $0.id = "old1"; $0.role = .user; $0.parts = [.with { $0.text = "旧消息" }] }
       ]
-      $0.more = false
+      $0.more = true
+      $0.before = "cur-2"
     }
-    guard case .historyPage(_, let messages, let more) = ProtoMapping.historyPage(reply, terminal: "t1") else {
+    guard case .historyPage(_, let messages, let more, let before) = ProtoMapping.historyPage(reply, terminal: "t1") else {
       Issue.record("应为 historyPage")
       return
     }
     #expect(messages.map(\.id) == ["old1"])
-    #expect(!more)
+    #expect(more)
+    #expect(before == "cur-2")
   }
 }

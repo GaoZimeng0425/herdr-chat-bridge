@@ -28,7 +28,9 @@ service ChatService {
   // reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
   rpc Open(OpenRequest) returns (stream ChatEvent);
 
-  // 往上翻页。before = 客户端当前持有的最旧消息 id（游标）；空串 = 取最新一页。
+  // 往上翻页。before = 服务端给的不透明游标（快照或上一页 HistoryReply 的 before，原样带回、
+  // 不得解析）；空串 = 取最新一页。游标属于某个会话：会话已切换（/clear、/resume、Claude
+  // 重启）或文件被截断重写时返回 FAILED_PRECONDITION（message 含「游标失效」），客户端应重新 Open。
   rpc History(HistoryRequest) returns (HistoryReply);
 
   // 发一句话（透传 hc terminal.send）。ok（Empty 返回）= hc 收下，可能排队；
@@ -76,13 +78,14 @@ message OpenRequest {
 
 message HistoryRequest {
   string terminal = 1;
-  string before = 2;    // 游标：当前最旧消息 id；空串 = 取最新一页
+  string before = 2;    // 不透明游标（ChatSnapshot/HistoryReply.before 原样带回）；空串 = 取最新一页
   int32 limit = 3;
 }
 
 message HistoryReply {
   repeated ChatMessage messages = 1;  // 旧 → 新
   bool more = 2;                  // 还有更早的可翻
+  string before = 3;              // 再往前一页的游标（下次 HistoryRequest.before 原样带回）；more=false 时为空
 }
 
 message SendRequest {
@@ -145,6 +148,7 @@ message ChatEvent {
 message ChatSnapshot {
   repeated ChatMessage messages = 1;  // 旧 → 新
   bool more = 2;                  // 还有更早的可翻（History）
+  string before = 3;              // 更早一页的游标（HistoryRequest.before 原样带回）；more=false 时为空
 }
 
 message ChatReset {}

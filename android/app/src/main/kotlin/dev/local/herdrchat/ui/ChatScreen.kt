@@ -145,7 +145,8 @@ fun ChatScreen(
         else -> 0 to 0
     }
     LaunchedEffect(blocks.size, lastSig) {
-        if (blocks.isNotEmpty()) listState.animateScrollToItem(blocks.size) // +1：首项是「加载更早」
+        // 末块下标：有「加载更早」时它占首项，整体后移一位
+        if (blocks.isNotEmpty()) listState.animateScrollToItem(if (snapshot.moreHistory) blocks.size else blocks.size - 1)
     }
     val blocked = agent?.state == "blocked"
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -195,7 +196,8 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 6.dp),
             ) {
-                item(key = "earlier") {
+                // 服务端说还有更早的才给入口（首个快照即知，翻到文件头自动消失）
+                if (snapshot.moreHistory) item(key = "earlier") {
                     Text(
                         "↑ 加载更早",
                         fontSize = 12.5.sp,

@@ -33,8 +33,12 @@ class ChatStoreTest {
         queued = queued,
     )
 
-    private fun snapshot(vararg messages: ChatMessage, terminal: String = "tA", more: Boolean = false) =
-        BridgeEvent.ChatSnapshot(terminal = terminal, messages = messages.toList(), more = more)
+    private fun snapshot(
+        vararg messages: ChatMessage,
+        terminal: String = "tA",
+        more: Boolean = false,
+        before: String = "",
+    ) = BridgeEvent.ChatSnapshot(terminal = terminal, messages = messages.toList(), more = more, before = before)
 
     @Test
     fun `watch 快照全量替换 agents 与 spaces`() {
@@ -188,18 +192,60 @@ class ChatStoreTest {
     }
 
     @Test
-    fun `history 前插去重 hasMore 不落地也安全`() {
+    fun `history 前插去重 并改用服务端给的游标`() {
         val store = ChatStore()
         store.open("tA")
-        store.onEvent(snapshot(msg("m3", "user", "3"), msg("m4", "user", "4")))
-        assertEquals("m3", store.oldestMessageId())
+        store.onEvent(snapshot(msg("m3", "user", "3"), msg("m4", "user", "4"), more = true, before = "c-snap"))
+        assertEquals("c-snap", store.historyCursor())
         store.onEvent(
             BridgeEvent.HistoryPage(
                 terminal = "tA",
                 messages = listOf(msg("m2", "user", "2"), msg("m3", "user", "3")),
                 more = true,
+                before = "c-page",
             ),
         )
         assertEquals(listOf("m2", "m3", "m4"), store.messages.map { it.id })
+        assertEquals("c-page", store.historyCursor())
+        assertTrue(store.moreHistory)
+    }
+
+    @Test
+    fun `没有更早时无游标 加载更早不可用`() {
+        val store = ChatStore()
+        store.open("tA")
+        store.onEvent(snapshot(msg("m1", "user", "1"), more = false))
+        assertNull(store.historyCursor())
+        assertFalse(store.moreHistory)
+
+        store.open("tA")
+        store.onEvent(snapshot(msg("m2", "user", "2"), more = true, before = "c1"))
+        store.onEvent(BridgeEvent.HistoryPage("tA", listOf(msg("m1", "user", "1")), more = false, before = ""))
+        assertNull(store.historyCursor())
+        assertFalse(store.moreHistory)
+    }
+
+    @Test
+    fun `reset 与重新打开清掉旧会话的游标`() {
+        val store = ChatStore()
+        store.open("tA")
+        store.onEvent(snapshot(msg("m2", "user", "2"), more = true, before = "c-old"))
+        store.onEvent(BridgeEvent.ChatReset("tA"))
+        assertNull(store.historyCursor())
+        assertFalse(store.moreHistory)
+
+        store.onEvent(snapshot(msg("m2", "user", "2"), more = true, before = "c-old"))
+        store.open("tA")
+        assertNull(store.historyCursor())
+    }
+
+    @Test
+    fun `别的终端的 history 页不落地`() {
+        val store = ChatStore()
+        store.open("tA")
+        store.onEvent(snapshot(msg("m2", "user", "2"), more = true, before = "c-a"))
+        store.onEvent(BridgeEvent.HistoryPage("tB", listOf(msg("x", "user", "x")), more = false, before = ""))
+        assertEquals("c-a", store.historyCursor())
+        assertEquals(listOf("m2"), store.messages.map { it.id })
     }
 }
