@@ -41,7 +41,6 @@ struct HcAgentSourceTests {
     }
   }
 
-  /// 测试用可变时钟（线程安全）。
   func agentTerm(_ address: String, whereLabel: String, state: String = "working", pid: Int32 = 100) -> HcJSON {
     .object([
       "address": .string(address), "state": .string("live"),

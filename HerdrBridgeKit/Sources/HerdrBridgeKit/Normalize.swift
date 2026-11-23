@@ -140,7 +140,6 @@ private func attachToolResult(
   messages[target.msg].parts[target.part] = .tool(call)
 }
 
-/// 剥离系统注入标签块，余下内容 trim。
 /// 一条记录是不是「用户输入」：type=user、非 sidechain、content 为字符串且剥掉系统标签后
 /// 非空——返回剥好的正文，否则 nil。normalize 的 user 气泡与 state_since 的轮起点共用此口径。
 func userInputText(_ r: [String: HcJSON]) -> String? {
@@ -153,6 +152,7 @@ func userInputText(_ r: [String: HcJSON]) -> String? {
   return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
 }
 
+/// 剥离系统注入标签块，余下内容 trim。
 public func stripSystemTags(_ text: String) -> String {
   let regex = try? NSRegularExpression(
     pattern: #"<(command-name|command-message|system-reminder|local-command-stdout)>[\s\S]*?</\1>"#
