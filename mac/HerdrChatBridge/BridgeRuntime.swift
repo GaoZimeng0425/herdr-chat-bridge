@@ -32,7 +32,7 @@ final class BridgeRuntime: ObservableObject {
   private var agentsSource: HcAgentSource?
   private var server: BridgeServer?
   private var hookEndpoint: HookEndpoint?
-  private let hookInstaller = PermissionHookInstaller.standard()
+  let hookInstaller = PermissionHookInstaller.standard()
   private var dropHcState: (@Sendable () async -> Void)?
   private var dropHcChange: (@Sendable () async -> Void)?
   private let log = LogSink.shared
