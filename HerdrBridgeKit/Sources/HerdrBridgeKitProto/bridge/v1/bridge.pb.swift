@@ -482,6 +482,15 @@ public nonisolated struct Bridge_V1_AgentEvent: Sendable {
     set {kind = .gone(newValue)}
   }
 
+  /// bridge/hc 连接状态（首条快照后紧跟一条，hc 连上/断开各推一条）
+  public var status: Bridge_V1_BridgeStatus {
+    get {
+      if case .status(let v)? = kind {return v}
+      return Bridge_V1_BridgeStatus()
+    }
+    set {kind = .status(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Kind: Equatable, Sendable {
@@ -491,8 +500,30 @@ public nonisolated struct Bridge_V1_AgentEvent: Sendable {
     case updated(Bridge_V1_Agent)
     /// 终端结束或被移除：terminal id
     case gone(String)
+    /// bridge/hc 连接状态（首条快照后紧跟一条，hc 连上/断开各推一条）
+    case status(Bridge_V1_BridgeStatus)
 
   }
+
+  public init() {}
+}
+
+/// bridge 自身状态（stateless-bridge 07）：服务端先监听再连 hc，hc 未连接期间
+/// 手机照样连得上，靠 hc_connected=false 提示「hc 未连接」（区别于 Mac 离线）。
+public nonisolated struct Bridge_V1_BridgeStatus: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var hcConnected: Bool = false
+
+  /// mac app bundle 版本（CFBundleShortVersionString）
+  public var bridgeVersion: String = String()
+
+  /// 最近一次 hc hello 握手的 version；从未握手成功为空串
+  public var hcVersion: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 }
@@ -1422,7 +1453,7 @@ nonisolated extension Bridge_V1_PromptOption: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Bridge_V1_AgentEvent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentEvent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}snapshot\0\u{1}updated\0\u{1}gone\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}snapshot\0\u{1}updated\0\u{1}gone\0\u{1}status\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1464,6 +1495,19 @@ nonisolated extension Bridge_V1_AgentEvent: SwiftProtobuf.Message, SwiftProtobuf
           self.kind = .gone(v)
         }
       }()
+      case 4: try {
+        var v: Bridge_V1_BridgeStatus?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .status(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .status(v)
+        }
+      }()
       default: break
       }
     }
@@ -1487,6 +1531,10 @@ nonisolated extension Bridge_V1_AgentEvent: SwiftProtobuf.Message, SwiftProtobuf
       guard case .gone(let v)? = self.kind else { preconditionFailure() }
       try visitor.visitSingularStringField(value: v, fieldNumber: 3)
     }()
+    case .status?: try {
+      guard case .status(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    }()
     case nil: break
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -1494,6 +1542,46 @@ nonisolated extension Bridge_V1_AgentEvent: SwiftProtobuf.Message, SwiftProtobuf
 
   public static func ==(lhs: Bridge_V1_AgentEvent, rhs: Bridge_V1_AgentEvent) -> Bool {
     if lhs.kind != rhs.kind {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_BridgeStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".BridgeStatus"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}hc_connected\0\u{3}bridge_version\0\u{3}hc_version\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.hcConnected) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.bridgeVersion) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.hcVersion) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.hcConnected != false {
+      try visitor.visitSingularBoolField(value: self.hcConnected, fieldNumber: 1)
+    }
+    if !self.bridgeVersion.isEmpty {
+      try visitor.visitSingularStringField(value: self.bridgeVersion, fieldNumber: 2)
+    }
+    if !self.hcVersion.isEmpty {
+      try visitor.visitSingularStringField(value: self.hcVersion, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_BridgeStatus, rhs: Bridge_V1_BridgeStatus) -> Bool {
+    if lhs.hcConnected != rhs.hcConnected {return false}
+    if lhs.bridgeVersion != rhs.bridgeVersion {return false}
+    if lhs.hcVersion != rhs.hcVersion {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

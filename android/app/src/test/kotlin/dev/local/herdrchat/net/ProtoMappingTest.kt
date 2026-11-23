@@ -84,6 +84,13 @@ class ProtoMappingTest {
         assertTrue(ProtoMapping.watchEvent(updated) is BridgeEvent.AgentUpdated)
         val gone = Bridge.AgentEvent.newBuilder().setGone("tA").build()
         assertEquals(BridgeEvent.AgentGone("tA"), ProtoMapping.watchEvent(gone))
+        val status = Bridge.AgentEvent.newBuilder()
+            .setStatus(Bridge.BridgeStatus.newBuilder().setHcConnected(false).setBridgeVersion("0.2.0"))
+            .build()
+        assertEquals(
+            BridgeEvent.BridgeStatusChanged(BridgeStatus(hcConnected = false, bridgeVersion = "0.2.0", hcVersion = "")),
+            ProtoMapping.watchEvent(status),
+        )
     }
 
     @Test

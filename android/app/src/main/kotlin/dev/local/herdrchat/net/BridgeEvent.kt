@@ -13,6 +13,9 @@ sealed interface BridgeEvent {
 
     data class AgentGone(val terminal: String) : BridgeEvent
 
+    /** bridge/hc 连接状态与版本（Watch 第二条，hc 连上/断开各一条）。 */
+    data class BridgeStatusChanged(val status: BridgeStatus) : BridgeEvent
+
     /** Open 流首条（及 reset 后同流新快照）：整表替换该终端的消息。 */
     data class ChatSnapshot(
         val terminal: String,

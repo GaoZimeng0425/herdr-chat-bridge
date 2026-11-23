@@ -73,3 +73,14 @@ data class Prompt(
     val screen: String = "",
     val options: List<PromptOption> = emptyList(),
 )
+
+/**
+ * bridge 连接状态（Watch 第二条 + hc 迁移推送，stateless-bridge 07）：bridge 已连但
+ * hc 未连时提示「hc 未连接」（该去 Mac 上查 Herdr，而不是网络）；版本给设置页排障。
+ * hcVersion 空串 = 从未与 hc 握手成功。
+ */
+data class BridgeStatus(
+    val hcConnected: Boolean,
+    val bridgeVersion: String,
+    val hcVersion: String,
+)

@@ -46,6 +46,8 @@ sealed interface CommandCatalogUi {
 /** UI 快照：ChatStore 的不可变投影，Compose 直接订阅。 */
 data class Snapshot(
     val connState: BridgeState = BridgeState.Disconnected,
+    /** bridge/hc 连接状态与版本；null = Watch 还没回。 */
+    val bridgeStatus: dev.local.herdrchat.net.BridgeStatus? = null,
     val agents: List<Agent> = emptyList(),
     val spaces: List<dev.local.herdrchat.net.Space> = emptyList(),
     val openTerminal: String? = null,
@@ -335,6 +337,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private fun publish(url: String? = null, token: String? = null) {
         _snapshot.value = Snapshot(
             connState = connState,
+            bridgeStatus = store.bridgeStatus,
             agents = store.agents,
             spaces = store.spaces,
             openTerminal = store.openTerminal,

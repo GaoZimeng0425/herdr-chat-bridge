@@ -26,19 +26,20 @@ struct LoopbackContractTests {
           var collected: [Bridge_V1_AgentEvent] = []
           for try await event in stream.messages {
             collected.append(event)
-            if collected.count == 1 {
-              // 快照已到，驱动假源变更
+            if collected.count == 2 {
+              // 快照 + status 已到，驱动假源变更
               var t1 = agent("t1")
               t1.title = "改题"
               await fake.update(t1)
               await fake.remove("t2")
             }
-            if collected.count == 3 { break }
+            if collected.count == 4 { break }
           }
           return collected
         }
         #expect(describe(events) == [
           "snapshot:[t1, t2] spaces=[MEETING 3/2 idle]",
+          "status:hc=up bridge=dev hcVersion=''",
           "updated:t1 title=改题 index=nil",
           "gone:t2",
         ])
@@ -61,20 +62,46 @@ struct LoopbackContractTests {
           var collected: [Bridge_V1_AgentEvent] = []
           for try await event in stream.messages {
             collected.append(event)
-            if collected.count == 1 {
+            if collected.count == 2 {
               // hc 快照重建：agents 与 spaces 整表刷新，同一条流上再推 snapshot
               await fake.resnapshot(
                 agents: [agent("t2")],
                 spaces: [space("MEETING", terminals: 2, agents: 1, hottest: .working)]
               )
             }
-            if collected.count == 2 { break }
+            if collected.count == 3 { break }
           }
           return collected
         }
         #expect(describe(events) == [
           "snapshot:[t1] spaces=[MEETING 3/1 idle, EMPTY 1/0 unspecified]",
+          "status:hc=up bridge=dev hcVersion=''",
           "snapshot:[t2] spaces=[MEETING 2/1 working]",
+        ])
+      }
+    }
+  }
+
+  @Test func watchSecondEventIsStatusAndStatusChangesArePushed() async throws {
+    let fake = InMemoryAgentSource(agents: [agent("t1")])
+    try await withServer(agents: fake) { server, _, _ in
+      try await withClient(server) { client in
+        let agents = Bridge_V1_AgentsService.Client(wrapping: client)
+        let events = try await agents.watch(.init(), options: options) { stream in
+          var collected: [Bridge_V1_AgentEvent] = []
+          for try await event in stream.messages {
+            collected.append(event)
+            if collected.count == 2 {
+              await fake.setStatus(.with { $0.hcConnected = false; $0.bridgeVersion = "1.4.0" })
+            }
+            if collected.count == 3 { break }
+          }
+          return collected
+        }
+        #expect(describe(events) == [
+          "snapshot:[t1] spaces=[]",
+          "status:hc=up bridge=dev hcVersion=''",
+          "status:hc=down bridge=1.4.0 hcVersion=''",
         ])
       }
     }
@@ -89,25 +116,26 @@ struct LoopbackContractTests {
           var collected: [Bridge_V1_AgentEvent] = []
           for try await event in stream.messages {
             collected.append(event)
-            if collected.count == 1 {
+            if collected.count == 2 {
               _ = try await agents.label(
                 .with { $0.terminal = "t1"; $0.labels["index"] = "看板A" },
                 options: options
               )
             }
-            if collected.count == 2 {
+            if collected.count == 3 {
               // 空串 = 删除该键 → 回到未分类
               _ = try await agents.label(
                 .with { $0.terminal = "t1"; $0.labels["index"] = "" },
                 options: options
               )
             }
-            if collected.count == 3 { break }
+            if collected.count == 4 { break }
           }
           return collected
         }
         #expect(describe(events) == [
           "snapshot:[t1] spaces=[]",
+          "status:hc=up bridge=dev hcVersion=''",
           "updated:t1 title=标题 index='看板A'",
           "updated:t1 title=标题 index=nil",
         ])
@@ -564,6 +592,8 @@ extension LoopbackContractTests {
         return "updated:\(agent.terminal) title=\(agent.title) index=\(index)"
       case .gone(let terminal):
         return "gone:\(terminal)"
+      case .status(let status):
+        return "status:hc=\(status.hcConnected ? "up" : "down") bridge=\(status.bridgeVersion) hcVersion='\(status.hcVersion)'"
       case nil:
         return "nil"
       }

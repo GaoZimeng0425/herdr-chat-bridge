@@ -53,19 +53,29 @@ struct InboxScreen: View {
 
   private var statePlaceholder: some View {
     ContentUnavailableView {
-      Label(model.state == .ready ? "还没有 agent" : "连接中…", systemImage: "antenna.radiowaves.left.and.right")
+      Label(emptyTitle, systemImage: "antenna.radiowaves.left.and.right")
     } description: {
-      Text("Mac 侧 Herdr 里跑起 Claude Code 后会出现在这里")
+      Text(hcDown ? "到 Mac 上检查 Herdr 是否在运行" : "Mac 侧 Herdr 里跑起 Claude Code 后会出现在这里")
     }
     .foregroundStyle(Theme.textTertiary)
   }
 
+  private var hcDown: Bool {
+    model.state == .ready && model.store.bridgeStatus?.hcConnected == false
+  }
+
+  private var emptyTitle: String {
+    if hcDown { return "hc 未连接" }
+    return model.state == .ready ? "还没有 agent" : "连接中…"
+  }
+
   private var connexionBadge: some View {
-    HStack(spacing: 4) {
+    let conn = connIndicator(state: model.state, status: model.store.bridgeStatus)
+    return HStack(spacing: 4) {
       Circle()
-        .fill(model.state == .ready ? Theme.stateOk : Theme.stateWarn)
+        .fill(Theme.tone(conn.tone))
         .frame(width: 8, height: 8)
-      Text(model.state == .ready ? "已连接" : model.state == .disconnected ? "未连接" : "连接中")
+      Text(conn.label)
         .font(.footnote)
         .foregroundStyle(Theme.textSecondary)
     }

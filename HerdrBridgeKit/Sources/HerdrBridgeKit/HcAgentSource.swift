@@ -12,6 +12,8 @@ import HerdrBridgeKitProto
 public actor HcAgentSource: AgentSource {
 
   private let hc: HcClient
+  /// 回传给客户端的 bridge 版本（mac app 注入 bundle 版本；kit 自己不知道）。
+  private let bridgeVersion: String
   private let hasTranscript: @Sendable (Int32) -> Bool
   /// 状态迁移锚的本地时钟（测试注入用）。
   private let now: @Sendable () -> Int64
@@ -22,16 +24,20 @@ public actor HcAgentSource: AgentSource {
   private var subscribers: [UUID: AsyncStream<Bridge_V1_AgentEvent.OneOf_Kind>.Continuation] = [:]
   private var lastSpacesKey: String?
   private var dropHcChange: (@Sendable () async -> Void)?
+  private var dropHcState: (@Sendable () async -> Void)?
+  private var launched = false
   private var initialPushed = false
   private var initialContinuation: CheckedContinuation<Void, Never>?
 
   public init(
     hc: HcClient,
+    bridgeVersion: String = "dev",
     hasTranscript: @escaping @Sendable (Int32) -> Bool = { _ in false },
     now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
     workingSinceFallback: @escaping @Sendable (Int32) -> Int64? = { _ in nil }
   ) {
     self.hc = hc
+    self.bridgeVersion = bridgeVersion
     self.hasTranscript = hasTranscript
     self.now = now
     self.workingSinceFallback = workingSinceFallback
@@ -41,10 +47,7 @@ public actor HcAgentSource: AgentSource {
   /// 返回前等首快照经监听路径完整广播完——调用方随后 subscribe() 不会与
   /// 初始快照事件竞态（否则满负载下首个事件可能被初始广播挤掉或错位）。
   public func start() async {
-    let drop = await hc.onChange { [weak self] addrs, kind in
-      await self?.onHcChange(addrs, kind)
-    }
-    dropHcChange = drop
+    await launch()
     await hc.start()
     if !initialPushed {
       await withCheckedContinuation { continuation in
@@ -57,14 +60,40 @@ public actor HcAgentSource: AgentSource {
     }
   }
 
+  /// 先监听再连 hc（stateless-bridge 07）：挂好监听、在后台起 hc 连接后**立即返回**，
+  /// 不等首个快照——hc 起不来时 gRPC 服务端照样能接连接，Watch 首条是空快照 +
+  /// hc_connected=false；hc 连上后经监听路径推 snapshot 与 status。重复调用幂等。
+  public func launch() async {
+    guard !launched else { return }
+    launched = true
+    dropHcChange = await hc.onChange { [weak self] addrs, kind in
+      await self?.onHcChange(addrs, kind)
+    }
+    dropHcState = await hc.onHcState { [weak self] _ in
+      await self?.onHcStateChange()
+    }
+    await hc.launch()
+  }
+
   public func stop() async {
     initialContinuation?.resume()
     initialContinuation = nil
-    if let drop = dropHcChange {
+    for drop in [dropHcChange, dropHcState].compactMap({ $0 }) {
       await drop()
-      dropHcChange = nil
     }
+    dropHcChange = nil
+    dropHcState = nil
     await hc.stop()
+  }
+
+  public func bridgeStatus() async -> Bridge_V1_BridgeStatus {
+    let connected = await hc.state() == .up
+    let hcVersion = await hc.hcVersion()
+    return .with {
+      $0.hcConnected = connected
+      $0.bridgeVersion = bridgeVersion
+      $0.hcVersion = hcVersion
+    }
   }
 
   public func snapshot() async -> AgentView {
@@ -170,6 +199,10 @@ public actor HcAgentSource: AgentSource {
         }
       }
     }
+  }
+
+  private func onHcStateChange() async {
+    broadcast(.status(await bridgeStatus()))
   }
 
   private func makeSnapshotEvent(_ terminals: [HcTerminal]) -> Bridge_V1_AgentEvent.OneOf_Kind {

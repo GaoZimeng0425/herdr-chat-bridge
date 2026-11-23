@@ -105,7 +105,7 @@ struct LiveHcTests {
             await spaces?.append(snap.spaces.map(\.name))
           case .updated(let agent):
             await agentStates?.update(agent.terminal, agent.state)
-          case .gone:
+          case .gone, .status:
             break
           case nil:
             break

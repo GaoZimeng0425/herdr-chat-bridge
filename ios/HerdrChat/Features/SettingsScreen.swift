@@ -14,13 +14,20 @@ struct SettingsScreen: View {
         Button("扫码重新配对") {
           showScanPair = true
         }
+        let conn = connIndicator(state: model.state, status: model.store.bridgeStatus)
         HStack {
           Text("状态")
           Spacer()
           Circle()
-            .fill(model.state == .ready ? Theme.stateOk : Theme.stateWarn)
+            .fill(Theme.tone(conn.tone))
             .frame(width: 8, height: 8)
-          Text(model.state == .ready ? "已连接" : model.state == .disconnected ? "未连接" : "连接中")
+          Text(conn.label)
+            .foregroundStyle(Theme.textSecondary)
+        }
+        HStack {
+          Text("版本")
+          Spacer()
+          Text(versionsLine(model.store.bridgeStatus))
             .foregroundStyle(Theme.textSecondary)
         }
         TextField("host:port", text: $target)

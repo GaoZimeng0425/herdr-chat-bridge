@@ -31,6 +31,10 @@ class ChatStore {
         private set
     var spaces: List<dev.local.herdrchat.net.Space> = emptyList()
         private set
+
+    /** bridge/hc 连接状态；null = Watch 还没回（未知，不提示 hc 未连接）。 */
+    var bridgeStatus: dev.local.herdrchat.net.BridgeStatus? = null
+        private set
     var openTerminal: String? = null
         private set
     var messages: List<UiMessage> = emptyList()
@@ -106,6 +110,7 @@ class ChatStore {
                 agents = if (idx >= 0) agents.toMutableList().also { it[idx] = event.agent } else agents + event.agent
             }
             is BridgeEvent.AgentGone -> agents = agents.filterNot { it.terminal == event.terminal }
+            is BridgeEvent.BridgeStatusChanged -> bridgeStatus = event.status
             is BridgeEvent.ChatSnapshot -> if (event.terminal == openTerminal) {
                 messages = event.messages.map { it.toUi() }
                 loading = false

@@ -45,6 +45,9 @@ public protocol AgentSource: Sendable {
   /// 服务层原样转发，客户端整表替换 agents 与 spaces。
   func subscribe() async -> CancellableEventStream<Bridge_V1_AgentEvent.OneOf_Kind>
 
+  /// bridge/hc 连接状态与版本（Watch 第二条；状态迁移另经 subscribe 推 status 事件）。
+  func bridgeStatus() async -> Bridge_V1_BridgeStatus
+
   /// 设置/删除自定义 label（值空串 = 删除该键；Agent 视图只物化 index 键）。
   /// 返回更新后的 agent；未知终端返回 nil（服务层映射 NOT_FOUND）。
   /// 数据后端不可用等错误直接抛（服务层映射状态码，如 hc 断线 → UNAVAILABLE）。
@@ -57,6 +60,10 @@ public actor InMemoryAgentSource: AgentSource {
   private var agents: [String: Bridge_V1_Agent] = [:]
   private var order: [String] = []
   private var spacesList: [Bridge_V1_Space] = []
+  private var status: Bridge_V1_BridgeStatus = .with {
+    $0.hcConnected = true
+    $0.bridgeVersion = "dev"
+  }
   private var subscribers: [UUID: AsyncStream<Bridge_V1_AgentEvent.OneOf_Kind>.Continuation] = [:]
 
   public init(
@@ -97,6 +104,16 @@ public actor InMemoryAgentSource: AgentSource {
     }
     await update(agent)
     return agent
+  }
+
+  public func bridgeStatus() async -> Bridge_V1_BridgeStatus {
+    status
+  }
+
+  /// 换连接状态并广播 status（测试驱动口，真实现里来自 hc up/down）。
+  public func setStatus(_ newStatus: Bridge_V1_BridgeStatus) async {
+    status = newStatus
+    broadcast(.status(newStatus))
   }
 
   /// upsert 单条并广播 updated。

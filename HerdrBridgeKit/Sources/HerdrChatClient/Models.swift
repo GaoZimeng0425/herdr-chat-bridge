@@ -180,3 +180,18 @@ public struct Prompt: Equatable, Sendable {
     self.options = options
   }
 }
+
+/// bridge 连接状态（Watch 第二条 + hc 迁移推送）：bridge 已连但 hc 未连时提示
+/// 「hc 未连接」（该去 Mac 上查 Herdr，而不是网络）；版本给设置页排障。
+public struct BridgeStatus: Equatable, Sendable {
+  public let hcConnected: Bool
+  public let bridgeVersion: String
+  /// 从未与 hc 握手成功时为空串。
+  public let hcVersion: String
+
+  public init(hcConnected: Bool, bridgeVersion: String, hcVersion: String) {
+    self.hcConnected = hcConnected
+    self.bridgeVersion = bridgeVersion
+    self.hcVersion = hcVersion
+  }
+}

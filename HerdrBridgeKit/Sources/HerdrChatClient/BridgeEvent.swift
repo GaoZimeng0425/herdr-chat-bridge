@@ -8,6 +8,8 @@ public enum BridgeEvent: Equatable, Sendable {
   case agentsSnapshot(agents: [Agent], spaces: [Space])
   case agentUpdated(agent: Agent)
   case agentGone(terminal: String)
+  /// bridge/hc 连接状态与版本（Watch 第二条，hc 连上/断开各一条）。
+  case bridgeStatus(BridgeStatus)
 
   /// Open 流首条（及 reset 后同流新快照）：整表替换该终端的消息。
   case chatSnapshot(terminal: String, messages: [ChatMessage], more: Bool)

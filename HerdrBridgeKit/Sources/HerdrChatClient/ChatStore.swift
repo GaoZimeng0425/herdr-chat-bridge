@@ -36,6 +36,8 @@ public struct UiMessage: Equatable, Identifiable, Sendable {
 public final class ChatStore {
   public private(set) var agents: [Agent] = []
   public private(set) var spaces: [Space] = []
+  /// bridge/hc 连接状态；nil = Watch 还没回（未知，不提示 hc 未连接）。
+  public private(set) var bridgeStatus: BridgeStatus?
   public private(set) var openTerminal: String?
   public private(set) var messages: [UiMessage] = []
   public private(set) var prompt: Prompt?
@@ -131,6 +133,9 @@ public final class ChatStore {
 
     case .agentGone(let terminal):
       agents.removeAll { $0.terminal == terminal }
+
+    case .bridgeStatus(let status):
+      bridgeStatus = status
 
     case .chatSnapshot(let terminal, let messages, let more):
       guard terminal == openTerminal else { return }

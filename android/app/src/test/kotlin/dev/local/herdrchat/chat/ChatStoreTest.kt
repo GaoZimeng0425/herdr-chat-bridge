@@ -2,6 +2,7 @@ package dev.local.herdrchat.chat
 
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeEvent
+import dev.local.herdrchat.net.BridgeStatus
 import dev.local.herdrchat.net.ChatMessage
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.Prompt
@@ -54,6 +55,16 @@ class ChatStoreTest {
         assertEquals("working", store.agents.first { it.terminal == "tA" }.state)
         store.onEvent(BridgeEvent.AgentGone(terminal = "tB"))
         assertEquals(listOf("tA"), store.agents.map { it.terminal })
+    }
+
+    @Test
+    fun `bridge status 未到为 null 到达后跟随最新一条`() {
+        val store = ChatStore()
+        assertNull(store.bridgeStatus)
+        store.onEvent(BridgeEvent.BridgeStatusChanged(BridgeStatus(false, "0.2.0", "")))
+        assertEquals(false, store.bridgeStatus?.hcConnected)
+        store.onEvent(BridgeEvent.BridgeStatusChanged(BridgeStatus(true, "0.2.0", "0.1.21")))
+        assertEquals("0.1.21", store.bridgeStatus?.hcVersion)
     }
 
     @Test

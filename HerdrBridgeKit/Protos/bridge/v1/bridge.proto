@@ -49,6 +49,7 @@ service ChatService {
 service AgentsService {
   // Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
   // 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
+  // 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
   // 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
   rpc Watch(WatchRequest) returns (stream AgentEvent);
 
@@ -165,7 +166,16 @@ message AgentEvent {
     AgentSnapshot snapshot = 1;  // 首条与 hc 重建重推：全量替换
     Agent updated = 2;           // 按 terminal 覆盖单条
     string gone = 3;             // 终端结束或被移除：terminal id
+    BridgeStatus status = 4;     // bridge/hc 连接状态（首条快照后紧跟一条，hc 连上/断开各推一条）
   }
+}
+
+// bridge 自身状态（stateless-bridge 07）：服务端先监听再连 hc，hc 未连接期间
+// 手机照样连得上，靠 hc_connected=false 提示「hc 未连接」（区别于 Mac 离线）。
+message BridgeStatus {
+  bool hc_connected = 1;
+  string bridge_version = 2;     // mac app bundle 版本（CFBundleShortVersionString）
+  string hc_version = 3;         // 最近一次 hc hello 握手的 version；从未握手成功为空串
 }
 
 message AgentSnapshot {

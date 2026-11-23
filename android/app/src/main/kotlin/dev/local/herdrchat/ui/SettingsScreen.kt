@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
 
@@ -33,33 +32,22 @@ fun SettingsScreen(
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("设置")
 
+        val conn = connIndicator(snapshot.connState, snapshot.bridgeStatus)
         SetRow {
-            Box(
-                Modifier.size(8.dp).background(
-                    when (snapshot.connState) {
-                        BridgeState.Ready -> C.Ok
-                        BridgeState.Connecting -> C.Warn
-                        BridgeState.Disconnected -> C.Err
-                    },
-                    RoundedCornerShape(4.dp),
-                ),
-            )
+            Box(Modifier.size(8.dp).background(conn.tone.color(), RoundedCornerShape(4.dp)))
             Text("连接状态", fontSize = 14.5.sp, color = C.T1, modifier = Modifier.padding(start = 12.dp))
             Box(Modifier.weight(1f))
-            Text(
-                when (snapshot.connState) {
-                    BridgeState.Ready -> "已连接"
-                    BridgeState.Connecting -> "连接中…"
-                    BridgeState.Disconnected -> "未连接"
-                },
-                fontSize = 12.5.sp,
-                color = C.T2,
-            )
+            Text(conn.label, fontSize = 12.5.sp, color = C.T2)
         }
         SetRow {
             Text("地址", fontSize = 14.5.sp, color = C.T1)
             Box(Modifier.weight(1f))
             Text(snapshot.url.ifBlank { "—" }, fontSize = 10.5.sp, color = C.T2)
+        }
+        SetRow {
+            Text("版本", fontSize = 14.5.sp, color = C.T1)
+            Box(Modifier.weight(1f))
+            Text(versionsLine(snapshot.bridgeStatus), fontSize = 12.5.sp, color = C.T2)
         }
         SetRow {
             Text("token", fontSize = 14.5.sp, color = C.T1)

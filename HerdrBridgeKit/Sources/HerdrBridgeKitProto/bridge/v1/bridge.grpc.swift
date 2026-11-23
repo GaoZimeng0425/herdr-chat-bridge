@@ -1583,6 +1583,7 @@ extension Bridge_V1_AgentsService {
         /// >
         /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
         /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
+        /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
         /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
         ///
         /// - Parameters:
@@ -1635,6 +1636,7 @@ extension Bridge_V1_AgentsService {
         /// >
         /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
         /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
+        /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
         /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
         ///
         /// - Parameters:
@@ -1685,6 +1687,7 @@ extension Bridge_V1_AgentsService {
         /// >
         /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
         /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
+        /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
         /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
         ///
         /// - Parameters:
@@ -1829,6 +1832,7 @@ extension Bridge_V1_AgentsService {
         /// >
         /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
         /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
+        /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
         /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
         ///
         /// - Parameters:
@@ -1899,6 +1903,7 @@ extension Bridge_V1_AgentsService {
         /// >
         /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
         /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
+        /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
         /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
         ///
         /// - Parameters:
@@ -1973,6 +1978,7 @@ extension Bridge_V1_AgentsService.ClientProtocol {
     /// >
     /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
     /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
+    /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
     /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
     ///
     /// - Parameters:
@@ -2036,6 +2042,7 @@ extension Bridge_V1_AgentsService.ClientProtocol {
     /// >
     /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
     /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
+    /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
     /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
     ///
     /// - Parameters:

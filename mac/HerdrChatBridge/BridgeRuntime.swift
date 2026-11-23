@@ -19,9 +19,11 @@ final class BridgeRuntime: ObservableObject {
   @Published private(set) var startupError: String?
   @Published private(set) var hcVersionText = ""
 
-  private(set) var bridgeVersion: String = {
+  let bridgeVersion: String = {
     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
   }()
+  /// 鉴权拦截器同步读的版本对（响应 metadata x-bridge-version / x-hc-version）。
+  private lazy var versionBox = VersionBox(bridge: bridgeVersion)
 
   private var hcClient: HcClient?
   private var hub: ChatHub?
@@ -74,6 +76,7 @@ final class BridgeRuntime: ObservableObject {
       let hub = ChatHub(options: .init(log: { LogSink.shared.write($0) }))
       let agents = HcAgentSource(
         hc: hc,
+        bridgeVersion: bridgeVersion,
         hasTranscript: { pid in
           resolveSession(pid: pid)?.transcriptPath != nil
         },
@@ -92,16 +95,15 @@ final class BridgeRuntime: ObservableObject {
         await self?.countsChanged(agents: agents, terminals: terminals)
       }
 
-      await agents.start()
+      let versions = versionBox
       let auth = AuthServerInterceptor.Config(
         token: token,
         peerVerify: WhoisVerifier(
           command: [tailscale, "whois"], expectedUser: config.tailnetUser
-        ).verify
+        ).verify,
+        versions: { versions.read() }
       )
-      // 先登记再起服务端：agents.start() 已 spawn hc 子进程并起了监督任务，
-      // 若 BridgeServer.start 抛错（端口被占等），catch 里的 teardown 必须
-      // 能抓到这套东西，否则每失败重试一次就叠一组 hc 连接（05 票评审 P1）
+      // 先登记再起服务端：teardown 要能抓到这套东西（05 票评审 P1）
       hcClient = hc
       self.hub = hub
       agentsSource = agents
@@ -112,6 +114,9 @@ final class BridgeRuntime: ObservableObject {
         config: .init(host: host, port: config.listenPort, auth: auth)
       )
       server = started
+      // 先监听再连 hc（stateless-bridge 07）：hc 起不来也不挡手机连 bridge，
+      // 后台连接/重连；hc 未连期间 Watch 回 hc_connected=false
+      await agents.launch()
       listen = "\(started.host):\(started.port)"
       listenHost = started.host
       listenPort = started.port
@@ -151,7 +156,11 @@ final class BridgeRuntime: ObservableObject {
   private func hcStateChanged(_ up: Bool) {
     hcUp = up
     if up, let hcClient {
-      Task { hcVersionText = await hcClient.hcVersion() }
+      Task {
+        let version = await hcClient.hcVersion()
+        hcVersionText = version
+        versionBox.setHc(version)
+      }
     }
   }
 
@@ -183,6 +192,29 @@ final class BridgeRuntime: ObservableObject {
       return candidate
     }
     return name
+  }
+}
+
+/// 版本对的线程安全盒子：拦截器的 versions 闭包是同步的，读不了 actor 里的 hc 版本。
+final class VersionBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private let bridge: String
+  private var hc = ""
+
+  init(bridge: String) {
+    self.bridge = bridge
+  }
+
+  func setHc(_ version: String) {
+    lock.lock()
+    defer { lock.unlock() }
+    hc = version
+  }
+
+  func read() -> (bridge: String, hc: String) {
+    lock.lock()
+    defer { lock.unlock() }
+    return (bridge, hc)
   }
 }
 

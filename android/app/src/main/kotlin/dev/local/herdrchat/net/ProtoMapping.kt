@@ -5,6 +5,7 @@ import bridge.v1.appendOrNull
 import bridge.v1.promptOrNull
 import bridge.v1.resetOrNull
 import bridge.v1.snapshotOrNull
+import bridge.v1.statusOrNull
 import bridge.v1.updateOrNull
 import bridge.v1.updatedOrNull
 
@@ -75,6 +76,13 @@ object ProtoMapping {
         )
         ev.updatedOrNull != null -> BridgeEvent.AgentUpdated(agent(ev.updated))
         ev.hasGone() -> BridgeEvent.AgentGone(ev.gone)
+        ev.statusOrNull != null -> BridgeEvent.BridgeStatusChanged(
+            BridgeStatus(
+                hcConnected = ev.status.hcConnected,
+                bridgeVersion = ev.status.bridgeVersion,
+                hcVersion = ev.status.hcVersion,
+            ),
+        )
         else -> null
     }
 

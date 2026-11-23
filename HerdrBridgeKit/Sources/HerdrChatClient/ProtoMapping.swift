@@ -19,6 +19,10 @@ public enum ProtoMapping {
       return agent(a).map(BridgeEvent.agentUpdated)
     case .gone(let terminal):
       return .agentGone(terminal: terminal)
+    case .status(let s):
+      return .bridgeStatus(BridgeStatus(
+        hcConnected: s.hcConnected, bridgeVersion: s.bridgeVersion, hcVersion: s.hcVersion
+      ))
     case nil:
       return nil
     }

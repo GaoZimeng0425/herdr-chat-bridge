@@ -80,14 +80,21 @@ public actor HcClient {
     self.backoff = options.backoffBase
   }
 
-  /// 启动两条连接；事件连接完成首次订阅后返回。
-  public func start() async {
+  /// 起两条连接的监督循环后立即返回（不等 hc 连上；stateless-bridge 07 先监听再连 hc）。
+  /// 同步在 actor 内登记 running 与监督任务：随后的 stop() 一定能收得到。重复调用幂等。
+  public func launch() {
     guard !running else { return }
     running = true
+    supervisors.append(Task { await self.superviseEvents() })
+    supervisors.append(Task { await self.superviseRequests() })
+  }
+
+  /// 启动两条连接；事件连接完成首次订阅后返回（stop() 也会放行）。
+  public func start() async {
+    launch()
+    guard hcState == nil, startWaiter == nil else { return }
     await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
       startWaiter = continuation
-      supervisors.append(Task { await self.superviseEvents() })
-      supervisors.append(Task { await self.superviseRequests() })
     }
   }
 
@@ -110,6 +117,11 @@ public actor HcClient {
 
   public func get(_ address: String) -> HcTerminal? {
     table.get(address)
+  }
+
+  /// 当前 hc 连接状态：nil = 从未连上过（首连重试期）。
+  public func state() -> HcState? {
+    hcState
   }
 
   /// hc 版本（hello 结果），版本回传用；还没握手成功时为空串。
