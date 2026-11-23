@@ -22,19 +22,16 @@ public actor HcChatSource: ChatSource {
     guard let row = await hc.get(terminal) else { return nil }
     guard row.status != nil else { throw ChatSourceError.notAnAgent(terminal) }
     let (stream, continuation) = AsyncStream.makeStream(of: Bridge_V1_ChatEvent.OneOf_Kind.self)
-    guard
-      let session = resolveSession(pid: row.foreground?.pid ?? 0, claudeDir: options.claudeDir),
-      let started = await TranscriptFollower.start(
-        terminal: terminal, session: session, options: options,
-        emit: { event in Self.push(event, limit: limit, to: continuation) }
-      )
-    else {
-      // jsonl 未落盘（claude 刚起还没说过话）：空快照、流不推送（落盘后的跟随见 04 票）
-      return ChatSubscription(
-        snapshot: Self.snapshot([], limit: limit),
-        events: CancellableEventStream(stream: stream) { continuation.finish() }
-      )
-    }
+    let claudeDir = options.claudeDir
+    let started = await TranscriptFollower.start(
+      terminal: terminal,
+      initial: resolveSession(pid: row.foreground?.pid ?? 0, claudeDir: claudeDir),
+      locate: { [hc] in
+        resolveSession(pid: await hc.get(terminal)?.foreground?.pid ?? 0, claudeDir: claudeDir)
+      },
+      options: options,
+      emit: { event in Self.push(event, limit: limit, to: continuation) }
+    )
     continuation.onTermination = { _ in started.follower.stop() }
     return ChatSubscription(
       snapshot: Self.snapshot(started.messages, limit: limit),

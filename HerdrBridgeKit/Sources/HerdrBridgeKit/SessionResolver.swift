@@ -95,22 +95,21 @@ public final class SessionWatcher: @unchecked Sendable {
   }
 }
 
-/// 监听 sessions/<pid>.json 变化（sessionId 变了 = /clear 或 /resume，调用方推 chat.reset）。
-/// 初次注册立即回调一次当前值；pid 文件消失时回调 nil。bun watchFile 是 stat 轮询，
-/// 这里同构：按 interval 轮询 + key 去重（间隔即防抖）。
+/// 监听终端的会话位置变化：sessionId 变（/clear、/resume）或 pid 变（Claude 重启），
+/// 调用方推 reset。位置由 locate 现查（终端 → foreground.pid → sessions/<pid>.json）。
+/// 初次注册立即回调一次当前值；pid 文件消失时回调 nil。按 interval 轮询 + key 去重
+/// （间隔即防抖）。
 public func watchSession(
-  pid: Int32,
-  claudeDir: URL? = nil,
   interval: Duration = .milliseconds(500),
+  locate: @escaping @Sendable () async -> ResolvedSession?,
   onChange: @escaping @Sendable (ResolvedSession?) async -> Void
 ) -> SessionWatcher {
-  let dir = claudeDir ?? defaultClaudeDir()
   let pollInterval = max(interval, .milliseconds(200))
   let task = Task {
     var lastKey = "\u{0}init"
     while !Task.isCancelled {
-      let resolved = resolveSession(pid: pid, claudeDir: dir)
-      let key = resolved.map { "\($0.sessionId):\($0.transcriptPath?.path ?? "-")" } ?? "null"
+      let resolved = await locate()
+      let key = resolved.map { "\($0.pid):\($0.sessionId):\($0.transcriptPath?.path ?? "-")" } ?? "null"
       if key != lastKey {
         lastKey = key
         await onChange(resolved)
