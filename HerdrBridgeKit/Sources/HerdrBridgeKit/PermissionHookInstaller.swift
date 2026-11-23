@@ -1,0 +1,157 @@
+import Foundation
+
+/// hook 安装器的文件 I/O 层（09 票）：合并/撤回交给 `PermissionHookSettings` 纯函数，
+/// 这里只管落盘纪律——写 settings.json 前整份备份、原子写、首次安装留安装前快照
+/// （卸载时字节级复原用），以及 hook 脚本与密钥文件的生成和清理。
+public struct PermissionHookInstaller: Sendable {
+
+  public var settingsURL: URL
+  /// 脚本与密钥所在目录（默认 `~/.config/herdr-chat-bridge`，与 token 同处）。
+  public var supportDir: URL
+  public var hookPort: Int
+
+  public init(settingsURL: URL, supportDir: URL, hookPort: Int) {
+    self.settingsURL = settingsURL
+    self.supportDir = supportDir
+    self.hookPort = hookPort
+  }
+
+  public static func standard(hookPort: Int) -> PermissionHookInstaller {
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    return PermissionHookInstaller(
+      settingsURL: home.appendingPathComponent(".claude/settings.json"),
+      supportDir: home.appendingPathComponent(".config/herdr-chat-bridge"),
+      hookPort: hookPort
+    )
+  }
+
+  public var scriptURL: URL { supportDir.appendingPathComponent("\(PermissionHookSettings.marker).sh") }
+  public var secretURL: URL { supportDir.appendingPathComponent("hook-secret") }
+  /// 每次改写前的整份备份（覆盖式，总是「上一次写之前」的样子）。
+  public var backupURL: URL { sibling(suffix: ".herdr-chat-bridge.bak") }
+  /// 首次安装前的原文件（卸载复原的依据，卸载后删除）。
+  public var pristineURL: URL { sibling(suffix: ".herdr-chat-bridge.pristine") }
+
+  public var command: String { "'\(scriptURL.path)'" }
+
+  public func isInstalled() -> Bool {
+    guard let data = try? Data(contentsOf: settingsURL), let parsed = HcJSON.parse(data) else { return false }
+    return PermissionHookSettings.isInstalled(parsed)
+  }
+
+  public func install() throws {
+    try FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
+    _ = try HookSecret.ensure(at: secretURL)
+    try writeFile(
+      Data(PermissionHookScript.render(port: hookPort, secretPath: secretURL.path).utf8),
+      to: scriptURL, permissions: 0o700
+    )
+
+    let current = try? Data(contentsOf: settingsURL)
+    let parsed: HcJSON
+    if let current {
+      guard let value = HcJSON.parse(current) else {
+        throw PermissionHookSettings.Malformed(description: "\(settingsURL.path) 不是合法 JSON，拒绝改写")
+      }
+      parsed = value
+    } else {
+      parsed = [:]
+    }
+    let merged = try PermissionHookSettings.install(into: parsed, command: command)
+    guard merged != parsed else { return }
+
+    if !PermissionHookSettings.isInstalled(parsed) {
+      // 文件原本不存在时快照记为 `{}`（卸载后留下空对象，Claude 等价对待）
+      try writeFile(current ?? Data("{}\n".utf8), to: pristineURL, permissions: 0o600)
+    }
+    try replaceSettings(with: PermissionHookSettings.render(merged), previous: current)
+  }
+
+  public func uninstall() throws {
+    if let current = try? Data(contentsOf: settingsURL) {
+      guard let parsed = HcJSON.parse(current) else {
+        throw PermissionHookSettings.Malformed(description: "\(settingsURL.path) 不是合法 JSON，拒绝改写")
+      }
+      if PermissionHookSettings.isInstalled(parsed) {
+        let pristine = try? Data(contentsOf: pristineURL)
+        let restored = try PermissionHookSettings.uninstalledBytes(current: current, pristine: pristine)
+        try replaceSettings(with: restored, previous: current)
+      }
+    }
+    for url in [pristineURL, scriptURL, secretURL] {
+      try? FileManager.default.removeItem(at: url)
+    }
+  }
+
+  // MARK: - 内部
+
+  private func sibling(suffix: String) -> URL {
+    settingsURL.deletingLastPathComponent().appendingPathComponent(settingsURL.lastPathComponent + suffix)
+  }
+
+  private func replaceSettings(with data: Data, previous: Data?) throws {
+    if let previous {
+      try writeFile(previous, to: backupURL, permissions: 0o600)
+    }
+    try FileManager.default.createDirectory(
+      at: settingsURL.deletingLastPathComponent(), withIntermediateDirectories: true
+    )
+    try data.write(to: settingsURL, options: .atomic)
+  }
+
+  private func writeFile(_ data: Data, to url: URL, permissions: Int) throws {
+    try data.write(to: url, options: .atomic)
+    try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: url.path)
+  }
+}
+
+/// hook 脚本（09 票）。阻塞式：bridge 的响应体原样当 hook stdout（空 = 不给 decision）。
+/// - 连不上端点 → curl 在 connect 阶段立刻失败，`exit 0` 不给 decision，终端照常弹框；
+/// - 密钥经 `-H @文件` 传给 curl，不出现在进程参数里（`ps` 看不到）；
+/// - 鉴权失败等 HTTP 错误码 → `-f` 不输出响应体，同样不给 decision。
+public enum PermissionHookScript {
+  public static func render(port: Int, secretPath: String) -> String {
+    let secret = shellQuote(secretPath)
+    return """
+    #!/bin/sh
+    # \(PermissionHookSettings.marker)：由 HerdrChatBridge 菜单栏 app 生成，卸载请走菜单。
+    # bridge 不在时立即退出、不给 decision，Claude 照常在终端弹框。
+    [ -r \(secret) ] || exit 0
+    /usr/bin/curl -sf --connect-timeout 2 --max-time \(PermissionHookSettings.timeoutSeconds) \\
+      -H @\(secret) -H 'Content-Type: application/json' \\
+      --data-binary @- 'http://127.0.0.1:\(port)\(HookEndpoint.permissionRequestPath)' 2>/dev/null
+    exit 0
+
+    """
+  }
+
+  static func shellQuote(_ s: String) -> String {
+    "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+  }
+}
+
+/// hook 密钥：安装时生成，文件内容就是 curl `-H @文件` 要的那行请求头。
+/// bridge 每次请求现读（安装/重装后无需重启 bridge 就生效）。
+public enum HookSecret {
+  public static let header = "X-Herdr-Hook-Secret"
+
+  @discardableResult
+  public static func ensure(at url: URL) throws -> String {
+    if let existing = load(from: url) { return existing }
+    var rng = SystemRandomNumberGenerator()
+    let secret = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &rng)) }.joined()
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("\(header): \(secret)\n".utf8).write(to: url, options: .atomic)
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    return secret
+  }
+
+  /// 读出密钥值；文件缺失或格式不对 → nil（端点据此拒绝一切请求）。
+  public static func load(from url: URL) -> String? {
+    guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+    let prefix = "\(header):"
+    guard let line = text.split(separator: "\n").first, line.hasPrefix(prefix) else { return nil }
+    let value = line.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
+    return value.isEmpty ? nil : value
+  }
+}

@@ -1,0 +1,157 @@
+import Foundation
+import NIOCore
+import NIOHTTP1
+import NIOPosix
+
+/// bridge 的本机 hook 端点（09 票）：只绑 127.0.0.1，hook 脚本把 PermissionRequest
+/// 负载 POST 上来，响应体原样成为 hook 的 stdout（空 = 不给 decision）。
+///
+/// 防伪造：每个请求都要带 `HookSecret.header`，值与安装时生成的密钥逐字节相等；
+/// 密钥缺失、头缺失、值不对一律 401，不进 handler。一请求一连接（`Connection: close`）。
+public final class HookEndpoint: Sendable {
+
+  public static let permissionRequestPath = "/permission-request"
+  public static let maxBodyBytes = 4 * 1024 * 1024
+
+  public struct Response: Sendable, Equatable {
+    public var status: Int
+    public var body: Data
+
+    public init(status: Int, body: Data = Data()) {
+      self.status = status
+      self.body = body
+    }
+
+    /// 放行：不给 decision，Claude 走自己的终端提问框。
+    public static let passThrough = Response(status: 200)
+  }
+
+  public typealias Handler = @Sendable (Data) async -> Response
+
+  public let port: Int
+  private let channel: any Channel
+
+  private init(port: Int, channel: any Channel) {
+    self.port = port
+    self.channel = channel
+  }
+
+  /// port = 0 时由内核分配（测试用）。`secret` 每个请求现取，nil = 拒绝一切。
+  public static func start(
+    port: Int,
+    secret: @escaping @Sendable () -> String?,
+    handler: @escaping Handler
+  ) async throws -> HookEndpoint {
+    let channel = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+      .serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
+      .childChannelInitializer { child in
+        child.eventLoop.makeCompletedFuture {
+          try child.pipeline.syncOperations.configureHTTPServerPipeline()
+          try child.pipeline.syncOperations.addHandler(
+            HookHTTPHandler(secret: secret, handler: handler)
+          )
+        }
+      }
+      .bind(host: "127.0.0.1", port: port)
+      .get()
+    guard let bound = channel.localAddress?.port else {
+      try? await channel.close()
+      throw HookEndpointError(message: "hook 端点未拿到监听端口")
+    }
+    return HookEndpoint(port: bound, channel: channel)
+  }
+
+  public func stop() async {
+    try? await channel.close()
+  }
+}
+
+public struct HookEndpointError: Error, CustomStringConvertible, Sendable {
+  public let message: String
+  public var description: String { message }
+}
+
+private final class HookHTTPHandler: ChannelInboundHandler, RemovableChannelHandler {
+  typealias InboundIn = HTTPServerRequestPart
+  typealias OutboundOut = HTTPServerResponsePart
+
+  private let secret: @Sendable () -> String?
+  private let handler: HookEndpoint.Handler
+  private var head: HTTPRequestHead?
+  private var body = ByteBuffer()
+  private var tooLarge = false
+
+  init(secret: @escaping @Sendable () -> String?, handler: @escaping HookEndpoint.Handler) {
+    self.secret = secret
+    self.handler = handler
+  }
+
+  func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+    switch unwrapInboundIn(data) {
+    case .head(let requestHead):
+      head = requestHead
+      body.clear()
+      tooLarge = false
+    case .body(var chunk):
+      if body.readableBytes + chunk.readableBytes > HookEndpoint.maxBodyBytes {
+        tooLarge = true
+      } else {
+        body.writeBuffer(&chunk)
+      }
+    case .end:
+      guard let head else { return }
+      self.head = nil
+      route(head: head, context: context)
+    }
+  }
+
+  private func route(head: HTTPRequestHead, context: ChannelHandlerContext) {
+    guard head.method == .POST, head.uri == HookEndpoint.permissionRequestPath else {
+      return write(.init(status: 404), version: head.version, context: context)
+    }
+    guard
+      let expected = secret(),
+      let presented = head.headers.first(name: HookSecret.header),
+      constantTimeEqual(presented, expected)
+    else {
+      return write(.init(status: 401), version: head.version, context: context)
+    }
+    guard !tooLarge else {
+      return write(.init(status: 413), version: head.version, context: context)
+    }
+    let payload = Data(body.readableBytesView)
+    let handler = self.handler
+    let promise = context.eventLoop.makePromise(of: HookEndpoint.Response.self)
+    promise.completeWithTask { await handler(payload) }
+    promise.futureResult.assumeIsolated().whenSuccess { response in
+      self.write(response, version: head.version, context: context)
+    }
+  }
+
+  private func write(_ response: HookEndpoint.Response, version: HTTPVersion, context: ChannelHandlerContext) {
+    var headers = HTTPHeaders()
+    headers.add(name: "Content-Type", value: "application/json")
+    headers.add(name: "Content-Length", value: "\(response.body.count)")
+    headers.add(name: "Connection", value: "close")
+    let responseHead = HTTPResponseHead(
+      version: version, status: HTTPResponseStatus(statusCode: response.status), headers: headers
+    )
+    context.write(wrapOutboundOut(.head(responseHead)), promise: nil)
+    if !response.body.isEmpty {
+      context.write(wrapOutboundOut(.body(.byteBuffer(ByteBuffer(bytes: response.body)))), promise: nil)
+    }
+    context.writeAndFlush(wrapOutboundOut(.end(nil))).assumeIsolated().whenComplete { _ in
+      context.close(promise: nil)
+    }
+  }
+}
+
+/// 逐字节比较且不提前退出（密钥比对不泄露前缀命中长度）。
+func constantTimeEqual(_ a: String, _ b: String) -> Bool {
+  let x = Array(a.utf8)
+  let y = Array(b.utf8)
+  guard x.count == y.count else { return false }
+  var diff: UInt8 = 0
+  for i in 0..<x.count { diff |= x[i] ^ y[i] }
+  return diff == 0
+}

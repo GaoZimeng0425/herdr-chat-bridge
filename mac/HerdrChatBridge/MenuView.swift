@@ -20,6 +20,7 @@ struct MenuView: View {
             }
         }
         .padding(.horizontal, 4)
+        .onAppear { runtime.refreshHookInstalled() }
 
         Divider()
 
@@ -33,6 +34,14 @@ struct MenuView: View {
             openWindow(id: "pair-qr")
         }
         .disabled(runtime.listen == nil)
+        if runtime.hookInstalled {
+            Button("卸载手机审批 hook") { runtime.uninstallHook() }
+        } else {
+            Button("安装手机审批 hook") { runtime.installHook() }
+        }
+        if let hookError = runtime.hookError {
+            Text(hookError).font(.caption).foregroundStyle(.red)
+        }
         Button("打开日志") {
             let log = FileManager.default.homeDirectoryForCurrentUser
                 .appendingPathComponent("Library/Logs/herdr-chat-bridge.log")

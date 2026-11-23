@@ -21,6 +21,8 @@ let package = Package(
     .package(url: "https://github.com/grpc/grpc-swift-nio-transport.git", from: "2.13.0"),
     .package(url: "https://github.com/grpc/grpc-swift-protobuf.git", from: "2.5.0"),
     .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.41.0"),
+    // 09 票 hook 本机端点（HTTP/1）：grpc 传输层本就传递依赖它，这里显式声明直接用的产品
+    .package(url: "https://github.com/apple/swift-nio.git", from: "2.105.0"),
   ],
   targets: [
     .target(
@@ -38,6 +40,9 @@ let package = Package(
         .product(name: "GRPCCore", package: "grpc-swift-2"),
         .product(name: "GRPCNIOTransportHTTP2", package: "grpc-swift-nio-transport"),
         .product(name: "GRPCProtobuf", package: "grpc-swift-protobuf"),
+        .product(name: "NIOCore", package: "swift-nio"),
+        .product(name: "NIOPosix", package: "swift-nio"),
+        .product(name: "NIOHTTP1", package: "swift-nio"),
       ]
     ),
     .target(

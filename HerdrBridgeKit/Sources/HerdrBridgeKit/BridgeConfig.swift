@@ -14,17 +14,22 @@ public struct BridgeConfig: Sendable, Equatable {
   public var tailnetUser: String?
   /// GUI app 的 PATH 很短（launchd）：默认命令解析成绝对路径（存在时）。
   public var hcCommand: [String]
+  /// PermissionRequest hook 本机端点端口（09 票，只绑 127.0.0.1；改了要在菜单里重装 hook，
+  /// 脚本里写死了端口）。
+  public var hookPort: Int
 
   public init(
     listenHost: String = "100.119.43.15",
     listenPort: Int = 7790,
     tailnetUser: String? = nil,
-    hcCommand: [String] = ["hc", "connect"]
+    hcCommand: [String] = ["hc", "connect"],
+    hookPort: Int = 7791
   ) {
     self.listenHost = listenHost
     self.listenPort = listenPort
     self.tailnetUser = tailnetUser
     self.hcCommand = hcCommand
+    self.hookPort = hookPort
   }
 
   public static func defaultConfigPath() -> URL {
@@ -59,6 +64,9 @@ public struct BridgeConfig: Sendable, Equatable {
     if let hcCommand = fields.hcCommand, hcCommand.count >= 2 {
       config.hcCommand = hcCommand
     }  // count < 2（如只配了 ["hc"]）静默落默认：runProcess 需要完整命令行
+    if let hookPort = fields.hookPort, (1...65535).contains(hookPort) {
+      config.hookPort = hookPort
+    }
     return config
   }
 
@@ -74,5 +82,6 @@ public struct BridgeConfig: Sendable, Equatable {
     var listen: String?
     var tailnetUser: String?
     var hcCommand: [String]?
+    var hookPort: Int?
   }
 }

@@ -18,6 +18,9 @@ final class BridgeRuntime: ObservableObject {
   @Published private(set) var listenPort: Int?
   @Published private(set) var startupError: String?
   @Published private(set) var hcVersionText = ""
+  /// PermissionRequest hook 是否装在用户 Claude 配置里（09 票，菜单安装/卸载入口驱动）。
+  @Published private(set) var hookInstalled = false
+  @Published private(set) var hookError: String?
 
   let bridgeVersion: String = {
     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
@@ -28,6 +31,8 @@ final class BridgeRuntime: ObservableObject {
   private var hcClient: HcClient?
   private var agentsSource: HcAgentSource?
   private var server: BridgeServer?
+  private var hookEndpoint: HookEndpoint?
+  private let hookInstaller = PermissionHookInstaller.standard(hookPort: BridgeConfig.load().hookPort)
   private var dropHcState: (@Sendable () async -> Void)?
   private var dropHcChange: (@Sendable () async -> Void)?
   private let log = LogSink.shared
@@ -49,6 +54,7 @@ final class BridgeRuntime: ObservableObject {
   func start() async {
     guard server == nil else { return }
     startupError = nil
+    refreshHookInstalled()
     let config = BridgeConfig.load()
     let host = config.listenHost
 
@@ -118,6 +124,7 @@ final class BridgeRuntime: ObservableObject {
       let (a, t) = await Self.counts(of: hc)
       countsChanged(agents: a, terminals: t)
       log.write("bridge 启动：\(started.host):\(started.port)（hc \(config.hcCommand.first ?? "")）")
+      await startHookEndpoint(port: config.hookPort, hc: hc)
     } catch {
       startupError = "启动失败：\(error)"
       log.write(startupError!)
@@ -137,11 +144,59 @@ final class BridgeRuntime: ObservableObject {
   private func teardown() async {
     server?.stop()
     server = nil
+    if let hookEndpoint { await hookEndpoint.stop() }
+    hookEndpoint = nil
     if let drop = dropHcState { await drop(); dropHcState = nil }
     if let drop = dropHcChange { await drop(); dropHcChange = nil }
     if let agents = agentsSource { await agents.stop() }  // 内含 hc.stop()（杀两条连接）
     agentsSource = nil
     hcClient = nil
+  }
+
+  // MARK: - PermissionRequest hook（09 票）
+
+  func refreshHookInstalled() {
+    hookInstalled = hookInstaller.isInstalled()
+  }
+
+  func installHook() {
+    applyHookChange("安装") { try $0.install() }
+  }
+
+  func uninstallHook() {
+    applyHookChange("卸载") { try $0.uninstall() }
+  }
+
+  private func applyHookChange(_ verb: String, _ change: (PermissionHookInstaller) throws -> Void) {
+    do {
+      try change(hookInstaller)
+      hookError = nil
+      log.write("hook: 已\(verb) PermissionRequest hook（\(hookInstaller.settingsURL.path)，备份 \(hookInstaller.backupURL.lastPathComponent)）")
+    } catch {
+      hookError = "\(verb) hook 失败：\(error)"
+      log.write(hookError!)
+    }
+    refreshHookInstalled()
+  }
+
+  /// 端点起不来（端口被占）只影响 hook：脚本连不上就快速放行，bridge 其余照常。
+  private func startHookEndpoint(port: Int, hc: HcClient) async {
+    let secretURL = hookInstaller.secretURL
+    let router = PermissionHookRouter(
+      terminals: { await hc.terminals() },
+      log: { LogSink.shared.write($0) },
+      onRequest: { _ in }  // 本票只写日志（router 已记）；10 票起挂起并推给设备
+    )
+    do {
+      hookEndpoint = try await HookEndpoint.start(
+        port: port,
+        secret: { HookSecret.load(from: secretURL) },
+        handler: router.handle
+      )
+      log.write("hook 端点：127.0.0.1:\(port)")
+    } catch {
+      log.write("hook 端点启动失败（127.0.0.1:\(port)）：\(error)；hook 将直接放行")
+    }
   }
 
   // MARK: - 内部
