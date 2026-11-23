@@ -129,6 +129,9 @@ struct HistoryCursorTests {
     try await withChat(lines: users(5)) { chat, _, jsonl in
       let snap = try await openSnapshot(chat, limit: 2)
       try await expectCursorExpired(chat, before: "u0004")
+      for malformed in ["v1|5", "v1||5", "v1|s|0", "v1|s|-3", "v2|s|5", "v1|"] {
+        try await expectCursorExpired(chat, before: Data(malformed.utf8).base64EncodedString())
+      }
       try (users(1).joined(separator: "\n") + "\n").write(to: jsonl, atomically: true, encoding: .utf8)
       try await expectCursorExpired(chat, before: snap.before)
     }

@@ -127,13 +127,14 @@ fun ChatScreen(
     onReopen: () -> Unit,
     onInterrupt: (reportError: (String) -> Unit) -> Unit,
     onAnswer: (List<String>) -> Unit,
-    onLoadEarlier: () -> Unit,
+    onLoadEarlier: (onExpired: (String) -> Unit) -> Unit,
     showBack: Boolean = true,
     onToggleFavorite: (String) -> Unit = {},
     onRetryCommands: () -> Unit = {},
 ) {
     val agent = snapshot.agents.firstOrNull { it.terminal == snapshot.openTerminal }
     val listState = rememberLazyListState()
+    val context = LocalContext.current
     val blocks = remember(snapshot.messages) { displayBlocks(snapshot.messages) }
     val turnLabelsMap = remember(blocks) { turnLabels(snapshot.messages) }
     val lastAssistantId = snapshot.messages.lastOrNull { it.role == "assistant" }?.id
@@ -202,7 +203,9 @@ fun ChatScreen(
                         "↑ 加载更早",
                         fontSize = 12.5.sp,
                         color = C.T3,
-                        modifier = Modifier.fillMaxWidth().clickable { onLoadEarlier() }.padding(vertical = 6.dp),
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            onLoadEarlier { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
+                        }.padding(vertical = 6.dp),
                         textAlign = TextAlign.Center,
                     )
                 }

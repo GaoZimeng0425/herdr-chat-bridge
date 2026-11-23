@@ -252,13 +252,21 @@ class AppViewModel(private val context: Context) : ViewModel() {
     }
 
     /**
-     * 往更早翻一页（History unary，带服务端给的游标）。游标失效（会话已切换）→ 重新打开
-     * 会话回到最新一页；其他失败静默——列表不动即可，下次再翻。
+     * 往更早翻一页（History unary，带服务端给的游标）。游标失效（会话已切换）→ 提示并
+     * 重新打开会话回到最新一页；其他失败静默——列表不动即可，下次再翻。
      */
-    fun loadEarlier() {
+    fun loadEarlier(onExpired: (String) -> Unit = {}) {
         val terminal = store.openTerminal ?: return
         val before = store.historyCursor() ?: return
-        launchUnary("history", onFail = { if (isCursorExpired(it) && store.openTerminal == terminal) openChat(terminal) }) {
+        launchUnary(
+            "history",
+            onFail = {
+                if (isCursorExpired(it) && store.openTerminal == terminal) {
+                    onExpired("会话已切换，已回到最新")
+                    openChat(terminal)
+                }
+            },
+        ) {
             store.onEvent(client.history(terminal, before))
         }
     }

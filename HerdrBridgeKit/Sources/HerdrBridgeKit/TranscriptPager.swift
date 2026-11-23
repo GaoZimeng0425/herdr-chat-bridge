@@ -17,16 +17,21 @@ struct HistoryCursor: Equatable, Sendable {
   }
 
   /// 解不开（含旧客户端传来的消息 id）→ nil，由调用方按「游标失效」处理。
+  /// 偏移取最后一个 `|` 之后：sessionId 里即使含 `|` 也解得开。
   init?(encoded: String) {
     var b64 = encoded.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
     b64 += String(repeating: "=", count: (4 - b64.count % 4) % 4)
+    let prefix = Self.version + "|"
     guard
       let data = Data(base64Encoded: b64),
-      case let parts = String(decoding: data, as: UTF8.self).split(separator: "|", omittingEmptySubsequences: false),
-      parts.count == 3, parts[0] == Self.version, !parts[1].isEmpty,
-      let offset = Int(parts[2]), offset > 0
+      case let text = String(decoding: data, as: UTF8.self),
+      text.hasPrefix(prefix),
+      case let rest = text.dropFirst(prefix.count),
+      let bar = rest.lastIndex(of: "|"),
+      case let sessionId = rest[..<bar], !sessionId.isEmpty,
+      let offset = Int(rest[rest.index(after: bar)...]), offset > 0
     else { return nil }
-    self.init(sessionId: String(parts[1]), offset: offset)
+    self.init(sessionId: String(sessionId), offset: offset)
   }
 
   init(sessionId: String, offset: Int) {
@@ -80,16 +85,10 @@ func readPageBackward(
   defer { try? handle.close() }
   var collected: [(offset: Int, line: String)] = []  // 新 → 旧
   var groups = Set<String>()
-  var pieces: [Data] = []  // 当前未完成行的片段，新 → 旧
-  var pos = end
-  var reachedOlderGroup = false
-
-  /// 收一行（行首偏移 start）；遇到第 limit+1 个组返回 false 停读。
-  func take(_ bytes: Data, at start: Int) -> Bool {
-    var bytes = bytes
-    if bytes.last == UInt8(ascii: "\r") { bytes = bytes.dropLast() }
-    guard !bytes.isEmpty else { return true }
-    let line = String(decoding: bytes, as: UTF8.self)
+  // 收一行（行首偏移 start）；遇到第 limit+1 个组返回 false 停读（这行属于更早一页）
+  let stoppedEarly = forEachLineBackward(handle, end: end, chunkSize: chunkSize) { bytes, start in
+    let line = String(decoding: bytes.last == UInt8(ascii: "\r") ? bytes.dropLast() : bytes, as: UTF8.self)
+    guard !line.isEmpty else { return true }
     if let key = messageGroupKey(line), !groups.contains(key) {
       if groups.count == limit { return false }
       groups.insert(key)
@@ -97,41 +96,40 @@ func readPageBackward(
     collected.append((start, line))
     return true
   }
+  let ordered = Array(collected.reversed())
+  let indexed = normalizeIndexed(ordered.map(\.line), terminal: terminal)
+  return TranscriptPage(
+    messages: indexed.messages,
+    olderOffset: stoppedEarly ? indexed.firstLines.first.map { ordered[$0].offset } : nil
+  )
+}
 
-  reading: while pos > 0 {
+/// 从 end 往前逐行回调（新 → 旧，带行首偏移）；body 返回 false 即停，此时返回 true。
+/// 跨块拼行用块列表、找到换行再拼（`chunk + buf` 遇 MB 级单行会退化成平方）。
+private func forEachLineBackward(
+  _ handle: FileHandle, end: Int, chunkSize: Int, _ body: (Data, Int) -> Bool
+) -> Bool {
+  var pieces: [Data] = []  // 当前未完成行的片段，新 → 旧
+  var pos = end
+  func joined() -> Data {
+    defer { pieces = [] }
+    return pieces.reversed().reduce(into: Data()) { $0.append($1) }
+  }
+  while pos > 0 {
     let size = min(chunkSize, pos)
     pos -= size
     guard
       (try? handle.seek(toOffset: UInt64(pos))) != nil,
       let chunk = try? handle.read(upToCount: size), chunk.count == size
-    else { break }
+    else { return false }
     var segmentEnd = chunk.count
-    var i = chunk.count - 1
-    while i >= 0 {
-      if chunk[chunk.startIndex + i] == UInt8(ascii: "\n") {
-        pieces.append(chunk.subdata(in: (i + 1)..<segmentEnd))
-        let line = pieces.reversed().reduce(into: Data()) { $0.append($1) }
-        pieces = []
-        segmentEnd = i
-        if !take(line, at: pos + i + 1) {
-          reachedOlderGroup = true
-          break reading
-        }
-      }
-      i -= 1
+    for i in stride(from: chunk.count - 1, through: 0, by: -1)
+    where chunk[chunk.startIndex + i] == UInt8(ascii: "\n") {
+      pieces.append(chunk.subdata(in: (i + 1)..<segmentEnd))
+      segmentEnd = i
+      if !body(joined(), pos + i + 1) { return true }
     }
     pieces.append(chunk.subdata(in: 0..<segmentEnd))
   }
-  if !reachedOlderGroup, pos == 0, !pieces.isEmpty {
-    let line = pieces.reversed().reduce(into: Data()) { $0.append($1) }
-    reachedOlderGroup = !take(line, at: 0)
-  }
-
-  let ordered = Array(collected.reversed())
-  let indexed = normalizeIndexed(ordered.map(\.line), terminal: terminal)
-  let offsets = indexed.firstLines.map { ordered[$0].offset }
-  return TranscriptPage(
-    messages: indexed.messages,
-    olderOffset: reachedOlderGroup ? offsets.first : nil
-  )
+  return !pieces.isEmpty && !body(joined(), 0)
 }
