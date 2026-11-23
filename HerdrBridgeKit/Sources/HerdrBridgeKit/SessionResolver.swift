@@ -26,7 +26,7 @@ public func resolveSession(pid: Int32, claudeDir: URL? = nil) -> ResolvedSession
   let pidFile = dir.appendingPathComponent("sessions/\(pid).json")
   guard let data = try? Data(contentsOf: pidFile) else { return nil }
   guard
-    let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+    let json = (try? JSONSerialization.jsonObject(with: firstTopLevelObject(data))) as? [String: Any],
     let sessionId = json["sessionId"] as? String,
     !sessionId.isEmpty
   else {
@@ -67,6 +67,37 @@ public func lastRecordTs(pid: Int32, claudeDir: URL? = nil) -> Int64? {
     return Int64(date.timeIntervalSince1970 * 1000)
   }
   return nil
+}
+
+/// Claude 偶发原地覆写 pid 文件、新内容比旧的短 → 合法 JSON 后留残尾（实测多一个 `}`）。
+/// 截出首个完整顶层对象（跳过字符串内的括号与转义）；找不到闭合就原样返回，交给严格解析判坏。
+private func firstTopLevelObject(_ data: Data) -> Data {
+  var depth = 0
+  var inString = false
+  var escaped = false
+  for (offset, byte) in data.enumerated() {
+    if inString {
+      if escaped {
+        escaped = false
+      } else if byte == UInt8(ascii: "\\") {
+        escaped = true
+      } else if byte == UInt8(ascii: "\"") {
+        inString = false
+      }
+      continue
+    }
+    switch byte {
+    case UInt8(ascii: "\""): inString = true
+    case UInt8(ascii: "{"): depth += 1
+    case UInt8(ascii: "}"):
+      depth -= 1
+      if depth == 0 {
+        return data.prefix(offset + 1)
+      }
+    default: break
+    }
+  }
+  return data
 }
 
 private func findTranscript(claudeDir: URL, sessionId: String) -> URL? {
