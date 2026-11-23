@@ -60,7 +60,12 @@ public final class HookEndpoint: Sendable {
       }
       .bind(unixDomainSocketPath: socketURL.path, cleanupExistingSocketFile: true)
       .get()
-    try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: socketURL.path)
+    do {
+      try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: socketURL.path)
+    } catch {
+      try? await channel.close()  // 权限收不紧就不对外开放
+      throw error
+    }
     return HookEndpoint(socketURL: socketURL, channel: channel)
   }
 
@@ -69,11 +74,6 @@ public final class HookEndpoint: Sendable {
     try? await channel.close()
     try? FileManager.default.removeItem(at: socketURL)
   }
-}
-
-public struct HookEndpointError: Error, CustomStringConvertible, Sendable {
-  public let message: String
-  public var description: String { message }
 }
 
 private final class HookHTTPHandler: ChannelInboundHandler, RemovableChannelHandler {

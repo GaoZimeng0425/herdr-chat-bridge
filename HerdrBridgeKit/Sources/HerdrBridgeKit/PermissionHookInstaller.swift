@@ -62,8 +62,8 @@ public struct PermissionHookInstaller: Sendable {
     guard merged != parsed else { return }
 
     if !PermissionHookSettings.isInstalled(parsed) {
-      // 文件原本不存在时快照记为 `{}`（卸载后留下空对象，Claude 等价对待）
-      try writeFile(current ?? Data("{}\n".utf8), to: pristineURL, permissions: 0o600)
+      // 文件原本不存在时快照记为零字节（合法 JSON 不会为空），卸载时据此删文件
+      try writeFile(current ?? Data(), to: pristineURL, permissions: 0o600)
     }
     try replaceSettings(with: PermissionHookSettings.render(merged), previous: current)
   }
@@ -74,9 +74,16 @@ public struct PermissionHookInstaller: Sendable {
         throw PermissionHookSettings.Malformed(description: "\(settingsURL.path) 不是合法 JSON，拒绝改写")
       }
       if PermissionHookSettings.isInstalled(parsed) {
-        let pristine = try? Data(contentsOf: pristineURL)
+        let pristine = (try? Data(contentsOf: pristineURL)).map {
+          $0.isEmpty ? PermissionHookSettings.Pristine.absent : .bytes($0)
+        }
         let restored = try PermissionHookSettings.uninstalledBytes(current: current, pristine: pristine)
-        try replaceSettings(with: restored, previous: current)
+        if let restored {
+          try replaceSettings(with: restored, previous: current)
+        } else {
+          try writeFile(current, to: backupURL, permissions: 0o600)
+          try FileManager.default.removeItem(at: settingsURL)
+        }
       }
     }
     for url in [pristineURL, scriptURL, secretURL] {

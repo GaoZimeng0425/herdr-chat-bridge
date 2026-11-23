@@ -46,7 +46,7 @@ public struct PermissionHookRouter: Sendable {
       let sessionId = payload["session_id"]?.string, !sessionId.isEmpty,
       let toolName = payload["tool_name"]?.string
     else {
-      log("hook: 负载缺 session_id/tool_name，放行")
+      log("hook: 负载缺 session_id/tool_name，回 400（脚本不给 decision，等同放行）")
       return HookEndpoint.Response(status: 400)
     }
     let candidates = Set(pids(forSession: sessionId, claudeDir: claudeDir))

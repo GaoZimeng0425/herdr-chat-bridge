@@ -113,8 +113,21 @@ struct PermissionHookSettingsTests {
     let pristine = Data("{\n    \"model\" : \"opus\",\n    \"env\": {\"A\": \"\\u00e9\"}\n}\n".utf8)
     let parsed = try #require(HcJSON.parse(pristine))
     let installed = PermissionHookSettings.render(try PermissionHookSettings.install(into: parsed, command: command))
-    let restored = try PermissionHookSettings.uninstalledBytes(current: installed, pristine: pristine)
+    let restored = try PermissionHookSettings.uninstalledBytes(current: installed, pristine: .bytes(pristine))
     #expect(restored == pristine)
+  }
+
+  @Test func uninstalledBytesDeletesFileThatDidNotExistBeforeInstall() throws {
+    let installed = PermissionHookSettings.render(try PermissionHookSettings.install(into: [:], command: command))
+    #expect(try PermissionHookSettings.uninstalledBytes(current: installed, pristine: .absent) == nil)
+  }
+
+  @Test func uninstalledBytesKeepsFileCreatedByInstallWhenUserAddedSettings() throws {
+    var edited = try PermissionHookSettings.install(into: [:], command: command).object ?? [:]
+    edited["model"] = "opus"  // 装上之后用户往这个新文件里写了自己的设置
+    let current = PermissionHookSettings.render(.object(edited))
+    let restored = try PermissionHookSettings.uninstalledBytes(current: current, pristine: .absent)
+    #expect(HcJSON.parse(try #require(restored)) == ["model": "opus"])
   }
 
   @Test func uninstalledBytesKeepsLaterUserEditsWhenPristineDiverged() throws {
@@ -122,8 +135,8 @@ struct PermissionHookSettingsTests {
     var edited = try PermissionHookSettings.install(into: ["model": "opus"], command: command).object ?? [:]
     edited["theme"] = "dark"  // 装上之后用户又改了别的
     let current = PermissionHookSettings.render(.object(edited))
-    let restored = try PermissionHookSettings.uninstalledBytes(current: current, pristine: pristine)
-    #expect(HcJSON.parse(restored) == ["model": "opus", "theme": "dark"])
+    let restored = try PermissionHookSettings.uninstalledBytes(current: current, pristine: .bytes(pristine))
+    #expect(HcJSON.parse(try #require(restored)) == ["model": "opus", "theme": "dark"])
   }
 
   @Test func renderRoundTripsAndIsPretty() throws {

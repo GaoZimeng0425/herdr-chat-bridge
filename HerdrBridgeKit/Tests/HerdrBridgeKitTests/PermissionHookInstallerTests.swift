@@ -92,6 +92,7 @@ struct PermissionHookInstallerTests {
     try installer.install()
     #expect(installer.isInstalled())
     try installer.uninstall()
-    #expect(HcJSON.parse(try Data(contentsOf: installer.settingsURL)) == [:])
+    // 安装前没有这个文件 → 卸载后也没有（「回到安装前」）
+    #expect(!FileManager.default.fileExists(atPath: installer.settingsURL.path))
   }
 }

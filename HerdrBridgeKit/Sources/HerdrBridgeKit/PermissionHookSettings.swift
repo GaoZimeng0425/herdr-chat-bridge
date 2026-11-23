@@ -66,17 +66,25 @@ public enum PermissionHookSettings {
     return .object(root)
   }
 
-  /// 卸载后要写回的字节：撤回结果与安装前快照语义相等时，原样还回快照字节
-  /// （缩进、键序、转义都是用户自己的）；装上之后用户又改过别的，就写撤回结果。
-  public static func uninstalledBytes(current: Data, pristine: Data?) throws -> Data {
+  /// 安装前的 settings.json：原字节，或文件本来就不存在。
+  public enum Pristine: Sendable, Equatable {
+    case bytes(Data)
+    case absent
+  }
+
+  /// 卸载后要写回的字节，nil = 删掉文件。撤回结果与安装前快照语义相等时原样还回
+  /// 快照（缩进、键序、转义都是用户自己的；原本没有文件就删掉）；装上之后用户又改过
+  /// 别的，就写撤回结果。
+  public static func uninstalledBytes(current: Data, pristine: Pristine?) throws -> Data? {
     guard let parsed = HcJSON.parse(current) else {
       throw Malformed(description: "settings.json 不是合法 JSON")
     }
     let restored = try uninstall(from: parsed)
-    if let pristine, HcJSON.parse(pristine) == restored {
-      return pristine
+    switch pristine {
+    case .bytes(let bytes) where HcJSON.parse(bytes) == restored: return bytes
+    case .absent where restored == [:]: return nil
+    default: return render(restored)
     }
-    return render(restored)
   }
 
   /// 写回格式：两格缩进、键排序、不转义斜杠、末尾换行。
