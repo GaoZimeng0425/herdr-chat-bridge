@@ -172,12 +172,11 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   分组 + tab 号序）。
 - **`/` 命令面板**（cmdpal 02 票）：草稿以 `/` 开头（无空格段） → 输入栏上方停靠候选列（Sheet 底 + `confirm-panel-top`
   顶圆角，ConfirmPanel 同款位；blocked 让位确认卡）。过滤 = 前缀>子串；**点选 =
-  补全名字不提交**（参数补完手动发——ZCode 范式）；按源模板：Claude 填 `/name `、
-  ZCode 填 `/skill name `（裸 `/name` 被 command center 白名单拦，spike 08）；清单 =
+  补全名字不提交**（参数补完手动发）；点选填 `/name `；清单 =
   打开会话拉 CommandsService.List（失败态可点重试；空态带「新装 skill 需重启会话
   生效」caveat——Claude 的 skill 发现是会话启动扫描）。
 - **快捷 chips 行**（cmdpal 02 票）：输入栏上方 LazyRow（Index chips 既有范式，
-  `S.chip` 裁形）；默认显示收藏（按会话 source 过滤），无收藏时一枚引导 chip 常驻；
+  `S.chip` 裁形）；默认显示收藏，无收藏时一枚引导 chip 常驻；
   面板条目长按收藏/取消（星标即时反馈）；收藏全局存 DataStore（name+source），
   重启仍在。
 

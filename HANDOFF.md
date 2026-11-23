@@ -11,9 +11,9 @@
 
 ## 项目一句话
 
-手机聊天界面遥控 Mac 上 Herdr 里跑的 Claude Code 与 ZCode：Mac 常驻（**菜单栏 app**，`mac/`）
-纯 Swift bridge（hc 协议 + Claude jsonl / ZCode SQLite → gRPC `bridge.v1`），Android/iOS 双端经
-Tailscale 连 `<tailscale-ip>:7790`（明文 h2c）。
+手机聊天界面遥控 Mac 上 Herdr 里跑的 Claude Code：Mac 常驻（**菜单栏 app**，`mac/`）
+纯 Swift bridge（hc 协议 + Claude jsonl → gRPC `bridge.v1`），Android/iOS 双端经
+Tailscale 连 `<tailscale-ip>:7790`（明文 h2c）。（zcode 第二来源已于 2026-11-23 整体移除，见下方注记。）
 
 ## 现状
 
@@ -70,10 +70,9 @@ wsServer 要点：
 
 - **feature 收官（2026-11-23）：command-palette 命令面板**——spec 与工单在 `.scratch/command-palette/`（两票
   全 done）。01（merge 23ecd61）：proto `CommandsService.List`（additive）+ Claude 六根扫描器（frontmatter
-  宽松子集、同名项目级优先）+ ZCode `skills list --json` spawn（复用 04 四 env 配方，与 writer 共享
-  ZcodeTurnEnvFactory）+ TTL 60s 缓存（失败不缓存）；已随 build.sh 部署。02（merge 70d2b36）：Android
-  `/` 候选面板（点选=补全不提交、过滤前缀>子串、**ZCode 发送侧改写 `/skill name`**——裸 `/name` 被白名单拦）
-  + 快捷 chips 行（收藏 DataStore 全局按 source 过滤）+ DESIGN.md 两行；`S.confirmPanelTop`/`S.chip` token
+  宽松子集、同名项目级优先）+ TTL 60s 缓存（失败不缓存）；已随 build.sh 部署。02（merge 70d2b36）：Android
+  `/` 候选面板（点选=补全不提交、过滤前缀>子串）+ 快捷 chips 行（收藏 DataStore 全局）
+  + DESIGN.md 两行；`S.confirmPanelTop`/`S.chip` token
   收编。E2E：生产 bridge 直打 List 双源真拉（claude 107 / zcode 137 对上磁盘）。**真机验收留用户**：装新
   APK（`android/app/build/outputs/apk/debug/app-debug.apk`）后按票 02 四条眼验；已知顺手修复：3 张 Settings
   系 Roborazzi 基线在 main 上本就漂移红（环境渲染 AA 微差），已随票重录。
