@@ -18,8 +18,7 @@ func trace(_ s: String) {
 Task {
   trace("dump: 起 hcClient")
   let hcClient = HcClient(options: .init(command: [hcBin, "connect"]))
-  let hub = ChatHub(options: .init())
-  let source = HcChatSource(hc: hcClient, hub: hub)
+  let source = HcChatSource(hc: hcClient)
   let agents = HcAgentSource(hc: hcClient, hasTranscript: { pid in
     resolveSession(pid: pid)?.transcriptPath != nil
   })
@@ -28,14 +27,15 @@ Task {
 
   let pid = await pidOf(hcClient, terminal) ?? 0
   trace("dump: pid=\(pid)")
-  guard let page = await hub.open(terminal: terminal, pid: pid, limit: 0) else {
+  guard let path = resolveSession(pid: pid)?.transcriptPath else {
     FileHandle.standardError.write(Data("无会话（终端不是 agent 或 jsonl 未落盘）: \(terminal)\n".utf8))
     await agents.stop()
       exit(1)
   }
-  trace("dump: \(page.messages.count) 条消息")
+  let messages = TranscriptReader(filePath: path.path, terminal: terminal).readAll()
+  trace("dump: \(messages.count) 条消息")
   fflush(stdout)
-  for m in page.messages {
+  for m in messages {
     let head = m.role == .user ? "user" : "assistant"
     var parts: [String] = []
     for part in m.parts {
@@ -55,7 +55,6 @@ Task {
   }
   trace("dump: 打印完毕，收尾")
   await agents.stop()
-  await hub.stop()
   trace("dump: 收尾完成")
   exit(0)
 }

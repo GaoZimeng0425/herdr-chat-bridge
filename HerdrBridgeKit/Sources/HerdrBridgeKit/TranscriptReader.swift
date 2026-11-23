@@ -17,7 +17,7 @@ public struct TranscriptDelta: Equatable, Sendable {
 /// 技术方案 §4.3）。记字节偏移，只读新增；半行缓存等写完；文件变小视为重写从头读。
 /// 归一化始终对全量行重跑（normalizeRecords 是唯一合并逻辑），
 /// 再按消息 id 与上次快照 diff 出 appended / updated。
-/// 纯同步逻辑（actor 化由 ChatHub 负责），非线程安全。
+/// 纯同步逻辑、非线程安全：每份实例只归一条 Open 流的私有游标（TranscriptFollower）或一次当场查询所有。
 public final class TranscriptReader {
 
   public let filePath: String
