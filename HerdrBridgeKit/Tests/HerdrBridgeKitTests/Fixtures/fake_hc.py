@@ -5,6 +5,7 @@ stdin 收 NDJSON 请求，stdout 吐 NDJSON。行为由环境变量编排：
   FAKE_SNAPSHOT             events.subscribe 的返回（JSON 字符串，缺省空快照 seq=100）
   FAKE_FRAMES               订阅后要流式吐出的通知帧文件（NDJSON，每行一帧）
   FAKE_FRAME_GAP_MS         帧间隔（默认 30ms）
+  FAKE_FRAMES_WAIT_FILE     该文件出现后才开始吐 FAKE_FRAMES（测试按时机编排事件）
   FAKE_DIE_AFTER_SUBSCRIBE  =1 写完快照立刻退出（模拟子进程死亡）
   FAKE_LOG                  连接事件日志文件（追加 connect/hello/subscribe 行）
   FAKE_REQ_LOG              terminal.* 请求账本（每行 {method, params} JSON；04 票断言透传用）
@@ -53,6 +54,9 @@ def stream_frames():
     if not path:
         return
     gap = float(os.environ.get("FAKE_FRAME_GAP_MS", "30")) / 1000.0
+    wait_file = os.environ.get("FAKE_FRAMES_WAIT_FILE")
+    while wait_file and not os.path.exists(wait_file):
+        time.sleep(0.02)
     try:
         with open(path) as f:
             for line in f:

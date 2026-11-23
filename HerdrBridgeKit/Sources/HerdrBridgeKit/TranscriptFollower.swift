@@ -48,11 +48,16 @@ final class FileVNodeWatcher: @unchecked Sendable {
   }
 }
 
-/// 一条 Open 流私有的推送游标（stateless-bridge 03）。
+/// 一条 Open 流私有的推送游标（stateless-bridge 03/04）。
 ///
 /// 自己的 reader、自己的文件与会话监听、自己的串行循环：首页与推送起点出自同一次
 /// 读（读到文件末尾即起点，中间无缝），之后只读新增字节；事件经 emit 同步交给这条流，
 /// 不经任何共享 actor（无重入、无乱序）。别的流、别的查询都碰不到它。stop 即销毁。
+///
+/// 跟随的是终端而不是某个 pid：`locate` 每次现查「终端 → foreground.pid → 会话」，
+/// 所以 sessionId 变化（/clear、/resume）与 pid 变化（Claude 重启）是同一条路——
+/// 显示着旧会话内容时推 reset + 新全量；会话文件未落盘时 reader 为空，文件出现后
+/// 当前内容逐条 append（这条流此前显示的是空快照）。
 final class TranscriptFollower: Sendable {
 
   private enum Signal: Sendable {
@@ -60,24 +65,41 @@ final class TranscriptFollower: Sendable {
     case session(ResolvedSession?)
   }
 
+  /// 循环内的可变跟随状态：当前会话、它的 reader 与 vnode 监听。
+  private struct Attachment {
+    var sessionId: String?
+    var reader: TranscriptReader?
+    var fileWatcher: FileVNodeWatcher?
+
+    init(_ session: ResolvedSession?, terminal: String, onWrite: @escaping @Sendable () -> Void) {
+      sessionId = session?.sessionId
+      reader = session?.transcriptPath.map { TranscriptReader(filePath: $0.path, terminal: terminal) }
+      fileWatcher = session?.transcriptPath.flatMap { FileVNodeWatcher(path: $0.path, handler: onWrite) }
+    }
+
+    /// 已经跟着这个会话（或者它还没落盘、没什么可跟）就不用重挂。
+    func covers(_ session: ResolvedSession) -> Bool {
+      session.sessionId == sessionId && (reader != nil || session.transcriptPath == nil)
+    }
+  }
+
   private let task: Task<Void, Never>
   private let signals: AsyncStream<Signal>.Continuation
 
-  /// 读首页并开始跟随；会话文件未落盘时返回 nil。
+  /// 读首页并开始跟随。会话（或其文件）还不存在时首页为空，流照常跟随、等它出现。
   static func start(
     terminal: String,
-    session: ResolvedSession,
+    initial: ResolvedSession?,
+    locate: @escaping @Sendable () async -> ResolvedSession?,
     options: TranscriptOptions,
     emit: @escaping @Sendable (FollowEvent) -> Void
-  ) async -> (messages: [ChatMsg], follower: TranscriptFollower)? {
-    guard let firstPath = session.transcriptPath else { return nil }
+  ) async -> (messages: [ChatMsg], follower: TranscriptFollower) {
     let (stream, signals) = AsyncStream.makeStream(of: Signal.self)
     let (firstPage, firstPageSink) = AsyncStream.makeStream(of: [ChatMsg].self)
+    let onWrite: @Sendable () -> Void = { signals.yield(.fileChanged) }
     let task = Task {
-      var sessionId = session.sessionId
-      var reader = TranscriptReader(filePath: firstPath.path, terminal: terminal)
-      var fileWatcher = FileVNodeWatcher(path: firstPath.path) { signals.yield(.fileChanged) }
-      firstPageSink.yield(reader.readAll())
+      var current = Attachment(initial, terminal: terminal, onWrite: onWrite)
+      firstPageSink.yield(current.reader?.readAll() ?? [])
       firstPageSink.finish()
       let ticker = Task {
         while !Task.isCancelled {
@@ -85,36 +107,37 @@ final class TranscriptFollower: Sendable {
           signals.yield(.fileChanged)
         }
       }
-      let sessionWatcher = watchSession(
-        pid: session.pid, claudeDir: options.claudeDir, interval: options.watchInterval
-      ) { signals.yield(.session($0)) }
+      let sessionWatcher = watchSession(interval: options.watchInterval, locate: locate) {
+        signals.yield(.session($0))
+      }
       defer {
         ticker.cancel()
         sessionWatcher.stop()
-        fileWatcher?.stop()
+        current.fileWatcher?.stop()
       }
       for await signal in stream {
         switch signal {
         case .fileChanged:
-          let delta = reader.poll()
+          guard let delta = current.reader?.poll() else { continue }
           if delta.reset {
-            emit(.reset(fresh: reader.currentMessages))  // 截断重写：整份重来
+            emit(.reset(fresh: current.reader?.currentMessages ?? []))  // 截断重写：整份重来
             continue
           }
           delta.appended.forEach { emit(.append($0)) }
           delta.updated.forEach { emit(.update($0)) }
         case .session(let resolved):
-          // /clear、/resume：换到新会话文件，这条流推 reset + 新全量
-          guard
-            let resolved, resolved.sessionId != sessionId,
-            let path = resolved.transcriptPath
-          else { continue }
-          sessionId = resolved.sessionId
-          fileWatcher?.stop()
-          reader = TranscriptReader(filePath: path.path, terminal: terminal)
-          fileWatcher = FileVNodeWatcher(path: path.path) { signals.yield(.fileChanged) }
-          options.log?("chat: \(terminal) 会话切换 → \(resolved.sessionId.prefix(8))")
-          emit(.reset(fresh: reader.readAll()))
+          // pid 文件暂缺（Claude 重启的间隙）不算切换，等新会话出现
+          guard let resolved, !current.covers(resolved) else { continue }
+          let showingOldContent = current.reader != nil
+          current.fileWatcher?.stop()
+          current = Attachment(resolved, terminal: terminal, onWrite: onWrite)
+          let fresh = current.reader?.readAll() ?? []
+          if showingOldContent {
+            options.log?("chat: \(terminal) 会话切换 → \(resolved.sessionId.prefix(8))")
+            emit(.reset(fresh: fresh))
+          } else {
+            fresh.forEach { emit(.append($0)) }  // 未落盘 → 落盘：接着空快照往下推
+          }
         }
       }
     }

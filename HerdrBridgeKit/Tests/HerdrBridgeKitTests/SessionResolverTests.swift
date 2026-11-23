@@ -95,11 +95,13 @@ struct SessionResolverTests {
   }
 
   @Test func watchSessionFiresNullWhenPidFileDisappears() async throws {
-    // pid 文件消失（claude 退了）→ 回调 null（ChatHub 收到后保留已有内容）
+    // pid 文件消失（claude 退了）→ 回调 null（Open 流的跟随收到后保留已有内容）
     let dir = try tempClaude()
     try makeSession(claudeDir: dir, sessionId: "gone-session-0001")
     let seen = ResolverLog()
-    let watcher = watchSession(pid: pid, claudeDir: dir, interval: .milliseconds(40)) { resolved in
+    let watcher = watchSession(
+      interval: .milliseconds(40), locate: { [pid] in resolveSession(pid: pid, claudeDir: dir) }
+    ) { resolved in
       await seen.append(resolved?.sessionId ?? "null")
     }
     defer { watcher.stop() }
@@ -115,7 +117,9 @@ struct SessionResolverTests {
     let dir = try tempClaude()
     try makeSession(claudeDir: dir, sessionId: "old-session-0001")
     let seen = ResolverLog()
-    let watcher = watchSession(pid: pid, claudeDir: dir, interval: .milliseconds(40)) { resolved in
+    let watcher = watchSession(
+      interval: .milliseconds(40), locate: { [pid] in resolveSession(pid: pid, claudeDir: dir) }
+    ) { resolved in
       await seen.append(resolved?.sessionId ?? "null")
     }
     defer { watcher.stop() }
