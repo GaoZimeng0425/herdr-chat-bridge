@@ -17,3 +17,12 @@
 - [ ] proto、生成码、Android、iOS 同一个 commit
 - [ ] 真机验收：手机和电脑同时可见确认；手机批准后 Claude 继续、终端里的框消失；电脑上作答后手机撤卡
 - [ ] 真机验收：用户的 Android 手机常连本机（adb 可见），需要时用 adb 装 debug APK、截屏、操作界面来验收；不要替用户在手机上做确认以外的操作。
+
+## Comments
+
+**01 spike 结论对本票的影响（2026-11-23，协调者补）：**
+- decision 格式（2.1.330 实测）：`{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`；拒绝为 `{"behavior":"deny","message":"…"}`，message 会成为 Claude 读到的 tool_result 错误文本。hook 先答时终端框自动撤掉。
+- **在电脑上作答时 hook 不会被杀**，会一直挂着。所以"已在别处作答"的**主信号**是 jsonl 出现 tool_result（终端作答后约 0.5s 写入）或 hc 状态离开 blocked，不能靠连接关闭。判定之后 bridge 给 hook 回空响应让它退出。迟到写入的 decision 会被 Claude 静默忽略，不会误答下一个确认框。
+- **打断时 hook 立即收到 SIGTERM**，bridge 侧表现为连接关闭，归为 cancelled。
+- 挂着的 hook 不阻塞下一个权限请求（新请求起新的 hook 进程），所以 pending 表里同一终端可能同时有多条，要按 requestId 区分。
+- **关联 tool_result**：负载没有 tool_use_id。hook 触发前 130–230ms，jsonl 已写入该 tool_use。取 transcript 里最后一个还没有 tool_result、且 name 和 input 与负载一致的 tool_use，用它的 id 作关联键。

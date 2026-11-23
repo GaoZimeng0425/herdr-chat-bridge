@@ -14,3 +14,10 @@
 - [ ] proto、生成码（gen-proto.sh swift）、Android、iOS 同一个 commit
 - [ ] Android testDebugUnitTest 全绿；swift test 全绿
 - [ ] 真机验收：用户的 Android 手机常连本机（adb 可见），需要时用 adb 装 debug APK、截屏、操作界面来验收；不要替用户在手机上做确认以外的操作。
+
+## Comments
+
+**01 spike 结论对本票的影响（2026-11-23，协调者补）：**
+- **同一 message.id 的记录在 jsonl 里不一定连续**：并行工具调用是 `assistant A → user(tool_result) → assistant A`，中间还可能夹 attachment 和 isMeta 的 user 记录。分组时，把"只含 tool_result 的 user 记录""isMeta 的 user 记录"和非 user/assistant 记录都排除在"消息"之外（spike 在 6 个大文件上验证，按此规则排除后不连续归零）。
+- 分页切点只能落在一个消息组的首条记录上，否则一条消息会被拆到两页。
+- 倒读跨块拼接不要用 `chunk + buf`（MB 级单行会退化成平方复杂度），改用块列表，找到换行再拼。实测 114MB 文件首页 41–232ms。
