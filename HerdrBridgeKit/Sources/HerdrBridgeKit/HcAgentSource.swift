@@ -15,12 +15,8 @@ public actor HcAgentSource: AgentSource {
   /// 回传给客户端的 bridge 版本（mac app 注入 bundle 版本；kit 自己不知道）。
   private let bridgeVersion: String
   private let hasTranscript: @Sendable (Int32) -> Bool
-  /// 状态迁移锚的本地时钟（测试注入用）。
-  private let now: @Sendable () -> Int64
-  /// 冷启/hc 重建首见即 working 的终端：jsonl 末行 timestamp 兜底锚（epoch ms）。
-  private let workingSinceFallback: @Sendable (Int32) -> Int64?
-  /// terminal → (状态, 迁移锚)。状态未变锚不动（status_ms 刷新、hc 重连重推都不归零）。
-  private var anchors: [String: (state: HcAgentState?, sinceMs: Int64)] = [:]
+  /// Claude 数据目录（state_since 从会话 jsonl 推导用；nil = ~/.claude）。
+  private let claudeDir: URL?
   private var subscribers: [UUID: AsyncStream<Bridge_V1_AgentEvent.OneOf_Kind>.Continuation] = [:]
   private var lastSpacesKey: String?
   private var dropHcChange: (@Sendable () async -> Void)?
@@ -33,14 +29,12 @@ public actor HcAgentSource: AgentSource {
     hc: HcClient,
     bridgeVersion: String = "dev",
     hasTranscript: @escaping @Sendable (Int32) -> Bool = { _ in false },
-    now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
-    workingSinceFallback: @escaping @Sendable (Int32) -> Int64? = { _ in nil }
+    claudeDir: URL? = nil
   ) {
     self.hc = hc
     self.bridgeVersion = bridgeVersion
     self.hasTranscript = hasTranscript
-    self.now = now
-    self.workingSinceFallback = workingSinceFallback
+    self.claudeDir = claudeDir
   }
 
   /// 起 hc 客户端并挂事件监听（先挂监听再 start，避免漏首快照后的增量）。
@@ -126,37 +120,21 @@ public actor HcAgentSource: AgentSource {
     )
     // 回执即成功；index 的新值由 hc 的 labels 事件异步推（updated）
     guard let after = await hc.get(terminal) else { return nil }
-    return toAgent(after, hasTranscript: transcriptOf(after), stateSince: anchor(after))
+    return toAgent(after, hasTranscript: transcriptOf(after), stateSince: stateSince(after))
   }
 
   // MARK: - 内部
 
-  /// 状态迁移锚（01 票「已工作」计时的服务端锚）：
-  /// - 状态未变 → 沿用旧锚（status_ms 刷新、hc 重连重推快照都不归零）
-  /// - 首见即 working → jsonl 末行兜底（bridge 冷启时 turn 早已开始，本地时钟会低估）
-  /// - 其余迁移 → 本地时钟
-  private func anchor(_ t: HcTerminal) -> Int64 {
-    let state = t.status?.state
-    if let old = anchors[t.address], old.state == state {
-      return old.sinceMs
-    }
-    let since: Int64
-    if anchors[t.address] == nil, state == .working,
-      let pid = t.foreground?.pid, let fallback = workingSinceFallback(pid)
-    {
-      since = fallback
-    } else {
-      since = now()
-    }
-    anchors[t.address] = (state, since)
-    return since
+  /// 状态起点：每次现从会话 jsonl 推导（stateless-bridge 06，服务端不存锚）。
+  private func stateSince(_ t: HcTerminal) -> Int64 {
+    deriveStateSince(pid: t.foreground?.pid, state: t.status?.state, claudeDir: claudeDir)
   }
 
   /// 快照里的 agents：HcTerminal.isAgent。
   private func agentsList(_ terminals: [HcTerminal]) -> [Bridge_V1_Agent] {
     terminals
       .filter(\.isAgent)
-      .map { toAgent($0, hasTranscript: transcriptOf($0), stateSince: anchor($0)) }
+      .map { toAgent($0, hasTranscript: transcriptOf($0), stateSince: stateSince($0)) }
   }
 
   private func transcriptOf(_ t: HcTerminal) -> Bool {
@@ -167,11 +145,6 @@ public actor HcAgentSource: AgentSource {
     let terminals = await hc.terminals()
     switch kind {
     case .snapshot:
-      // hc 表重建：不在表里的终端锚作废（防泄漏；在表且状态未变的锚照旧=不归零）
-      let present = Set(terminals.map(\.address))
-      for addr in anchors.keys where !present.contains(addr) {
-        anchors[addr] = nil
-      }
       lastSpacesKey = spacesKey(terminals)
       broadcast(makeSnapshotEvent(terminals))
       if !initialPushed {
@@ -188,10 +161,9 @@ public actor HcAgentSource: AgentSource {
       }
       for addr in addrs {
         if let row = await hc.get(addr), row.isAgent {
-          broadcast(.updated(toAgent(row, hasTranscript: transcriptOf(row), stateSince: anchor(row))))
+          broadcast(.updated(toAgent(row, hasTranscript: transcriptOf(row), stateSince: stateSince(row))))
         } else {
-          // finished / removed / 不再是 agent → 手机端移出列表；锚表同步清
-          anchors[addr] = nil
+          // finished / removed / 不再是 agent → 手机端移出列表
           broadcast(.gone(addr))
         }
       }

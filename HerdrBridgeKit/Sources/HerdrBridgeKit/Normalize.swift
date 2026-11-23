@@ -63,18 +63,15 @@ public func normalizeRecords(_ lines: [String], terminal: String) -> [ChatMsg] {
     let message = r["message"]
 
     if type == "user", let message {
-      if case .string(let content)? = message["content"] {
-        let text = stripSystemTags(content)
-        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-          messages.append(ChatMsg(
-            id: r["uuid"]?.string ?? UUID().uuidString,
-            terminal: terminal,
-            role: .user,
-            ts: r["timestamp"]?.string ?? "",
-            parts: [.text(text)],
-            queued: r["promptSource"]?.string == "queued" ? true : nil
-          ))
-        }
+      if let text = userInputText(r) {
+        messages.append(ChatMsg(
+          id: r["uuid"]?.string ?? UUID().uuidString,
+          terminal: terminal,
+          role: .user,
+          ts: r["timestamp"]?.string ?? "",
+          parts: [.text(text)],
+          queued: r["promptSource"]?.string == "queued" ? true : nil
+        ))
       } else if case .array(let blocks)? = message["content"] {
         for block in blocks {
           attachToolResult(block, partIndexByToolUseId: &partIndexByToolUseId, messages: &messages)
@@ -144,6 +141,18 @@ private func attachToolResult(
 }
 
 /// 剥离系统注入标签块，余下内容 trim。
+/// 一条记录是不是「用户输入」：type=user、非 sidechain、content 为字符串且剥掉系统标签后
+/// 非空——返回剥好的正文，否则 nil。normalize 的 user 气泡与 state_since 的轮起点共用此口径。
+func userInputText(_ r: [String: HcJSON]) -> String? {
+  guard
+    r["isSidechain"]?.bool != true,
+    r["type"]?.string == "user",
+    case .string(let content)? = r["message"]?["content"]
+  else { return nil }
+  let text = stripSystemTags(content)
+  return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+}
+
 public func stripSystemTags(_ text: String) -> String {
   let regex = try? NSRegularExpression(
     pattern: #"<(command-name|command-message|system-reminder|local-command-stdout)>[\s\S]*?</\1>"#

@@ -589,12 +589,13 @@ public nonisolated struct Bridge_V1_Agent: Sendable {
   /// UNSPECIFIED = 无状态（WS 的 null）
   public var state: Bridge_V1_AgentState = .unspecified
 
-  /// 状态迁移时刻（epoch 毫秒；chatv2 01 票起语义=bridge 观察
+  /// 当前状态的起点（epoch 毫秒），从 Claude 会话 jsonl 推导、
   public var stateSince: Int64 = 0
 
-  /// 到迁移的本地时钟，status_ms 刷新/hc 重连不归零；冷启首见
-  /// working 用 jsonl 末行 timestamp 近似。Inbox 相对时间与
-  /// 「已工作 Xs」计时共用此锚）
+  /// 服务端不存锚（bridge 重启不归零不跳变；stateless-bridge 06）：
+  /// WORKING=当前轮最后一条用户输入的时间；其余状态=最后一条记录的
+  /// 时间（BLOCKED 暂同）。会话文件不存在时为 0，客户端不显示计时。
+  /// Inbox 相对时间与「已工作 Xs」计时共用此值
   public var turn: Int32 = 0
 
   public var withTranscript: Bool = false

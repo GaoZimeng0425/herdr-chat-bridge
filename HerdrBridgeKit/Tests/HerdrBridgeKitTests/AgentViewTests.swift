@@ -20,7 +20,7 @@ struct AgentViewTests {
       cwd: "/Users/aa00930/Documents/x",
       foreground: HcForeground(pid: 605)
     )
-    let agent = toAgent(t, hasTranscript: true)
+    let agent = toAgent(t, hasTranscript: true, stateSince: 1_795_143_900_000)
     #expect(agent.terminal == "t16y")
     #expect(agent.title == "herdr-app 通过 Tailscale 连接手机")
     #expect(agent.where == "MEETING / 2")
@@ -28,7 +28,7 @@ struct AgentViewTests {
     #expect(agent.cwd == "/Users/aa00930/Documents/x")
     #expect(agent.app == "claude-code")
     #expect(agent.state == .working)
-    #expect(agent.stateSince == 1_795_143_988_887)
+    #expect(agent.stateSince == 1_795_143_900_000)  // 原样透传，不看 status_ms
     #expect(agent.turn == 3)
     #expect(agent.withTranscript)
     #expect(agent.pinned)
@@ -43,7 +43,7 @@ struct AgentViewTests {
       turn: 0,
       foreground: HcForeground(cwd: "/tmp", name: "claude", pid: 1)
     )
-    let agent = toAgent(t, hasTranscript: false)
+    let agent = toAgent(t, hasTranscript: false, stateSince: 0)
     #expect(agent.title == "")
     #expect(agent.where == "")
     #expect(agent.cwd == "/tmp")
