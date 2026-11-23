@@ -108,7 +108,7 @@ final class BridgeRuntime: ObservableObject {
       let started = try await BridgeServer.start(
         agents: agents,
         chat: chat,
-        commands: SystemCommandLister(zcode: nil),
+        commands: SystemCommandLister(),
         config: .init(host: host, port: config.listenPort, auth: auth)
       )
       server = started
