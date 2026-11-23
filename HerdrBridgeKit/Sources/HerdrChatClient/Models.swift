@@ -158,27 +158,33 @@ public struct Space: Equatable, Identifiable, Sendable {
   }
 }
 
-public struct PromptOption: Equatable, Sendable {
-  public let label: String
-  public let keys: [String]
+/// 确认卡片的内容（stateless-bridge 10：本版只实现工具权限）。
+public enum PromptContent: Equatable, Sendable {
+  /// Claude 要执行某个工具，等批准。summary = 服务端算好的入参摘要（命令 / 路径…）。
+  case permission(toolName: String, summary: String, description: String)
+  /// 本版客户端还不会答的类型（选择题、读屏兜底）：只提示去电脑上处理。
+  case unsupported
+}
 
-  public init(label: String, keys: [String] = []) {
-    self.label = label
-    self.keys = keys
+/// 一个待确认（服务端挂起审批表里的一条，按 requestId 作答与撤卡）。
+public struct Prompt: Equatable, Sendable {
+  public let terminal: String
+  public let requestId: String
+  /// 挂起产生时刻（epoch 毫秒）。
+  public let createdAt: Int64
+  public let content: PromptContent
+
+  public init(terminal: String, requestId: String, createdAt: Int64 = 0, content: PromptContent) {
+    self.terminal = terminal
+    self.requestId = requestId
+    self.createdAt = createdAt
+    self.content = content
   }
 }
 
-/// 确认卡片（agent blocked 时的屏幕原文 + 选项）。
-public struct Prompt: Equatable, Sendable {
-  public let terminal: String
-  public let screen: String
-  public let options: [PromptOption]
-
-  public init(terminal: String, screen: String = "", options: [PromptOption] = []) {
-    self.terminal = terminal
-    self.screen = screen
-    self.options = options
-  }
+/// 确认如何结束（prompt.resolved）。
+public enum PromptOutcome: Equatable, Sendable {
+  case answered, answeredElsewhere, timedOut, cancelled, unknown
 }
 
 /// bridge 连接状态（Watch 第二条 + hc 迁移推送）：bridge 已连但 hc 未连时提示

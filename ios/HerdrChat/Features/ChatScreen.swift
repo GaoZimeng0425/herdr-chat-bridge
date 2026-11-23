@@ -10,6 +10,7 @@ struct ChatScreen: View {
   @State private var draft = ""
   @FocusState private var inputFocused: Bool
 
+  /// blocked 以挂起的确认为准（stateless-bridge 10），不看 agent.state。
   private var blocked: Bool { model.store.prompt != nil }
   /// 输入置灰防排队误解（04 票忙闸在服务端双保险）
 
@@ -107,8 +108,8 @@ struct ChatScreen: View {
   private var bottomBar: some View {
     VStack(spacing: 8) {
       if let prompt = model.store.prompt {
-        PromptCard(prompt: prompt) { option in
-          model.answer(option)
+        PromptCard(prompt: prompt, error: model.store.promptError) { allow in
+          model.answerPermission(allow: allow)
         }
       }
       HStack(spacing: 8) {
@@ -249,28 +250,41 @@ struct ToolLine: View {
   }
 }
 
-/// 确认卡（IA ⑦ 最小版）：屏幕原文 + 选项按钮（选项来自服务端 prompt 事件）。
+/// 确认卡（stateless-bridge 10）：工具权限 = 工具名 + 说明 + 入参摘要 + 拒绝/批准，
+/// 按 requestId 作答、撤卡等服务端 resolved；本版答不了的类型只提示去 Mac。
 struct PromptCard: View {
   let prompt: Prompt
-  let onAnswer: (PromptOption) -> Void
+  let error: String?
+  let onAnswer: (Bool) -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Label(
-        "Claude 在等你确认",
-        systemImage: "exclamationmark.bubble"
-      )
-      .font(.subheadline)
-      .fontWeight(.semibold)
-      .foregroundStyle(Theme.stateWarn)
-      if !prompt.screen.isEmpty {
-        Text(prompt.screen)
+      switch prompt.content {
+      case .permission(let toolName, let summary, let description):
+        header("Claude 想执行 \(toolName)")
+        if !description.isEmpty {
+          Text(description)
+            .font(.subheadline)
+            .foregroundStyle(Theme.textPrimary)
+        }
+        Text(summary)
+          .font(.caption.monospaced())
+          .foregroundStyle(Theme.textSecondary)
+          .lineLimit(8)
+        if let error {
+          Text(error)
+            .font(.caption)
+            .foregroundStyle(Theme.stateWarn)
+        }
+        HStack(spacing: 8) {
+          choice("拒绝") { onAnswer(false) }
+          choice("批准") { onAnswer(true) }
+        }
+      case .unsupported:
+        header("Claude 在等你确认")
+        Text("这类确认手机上还答不了 · 去 Mac 处理")
           .font(.caption)
           .foregroundStyle(Theme.textSecondary)
-          .lineLimit(6)
-      }
-      if !prompt.options.isEmpty {
-        FlowButtons(options: prompt.options, onAnswer: onAnswer)
       }
     }
     .padding(12)
@@ -281,28 +295,21 @@ struct PromptCard: View {
     )
     .padding(.horizontal, 12)
   }
-}
 
-/// 选项按钮的简易换行布局（Layout 精确流式排布待后续票）。
-struct FlowButtons: View {
-  let options: [PromptOption]
-  let onAnswer: (PromptOption) -> Void
+  private func header(_ text: String) -> some View {
+    Label(text, systemImage: "exclamationmark.bubble")
+      .font(.subheadline)
+      .fontWeight(.semibold)
+      .foregroundStyle(Theme.stateWarn)
+  }
 
-  var body: some View {
-    let columns = [GridItem(.adaptive(minimum: 140), spacing: 8)]
-    LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-      ForEach(Array(options.enumerated()), id: \.offset) { _, option in
-        Button {
-          onAnswer(option)
-        } label: {
-          Text(option.label)
-            .font(.footnote)
-            .lineLimit(1)
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.bordered)
-        .tint(Theme.tint)
-      }
+  private func choice(_ label: String, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Text(label)
+        .font(.footnote)
+        .frame(maxWidth: .infinity)
     }
+    .buttonStyle(.bordered)
+    .tint(Theme.tint)
   }
 }

@@ -87,15 +87,32 @@ public enum ProtoMapping {
     case .reset:
       return .chatReset(terminal: terminal)
     case .prompt(let p):
-      return .promptShown(
-        prompt: Prompt(
-          terminal: terminal,
-          screen: p.screen,
-          options: p.options.map { PromptOption(label: $0.label, keys: Array($0.keys)) }
-        )
-      )
+      return .promptShown(prompt: prompt(p, terminal: terminal))
+    case .resolved(let r):
+      return .promptResolved(terminal: terminal, requestId: r.requestID, outcome: outcome(r.outcome))
     case nil:
       return nil
+    }
+  }
+
+  public static func prompt(_ p: Bridge_V1_ChatPrompt, terminal: String) -> Prompt {
+    let content: PromptContent =
+      switch p.content {
+      case .permission(let perm):
+        .permission(toolName: perm.toolName, summary: perm.summary, description: perm.description_p)
+      case .question, .screen, nil:
+        .unsupported
+      }
+    return Prompt(terminal: terminal, requestId: p.requestID, createdAt: p.createdAt, content: content)
+  }
+
+  public static func outcome(_ o: Bridge_V1_PromptOutcome) -> PromptOutcome {
+    switch o {
+    case .answered: .answered
+    case .answeredElsewhere: .answeredElsewhere
+    case .timedOut: .timedOut
+    case .cancelled: .cancelled
+    case .unspecified, .UNRECOGNIZED: .unknown
     }
   }
 

@@ -15,6 +15,7 @@
 ///                                   message 前缀带方法来源，如 "hc send: …"）
 ///   bad_request       → INVALID_ARGUMENT（03 票：会话未打开等）
 ///   screen.read 占位   → UNIMPLEMENTED（01 票）
+///   prompt_resolved   → ABORTED（stateless-bridge 10：确认已被处理或 request_id 未知）
 
 // DO NOT EDIT.
 // swift-format-ignore-file
@@ -159,7 +160,7 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt
+        /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt/resolved
         /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
         /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
         ///
@@ -236,7 +237,10 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 回答确认卡片（透传 hc terminal.keys；keys 语义 = 按键序列）。
+        /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
+        /// > （设备端不再拼按键）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
+        /// > 或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
+        /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT。
         ///
         /// - Parameters:
         ///   - request: A streaming request of `Bridge_V1_AnswerPromptRequest` messages.
@@ -285,7 +289,7 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt
+        /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt/resolved
         /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
         /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
         ///
@@ -362,7 +366,10 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 回答确认卡片（透传 hc terminal.keys；keys 语义 = 按键序列）。
+        /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
+        /// > （设备端不再拼按键）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
+        /// > 或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
+        /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_AnswerPromptRequest` message.
@@ -409,7 +416,7 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt
+        /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt/resolved
         /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
         /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
         ///
@@ -487,7 +494,10 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 回答确认卡片（透传 hc terminal.keys；keys 语义 = 按键序列）。
+        /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
+        /// > （设备端不再拼按键）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
+        /// > 或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
+        /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT。
         ///
         /// - Parameters:
         ///   - request: A `Bridge_V1_AnswerPromptRequest` message.
@@ -767,7 +777,7 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt
+        /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt/resolved
         /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
         /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
         ///
@@ -864,7 +874,10 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 回答确认卡片（透传 hc terminal.keys；keys 语义 = 按键序列）。
+        /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
+        /// > （设备端不再拼按键）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
+        /// > 或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
+        /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_AnswerPromptRequest` message.
@@ -931,7 +944,7 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt
+        /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt/resolved
         /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
         /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
         ///
@@ -1070,7 +1083,10 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 回答确认卡片（透传 hc terminal.keys；keys 语义 = 按键序列）。
+        /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
+        /// > （设备端不再拼按键）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
+        /// > 或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
+        /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_AnswerPromptRequest` message.
@@ -1143,7 +1159,7 @@ extension Bridge_V1_ChatService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt
+    /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt/resolved
     /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
     /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
     ///
@@ -1262,7 +1278,10 @@ extension Bridge_V1_ChatService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 回答确认卡片（透传 hc terminal.keys；keys 语义 = 按键序列）。
+    /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
+    /// > （设备端不再拼按键）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
+    /// > 或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
+    /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT。
     ///
     /// - Parameters:
     ///   - request: A request containing a single `Bridge_V1_AnswerPromptRequest` message.
@@ -1324,7 +1343,7 @@ extension Bridge_V1_ChatService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt
+    /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt/resolved
     /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
     /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
     ///
@@ -1459,7 +1478,10 @@ extension Bridge_V1_ChatService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 回答确认卡片（透传 hc terminal.keys；keys 语义 = 按键序列）。
+    /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
+    /// > （设备端不再拼按键）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
+    /// > 或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
+    /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT。
     ///
     /// - Parameters:
     ///   - message: request message to send.

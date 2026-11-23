@@ -6,15 +6,21 @@ import HerdrBridgeKitProto
 ///
 /// 查询即算、推送各管各（stateless-bridge 03）：Open 的首页与 History 都是当场读文件、
 /// 算完即弃；每条 Open 流自带私有推送游标（``TranscriptFollower``），流结束即销毁。
-/// 本类型不持有任何每终端、每订阅的共享状态。写路径（send/interrupt/answerPrompt）透传 hc。
+/// 本类型不持有任何每终端、每订阅的共享状态。写路径 send/interrupt 透传 hc；确认卡的
+/// 生命周期与作答归挂起审批表（``PendingApprovals``，stateless-bridge 10）。
 public actor HcChatSource: ChatSource {
 
   private let hc: HcClient
   private let options: TranscriptOptions
+  private let approvals: PendingApprovals
 
-  public init(hc: HcClient, options: TranscriptOptions = TranscriptOptions()) {
+  public init(
+    hc: HcClient, options: TranscriptOptions = TranscriptOptions(),
+    approvals: PendingApprovals = PendingApprovals()
+  ) {
     self.hc = hc
     self.options = options
+    self.approvals = approvals
   }
 
   public func open(terminal: String, limit: Int) async throws -> ChatSubscription? {
@@ -33,7 +39,12 @@ public actor HcChatSource: ChatSource {
       options: options,
       emit: { event in Self.push(event, limit: limit, to: continuation) }
     )
-    continuation.onTermination = { _ in started.follower.stop() }
+    // 首个快照之后补推仍挂起的 prompt.shown（订阅时同步入队，快照由服务层先写）
+    let dropPrompts = await approvals.subscribe(terminal: terminal) { continuation.yield($0) }
+    continuation.onTermination = { _ in
+      started.follower.stop()
+      Task { await dropPrompts() }
+    }
     return ChatSubscription(
       snapshot: Self.snapshot(started.transcript, session: initial?.sessionId ?? "", limit: limit),
       events: CancellableEventStream(stream: stream) { continuation.finish() }
@@ -88,11 +99,12 @@ public actor HcChatSource: ChatSource {
     )
   }
 
-  public func answerPrompt(terminal: String, keys: [String]) async throws {
-    try await forwardToHc(
-      terminal: terminal, method: "terminal.keys", failPrefix: "hc keys",
-      params: ["terminal": .string(terminal), "keys": .array(keys.map { .string($0) })]
-    )
+  public func answerPrompt(
+    terminal: String, requestId: String, answer: Bridge_V1_AnswerPromptRequest.OneOf_Answer?
+  ) async throws {
+    guard let row = await hc.get(terminal) else { throw ChatSourceError.noSuchTerminal(terminal) }
+    guard row.isAgent else { throw ChatSourceError.notAnAgent(terminal) }
+    try await approvals.answer(terminal: terminal, requestId: requestId, answer: answer)
   }
 
   /// 写路径统一透传（对齐 bun forwardToHc）：requireAgent 两档错误 →

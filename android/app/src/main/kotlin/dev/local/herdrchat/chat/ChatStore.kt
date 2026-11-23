@@ -39,7 +39,16 @@ class ChatStore {
         private set
     var messages: List<UiMessage> = emptyList()
         private set
-    var prompt: Prompt? = null
+
+    /** 当前会话挂起的确认（按到达先后）；会话页 blocked 以此为准，而不是 agent.state。 */
+    var prompts: List<Prompt> = emptyList()
+        private set
+
+    /** 卡片上显示的那一条：最新到达的（较早的多半是电脑上已答、tool_result 还没落盘的）。 */
+    val prompt: Prompt? get() = prompts.lastOrNull()
+
+    /** 上一次作答失败的提示（下一次作答或换会话时清掉）。 */
+    var promptError: String? = null
         private set
 
     /** 快照请求进行中（UI 转圈）；快照事件或失败清除。 */
@@ -63,7 +72,8 @@ class ChatStore {
     fun open(terminal: String) {
         openTerminal = terminal
         messages = emptyList()
-        prompt = null
+        prompts = emptyList()
+        promptError = null
         loading = true
         openFailed = false
         moreHistory = false
@@ -156,13 +166,33 @@ class ChatStore {
                 val idx = messages.indexOfFirst { it.id == event.message.id }
                 if (idx >= 0) messages = messages.toMutableList().also { it[idx] = event.message.toUi() }
             }
+            // 挂起的确认不随会话切换清：它们由服务端 resolved 撤
             is BridgeEvent.ChatReset -> if (event.terminal == openTerminal) {
                 messages = emptyList()
-                prompt = null
                 moreHistory = false
                 cursor = ""
             }
-            is BridgeEvent.PromptShown -> if (event.prompt.terminal == openTerminal) prompt = event.prompt
+            is BridgeEvent.PromptShown -> if (event.prompt.terminal == openTerminal) {
+                prompts = prompts.filterNot { it.requestId == event.prompt.requestId } + event.prompt
+            }
+            is BridgeEvent.PromptResolved -> if (event.terminal == openTerminal) {
+                prompts = prompts.filterNot { it.requestId == event.requestId }
+            }
+        }
+    }
+
+    /** 作答前清掉上一次的失败提示。 */
+    fun markAnswering() {
+        promptError = null
+    }
+
+    /** 作答失败：已被别处处理（alreadyHandled）→ 撤卡并提示；其他失败 → 卡留着，提示可重试。 */
+    fun markAnswerFailed(requestId: String, alreadyHandled: Boolean) {
+        if (alreadyHandled) {
+            prompts = prompts.filterNot { it.requestId == requestId }
+            promptError = "这个确认已在别处处理"
+        } else {
+            promptError = "作答没送达，请重试"
         }
     }
 

@@ -1,38 +1,45 @@
 import Foundation
 
-/// 一次映射到 Herdr 终端的权限请求（09 票只写日志；10 票起挂起并推给设备）。
+/// 一次映射到 Herdr 终端的权限请求（10 票起挂起并推给设备）。
 public struct PermissionHookRequest: Sendable, Equatable {
   public var terminal: String
   public var pid: Int32
   public var sessionId: String
   public var toolName: String
   public var toolInput: HcJSON
+  /// 该会话的 jsonl（pid → 会话正向解析；未落盘为 nil）：关联 tool_result 用。
+  public var transcriptPath: URL?
 
-  public init(terminal: String, pid: Int32, sessionId: String, toolName: String, toolInput: HcJSON) {
+  public init(
+    terminal: String, pid: Int32, sessionId: String, toolName: String, toolInput: HcJSON,
+    transcriptPath: URL? = nil
+  ) {
     self.terminal = terminal
     self.pid = pid
     self.sessionId = sessionId
     self.toolName = toolName
     self.toolInput = toolInput
+    self.transcriptPath = transcriptPath
   }
 }
 
 /// PermissionRequest 负载 → Herdr 终端（09 票）。
 /// session_id 反查 pid（sessions 目录，与正向解析共用），再在 hc 终端表里按
 /// `foreground.pid` 找 agent 终端（`HcTerminal.isAgent`）；找不到（不在 Herdr 里跑的 Claude）立即放行、不上报。
-/// 本票阶段映射到了也立即放行（阻塞式挂起在 10 票），避免卡住 Claude。
+/// 映射到了交给 onRequest 阻塞等结果（10 票：挂起审批表），decision 原样成为响应体。
 public struct PermissionHookRouter: Sendable {
 
   private let claudeDir: URL?
   private let terminals: @Sendable () async -> [HcTerminal]
   private let log: @Sendable (String) -> Void
-  private let onRequest: @Sendable (PermissionHookRequest) async -> Void
+  private let onRequest: @Sendable (PermissionHookRequest) async -> PermissionDecision?
 
+  /// onRequest：阻塞到有结果；nil = 不给 decision（终端照常）。
   public init(
     claudeDir: URL? = nil,
     terminals: @escaping @Sendable () async -> [HcTerminal],
     log: @escaping @Sendable (String) -> Void = { _ in },
-    onRequest: @escaping @Sendable (PermissionHookRequest) async -> Void
+    onRequest: @escaping @Sendable (PermissionHookRequest) async -> PermissionDecision?
   ) {
     self.claudeDir = claudeDir
     self.terminals = terminals
@@ -61,11 +68,12 @@ public struct PermissionHookRouter: Sendable {
     }
     let request = PermissionHookRequest(
       terminal: terminal.address, pid: pid, sessionId: sessionId,
-      toolName: toolName, toolInput: payload["tool_input"] ?? .null
+      toolName: toolName, toolInput: payload["tool_input"] ?? .null,
+      transcriptPath: resolveSession(pid: pid, claudeDir: claudeDir)?.transcriptPath
     )
-    log("hook: 权限请求 \(terminal.address) pid \(pid) \(toolName) \(Self.summary(request.toolInput))，本阶段放行")
-    await onRequest(request)
-    return .passThrough
+    log("hook: 权限请求 \(terminal.address) pid \(pid) \(toolName) \(Self.summary(request.toolInput))")
+    guard let decision = await onRequest(request) else { return .passThrough }
+    return HookEndpoint.Response(status: 200, body: decision.hookBody)
   }
 
   /// 日志里的入参摘要（截断，免得一次 Write 把整份文件内容打进日志）。

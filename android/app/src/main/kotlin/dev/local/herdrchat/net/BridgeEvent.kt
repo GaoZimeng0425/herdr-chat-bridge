@@ -42,4 +42,7 @@ sealed interface BridgeEvent {
     data class ChatReset(val terminal: String) : BridgeEvent
 
     data class PromptShown(val prompt: Prompt) : BridgeEvent
+
+    /** 该确认已结束（任一端作答、电脑上答、超时、被打断）：按 requestId 撤卡。 */
+    data class PromptResolved(val terminal: String, val requestId: String) : BridgeEvent
 }

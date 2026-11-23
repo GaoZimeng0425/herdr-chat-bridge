@@ -2,7 +2,7 @@ import Foundation
 
 /// 状态起点从会话 jsonl 推导（stateless-bridge 06：服务端不存锚，bridge 重启不归零）。
 /// - working → 当前轮最后一条用户输入的时间戳
-/// - 其余状态 → 最后一条记录的时间戳（blocked 暂同，10 票改为挂起审批的产生时刻）
+/// - 其余状态 → 最后一条记录的时间戳（blocked 有挂起审批时由调用方改取其产生时刻，10 票）
 /// - 会话文件不存在 / 无带时间戳的记录 → 0（客户端不显示计时）
 /// 从文件尾倒序按块读，命中即停；坏行、半行、未知格式一律跳过，永不抛错。
 public func deriveStateSince(pid: Int32?, state: HcAgentState?, claudeDir: URL? = nil) -> Int64 {

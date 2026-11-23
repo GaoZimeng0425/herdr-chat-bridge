@@ -117,7 +117,10 @@ public struct PermissionHookInstaller: Sendable {
 /// - 连不上端点（套接字不在 / 没人听）→ curl 在 connect 阶段立刻失败，`exit 0` 不给
 ///   decision，终端照常弹框；
 /// - 密钥经 `-H @文件` 传给 curl，不出现在进程参数里（`ps` 看不到）；
-/// - 鉴权失败等 HTTP 错误码 → `-f` 不输出响应体，同样不给 decision。
+/// - 鉴权失败等 HTTP 错误码 → `-f` 不输出响应体，同样不给 decision；
+/// - 阻塞期间 Claude 打断时只给本脚本（sh）发 SIGTERM：trap 把 curl 一起带走，
+///   连接随之关闭，bridge 据此判 cancelled（curl 放后台才能让 sh 在 wait 里接信号；
+///   后台进程的 stdin 默认是 /dev/null，所以负载经 fd 3 转交）。
 public enum PermissionHookScript {
   public static func render(socketPath: String, secretPath: String) -> String {
     let secret = shellQuote(secretPath)
@@ -127,9 +130,13 @@ public enum PermissionHookScript {
     # \(PermissionHookSettings.marker)：由 HerdrChatBridge 菜单栏 app 生成，卸载请走菜单。
     # bridge 不在时立即退出、不给 decision，Claude 照常在终端弹框。
     [ -r \(secret) ] || exit 0
+    exec 3<&0
     /usr/bin/curl -sf --connect-timeout 2 --max-time \(PermissionHookSettings.timeoutSeconds) \\
       --unix-socket \(socket) -H @\(secret) -H 'Content-Type: application/json' \\
-      --data-binary @- 'http://localhost\(HookEndpoint.permissionRequestPath)' 2>/dev/null
+      --data-binary @- 'http://localhost\(HookEndpoint.permissionRequestPath)' <&3 2>/dev/null &
+    curl_pid=$!
+    trap 'kill "$curl_pid" 2>/dev/null; exit 0' TERM INT HUP
+    wait "$curl_pid"
     exit 0
 
     """

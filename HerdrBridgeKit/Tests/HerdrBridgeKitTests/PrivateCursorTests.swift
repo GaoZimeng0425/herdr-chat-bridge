@@ -206,6 +206,7 @@ struct PrivateCursorTests {
     case .append(let m): "append:\(m.parts.first?.text ?? "")"
     case .update(let m): "update:\(m.id)"
     case .prompt: "prompt"
+    case .resolved: "resolved"
     case nil: "nil"
     }
   }

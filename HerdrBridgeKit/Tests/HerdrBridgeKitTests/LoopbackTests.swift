@@ -218,7 +218,7 @@ struct LoopbackContractTests {
     }
   }
 
-  @Test func openPromptEventCarriesScreenAndOptions() async throws {
+  @Test func openPromptLifecycleEventsReachStream() async throws {
     let fake = InMemoryChatSource()
     await fake.seed(terminal: "t1", messages: [message("m1", .user, ["装依赖"])])
     try await withServer(chat: fake) { server, _, _ in
@@ -229,29 +229,22 @@ struct LoopbackContractTests {
           for try await event in stream.messages {
             collected.append(event)
             if collected.count == 1 {
-              await fake.prompt(
-                terminal: "t1",
-                screen: "信任 /foo 吗？",
-                options: [
-                  .with { $0.label = "Yes, proceed"; $0.keys = ["y"] },
-                  .with { $0.label = "No, exit"; $0.keys = ["esc"] },
-                ]
-              )
+              await fake.prompt(terminal: "t1", .with {
+                $0.requestID = "r1"
+                $0.createdAt = 1_700_000_000_000
+                $0.permission = .with { $0.toolName = "Bash"; $0.summary = "rm -rf build" }
+              })
+              await fake.resolve(terminal: "t1", requestId: "r1", outcome: .answeredElsewhere)
             }
-            if collected.count == 2 { break }
+            if collected.count == 3 { break }
           }
           return collected
         }
         #expect(describe(events) == [
           "snapshot:[m1] more=false",
-          "prompt:Yes, proceed|No, exit",
+          "prompt:r1 Bash rm -rf build",
+          "resolved:r1 answeredElsewhere",
         ])
-        if case .prompt(let prompt) = events[1].kind {
-          #expect(prompt.screen == "信任 /foo 吗？")
-          #expect(prompt.options.map(\.keys) == [["y"], ["esc"]])
-        } else {
-          Issue.record("应为 prompt 事件，实际：\(events[1])")
-        }
       }
     }
   }
@@ -374,12 +367,15 @@ struct LoopbackContractTests {
         _ = try await chat.send(.with { $0.terminal = "t1"; $0.text = "hi" }, options: options)
         _ = try await chat.interrupt(.with { $0.terminal = "t1" }, options: options)
         _ = try await chat.answerPrompt(
-          .with { $0.terminal = "t1"; $0.keys = ["down", "enter"] }, options: options
+          .with { $0.terminal = "t1"; $0.requestID = "r1"; $0.permission = .with { $0.allow = false } },
+          options: options
         )
         // 假源只记账（02/04 换真 hc 由那边对账）
         #expect(await fake.sentTexts["t1"] == ["hi"])
         #expect(await fake.interrupted == ["t1"])
-        #expect(await fake.answeredPrompts["t1"] == ["down", "enter"])
+        let answered = await fake.answeredPrompts["t1"]
+        #expect(answered?.map(\.requestId) == ["r1"])
+        #expect(answered?.first?.answer == .permission(.with { $0.allow = false }))
       }
     }
   }
@@ -613,7 +609,9 @@ extension LoopbackContractTests {
       case .reset:
         return "reset"
       case .prompt(let prompt):
-        return "prompt:\(prompt.options.map(\.label).joined(separator: "|"))"
+        return "prompt:\(prompt.requestID) \(prompt.permission.toolName) \(prompt.permission.summary)"
+      case .resolved(let resolved):
+        return "resolved:\(resolved.requestID) \(resolved.outcome)"
       case nil:
         return "nil"
       }

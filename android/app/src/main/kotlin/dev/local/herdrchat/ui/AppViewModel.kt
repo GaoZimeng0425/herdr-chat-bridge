@@ -22,6 +22,7 @@ import dev.local.herdrchat.net.GrpcBridgeClient
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.isCursorExpired
+import dev.local.herdrchat.net.isPromptResolved
 import dev.local.herdrchat.widget.WidgetRenderer
 import dev.local.herdrchat.widget.WidgetState
 import dev.local.herdrchat.widget.widgetRows
@@ -53,7 +54,10 @@ data class Snapshot(
     val spaces: List<dev.local.herdrchat.net.Space> = emptyList(),
     val openTerminal: String? = null,
     val messages: List<UiMessage> = emptyList(),
+    /** 当前会话挂起的确认（最新一条）；会话页 blocked 以它为准。 */
     val prompt: Prompt? = null,
+    /** 上一次作答失败的提示。 */
+    val promptError: String? = null,
     val loading: Boolean = false,
     val openFailed: Boolean = false,
     /** 还有更早的可翻：显示「加载更早」。 */
@@ -271,9 +275,15 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     }
 
-    fun answerPrompt(keys: List<String>) {
+    /** 回答当前卡片上的工具权限（按 requestId）；撤卡等服务端 resolved。 */
+    fun answerPermission(allow: Boolean) {
         val terminal = store.openTerminal ?: return
-        launchUnary("answerPrompt") { client.answerPrompt(terminal, keys) }
+        val requestId = store.prompt?.requestId ?: return
+        store.markAnswering()
+        launchUnary(
+            "answerPrompt",
+            onFail = { store.markAnswerFailed(requestId, alreadyHandled = isPromptResolved(it)) },
+        ) { client.answerPermission(terminal, requestId, allow) }
     }
 
     fun interrupt(onFail: (String) -> Unit = {}) {
@@ -357,6 +367,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             openTerminal = store.openTerminal,
             messages = store.messages,
             prompt = store.prompt,
+            promptError = store.promptError,
             loading = store.loading,
             openFailed = store.openFailed,
             moreHistory = store.moreHistory,

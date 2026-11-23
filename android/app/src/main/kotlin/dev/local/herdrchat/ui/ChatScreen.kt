@@ -15,8 +15,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -98,7 +96,7 @@ import dev.local.herdrchat.chat.turnLabels
 import dev.local.herdrchat.chat.workingElapsed
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.Prompt
-import dev.local.herdrchat.net.PromptOption
+import dev.local.herdrchat.net.PromptContent
 import dev.local.herdrchat.net.ToolResult
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
@@ -126,7 +124,8 @@ fun ChatScreen(
     onRetry: () -> Unit,
     onReopen: () -> Unit,
     onInterrupt: (reportError: (String) -> Unit) -> Unit,
-    onAnswer: (List<String>) -> Unit,
+    /** 回答当前卡片上的工具权限：true = 批准，false = 拒绝。 */
+    onAnswer: (Boolean) -> Unit,
     onLoadEarlier: (onExpired: (String) -> Unit) -> Unit,
     showBack: Boolean = true,
     onToggleFavorite: (String) -> Unit = {},
@@ -149,7 +148,8 @@ fun ChatScreen(
         // 末块下标：有「加载更早」时它占首项，整体后移一位
         if (blocks.isNotEmpty()) listState.animateScrollToItem(if (snapshot.moreHistory) blocks.size else blocks.size - 1)
     }
-    val blocked = agent?.state == "blocked"
+    // blocked 以挂起的确认为准（stateless-bridge 10），不看 agent.state
+    val blocked = snapshot.prompt != null
     Column(Modifier.fillMaxSize().imePadding()) {
         // 头部单行（2026-11-21 真机反馈拍板）：返回 + 标题 + 来源签；
         // 打断挪进输入栏（回复中发送键变停止键），状态行移除（列表已有状态点）；
@@ -198,16 +198,18 @@ fun ChatScreen(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 6.dp),
             ) {
                 // 服务端说还有更早的才给入口（首个快照即知，翻到文件头自动消失）
-                if (snapshot.moreHistory) item(key = "earlier") {
-                    Text(
-                        "↑ 加载更早",
-                        fontSize = 12.5.sp,
-                        color = C.T3,
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            onLoadEarlier { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
-                        }.padding(vertical = 6.dp),
-                        textAlign = TextAlign.Center,
-                    )
+                if (snapshot.moreHistory) {
+                    item(key = "earlier") {
+                        Text(
+                            "↑ 加载更早",
+                            fontSize = 12.5.sp,
+                            color = C.T3,
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                onLoadEarlier { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
+                            }.padding(vertical = 6.dp),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
                 items(blocks, key = { it.key }) { block ->
                     // turn 耗时小签（07 票）：turn 尾块右下小字；working 中不显示（光标已在）
@@ -263,8 +265,9 @@ fun ChatScreen(
             }
             // 面板触发：/ 开头——query 单次计算
             val paletteQueryText = paletteQuery(draft)
-            if (blocked && snapshot.prompt != null) {
-                ConfirmPanel(prompt = snapshot.prompt!!, onAnswer = onAnswer)
+            val pending = snapshot.prompt
+            if (pending != null) {
+                ConfirmPanel(prompt = pending, error = snapshot.promptError, onAnswer = onAnswer)
             } else if (paletteQueryText != null) {
                 CommandPalettePanel(
                     state = snapshot.commands,
@@ -756,8 +759,8 @@ internal fun ComposerStatesPreview() {
 
 // —— chatv2 04 票 Roborazzi 基线（确认卡停靠式）——
 
-/** 停靠式底部区：确认卡停输入栏上方，输入栏常驻（blocked=禁发+停止键+「等待确认中…」），
- *  选项 ≥5 个 FlowRow 自适应换行不溢出。 */
+/** 停靠式底部区：确认卡停输入栏上方，输入栏常驻（blocked=禁发+停止键+「等待确认中…」）；
+ *  工具权限卡 = 工具名 + 说明 + 入参摘要（长命令折行）+ 拒绝/批准，作答失败给提示。 */
 @Preview
 @Composable
 internal fun DockedConfirmPreview() {
@@ -766,16 +769,14 @@ internal fun DockedConfirmPreview() {
             ConfirmPanel(
                 prompt = Prompt(
                     terminal = "t1",
-                    screen = "信任此文件夹中的文件吗？/Users/demo/project",
-                    options = listOf(
-                        "Yes, proceed",
-                        "No, exit",
-                        "总是信任",
-                        "仅此次",
-                        "查看详情",
-                        "自定义…",
-                    ).map { PromptOption(it, listOf("enter")) },
+                    requestId = "r1",
+                    content = PromptContent.Permission(
+                        toolName = "Bash",
+                        summary = "rm -rf build && ./gradlew assembleDebug --no-daemon -PbuildDir=/Users/demo/project/out",
+                        description = "清理并重新构建",
+                    ),
                 ),
+                error = "这个确认已在别处处理",
                 onAnswer = {},
             )
             ComposerBar(
@@ -828,12 +829,12 @@ private fun StreamingCursor() {
     Box(Modifier.width(3.dp).height(15.dp).background(C.Tint.copy(alpha = alpha)))
 }
 
-/** blocked 时的确认卡（04 票停靠式）：停靠输入栏上方的内联卡（不替换输入栏）；
- *  选项 FlowRow 自适应换行（≥5 个不再挤爆，对齐 iOS LazyVGrid 语义）；
- *  交互态裁形照总规矩 7。zcode 只通知变体已随 zcode 支持移除（2026-11-23）。 */
-@OptIn(ExperimentalLayoutApi::class)
+/** blocked 时的确认卡（04 票停靠式）：停靠输入栏上方的内联卡（不替换输入栏）。
+ *  stateless-bridge 10：工具权限 = 工具名 + 说明 + 入参摘要 + 拒绝/批准（按 requestId 作答，
+ *  撤卡等服务端 resolved）；本版答不了的类型只提示去 Mac。交互态裁形照总规矩 7。 */
 @Composable
-internal fun ConfirmPanel(prompt: Prompt, onAnswer: (List<String>) -> Unit) {
+internal fun ConfirmPanel(prompt: Prompt, error: String?, onAnswer: (Boolean) -> Unit) {
+    val permission = prompt.content as? PromptContent.Permission
     Column(
         Modifier.fillMaxWidth().background(C.Sheet, S.confirmPanelTop)
             .padding(horizontal = 18.dp, vertical = 16.dp),
@@ -841,42 +842,49 @@ internal fun ConfirmPanel(prompt: Prompt, onAnswer: (List<String>) -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("⚠", fontSize = 15.sp, color = C.Warn)
             Text(
-                "Claude 在等你确认",
+                permission?.let { "Claude 想执行 ${it.toolName}" } ?: "Claude 在等你确认",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = C.Warn,
             )
         }
+        if (permission == null) {
+            Text("这类确认手机上还答不了 · 去 Mac 处理", fontSize = 11.sp, color = C.T3, modifier = Modifier.padding(top = 10.dp))
+            return@Column
+        }
+        if (permission.description.isNotBlank()) {
+            Text(permission.description, fontSize = 13.sp, color = C.T1, modifier = Modifier.padding(top = 10.dp))
+        }
         Text(
-            prompt.screen.take(600),
+            permission.summary,
             fontSize = 11.5.sp,
             color = C.T2,
             lineHeight = 19.sp,
             fontFamily = FontFamily.Monospace,
-            modifier = Modifier.padding(top = 10.dp, bottom = 14.dp),
+            modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
         )
-        if (prompt.options.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                prompt.options.forEach { option ->
-                    Text(
-                        option.label,
-                        fontSize = 13.5.sp,
-                        color = C.T1,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp)) // 总规矩 7：clip 先于 background/clickable
-                            .background(C.Surf2, RoundedCornerShape(14.dp))
-                            .clickable { onAnswer(option.keys) }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        } else {
-            Text("没有解析出选项 · 去 Mac 处理", fontSize = 11.sp, color = C.T3, modifier = Modifier.padding(top = 4.dp))
+        if (error != null) {
+            Text(error, fontSize = 11.sp, color = C.Warn, modifier = Modifier.padding(bottom = 10.dp))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+            ConfirmChoice("拒绝", C.T1, Modifier.weight(1f)) { onAnswer(false) }
+            ConfirmChoice("批准", C.Tint, Modifier.weight(1f)) { onAnswer(true) }
         }
     }
+}
+
+@Composable
+private fun ConfirmChoice(label: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier, onClick: () -> Unit) {
+    Text(
+        label,
+        fontSize = 13.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = color,
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp)) // 总规矩 7：clip 先于 background/clickable
+            .background(C.Surf2, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        textAlign = TextAlign.Center,
+    )
 }
