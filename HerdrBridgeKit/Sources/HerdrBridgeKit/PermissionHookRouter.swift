@@ -19,7 +19,7 @@ public struct PermissionHookRequest: Sendable, Equatable {
 
 /// PermissionRequest 负载 → Herdr 终端（09 票）。
 /// session_id 反查 pid（sessions 目录，与正向解析共用），再在 hc 终端表里按
-/// `foreground.pid` 找终端；找不到（不在 Herdr 里跑的 Claude）立即放行、不上报。
+/// `foreground.pid` 找 agent 终端（`HcTerminal.isAgent`）；找不到（不在 Herdr 里跑的 Claude）立即放行、不上报。
 /// 本票阶段映射到了也立即放行（阻塞式挂起在 10 票），避免卡住 Claude。
 public struct PermissionHookRouter: Sendable {
 
@@ -50,9 +50,10 @@ public struct PermissionHookRouter: Sendable {
       return HookEndpoint.Response(status: 400)
     }
     let candidates = Set(pids(forSession: sessionId, claudeDir: claudeDir))
-    let live = await terminals().filter { $0.state == "live" }
+    // agent 判定走唯一定义（02 票）：已结束 / 未上报状态的终端不当审批目标
+    let agents = await terminals().filter(\.isAgent)
     guard
-      let terminal = live.first(where: { $0.foreground?.pid.map(candidates.contains) == true }),
+      let terminal = agents.first(where: { $0.foreground?.pid.map(candidates.contains) == true }),
       let pid = terminal.foreground?.pid
     else {
       log("hook: session \(sessionId) 不在 Herdr 终端里，放行（\(toolName)）")

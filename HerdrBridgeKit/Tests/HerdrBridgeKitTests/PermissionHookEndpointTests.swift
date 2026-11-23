@@ -103,9 +103,9 @@ struct PermissionHookEndpointTests {
     return (out, process.terminationStatus, Date().timeIntervalSince(started))
   }
 
-  func herdrTerminal(pid: Int32 = 4242, state: String = "live") -> HcTerminal {
+  func herdrTerminal(pid: Int32 = 4242, state: HcTerminalState = .live) -> HcTerminal {
     HcTerminal(
-      address: "t1b1", state: state, status: HcStatus(app: "claude", state: "blocked"),
+      address: "t1b1", state: state, status: HcStatus(app: "claude", state: .blocked),
       foreground: HcForeground(name: "claude", pid: pid)
     )
   }
@@ -181,7 +181,17 @@ struct PermissionHookEndpointTests {
 
   @Test func finishedTerminalIsNotATarget() async throws {
     let world = try makeWorld()
-    try await withEndpoint(world: world, terminals: [herdrTerminal(state: "finished")], secret: secret) { (endpoint: HookEndpoint) async throws in
+    try await withEndpoint(world: world, terminals: [herdrTerminal(state: .finished)], secret: secret) { (endpoint: HookEndpoint) async throws in
+      #expect(try await post(endpoint, body: payload(), secret: secret).body.isEmpty)
+    }
+    #expect(await world.recorder.requests.isEmpty)
+  }
+
+  @Test func terminalWithoutReportedStatusIsNotATarget() async throws {
+    // 与 HcTerminal.isAgent 同口径：live 但从没上报过 agent 状态的终端不当审批目标
+    let world = try makeWorld()
+    let bare = HcTerminal(address: "t1b1", state: .live, foreground: HcForeground(name: "claude", pid: 4242))
+    try await withEndpoint(world: world, terminals: [bare], secret: secret) { (endpoint: HookEndpoint) async throws in
       #expect(try await post(endpoint, body: payload(), secret: secret).body.isEmpty)
     }
     #expect(await world.recorder.requests.isEmpty)
