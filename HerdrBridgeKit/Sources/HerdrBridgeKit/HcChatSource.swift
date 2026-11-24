@@ -106,6 +106,11 @@ public actor HcChatSource: ChatSource {
     try await approvals.answer(terminal: terminal, requestId: requestId, answer: answer)
   }
 
+  public func readScreen(terminal: String, lines: Int) async throws -> String {
+    try await requireAgent(terminal)
+    return try await hc.readScreen(terminal: terminal, lines: lines)
+  }
+
   /// 写路径统一透传（对齐 bun forwardToHc）：requireAgent 两档错误 →
   /// noSuchTerminal / notAnAgent（查的是本地终端表，不发 RPC——表空即 hc 未连时
   /// 同 bun 一样按 NOT_FOUND，不会是 UNAVAILABLE）；hc 请求失败（断线或 JSON-RPC
@@ -114,9 +119,13 @@ public actor HcChatSource: ChatSource {
   private func forwardToHc(
     terminal: String, method: String, failPrefix: String, params: HcJSON
   ) async throws {
+    try await requireAgent(terminal)
+    try await hc.passthrough(method, params: params, failPrefix: failPrefix)
+  }
+
+  private func requireAgent(_ terminal: String) async throws {
     guard let row = await hc.get(terminal) else { throw ChatSourceError.noSuchTerminal(terminal) }
     guard row.isAgent else { throw ChatSourceError.notAnAgent(terminal) }
-    try await hc.passthrough(method, params: params, failPrefix: failPrefix)
   }
 
   // MARK: - 内部

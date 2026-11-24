@@ -380,15 +380,19 @@ struct LoopbackContractTests {
     }
   }
 
-  @Test func readScreenIsUnimplementedPlaceholder() async throws {
-    try await withServer { server, _, _ in
+  @Test func readScreenReturnsSourceScreenAndMapsMissingTerminal() async throws {
+    try await withServer { server, _, chatSource in
+      await chatSource.seed(terminal: "t1", messages: [])
+      await chatSource.setScreen(terminal: "t1", " ❯ No, exit\n   Yes\n")
       try await withClient(server) { client in
         let chat = Bridge_V1_ChatService.Client(wrapping: client)
+        let reply = try await chat.readScreen(.with { $0.terminal = "t1" }, options: options)
+        #expect(reply.screen == " ❯ No, exit\n   Yes\n")
         do {
-          _ = try await chat.readScreen(.with { $0.terminal = "t1" }, options: options)
-          Issue.record("readScreen 占位应返回 UNIMPLEMENTED")
+          _ = try await chat.readScreen(.with { $0.terminal = "nope" }, options: options)
+          Issue.record("无此终端应返回 NOT_FOUND")
         } catch let error as RPCError {
-          #expect(error.code == .unimplemented)
+          #expect(error.code == .notFound)
         }
       }
     }

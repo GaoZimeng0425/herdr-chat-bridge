@@ -36,6 +36,12 @@ public enum PermissionDecision: Sendable, Equatable {
 /// - 超时（timedOut）。
 /// 后三者给 hook 空响应（不给 decision）让它退出，终端那边照常。
 /// 对已结束（或从未有过）的 requestId 作答 → ABORTED，无副作用。
+///
+/// **读屏兜底**（stateless-bridge 12）：hc 报 blocked、该终端却没有任何挂起（hook 覆盖不到的
+/// 弹框，如信任文件夹；或 hook 已超时 / bridge 重启丢了 hook 连接）且持续 `screenFallbackDelay`，
+/// 就读屏挂一条屏幕兜底类：屏幕原文 + 能解析出的选项（``parseScreenChoices``）。
+/// 作答 = 重读屏幕核对选项未变 → 按键（上下移 + 回车）；hc 离开 blocked = 已在别处作答；
+/// 该终端随后来了 hook 请求 = 让位（cancelled），以 hook 的结构化卡为准。
 public actor PendingApprovals {
 
   public struct Options: Sendable {
@@ -48,6 +54,13 @@ public actor PendingApprovals {
     /// hc 离开 blocked 后再等多久才认定「已在别处作答」：连续两个权限请求之间 hc 会
     /// 短暂 blocked → working → blocked，宽限内回到 blocked 就不撤后一个的卡。
     public var leaveBlockedGrace: Duration
+    /// blocked 却无挂起持续多久才读屏兜底：hook 在弹框后约百毫秒才到，先等它。
+    public var screenFallbackDelay: Duration
+    /// 屏幕兜底答完后多久内不再读屏兜底（按键与 hc 状态更新都有延迟，屏幕上还是旧框）；
+    /// 期间 hc 离开 blocked 就作罢，按键没生效则到点重新兜底。
+    public var screenAnswerCooldown: Duration
+    /// 读屏失败后多久再试。
+    public var screenReadRetry: Duration
     public var log: (@Sendable (String) -> Void)?
 
     public init(
@@ -55,29 +68,44 @@ public actor PendingApprovals {
       resultPollInterval: Duration = .milliseconds(250),
       correlateAttempts: Int = 8,
       leaveBlockedGrace: Duration = .milliseconds(1500),
+      screenFallbackDelay: Duration = .seconds(2),
+      screenAnswerCooldown: Duration = .seconds(8),
+      screenReadRetry: Duration = .seconds(10),
       log: (@Sendable (String) -> Void)? = nil
     ) {
       self.timeout = timeout
       self.resultPollInterval = resultPollInterval
       self.correlateAttempts = correlateAttempts
       self.leaveBlockedGrace = leaveBlockedGrace
+      self.screenFallbackDelay = screenFallbackDelay
+      self.screenAnswerCooldown = screenAnswerCooldown
+      self.screenReadRetry = screenReadRetry
       self.log = log
     }
   }
 
   public typealias Sink = @Sendable (Bridge_V1_ChatEvent.OneOf_Kind) -> Void
 
+  private enum Kind {
+    /// hook 阻塞中，结束时把 decision（或 nil）交回它。
+    case hook(CheckedContinuation<PermissionDecision?, Never>)
+    /// 读屏兜底（选项文字在 prompt.screen.options，作答前与重读的屏幕核对）。
+    case screen
+  }
+
   private struct Entry {
     let terminal: String
     let prompt: Bridge_V1_ChatPrompt
-    /// hook 负载里的原入参（选择题作答要原样带回，再加 answers）。
+    /// hook 负载里的原入参（选择题作答要原样带回，再加 answers）；屏幕兜底为空。
     let toolInput: HcJSON
-    let continuation: CheckedContinuation<PermissionDecision?, Never>
+    let kind: Kind
     /// 挂起期间见过 hc 报 blocked（离开 blocked 这个信号只对它们算数）。
     var sawBlocked: Bool
     /// 关联上的 tool_use（同终端两条同款请求不能认领同一个）。
     var toolUseId: String?
     var watchers: [Task<Void, Never>] = []
+    /// 屏幕兜底正在按键（这期间别的设备作答 → ABORTED，离开 blocked 不抢判）。
+    var answering = false
   }
 
   private let options: Options
@@ -85,6 +113,8 @@ public actor PendingApprovals {
   private var subscribers: [String: [UUID: Sink]] = [:]
   private var blockedTerminals: Set<String> = []
   private var leaveTimers: [String: Task<Void, Never>] = [:]
+  private var terminalScreen: (any TerminalScreen)?
+  private var screenTimers: [String: Task<Void, Never>] = [:]
   private var onPendingChange: (@Sendable (String) async -> Void)?
 
   public init(options: Options = Options()) {
@@ -140,7 +170,7 @@ public actor PendingApprovals {
     // 一律从 false 起会让最常见的情况失去这个信号。继承上一条请求残留的 blocked 时，
     // 由 leaveBlockedGrace 兜住（本条的框已弹出，它的 blocked 会在宽限内到）。
     var entry = Entry(
-      terminal: request.terminal, prompt: prompt, toolInput: request.toolInput, continuation: continuation,
+      terminal: request.terminal, prompt: prompt, toolInput: request.toolInput, kind: .hook(continuation),
       sawBlocked: blockedTerminals.contains(request.terminal)
     )
     let timeout = options.timeout
@@ -154,6 +184,7 @@ public actor PendingApprovals {
         requestId: requestId, path: path, toolName: request.toolName, input: request.toolInput
       ))
     }
+    supersedeScreenPrompts(request.terminal)
     pending[requestId] = entry
     options.log?("approval: 挂起 \(request.terminal) \(request.toolName) \(requestId.prefix(8))")
     broadcast(request.terminal, .prompt(prompt))
@@ -215,9 +246,18 @@ public actor PendingApprovals {
   /// 设备作答：先答者生效。已结束 / 不属于该终端 / 未知 → ABORTED，无副作用。
   public func answer(
     terminal: String, requestId: String, answer: Bridge_V1_AnswerPromptRequest.OneOf_Answer?
-  ) throws {
-    guard let entry = pending[requestId], entry.terminal == terminal else {
-      throw RPCError(code: .aborted, message: "prompt_resolved: 该确认已被处理（\(requestId)）")
+  ) async throws {
+    guard let entry = pending[requestId], entry.terminal == terminal, !entry.answering else {
+      throw Self.alreadyResolved(requestId)
+    }
+    if case .screen(let shown)? = entry.prompt.content {
+      guard case .screen(let choice)? = answer else {
+        throw RPCError(code: .invalidArgument, message: "bad_request: 缺少屏幕兜底的作答（选项下标）")
+      }
+      try await answerScreen(
+        requestId, terminal: terminal, labels: shown.options.map(\.label), option: Int(choice.option)
+      )
+      return
     }
     resolve(requestId, .answered, decision: try decision(for: entry, answer: answer))
   }
@@ -238,6 +278,37 @@ public actor PendingApprovals {
     default:
       throw RPCError(code: .invalidArgument, message: "bad_request: 缺少工具权限的作答（批准或拒绝）")
     }
+  }
+
+  /// 屏幕兜底作答：重读屏幕，选项与展示时一致才按键（光标以重读为准：电脑上可能动过）；
+  /// 已变 = 电脑上处理过或换了别的框 → 判已在别处作答并 ABORTED，不按键。
+  private func answerScreen(_ requestId: String, terminal: String, labels: [String], option: Int) async throws {
+    guard labels.indices.contains(option) else {
+      throw RPCError(code: .invalidArgument, message: "bad_request: 选项下标越界（\(option)，共 \(labels.count) 项）")
+    }
+    guard let terminalScreen else { throw RPCError(code: .unavailable, message: "hc read: 未连接 hc") }
+    pending[requestId]?.answering = true
+    do {
+      let fresh = parseScreenChoices(try await terminalScreen.readScreen(terminal: terminal, lines: 0))
+      guard pending[requestId] != nil else { throw Self.alreadyResolved(requestId) }
+      guard let fresh, fresh.labels == labels else {
+        resolve(requestId, .answeredElsewhere)
+        throw Self.alreadyResolved(requestId)
+      }
+      try await terminalScreen.pressKeys(terminal: terminal, keys: fresh.keys(toSelect: option))
+    } catch {
+      pending[requestId]?.answering = false
+      // 按键期间 hc 已离开 blocked（离开计时跳过了按键中的条目）→ 现在补判
+      if !blockedTerminals.contains(terminal) { resolve(requestId, .answeredElsewhere) }
+      throw error
+    }
+    resolve(requestId, .answered)
+    screenTimers.removeValue(forKey: terminal)?.cancel()
+    scheduleScreenFallback(terminal, after: options.screenAnswerCooldown)
+  }
+
+  private static func alreadyResolved(_ requestId: String) -> RPCError {
+    RPCError(code: .aborted, message: "prompt_resolved: 该确认已被处理（\(requestId)）")
   }
 
   /// 订阅某终端的 prompt 生命周期事件：先同步补推仍挂起的 shown（按产生先后），再推增量。
@@ -261,6 +332,7 @@ public actor PendingApprovals {
 
   /// 跟随 hc 终端表：每次变化都喂给 ``observe(_:)``。返回停止跟随的闭包。
   public func follow(_ hc: HcClient) async -> @Sendable () async -> Void {
+    terminalScreen = hc
     let drop = await hc.onChange { [weak self, weak hc] _, _ in
       guard let hc else { return }
       await self?.observe(await hc.terminals())
@@ -272,6 +344,10 @@ public actor PendingApprovals {
   /// hc 离开 blocked：宽限期后仍不是 blocked，就把挂起期间见过 blocked 的条目判为已在别处作答。
   public func observe(_ terminals: [HcTerminal]) {
     blockedTerminals = Set(terminals.filter { $0.status?.state == .blocked }.map(\.address))
+    for terminal in screenTimers.keys where !blockedTerminals.contains(terminal) {
+      screenTimers.removeValue(forKey: terminal)?.cancel()
+    }
+    for terminal in blockedTerminals { scheduleScreenFallback(terminal) }
     for terminal in Set(pending.values.map(\.terminal)) {
       if blockedTerminals.contains(terminal) {
         for (id, entry) in pending where entry.terminal == terminal {
@@ -294,9 +370,69 @@ public actor PendingApprovals {
   private func confirmLeftBlocked(_ terminal: String) {
     leaveTimers[terminal] = nil
     guard !blockedTerminals.contains(terminal) else { return }
-    for (id, entry) in pending where entry.terminal == terminal && entry.sawBlocked {
+    for (id, entry) in pending where entry.terminal == terminal && entry.sawBlocked && !entry.answering {
       resolve(id, .answeredElsewhere)
     }
+  }
+
+  // MARK: - 读屏兜底
+
+  /// 终端 blocked 且没有任何挂起 → 等 `after`（缺省 `screenFallbackDelay`）后读屏
+  /// （期间 hook 到了、或离开 blocked 就不用）。已有计时则不动。
+  private func scheduleScreenFallback(_ terminal: String, after: Duration? = nil) {
+    guard terminalScreen != nil, screenTimers[terminal] == nil, blockedTerminals.contains(terminal),
+      !hasPending(terminal)
+    else { return }
+    let delay = after ?? options.screenFallbackDelay
+    screenTimers[terminal] = Task { [weak self] in
+      try? await Task.sleep(for: delay)
+      guard !Task.isCancelled else { return }
+      await self?.raiseScreenPrompt(terminal)
+    }
+  }
+
+  private func raiseScreenPrompt(_ terminal: String) async {
+    screenTimers[terminal] = nil
+    guard let terminalScreen, blockedTerminals.contains(terminal), !hasPending(terminal) else { return }
+    let text: String
+    do {
+      text = try await terminalScreen.readScreen(terminal: terminal, lines: 0)
+    } catch {
+      options.log?("approval: \(terminal) 读屏失败，稍后重试：\(error)")
+      scheduleScreenFallback(terminal, after: options.screenReadRetry)
+      return
+    }
+    // 读屏期间 hook 到了、或终端已离开 blocked → 不用兜底
+    guard blockedTerminals.contains(terminal), !hasPending(terminal) else { return }
+    let choices = parseScreenChoices(text)
+    let requestId = UUID().uuidString.lowercased()
+    let prompt = Bridge_V1_ChatPrompt.with {
+      $0.requestID = requestId
+      $0.createdAt = Int64((Date().timeIntervalSince1970 * 1000).rounded())
+      $0.screen = .with {
+        $0.screen = tidyScreen(text)
+        $0.options = (choices?.labels ?? []).map { label in .with { $0.label = label } }
+      }
+    }
+    pending[requestId] = Entry(
+      terminal: terminal, prompt: prompt, toolInput: [:], kind: .screen, sawBlocked: true
+    )
+    options.log?("approval: 读屏兜底 \(terminal) \(requestId.prefix(8))，选项 \(choices?.labels.count ?? 0) 个")
+    broadcast(terminal, .prompt(prompt))
+    notifyPendingChange(terminal)
+  }
+
+  /// hook 请求到了：同终端的屏幕兜底卡让位给结构化卡（按键中的也撤：作答方重读屏幕后
+  /// 发现条目已不在即 ABORTED，不再按键）。
+  private func supersedeScreenPrompts(_ terminal: String) {
+    screenTimers.removeValue(forKey: terminal)?.cancel()
+    for (id, entry) in pending where entry.terminal == terminal {
+      if case .screen = entry.kind { resolve(id, .cancelled) }
+    }
+  }
+
+  private func hasPending(_ terminal: String) -> Bool {
+    pending.values.contains { $0.terminal == terminal }
   }
 
   // MARK: - 内部
@@ -308,13 +444,14 @@ public actor PendingApprovals {
     if !pending.values.contains(where: { $0.terminal == entry.terminal }) {
       leaveTimers.removeValue(forKey: entry.terminal)?.cancel()
     }
-    entry.continuation.resume(returning: decision)
+    if case .hook(let continuation) = entry.kind { continuation.resume(returning: decision) }
     options.log?("approval: \(entry.terminal) \(requestId.prefix(8)) 结束：\(outcome)")
     broadcast(entry.terminal, .resolved(.with {
       $0.requestID = requestId
       $0.outcome = outcome
     }))
     notifyPendingChange(entry.terminal)
+    scheduleScreenFallback(entry.terminal)  // 仍 blocked（如 hook 超时交回终端）→ 读屏接手
   }
 
   private func notifyPendingChange(_ terminal: String) {

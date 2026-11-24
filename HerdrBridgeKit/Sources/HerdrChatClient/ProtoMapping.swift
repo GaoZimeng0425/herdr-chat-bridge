@@ -108,7 +108,9 @@ public enum ProtoMapping {
             multiSelect: item.multiSelect
           )
         })
-      case .screen, nil:
+      case .screen(let screen):
+        .screen(text: screen.screen, options: screen.options.map(\.label))
+      case nil:
         .unsupported
       }
     return Prompt(terminal: terminal, requestId: p.requestID, createdAt: p.createdAt, content: content)

@@ -10,6 +10,7 @@ stdin 收 NDJSON 请求，stdout 吐 NDJSON。行为由环境变量编排：
   FAKE_LOG                  连接事件日志文件（追加 connect/hello/subscribe 行）
   FAKE_REQ_LOG              terminal.* 请求账本（每行 {method, params} JSON；04 票断言透传用）
   FAKE_FAIL_METHODS         逗号分隔的方法名，命中即回 JSON-RPC 错误（编排「hc 报错」）
+  FAKE_SCREEN_FILE          terminal.read 每次现读该文件作屏幕 text（缺省/文件不存在 = method not found）
 """
 import json
 import os
@@ -113,6 +114,15 @@ def handle_line(line):
             # 照单全收（回执即成功）；真实 hc 会再推 labels 事件，测试里用 FAKE_FRAMES 模拟
             log("label")
         write({"id": mid, "jsonrpc": "2.0", "result": {}})
+    elif method == "terminal.read" and os.environ.get("FAKE_SCREEN_FILE"):
+        req_log(method, msg.get("params") or {})
+        try:
+            with open(os.environ["FAKE_SCREEN_FILE"]) as f:
+                text = f.read()
+        except Exception:
+            write({"id": mid, "jsonrpc": "2.0", "error": {"code": -32000, "message": "not_found"}})
+            return
+        write({"id": mid, "jsonrpc": "2.0", "result": {"text": text, "how": "screen", "complete": True}})
     elif method == "hang":
         pass  # 故意不回：测「进程退出时挂起请求」用
     elif mid is not None:

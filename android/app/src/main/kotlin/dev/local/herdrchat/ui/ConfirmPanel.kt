@@ -7,9 +7,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -17,16 +21,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.PromptContent
 import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.ui.theme.C
+import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
 
 /** blocked 时的确认卡（04 票停靠式）：停靠输入栏上方的内联卡（不替换输入栏）。
  *  stateless-bridge 10：工具权限 = 工具名 + 说明 + 入参摘要 + 拒绝/批准；11：选择题见 [QuestionPanel]；
+ *  12：读屏兜底 = 屏幕原文（等宽、限高可滚、贴底）+ 竖排选项（认不出选项只提示去 Mac）；
  *  本版答不了的类型只提示去 Mac。作答带这张卡的 requestId（点击与换卡之间不串到下一条），
  *  撤卡等服务端 resolved。交互态裁形照总规矩 7。 */
 @Composable
@@ -35,6 +42,7 @@ internal fun ConfirmPanel(
     error: String?,
     onAnswer: (requestId: String, allow: Boolean) -> Unit,
     onAnswerQuestion: (requestId: String, responses: List<QuestionResponse>) -> Unit,
+    onAnswerScreen: (requestId: String, option: Int) -> Unit,
 ) {
     when (val content = prompt.content) {
         is PromptContent.Questions -> QuestionPanel(prompt.requestId, content.questions, error) {
@@ -60,8 +68,38 @@ internal fun ConfirmPanel(
                 ConfirmChoice("批准", C.Tint, Modifier.weight(1f)) { onAnswer(prompt.requestId, true) }
             }
         }
+        is PromptContent.Screen -> ConfirmShell("终端在等你选择") {
+            ScreenChoices(content, error) { onAnswerScreen(prompt.requestId, it) }
+        }
         PromptContent.Unsupported -> ConfirmShell("Claude 在等你确认") {
             Text("这类确认手机上还答不了 · 去 Mac 处理", fontSize = 11.sp, color = C.T3, modifier = Modifier.padding(top = 10.dp))
+        }
+    }
+}
+
+/** 读屏兜底卡正文：屏幕原文默认贴底（选择框在屏幕下部），选项竖排整宽。 */
+@Composable
+private fun ScreenChoices(screen: PromptContent.Screen, error: String?, onOption: (Int) -> Unit) {
+    val scroll = rememberScrollState()
+    LaunchedEffect(screen.text) { scroll.scrollTo(scroll.maxValue) }
+    Text(
+        screen.text,
+        fontSize = 10.5.sp,
+        color = C.T2,
+        lineHeight = 15.sp,
+        fontFamily = FontFamily.Monospace,
+        modifier = Modifier.padding(top = 10.dp, bottom = 14.dp).heightIn(max = S.screenScrollMax).verticalScroll(scroll),
+    )
+    if (error != null) {
+        Text(error, fontSize = 11.sp, color = C.Warn, modifier = Modifier.padding(bottom = 10.dp))
+    }
+    if (screen.options.isEmpty()) {
+        Text("认不出选项 · 去 Mac 处理", fontSize = 11.sp, color = C.T3)
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+        screen.options.forEachIndexed { index, label ->
+            ConfirmChoice(label, C.T1, Modifier.fillMaxWidth()) { onOption(index) }
         }
     }
 }
@@ -119,4 +157,32 @@ internal fun PromptErrorLine(text: String) {
         color = C.Warn,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
     )
+}
+
+// —— stateless-bridge 12 Roborazzi 基线（读屏兜底卡；有挂起确认时卡盖住输入栏）——
+
+/** 读屏兜底卡：hook 覆盖不到的终端弹框（信任文件夹）= 屏幕原文（等宽限高贴底）+ 竖排选项。 */
+@Preview
+@Composable
+internal fun DockedScreenConfirmPreview() {
+    HerdrTheme {
+        Column(Modifier.background(C.Bg)) {
+            ConfirmPanel(
+                prompt = Prompt(
+                    terminal = "t1",
+                    requestId = "r2",
+                    content = PromptContent.Screen(
+                        text = " Accessing workspace:\n /Users/demo/projects/sample\n\n" +
+                            " Quick safety check: Is this a project you created or one you trust?\n\n" +
+                            " ❯ No, exit\n   Yes, I trust this folder\n\n Enter to confirm · Esc to cancel",
+                        options = listOf("No, exit", "Yes, I trust this folder"),
+                    ),
+                ),
+                error = null,
+                onAnswer = { _, _ -> },
+                onAnswerQuestion = { _, _ -> },
+                onAnswerScreen = { _, _ -> },
+            )
+        }
+    }
 }

@@ -83,7 +83,11 @@ object ProtoMapping {
                     )
                 },
             )
-            else -> PromptContent.Unsupported // 读屏兜底：12 票
+            Bridge.ChatPrompt.ContentCase.SCREEN -> PromptContent.Screen(
+                text = p.screen.screen,
+                options = p.screen.optionsList.map { it.label },
+            )
+            else -> PromptContent.Unsupported
         },
     )
 
