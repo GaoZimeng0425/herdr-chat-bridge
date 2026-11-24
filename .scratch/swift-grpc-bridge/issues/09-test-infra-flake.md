@@ -11,13 +11,21 @@
 
 **Blocked by:** 无
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] 定位崩溃源（swiftpm-testing-helper 层面？某用例的并发竞态？双 target 并行资源）
 - [ ] 复现率量化（连续 N 跑的崩溃分布）
 - [ ] 修复或在 CI/本地门禁上给出稳定策略（如 --no-parallel 或串行 target）
 
 ## Comments
+
+- 2026-11-24 triage → ready-for-agent，范围扩为「全量 swift test 负载下不稳定」：除 signal 13/5
+  崩溃外，stateless-bridge 02/05/07/11 与 swift-grpc 04 票都记了高负载（并行 tab 编译，load
+  50–90）下的间歇红：`HcClientTests.hcStateGoesUpDownUp` / `subprocessDeathRestartsWithBackoff`
+  （固定 700ms 睡眠断言）、`RecoveryDisciplineTests.stopStartServerRecoversAgentsAndChat` /
+  `oversizedSnapshotPassesThrough`、`HcAgentSourceTests.eventsFanOutAsUpdatedAndGone` /
+  `setLabelSendsHcRequestAndUnknownTerminalIsNil`，单跑大多过。验收=人为加负载下全量
+  `swift test` 连跑多次稳定全绿；修根因（计时断言改事件驱动 / 真竞态修实现），不靠放宽超时。
 
 - 2026-11-21 由 07 票 Standards 轴评审发现并立票（评审实录见 07 工单 Comments）。
   先于 07 存在的证据：对 f77da15 做 git archive 干净树跑同命令 3/3 崩。
