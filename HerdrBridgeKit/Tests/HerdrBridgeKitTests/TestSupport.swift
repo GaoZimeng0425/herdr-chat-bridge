@@ -24,7 +24,9 @@ struct FrameGate: Sendable {
     .appendingPathComponent("frame-gate-\(UUID().uuidString)").path
 
   /// 并入 fake hc 环境：FAKE_FRAMES 等闸门文件出现才开始吐。
-  var env: [String: String] { ["FAKE_FRAMES_WAIT_FILE": path] }
+  func env(frames framesPath: String) -> [String: String] {
+    ["FAKE_FRAMES": framesPath, "FAKE_FRAMES_WAIT_FILE": path]
+  }
 
   /// 订阅就绪后调用：放行帧。
   func open() {

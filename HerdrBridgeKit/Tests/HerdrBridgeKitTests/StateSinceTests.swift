@@ -127,7 +127,7 @@ struct StateSinceTests {
     ]
     let gate = FrameGate()
     let env = base.snapshotEnv([base.agentTerm("t1", whereLabel: "MEETING / 1", state: "working")])
-      .merging(gate.env.merging(["FAKE_FRAMES": try base.writeFrames(frames)]) { _, new in new }) { _, new in new }
+      .merging(gate.env(frames: try base.writeFrames(frames))) { _, new in new }
     try await base.withSource(env: env, claudeDir: dir) { source in
       let updates = await source.subscribe()
       gate.open()  // 订阅就绪才放帧

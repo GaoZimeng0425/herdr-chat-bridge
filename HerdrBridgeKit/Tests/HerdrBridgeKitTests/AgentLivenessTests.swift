@@ -51,8 +51,9 @@ struct AgentLivenessTests {
     let snapshot: HcJSON = ["seq": .number(100), "terminals": .array(terminals)]
     var env = ["FAKE_SNAPSHOT": String(decoding: snapshot.encoded(), as: UTF8.self)]
     if !frames.isEmpty {
-      env["FAKE_FRAMES"] = try writeFrames(frames)
-      env.merge(gate?.env ?? [:]) { _, new in new }  // Watch 先连上，再放结束事件
+      // 帧必须走闸门（Watch 先连上再放）；缺 gate 会退回 fake 的计时放帧——09 票根因
+      precondition(gate != nil, "withBridge: 有 frames 必须传 FrameGate")
+      env.merge(gate!.env(frames: try writeFrames(frames))) { _, new in new }
     }
     let hcClient = HcClient(options: .init(
       command: ["/usr/bin/python3", Self.fakeHcPath],
@@ -134,7 +135,7 @@ struct AgentLivenessTests {
           let line = describe(event.kind)
           if line == "status" { continue }  // bridge/hc 连接状态（07）与列表口径无关
           out.append(line)
-          if out.count == 1 { gate.open() }  // 首快照到手 = Watch 已订阅，放结束事件
+          if line.hasPrefix("snapshot") { gate.open() }  // 首快照到手 = Watch 已订阅，放结束事件（重复 open 幂等）
           if out.last == "gone:t1" || out.count == 4 { break }
         }
         return out

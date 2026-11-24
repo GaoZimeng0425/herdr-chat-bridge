@@ -270,12 +270,24 @@ public actor BridgeClientService {
     openTask = nil
   }
 
+  /// 首开失败（从没拿到过快照）抛给调用方（错误态 + 重试入口）；拿到过快照后
+  /// 流出错/首事件闸门超时走退避重开（纪律 ③）——租约重发落进 bridge 停→启空窗
+  /// 时不能把会话流交给 onReady 碰运气：watch 的重发可能恰好避开空窗不触发 onReady
+  /// （09 票实证：满载下 stopStart 间歇红的根因）。
   private func openLoop(terminal: String) async throws {
+    let established = RecoveryFlag()  // sawEvent = 本会话拿到过首事件
+    var attempt = 0
     while !Task.isCancelled {
-      if case .rpcEnded = try await openAttempt(terminal: terminal) {
-        return  // 服务端正常收流：交给上层（VM 判 loading 补错误态）
+      do {
+        if case .rpcEnded = try await openAttempt(terminal: terminal, established: established) {
+          return  // 服务端正常收流：交给上层（VM 判 loading 补错误态）
+        }
+        attempt = 0  // leaseExpired：幂等重发
+      } catch {
+        guard established.sawEvent, !Task.isCancelled else { throw error }
+        attempt += 1
+        try await Task.sleep(for: .milliseconds(backoffMs(attempt)))
       }
-      // leaseExpired：幂等重发
     }
   }
 
@@ -284,7 +296,7 @@ public actor BridgeClientService {
     case leaseExpired
   }
 
-  private func openAttempt(terminal: String) async throws -> OpenOutcome {
+  private func openAttempt(terminal: String, established: RecoveryFlag) async throws -> OpenOutcome {
     let client = try requireClient()
     let request = authedRequest(
       Bridge_V1_OpenRequest.with { $0.terminal = terminal; $0.limit = 50 })
@@ -301,6 +313,7 @@ public actor BridgeClientService {
             for try await event in stream.messages {
               if first {
                 first = false
+                established.sawEvent = true
                 gate.fire()
               }
               if let mapped = ProtoMapping.chatEvent(event, terminal: terminal) {
@@ -476,10 +489,13 @@ private final class RecoveryFlag: @unchecked Sendable {
 
 /// 首事件闸门：openAttempt 里 RPC 任务与超时任务之间的「快照到了吗」握手。
 /// 每次尝试新建（一次性）；线程安全（continuation + 取消即放行）。
-private final class FirstEventGate: @unchecked Sendable {
+final class FirstEventGate: @unchecked Sendable {
   private let lock = NSLock()
   private var continuation: CheckedContinuation<Void, Never>?
   private var fired = false
+  /// 取消可能先于 continuation 安装到达（RPC 瞬间失败时）：记下来，安装时直接放行，
+  /// 否则 onCancel 扑空、后装的 continuation 无人 resume，任务组退出永久挂起（09 票）。
+  private var cancelled = false
 
   func fire() {
     lock.withLock {
@@ -496,7 +512,7 @@ private final class FirstEventGate: @unchecked Sendable {
         await withTaskCancellationHandler {
           await withCheckedContinuation { c in
             self.lock.withLock {
-              if self.fired {
+              if self.fired || self.cancelled {
                 c.resume()
               } else if self.continuation == nil {
                 self.continuation = c
@@ -508,6 +524,7 @@ private final class FirstEventGate: @unchecked Sendable {
           }
         } onCancel: {
           self.lock.withLock {
+            self.cancelled = true
             self.continuation?.resume()
             self.continuation = nil
           }

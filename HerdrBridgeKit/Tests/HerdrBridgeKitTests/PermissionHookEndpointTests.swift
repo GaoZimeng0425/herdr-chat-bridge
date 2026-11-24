@@ -98,7 +98,7 @@ struct PermissionHookEndpointTests {
     // 子进程可以不读 stdin 就退出（快速失败路径）：写端按 fd 关掉 SIGPIPE（不依赖
     // 进程级处置——HcConnection 的全局忽略只在它启动后才生效），EPIPE 改走抛错并吞掉
     let writer = input.fileHandleForWriting
-    _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
+    precondition(fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1) != -1, "F_SETNOSIGPIPE 失败")
     try process.run()
     do {
       try writer.write(contentsOf: stdin)

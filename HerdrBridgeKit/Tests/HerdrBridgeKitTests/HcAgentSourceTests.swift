@@ -32,6 +32,9 @@ struct HcAgentSourceTests {
     )
     do {
       try await source.start()
+      // 09 票：start() 只等事件连接；请求连接独立起，满载下 python 冷启动可超请求期限
+      // （label 等写路径撞 "hc connection closed"）——先等请求连接 hello 通再进用例
+      #expect(await awaitUntil { (try? await client.request("hello", params: ["generation": 1])) != nil })
       let result = try await body(source)
       await source.stop()
       return result
@@ -103,7 +106,7 @@ struct HcAgentSourceTests {
     let framesPath = try writeFrames(frames)
     let gate = FrameGate()
     let env = snapshotEnv([agentTerm("t1", whereLabel: "MEETING / 1"), agentTerm("t9", whereLabel: "MEETING / 9", pid: 109)])
-      .merging(gate.env.merging(["FAKE_FRAMES": framesPath]) { _, new in new }) { _, new in new }
+      .merging(gate.env(frames: framesPath)) { _, new in new }
     try await withSource(env: env) { source in
       let updates = await source.subscribe()
       gate.open()  // 订阅就绪才放帧（计时放帧满载下会抢跑漏收）
@@ -139,7 +142,7 @@ struct HcAgentSourceTests {
     let framesPath = try writeFrames(frames)
     let gate = FrameGate()
     let env = snapshotEnv([agentTerm("t1", whereLabel: "MEETING / 1")])
-      .merging(gate.env.merging(["FAKE_FRAMES": framesPath]) { _, new in new }) { _, new in new }
+      .merging(gate.env(frames: framesPath)) { _, new in new }
     try await withSource(env: env) { source in
       let updates = await source.subscribe()
       gate.open()  // 订阅就绪才放帧（计时放帧满载下会抢跑漏收）
@@ -167,7 +170,7 @@ struct HcAgentSourceTests {
     let framesPath = try writeFrames(frames)
     let gate = FrameGate()
     let env = snapshotEnv([agentTerm("t1", whereLabel: "MEETING / 1")])
-      .merging(gate.env.merging(["FAKE_FRAMES": framesPath]) { _, new in new }) { _, new in new }
+      .merging(gate.env(frames: framesPath)) { _, new in new }
     try await withSource(env: env) { source in
       let updates = await source.subscribe()
       gate.open()  // 订阅就绪才放帧（计时放帧满载下会抢跑漏收）
@@ -196,7 +199,7 @@ struct HcAgentSourceTests {
     let framesPath = try writeFrames(frames)
     let gate = FrameGate()
     let env = snapshotEnv([agentTerm("t1", whereLabel: "MEETING / 1")])
-      .merging(gate.env.merging(["FAKE_FRAMES": framesPath]) { _, new in new }) { _, new in new }
+      .merging(gate.env(frames: framesPath)) { _, new in new }
     try await withSource(env: env) { source in
       let updates = await source.subscribe()
       gate.open()  // 订阅就绪才放帧（计时放帧满载下会抢跑漏收）

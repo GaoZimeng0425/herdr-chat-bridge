@@ -467,7 +467,8 @@ struct PermissionApprovalTests {
         // 以它为就绪信号再 POST hook，替代固定睡 200ms
         let (readyStream, ready) = AsyncStream.makeStream(of: Void.self)
         let watched: Task<Int64, Error> = Task {
-          try await agents.watch(request: .init(message: .init()), options: base.options) { stream in
+          defer { ready.finish() }  // 流提前结束/抛错时放开下面的等待，不挂死
+          return try await agents.watch(request: .init(message: .init()), options: base.options) { stream in
             for try await event in stream.messages {
               if case .snapshot = event.kind { ready.yield() }
               if case .updated(let agent) = event.kind, agent.terminal == "t1" { return agent.stateSince }
