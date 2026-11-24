@@ -186,8 +186,8 @@ extension HcClientTests {
   @Test func subprocessDeathRestartsWithBackoff() async throws {
     try await withClient(snapshotEnv(100, [term("t1")]).merging(["FAKE_DIE_AFTER_SUBSCRIBE": "1"]) { _, new in new }) { client, logPath in
       await client.start()
-      try await Task.sleep(for: .milliseconds(700))
-      #expect(happened(logPath, "subscribe") >= 2)
+      // 09 票：固定睡 700ms 改等条件（满载下 python 子进程重启可超 700ms）
+      #expect(await awaitUntil { self.happened(logPath, "subscribe") >= 2 })
     }
   }
 
@@ -245,7 +245,11 @@ extension HcClientTests {
       await client.start()
       let flat = states.entries.flatMap(\.addrs)
       #expect(flat.first == "up")
-      try await Task.sleep(for: .milliseconds(700))  // fake 订阅即死 → down → 重连 → up …
+      // fake 订阅即死 → down → 重连 → up …（09 票：固定睡改等条件）
+      _ = await awaitUntil {
+        let all = states.entries.flatMap(\.addrs)
+        return all.contains("down") && all.filter { $0 == "up" }.count >= 2
+      }
       let flatAfter = states.entries.flatMap(\.addrs)
       #expect(flatAfter.contains("down"))
       #expect(flatAfter.filter { $0 == "up" }.count >= 2)

@@ -463,15 +463,19 @@ struct PermissionApprovalTests {
         defer { stream.cancel() }
         await eventually("快照") { await log.events.count > 0 }
         // 已开着的 Watch：挂起一出现就收到该终端的 updated（hc 不再变也要推）
+        // 09 票：首快照到手 = 服务端已订阅（AgentsService 先 subscribe 再写快照），
+        // 以它为就绪信号再 POST hook，替代固定睡 200ms
+        let (readyStream, ready) = AsyncStream.makeStream(of: Void.self)
         let watched: Task<Int64, Error> = Task {
           try await agents.watch(request: .init(message: .init()), options: base.options) { stream in
             for try await event in stream.messages {
+              if case .snapshot = event.kind { ready.yield() }
               if case .updated(let agent) = event.kind, agent.terminal == "t1" { return agent.stateSince }
             }
             return -1
           }
         }
-        try await Task.sleep(for: .milliseconds(200))
+        for await _ in readyStream { break }
         let hook = try postHook(world)
         await eventually("prompt.shown") { await log.prompts.count == 1 }
         let shown = try #require(await log.prompts.first)

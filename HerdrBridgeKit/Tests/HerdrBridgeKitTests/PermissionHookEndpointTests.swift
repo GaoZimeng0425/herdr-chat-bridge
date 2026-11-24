@@ -95,12 +95,26 @@ struct PermissionHookEndpointTests {
     process.standardOutput = output
     process.standardError = FileHandle.nullDevice
     let started = Date()
+    // 子进程可以不读 stdin 就退出（快速失败路径）：写端按 fd 关掉 SIGPIPE（不依赖
+    // 进程级处置——HcConnection 的全局忽略只在它启动后才生效），EPIPE 改走抛错并吞掉
+    let writer = input.fileHandleForWriting
+    _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
     try process.run()
-    input.fileHandleForWriting.write(stdin)
-    try input.fileHandleForWriting.close()
+    do {
+      try writer.write(contentsOf: stdin)
+    } catch let error as NSError where Self.isBrokenPipe(error) {
+      // 子进程没读完就退出——正常路径，退出码与 stdout 照常收
+    }
+    try writer.close()
     let out = output.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
     return (out, process.terminationStatus, Date().timeIntervalSince(started))
+  }
+
+  /// Foundation 把 EPIPE 包成 NSCocoaErrorDomain 512，真因在 NSUnderlyingError。
+  static func isBrokenPipe(_ error: NSError) -> Bool {
+    let posix = (error.domain == NSPOSIXErrorDomain) ? error : error.userInfo[NSUnderlyingErrorKey] as? NSError
+    return posix?.domain == NSPOSIXErrorDomain && posix?.code == Int(EPIPE)
   }
 
   func herdrTerminal(pid: Int32 = 4242, state: HcTerminalState = .live) -> HcTerminal {
@@ -263,5 +277,13 @@ struct PermissionHookEndpointTests {
                                secretFile: missing, stdin: payload())
     #expect(result.status == 0)
     #expect(result.stdout.isEmpty)
+  }
+
+  @Test func runProcessSurvivesChildThatExitsWithoutReadingStdin() throws {
+    // 09 票回归锁（signal 6/13 崩溃族）：脚本快速失败时不读 stdin 就退出，
+    // 写端撞 EPIPE。超管道缓冲（64KB）的输入让写必然撞上已退出的子进程，
+    // 不靠调度时序——旧实现（不抛错的 write(_:) 抛 ObjC 异常）在此确定性崩。
+    let result = try runProcess("/bin/sh", ["-c", "exit 3"], stdin: Data(count: 1 << 20))
+    #expect(result.status == 3)
   }
 }

@@ -84,9 +84,9 @@ struct SessionResolverTests {
       await seen.append(resolved?.sessionId ?? "null")
     }
     defer { watcher.stop() }
-    try await Task.sleep(for: .milliseconds(100))  // 初值已回调
+    _ = await awaitUntil { await !seen.all.isEmpty }  // 初值已回调（09 票：固定睡改等条件）
     try FileManager.default.removeItem(at: dir.appendingPathComponent("sessions/\(pid).json"))
-    try await Task.sleep(for: .milliseconds(300))
+    _ = await awaitUntil { await seen.all.last == "null" }
     let all = await seen.all
     #expect(all.first == "gone-session-0001")
     #expect(all.last == "null")
@@ -102,9 +102,9 @@ struct SessionResolverTests {
       await seen.append(resolved?.sessionId ?? "null")
     }
     defer { watcher.stop() }
-    try await Task.sleep(for: .milliseconds(100))  // watcher 就位，初值已回调
+    _ = await awaitUntil { await !seen.all.isEmpty }  // watcher 就位，初值已回调（09 票）
     try makeSession(claudeDir: dir, sessionId: "new-session-0002")
-    try await Task.sleep(for: .milliseconds(300))
+    _ = await awaitUntil { await seen.all.last == "new-session-0002" }
     let all = await seen.all
     #expect(all.first == "old-session-0001")
     #expect(all.last == "new-session-0002")

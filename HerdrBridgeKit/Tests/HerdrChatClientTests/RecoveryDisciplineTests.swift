@@ -98,7 +98,13 @@ import Testing
       await rec.events.count(where: { if case .agentsSnapshot = $0 { return true } else { return false } }) >= 2
     }
 
-    // ② 会话流恢复：新服务端上的 append 在 chat 租约内到达
+    // ② 会话流恢复：新服务端上的 append 在 chat 租约内到达。
+    //    09 票：会话流与 agents 流各自重连——先等会话流在新服务端重开（第二条
+    //    chatSnapshot；open 先登记订阅再回快照），再 append。否则满载下 append
+    //    抢在重开之前，消息进了新快照而非 append 事件，下面的等待只能超时。
+    await waitUntil("停启后会话流重开", timeout: 8) {
+      await rec.events.count(where: { if case .chatSnapshot = $0 { return true } else { return false } }) >= 2
+    }
     await chat2.append(
       terminal: "t1",
       message: protoMsg("after-restart", role: .assistant, text: "重启后的话"))
