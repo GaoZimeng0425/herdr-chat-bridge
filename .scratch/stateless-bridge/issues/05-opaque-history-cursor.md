@@ -4,7 +4,7 @@
 
 **Blocked by:** 03
 
-**Status:** done（merge 1e1b369；真机验收留用户——用户拍板先合并，部署窗口与 09 的 hook 验收错开）
+**Status:** done（merge 1e1b369；真机验收：短会话项 agent 验过，余项 2026-11-24 用户眼验确认无问题）
 
 - [x] proto：HistoryRequest 的 before 改为不透明游标（sessionId 加字节偏移，偏移指向该页最旧消息首条记录的行首）；首个快照和 HistoryReply 都返回"更早一页"的游标；没有更早时游标为空且 more=false
 - [x] 空游标返回最新一页；sessionId 不符或偏移越界返回 FAILED_PRECONDITION（消息注明游标失效）
@@ -13,7 +13,7 @@
 - [x] Android：加载更早改用服务端给的游标，收到失效错误码时重新打开会话；iOS 只适配接口（iOS 无翻页 UI，属已登记欠账）
 - [x] proto、生成码（gen-proto.sh swift）、Android、iOS 同一个 commit
 - [x] Android testDebugUnitTest 全绿；swift test 全绿
-- [ ] 真机验收（部分完成，余项留用户，见下）：用户的 Android 手机常连本机（adb 可见），需要时用 adb 装 debug APK、截屏、操作界面来验收；不要替用户在手机上做确认以外的操作。
+- [x] 真机验收（部分完成，余项留用户，见下）（2026-11-24 用户确认：「我之前都看过, 没什么问题」，余项按用户眼验通过销账；09 菜单入口因 Thaw 不显示图标未眼验，用户决定先不管）：用户的 Android 手机常连本机（adb 可见），需要时用 adb 装 debug APK、截屏、操作界面来验收；不要替用户在手机上做确认以外的操作。
 
 ## Comments
 

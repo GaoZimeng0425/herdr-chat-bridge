@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** done（merge 0edd26b；真机验收过，hook 已在用户全局 settings.json 保留安装）
+**Status:** done（merge 0edd26b；真机验收过，hook 已在用户全局 settings.json 保留安装；菜单入口因 Thaw 不显示图标未眼验，2026-11-24 用户决定先不管）
 
 - [x] 菜单栏 app 增加安装和卸载 hook 的入口；写入 settings.json 前整份备份；只认领带本工具标记的条目；安装、卸载都幂等，卸载后文件回到安装前
 - [x] 合并与撤回是纯函数，测试覆盖：重复安装无重复条目、不碰他人 hook、卸载后复原
