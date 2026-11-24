@@ -18,7 +18,7 @@ HerdrBridgeKitProto 契约 / HerdrChatClient 客户端，mac app 与 iOS app 共
 ## 硬规则
 
 - 构建链只有 Xcode + gradle 两条：Swift 侧在 `HerdrBridgeKit/` 下 `swift build` / `swift test`（常驻
-  服务由 mac app 内嵌，跑 `zsh mac/build.sh` 构建即部署）；Android 侧照下条 gradle 环境变量。对接 hc 前先加载 herdr-core skill（`~/.agents/skills/herdr-core`），`hc` 在 `~/.local/bin/hc`。
+  服务由 mac app 内嵌，跑 `zsh mac/build.sh` 构建即部署，并占住部署租约——真机验收完 `zsh mac/build.sh --release`）；Android 侧照下条 gradle 环境变量。对接 hc 前先加载 herdr-core skill（`~/.agents/skills/herdr-core`），`hc` 在 `~/.local/bin/hc`。
 - proto 是三端契约的单一源（符号链接同一文件）；`HerdrBridgeKit/Tests/Fixtures/` 是 Swift 测试
   的仓内输入（缺失要大声死，别静默空数组）。
 - git 提交身份：`-c user.name=GaoZimeng0425 -c user.email=gaozimeng0425@gmail.com`（个人仓库惯例，不改全局配置）。
