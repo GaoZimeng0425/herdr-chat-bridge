@@ -176,4 +176,26 @@ import Testing
     #expect(more)
     #expect(before == "cur-2")
   }
+
+  @Test func screenPromptMapsTextAndOptionLabels() throws {
+    let proto = Bridge_V1_ChatEvent.with {
+      $0.prompt = .with {
+        $0.requestID = "r9"
+        $0.createdAt = 42
+        $0.screen = .with {
+          $0.screen = "Quick safety check\n❯ No, exit\n  Yes, I trust this folder"
+          $0.options = [.with { $0.label = "No, exit" }, .with { $0.label = "Yes, I trust this folder" }]
+        }
+      }
+    }
+    guard case .promptShown(let prompt) = try ProtoMapping.chatEvent(roundtrip(proto), terminal: "t1") else {
+      Issue.record("应为 promptShown")
+      return
+    }
+    #expect(prompt.requestId == "r9")
+    #expect(prompt.content == .screen(
+      text: "Quick safety check\n❯ No, exit\n  Yes, I trust this folder",
+      options: ["No, exit", "Yes, I trust this folder"]
+    ))
+  }
 }

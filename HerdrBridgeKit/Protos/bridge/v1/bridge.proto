@@ -14,7 +14,7 @@
 //   hc_unavailable / send_failed → UNAVAILABLE（04 票合并档：hc 断线或 JSON-RPC 错误，
 //                                   message 前缀带方法来源，如 "hc send: …"）
 //   bad_request       → INVALID_ARGUMENT（03 票：会话未打开等）
-//   screen.read 占位   → UNIMPLEMENTED（01 票）
+//   screen.read       → 同 Send 的 NOT_FOUND / FAILED_PRECONDITION / UNAVAILABLE（12 票实装）
 //   prompt_resolved   → ABORTED（stateless-bridge 10：确认已被处理或 request_id 未知）
 syntax = "proto3";
 
@@ -42,12 +42,12 @@ service ChatService {
   rpc Interrupt(InterruptRequest) returns (google.protobuf.Empty);
 
   // 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
-  // （设备端不再拼按键）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
+  // 或（屏幕兜底类，12 票）终端按键（设备端不再拼按键）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
   // 或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
   // 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT。
   rpc AnswerPrompt(AnswerPromptRequest) returns (google.protobuf.Empty);
 
-  // 读原始终端屏幕（步骤⑥实装读屏解析前，恒返回 UNIMPLEMENTED）。
+  // 读原始终端屏幕（透传 hc terminal.read；12 票）。
   rpc ReadScreen(ReadScreenRequest) returns (ReadScreenReply);
 }
 
@@ -108,7 +108,14 @@ message AnswerPromptRequest {
   oneof answer {
     PermissionAnswer permission = 4;  // 工具权限：批准 / 拒绝
     QuestionAnswer question = 5;      // 选择题：每个问题选项或自由文本（11 票）
+    ScreenAnswer screen = 6;          // 屏幕兜底：选第几个选项（12 票）
   }
+}
+
+// 屏幕兜底作答：服务端重读屏幕，选项与展示时一致才按键（上下移到目标 + 回车）；
+// 已变（电脑上已处理、换了别的框）→ ABORTED，不按键；hc 按键失败 → UNAVAILABLE。
+message ScreenAnswer {
+  int32 option = 1;  // ScreenPrompt.options 的下标；越界或该卡没有选项 → INVALID_ARGUMENT
 }
 
 message PermissionAnswer {
@@ -130,7 +137,7 @@ message QuestionResponse {
 
 message ReadScreenRequest {
   string terminal = 1;
-  int32 lines = 2;  // 0 = 服务端默认
+  int32 lines = 2;  // 屏幕之上再带几行历史；0 = 只要可见屏
 }
 
 message ReadScreenReply {
@@ -216,8 +223,10 @@ message QuestionOption {
   string description = 2;
 }
 
+// hc 报 blocked 却没有对应 hook 挂起时（如信任文件夹）由服务端读屏生成；
+// hc 离开 blocked 即 resolved（answeredElsewhere），hook 随后到达则让位（cancelled）。
 message ScreenPrompt {
-  string screen = 1;                  // 触发确认的屏幕原文
+  string screen = 1;                  // 触发确认的屏幕原文（可见屏）
   repeated PromptOption options = 2;  // 空 = 解析不出选项（客户端只显示原文）
 }
 

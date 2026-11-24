@@ -33,6 +33,7 @@ enum Theme {
   static let toolClusterRadius: CGFloat = 18
   static let confirmChoiceRadius: CGFloat = 14  // 确认卡内作答键 / 选择题选项行与文本框（DESIGN rounded.confirm-choice）
   static let tagRadius: CGFloat = 7  // 描边小签（DESIGN rounded.tag）
+  static let screenScrollMax: CGFloat = 160  // 读屏兜底卡的屏幕原文限高（DESIGN spacing.screen-scroll-max）
   static let questionScrollMax: CGFloat = 380  // 选择题卡内滚上限（DESIGN spacing.question-scroll-max）
 
   /// agent 状态 → 状态点色，映射与 Android Common.kt 逐条对齐：

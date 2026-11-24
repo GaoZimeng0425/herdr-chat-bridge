@@ -93,14 +93,22 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
     request: Bridge_V1_ReadScreenRequest,
     context: ServerContext
   ) async throws -> Bridge_V1_ReadScreenReply {
-    // 步骤⑥实装读屏解析（promptParser）；先钉住占位语义 = UNIMPLEMENTED
-    throw RPCError(code: .unimplemented, message: "screen.read 未实装（步骤⑥）")
+    let screen = try await mapError {
+      try await source.readScreen(terminal: request.terminal, lines: Int(request.lines))
+    }
+    return .with { $0.screen = screen }
   }
 
   private func mapError(_ body: () async throws -> Void) async throws -> Google_Protobuf_Empty {
-    do {
+    try await mapError { () async throws -> Google_Protobuf_Empty in
       try await body()
       return Google_Protobuf_Empty()
+    }
+  }
+
+  private func mapError<T>(_ body: () async throws -> T) async throws -> T {
+    do {
+      return try await body()
     } catch ChatSourceError.noSuchTerminal(let terminal) {
       throw RPCError(code: .notFound, message: "no_such_terminal: \(terminal)")
     } catch ChatSourceError.notAnAgent(let terminal) {

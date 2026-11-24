@@ -65,6 +65,7 @@ let package = Package(
       resources: [
         .copy("Fixtures/fake_hc.py"),
         .copy("Fixtures/fake_tailscale.sh"),
+        .copy("Fixtures/screens"),
       ]
     ),
     .testTarget(

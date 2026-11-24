@@ -169,6 +169,19 @@ class GrpcBridgeClient(
         )
     }
 
+    /** 回答读屏兜底确认：选第 option 个选项（服务端重读屏幕核对后按键；屏幕已变抛 ABORTED）。 */
+    suspend fun answerScreen(terminal: String, requestId: String, option: Int) {
+        val ch = requireChannel()
+        unaryStub(ch).answerPrompt(
+            Bridge.AnswerPromptRequest.newBuilder()
+                .setTerminal(terminal)
+                .setRequestId(requestId)
+                .setScreen(Bridge.ScreenAnswer.newBuilder().setOption(option))
+                .build(),
+            authMetadata(),
+        )
+    }
+
     /** 回答选择题（每题一条：labels 或自由文本；按 requestId，晚到的抛 ABORTED）。 */
     suspend fun answerQuestion(terminal: String, requestId: String, responses: List<QuestionResponse>) {
         val ch = requireChannel()

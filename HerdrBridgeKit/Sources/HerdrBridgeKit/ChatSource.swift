@@ -28,6 +28,10 @@ public protocol ChatSource: Sendable {
   func answerPrompt(
     terminal: String, requestId: String, answer: Bridge_V1_AnswerPromptRequest.OneOf_Answer?
   ) async throws
+
+  /// 读终端屏幕原文（stateless-bridge 12：真实现透传 hc terminal.read）。
+  /// 错误同 send：无此终端 / 非 agent / hc 失败（UNAVAILABLE）。
+  func readScreen(terminal: String, lines: Int) async throws -> String
 }
 
 /// open() 的原子产物：先落快照、后消费事件流。
@@ -67,6 +71,8 @@ public actor InMemoryChatSource: ChatSource {
   /// 写路径记账（断言透传用；02/04 换真 hc 后由那边的事件对账）。
   public private(set) var sentTexts: [String: [String]] = [:]
   public private(set) var interrupted: [String] = []
+  /// 读屏返回的屏幕（测试经 ``setScreen(terminal:_:)`` 预置）。
+  public private(set) var screens: [String: String] = [:]
   /// 作答记账：terminal → (requestId, 作答载荷)。
   public private(set) var answeredPrompts: [String: [(requestId: String, answer: Bridge_V1_AnswerPromptRequest.OneOf_Answer?)]] = [:]
 
@@ -131,6 +137,15 @@ public actor InMemoryChatSource: ChatSource {
   ) async throws {
     guard messages[terminal] != nil else { throw ChatSourceError.noSuchTerminal(terminal) }
     answeredPrompts[terminal, default: []].append((requestId, answer))
+  }
+
+  public func setScreen(terminal: String, _ screen: String) {
+    screens[terminal] = screen
+  }
+
+  public func readScreen(terminal: String, lines: Int) async throws -> String {
+    guard messages[terminal] != nil else { throw ChatSourceError.noSuchTerminal(terminal) }
+    return screens[terminal] ?? ""
   }
 
   /// 新消息 → append 事件。

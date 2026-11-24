@@ -119,7 +119,8 @@ struct ChatScreen: View {
         PromptCard(
           prompt: prompt, error: model.store.promptError,
           onAnswer: { allow in model.answerPermission(requestId: prompt.requestId, allow: allow) },
-          onAnswerQuestion: { responses in model.answerQuestion(requestId: prompt.requestId, responses) }
+          onAnswerQuestion: { responses in model.answerQuestion(requestId: prompt.requestId, responses) },
+          onOption: { option in model.answerScreen(requestId: prompt.requestId, option: option) }
         )
       } else {
         composer
@@ -270,6 +271,7 @@ struct PromptCard: View {
   let error: String?
   let onAnswer: (Bool) -> Void
   let onAnswerQuestion: ([QuestionResponse]) -> Void
+  let onOption: (Int) -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -296,6 +298,11 @@ struct PromptCard: View {
       case .question(let questions):
         QuestionCard(questions: questions, error: error, header: header("Claude 在问你"), onSubmit: onAnswerQuestion)
           .id(prompt.requestId)  // 草稿跟 requestId 走：换了一条确认就重来
+      case .screen(let text, let options):
+        ScreenChoiceBody(
+          text: text, options: options, error: error, header: header("终端在等你选择"),
+          choice: { label, index in choice(label, color: Theme.textPrimary) { onOption(index) } }
+        )
       case .unsupported:
         header("Claude 在等你确认")
         Text("这类确认手机上还答不了 · 去 Mac 处理")
@@ -331,5 +338,42 @@ struct PromptCard: View {
         .contentShape(RoundedRectangle(cornerRadius: Theme.confirmChoiceRadius))
     }
     .buttonStyle(.plain)
+  }
+}
+
+/// 读屏兜底卡正文（stateless-bridge 12）：屏幕原文（等宽、限高可滚、贴底）+ 竖排整宽选项；
+/// 认不出选项只提示去 Mac。
+private struct ScreenChoiceBody<Header: View, Choice: View>: View {
+  let text: String
+  let options: [String]
+  let error: String?
+  let header: Header
+  let choice: (String, Int) -> Choice
+
+  var body: some View {
+    header
+    ScrollView {
+      Text(text)
+        .font(.caption2.monospaced())
+        .foregroundStyle(Theme.textSecondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+    }
+    .frame(maxHeight: Theme.screenScrollMax)
+    .defaultScrollAnchor(.bottom)
+    if let error {
+      Text(error)
+        .font(.caption)
+        .foregroundStyle(Theme.stateWarn)
+    }
+    if options.isEmpty {
+      Text("认不出选项 · 去 Mac 处理")
+        .font(.caption)
+        .foregroundStyle(Theme.textSecondary)
+    } else {
+      ForEach(Array(options.enumerated()), id: \.offset) { index, label in
+        choice(label, index)
+      }
+    }
   }
 }
