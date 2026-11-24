@@ -84,4 +84,35 @@ import Testing
     draft.setText(question: 9, "x")
     #expect(!draft.isComplete)
   }
+
+  @Test func pagingStartsAtFirstAndClampsAtEdges() {
+    var draft = QuestionDraft(questions: [color, fruit])
+    #expect(draft.page == 0)
+    #expect(!draft.hasPrevious)
+    #expect(draft.hasNext)
+    draft.next()
+    #expect(draft.page == 1)
+    #expect(draft.isLastPage)
+    draft.next()
+    #expect(draft.page == 1)
+    draft.previous()
+    draft.previous()
+    #expect(draft.page == 0)
+  }
+
+  @Test func answeringKeepsPageAndTracksPerQuestion() {
+    var draft = QuestionDraft(questions: [color, fruit])
+    draft.next()
+    draft.toggle(question: 1, label: "香蕉")
+    #expect(draft.page == 1)
+    #expect(draft.isAnswered(question: 1))
+    #expect(!draft.isAnswered(question: 0))
+    #expect(!draft.isComplete)
+  }
+
+  @Test func singleQuestionIsLastPage() {
+    let draft = QuestionDraft(questions: [color])
+    #expect(draft.isLastPage)
+    #expect(!draft.hasNext)
+  }
 }

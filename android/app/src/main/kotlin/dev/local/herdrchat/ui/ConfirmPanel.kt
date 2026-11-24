@@ -66,16 +66,22 @@ internal fun ConfirmPanel(
     }
 }
 
-/** 确认卡外壳（DESIGN confirm-panel / question-panel 共用）：Sheet 底顶圆角 + ⚠ 警示标题。 */
+/** 确认卡外壳（DESIGN confirm-panel / question-panel 共用）：Sheet 底顶圆角 + ⚠ 警示标题，
+ *  标题行右端可挂 [trailing]（选择题的翻页）。 */
 @Composable
-internal fun ConfirmShell(title: String, body: @Composable ColumnScope.() -> Unit) {
+internal fun ConfirmShell(
+    title: String,
+    trailing: (@Composable () -> Unit)? = null,
+    body: @Composable ColumnScope.() -> Unit,
+) {
     Column(
         Modifier.fillMaxWidth().background(C.Sheet, S.confirmPanelTop)
             .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("⚠", fontSize = 15.sp, color = C.Warn)
-            Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.Warn)
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.Warn, modifier = Modifier.weight(1f))
+            trailing?.invoke()
         }
         body()
     }

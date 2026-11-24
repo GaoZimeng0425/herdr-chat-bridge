@@ -76,4 +76,30 @@ class QuestionDraftTest {
         val draft = QuestionDraft.of(listOf(color)).toggle(3, "红").toggle(0, "紫").setText(9, "x")
         assertFalse(draft.isComplete)
     }
+
+    @Test fun pagingStartsAtFirstAndClampsAtEdges() {
+        val draft = QuestionDraft.of(listOf(color, fruit))
+        assertEquals(0, draft.page)
+        assertFalse(draft.hasPrevious)
+        assertTrue(draft.hasNext)
+        val last = draft.next()
+        assertEquals(1, last.page)
+        assertTrue(last.isLastPage)
+        assertEquals(1, last.next().page)
+        assertEquals(0, last.previous().previous().page)
+    }
+
+    @Test fun answeringKeepsPageAndTracksPerQuestion() {
+        val draft = QuestionDraft.of(listOf(color, fruit)).next().toggle(1, "香蕉")
+        assertEquals(1, draft.page)
+        assertTrue(draft.isAnswered(1))
+        assertFalse(draft.isAnswered(0))
+        assertFalse(draft.isComplete)
+    }
+
+    @Test fun singleQuestionIsLastPage() {
+        val draft = QuestionDraft.of(listOf(color))
+        assertTrue(draft.isLastPage)
+        assertFalse(draft.hasNext)
+    }
 }

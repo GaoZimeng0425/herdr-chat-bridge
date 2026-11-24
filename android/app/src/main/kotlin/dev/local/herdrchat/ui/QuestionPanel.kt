@@ -36,8 +36,9 @@ import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
 
 /** 选择题卡（stateless-bridge 11，DESIGN `question-panel` 行）：确认卡同款停靠位与外形；
- *  每题 = header 小签 + 问题 + 选项行（单选 ○/● 、多选 ☐/☑，label + 说明）+ 自由文本框，
- *  多题纵排、超高内滚；每题答上才能「提交」。选项与文本互斥（[QuestionDraft]）。
+ *  分页一次一题（多题时标题行右上角「‹ 1/2 ›」切换）：header 小签 + 问题 + 选项行（单选 ○/●、
+ *  多选 ☐/☑，label + 说明）+ 自由文本框，超高内滚；底部键非末题 =「下一题」（本题答了才可点），
+ *  末题 =「提交」（每题都答了才可点）。选项与文本互斥（[QuestionDraft]）。
  *  草稿跟 requestId 走：换了一条确认就重来。 */
 @Composable
 internal fun QuestionPanel(
@@ -47,32 +48,59 @@ internal fun QuestionPanel(
     onSubmit: (List<QuestionResponse>) -> Unit,
 ) {
     var draft by remember(requestId) { mutableStateOf(QuestionDraft.of(questions)) }
-    ConfirmShell("Claude 在问你") {
+    val page = draft.page
+    val pager: (@Composable () -> Unit)? = if (questions.size > 1) {
+        { QuestionPager(draft, onPrevious = { draft = draft.previous() }, onNext = { draft = draft.next() }) }
+    } else {
+        null
+    }
+    ConfirmShell("Claude 在问你", trailing = pager) {
         Column(
             Modifier.padding(top = 10.dp).heightIn(max = S.questionScrollMax).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            questions.forEachIndexed { index, question ->
-                QuestionBlock(
-                    question = question,
-                    selected = { draft.isSelected(index, it) },
-                    text = draft.text(index),
-                    onToggle = { draft = draft.toggle(index, it) },
-                    onText = { draft = draft.setText(index, it) },
-                )
-            }
+            QuestionBlock(
+                question = questions[page],
+                selected = { draft.isSelected(page, it) },
+                text = draft.text(page),
+                onToggle = { draft = draft.toggle(page, it) },
+                onText = { draft = draft.setText(page, it) },
+            )
         }
         if (error != null) {
             Text(error, fontSize = 11.sp, color = C.Warn, modifier = Modifier.padding(top = 10.dp))
         }
         val responses = draft.responses
+        val enabled = if (draft.isLastPage) responses != null else draft.isAnswered(page)
         ConfirmChoice(
-            label = if (questions.size > 1) "提交 ${questions.size} 个回答" else "提交",
-            color = if (responses != null) C.Tint else C.T3,
+            label = if (draft.isLastPage) "提交" else "下一题",
+            color = if (enabled) C.Tint else C.T3,
             modifier = Modifier.padding(top = 14.dp).fillMaxWidth(),
-            enabled = responses != null,
-        ) { responses?.let(onSubmit) }
+            enabled = enabled,
+        ) {
+            if (draft.isLastPage) responses?.let(onSubmit) else draft = draft.next()
+        }
     }
+}
+
+/** 标题行右上角翻页「‹ 1/2 ›」：两端的箭头置灰不可点；箭头按压裁进 `confirm-choice` 圆角（总规矩 7）。 */
+@Composable
+private fun QuestionPager(draft: QuestionDraft, onPrevious: () -> Unit, onNext: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        PagerArrow("‹", draft.hasPrevious, onPrevious)
+        Text("${draft.page + 1}/${draft.questions.size}", fontSize = 12.sp, color = C.T2)
+        PagerArrow("›", draft.hasNext, onNext)
+    }
+}
+
+@Composable
+private fun PagerArrow(glyph: String, enabled: Boolean, onClick: () -> Unit) {
+    Text(
+        glyph,
+        fontSize = 18.sp,
+        color = if (enabled) C.T1 else C.T3,
+        modifier = Modifier.clip(S.confirmChoice).clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 2.dp),
+    )
 }
 
 @Composable
@@ -166,11 +194,6 @@ internal fun DockedQuestionPreview() {
                 ),
                 error = null,
                 onSubmit = {},
-            )
-            ComposerBar(
-                draft = "", onDraftChange = {},
-                working = false, blocked = true, failed = false, elapsed = null,
-                onSend = {}, onInterrupt = {}, onRetry = {},
             )
         }
     }

@@ -10,8 +10,6 @@ struct ChatScreen: View {
   @State private var draft = ""
   @FocusState private var inputFocused: Bool
 
-  /// blocked 以挂起的确认为准（stateless-bridge 10），不看 agent.state。
-  private var blocked: Bool { model.store.prompt != nil }
   /// 输入置灰防排队误解（04 票忙闸在服务端双保险）
 
   var body: some View {
@@ -115,13 +113,22 @@ struct ChatScreen: View {
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.horizontal, 16)
       }
+      // 有挂起确认（以服务端 prompt 为准，stateless-bridge 10）时确认卡盖住输入栏
+      // （stateless-bridge 11 用户拍板）；草稿留在 @State，卡撤后原样回来
       if let prompt = model.store.prompt {
         PromptCard(
           prompt: prompt, error: model.store.promptError,
           onAnswer: { allow in model.answerPermission(requestId: prompt.requestId, allow: allow) },
           onAnswerQuestion: { responses in model.answerQuestion(requestId: prompt.requestId, responses) }
         )
+      } else {
+        composer
       }
+    }
+    .background(Theme.surfaceSheet)
+  }
+
+  private var composer: some View {
       HStack(spacing: 8) {
         TextField(placeholder, text: $draft, axis: .vertical)
           .textFieldStyle(.plain)
@@ -144,17 +151,12 @@ struct ChatScreen: View {
       }
       .padding(.horizontal, 12)
       .padding(.vertical, 8)
-    }
-    .background(Theme.surfaceSheet)
   }
 
-  private var placeholder: String {
-    if blocked { return "blocked，去 Mac 处理或先回答确认" }
-    return "发一句话给 Claude…"
-  }
+  private var placeholder: String { "发一句话给 Claude…" }
 
   private var canSend: Bool {
-    !blocked && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 
   private func send() {
@@ -292,8 +294,7 @@ struct PromptCard: View {
           choice("批准", color: Theme.tint) { onAnswer(true) }
         }
       case .question(let questions):
-        header("Claude 在问你")
-        QuestionCard(questions: questions, error: error, onSubmit: onAnswerQuestion)
+        QuestionCard(questions: questions, error: error, header: header("Claude 在问你"), onSubmit: onAnswerQuestion)
           .id(prompt.requestId)  // 草稿跟 requestId 走：换了一条确认就重来
       case .unsupported:
         header("Claude 在等你确认")

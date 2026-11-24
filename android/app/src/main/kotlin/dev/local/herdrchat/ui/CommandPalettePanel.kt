@@ -319,8 +319,12 @@ internal fun CommandChipsRowPreview() {
             ComposerBar(
                 draft = applyCommand("/gr", "grill-with-docs"),
                 onDraftChange = {},
-                working = false, blocked = false, failed = false, elapsed = null,
-                onSend = {}, onInterrupt = {}, onRetry = {},
+                working = false,
+                failed = false,
+                elapsed = null,
+                onSend = {},
+                onInterrupt = {},
+                onRetry = {},
             )
         }
     }

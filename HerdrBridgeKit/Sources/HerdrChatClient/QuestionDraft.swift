@@ -4,8 +4,10 @@ import Foundation
 ///
 /// 单选 = 点谁选谁；多选 = 点一下切换；一题选了选项就清掉文字，打了文字就清掉选项。
 /// 每题都有非空作答才 ``isComplete``，``responses`` 才非 nil（labels 按选项顺序）。
+/// 分页：一次只显示 ``page`` 这一题，``previous()``/``next()`` 在两端夹住。
 public struct QuestionDraft: Equatable, Sendable {
   public let questions: [Question]
+  public private(set) var page = 0
   private var labels: [Set<String>]
   private var texts: [String]
 
@@ -41,6 +43,23 @@ public struct QuestionDraft: Equatable, Sendable {
     guard questions.indices.contains(question) else { return }
     texts[question] = text
     if !text.isEmpty { labels[question] = [] }
+  }
+
+  public var hasPrevious: Bool { page > 0 }
+  public var hasNext: Bool { page < questions.count - 1 }
+  public var isLastPage: Bool { !hasNext }
+
+  public mutating func previous() {
+    if hasPrevious { page -= 1 }
+  }
+
+  public mutating func next() {
+    if hasNext { page += 1 }
+  }
+
+  public func isAnswered(question: Int) -> Bool {
+    guard questions.indices.contains(question) else { return false }
+    return !texts[question].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !labels[question].isEmpty
   }
 
   public var isComplete: Bool { responses != nil }

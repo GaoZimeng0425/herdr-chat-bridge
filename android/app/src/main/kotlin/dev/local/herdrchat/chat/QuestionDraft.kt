@@ -8,12 +8,25 @@ import dev.local.herdrchat.net.QuestionResponse
  *
  * 单选 = 点谁选谁；多选 = 点一下切换；一题选了选项就清掉文字，打了文字就清掉选项。
  * 每题都有非空作答才 [isComplete]，[responses] 才非 null（labels 按选项顺序）。
+ * 分页：一次只显示 [page] 这一题，[previous]/[next] 在两端夹住。
  */
 data class QuestionDraft(
     val questions: List<Question>,
     private val labels: List<Set<String>>,
     private val texts: List<String>,
+    val page: Int = 0,
 ) {
+    val hasPrevious: Boolean get() = page > 0
+    val hasNext: Boolean get() = page < questions.size - 1
+    val isLastPage: Boolean get() = !hasNext
+
+    fun previous(): QuestionDraft = if (hasPrevious) copy(page = page - 1) else this
+
+    fun next(): QuestionDraft = if (hasNext) copy(page = page + 1) else this
+
+    fun isAnswered(question: Int): Boolean =
+        texts.getOrNull(question)?.isNotBlank() == true || labels.getOrNull(question)?.isNotEmpty() == true
+
     fun isSelected(question: Int, label: String): Boolean = labels.getOrNull(question)?.contains(label) == true
 
     fun text(question: Int): String = texts.getOrNull(question).orEmpty()

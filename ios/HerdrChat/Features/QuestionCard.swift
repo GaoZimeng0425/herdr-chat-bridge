@@ -2,30 +2,34 @@ import HerdrChatClient
 import SwiftUI
 
 /// 选择题卡体（stateless-bridge 11，DESIGN `question-panel` 行；Android `QuestionPanel.kt` 同形）：
-/// 每题 = header 小签 + 问题 + 选项行（单选 ○/●、多选 ☐/☑，label + 说明）+ 自由文本框，
-/// 多题纵排、超高内滚；每题答上才能「提交」。选项与文本互斥（``QuestionDraft``）。
-struct QuestionCard: View {
+/// 分页一次一题（多题时标题行右端「‹ 1/2 ›」切换）：header 小签 + 问题 + 选项行（单选 ○/●、
+/// 多选 ☐/☑，label + 说明）+ 自由文本框，超高内滚；底部键非末题 =「下一题」（本题答了才可点），
+/// 末题 =「提交」（每题都答了才可点）。选项与文本互斥（``QuestionDraft``）。
+struct QuestionCard<Header: View>: View {
   let questions: [Question]
   let error: String?
+  let header: Header
   let onSubmit: ([QuestionResponse]) -> Void
 
   @State private var draft: QuestionDraft
 
-  init(questions: [Question], error: String?, onSubmit: @escaping ([QuestionResponse]) -> Void) {
+  init(questions: [Question], error: String?, header: Header, onSubmit: @escaping ([QuestionResponse]) -> Void) {
     self.questions = questions
     self.error = error
+    self.header = header
     self.onSubmit = onSubmit
     _draft = State(initialValue: QuestionDraft(questions: questions))
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        header
+        Spacer(minLength: 8)
+        if questions.count > 1 { pager }
+      }
       ScrollView {
-        VStack(alignment: .leading, spacing: 16) {
-          ForEach(Array(questions.enumerated()), id: \.offset) { index, question in
-            block(index, question)
-          }
-        }
+        block(draft.page, questions[draft.page])
       }
       .frame(maxHeight: Theme.questionScrollMax)
       .fixedSize(horizontal: false, vertical: true)
@@ -102,20 +106,46 @@ struct QuestionCard: View {
     .buttonStyle(.plain)
   }
 
+  /// 标题行右端翻页「‹ 1/2 ›」：两端的箭头置灰不可点。
+  private var pager: some View {
+    HStack(spacing: 2) {
+      arrow("chevron.left", enabled: draft.hasPrevious) { draft.previous() }
+      Text("\(draft.page + 1)/\(questions.count)")
+        .font(.caption)
+        .foregroundStyle(Theme.textSecondary)
+      arrow("chevron.right", enabled: draft.hasNext) { draft.next() }
+    }
+  }
+
+  private func arrow(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Image(systemName: symbol)
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(enabled ? Theme.textPrimary : Theme.textTertiary)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .contentShape(RoundedRectangle(cornerRadius: Theme.confirmChoiceRadius))
+    }
+    .buttonStyle(.plain)
+    .disabled(!enabled)
+  }
+
   private var submit: some View {
     let responses = draft.responses
+    let last = draft.isLastPage
+    let enabled = last ? responses != nil : draft.isAnswered(question: draft.page)
     return Button {
-      if let responses { onSubmit(responses) }
+      if last, let responses { onSubmit(responses) } else if !last { draft.next() }
     } label: {
-      Text(questions.count > 1 ? "提交 \(questions.count) 个回答" : "提交")
+      Text(last ? "提交" : "下一题")
         .font(.footnote.weight(.semibold))
-        .foregroundStyle(responses != nil ? Theme.tint : Theme.textTertiary)
+        .foregroundStyle(enabled ? Theme.tint : Theme.textTertiary)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
         .background(Theme.surfaceEmphasis, in: RoundedRectangle(cornerRadius: Theme.confirmChoiceRadius))
         .contentShape(RoundedRectangle(cornerRadius: Theme.confirmChoiceRadius))
     }
     .buttonStyle(.plain)
-    .disabled(responses == nil)
+    .disabled(!enabled)
   }
 }
