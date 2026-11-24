@@ -377,6 +377,28 @@ public actor BridgeClientService {
     )
   }
 
+  /// 回答选择题（每题一条：labels 或自由文本；按 requestId，晚到的抛 ABORTED）。
+  public func answerQuestion(terminal: String, requestId: String, responses: [QuestionResponse]) async throws {
+    let client = try requireClient()
+    let chat = Bridge_V1_ChatService.Client(wrapping: client)
+    _ = try await chat.answerPrompt(
+      request: authedRequest(.with {
+        $0.terminal = terminal
+        $0.requestID = requestId
+        $0.question = .with {
+          $0.responses = responses.map { response in
+            .with {
+              $0.index = Int32(response.index)
+              $0.labels = response.labels
+              $0.text = response.text
+            }
+          }
+        }
+      }),
+      options: unaryOptions(config.unaryTimeout)
+    )
+  }
+
   /// 看板分类（index 传 nil = 删除——labels 空串即 hc 的删除语义）。
   public func setIndex(terminal: String, index: String?) async throws {
     let client = try requireClient()

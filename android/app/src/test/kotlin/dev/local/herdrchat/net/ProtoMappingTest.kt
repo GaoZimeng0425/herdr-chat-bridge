@@ -122,7 +122,21 @@ class ProtoMappingTest {
             Prompt("tA", "r1", PromptContent.Permission("Bash", "ls -la", "列目录"), createdAt = 42),
             mapped.prompt,
         )
-        // 本版还不会答的类型（选择题 / 读屏兜底）归 Unsupported，不崩
+        val question = Bridge.ChatEvent.newBuilder()
+            .setPrompt(
+                Bridge.ChatPrompt.newBuilder().setRequestId("r3").setQuestion(
+                    Bridge.QuestionPrompt.newBuilder().addQuestions(
+                        Bridge.Question.newBuilder().setQuestion("选哪种颜色？").setHeader("颜色").setMultiSelect(true)
+                            .addOptions(Bridge.QuestionOption.newBuilder().setLabel("红").setDescription("热烈")),
+                    ),
+                ),
+            )
+            .build()
+        assertEquals(
+            PromptContent.Questions(listOf(Question("选哪种颜色？", "颜色", listOf(QuestionOption("红", "热烈")), multiSelect = true))),
+            (ProtoMapping.chatEvent(question, "tA") as BridgeEvent.PromptShown).prompt.content,
+        )
+        // 本版还不会答的类型（读屏兜底）归 Unsupported，不崩
         val screen = Bridge.ChatEvent.newBuilder()
             .setPrompt(Bridge.ChatPrompt.newBuilder().setRequestId("r2").setScreen(Bridge.ScreenPrompt.newBuilder().setScreen("S")))
             .build()

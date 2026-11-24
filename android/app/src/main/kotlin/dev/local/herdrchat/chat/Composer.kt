@@ -13,25 +13,14 @@ sealed interface ComposerButton {
     data object Send : ComposerButton
 }
 
-/** showStop = blocked（禁发但可打断，04 票停靠式）|| working && 空草稿。 */
-fun composerButton(
-    working: Boolean,
-    draftBlank: Boolean,
-    blocked: Boolean = false,
-): ComposerButton =
-    if (blocked || (working && draftBlank)) ComposerButton.Stop else ComposerButton.Send
+/** showStop = working && 空草稿。挂起确认时输入栏被确认卡盖住不显示（stateless-bridge 11
+ *  用户拍板），所以这里没有 blocked 分支。 */
+fun composerButton(working: Boolean, draftBlank: Boolean): ComposerButton =
+    if (working && draftBlank) ComposerButton.Stop else ComposerButton.Send
 
-/** 占位符：blocked（等待确认，04 票；仍可打字备好下一条；让位 failed——按钮是
- *  Stop 打断，重试文案会误导，重试入口在消息列表 Failed 占位上）> 发送失败 >
- *  working（计时 + 排队提示合一，决策 2/8）> 默认。elapsed=null（锚缺失）
- *  只显排队提示。 */
-fun composerPlaceholder(
-    failed: Boolean,
-    working: Boolean,
-    elapsed: String?,
-    blocked: Boolean = false,
-): String = when {
-    blocked -> "等待确认中…"
+/** 占位符：发送失败 > working（计时 + 排队提示合一，决策 2/8）> 默认。
+ *  elapsed=null（锚缺失）只显排队提示。 */
+fun composerPlaceholder(failed: Boolean, working: Boolean, elapsed: String?): String = when {
     failed -> "发送失败，点发送重试"
     working -> if (elapsed != null) "已工作 $elapsed · 继续输入将排队" else "继续输入将排队…"
     else -> "发一句话…"

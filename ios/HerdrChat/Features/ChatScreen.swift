@@ -10,8 +10,6 @@ struct ChatScreen: View {
   @State private var draft = ""
   @FocusState private var inputFocused: Bool
 
-  /// blocked 以挂起的确认为准（stateless-bridge 10），不看 agent.state。
-  private var blocked: Bool { model.store.prompt != nil }
   /// 输入置灰防排队误解（04 票忙闸在服务端双保险）
 
   var body: some View {
@@ -115,11 +113,22 @@ struct ChatScreen: View {
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.horizontal, 16)
       }
+      // 有挂起确认（以服务端 prompt 为准，stateless-bridge 10）时确认卡盖住输入栏
+      // （stateless-bridge 11 用户拍板）；草稿留在 @State，卡撤后原样回来
       if let prompt = model.store.prompt {
-        PromptCard(prompt: prompt, error: model.store.promptError) { allow in
-          model.answerPermission(allow: allow)
-        }
+        PromptCard(
+          prompt: prompt, error: model.store.promptError,
+          onAnswer: { allow in model.answerPermission(requestId: prompt.requestId, allow: allow) },
+          onAnswerQuestion: { responses in model.answerQuestion(requestId: prompt.requestId, responses) }
+        )
+      } else {
+        composer
       }
+    }
+    .background(Theme.surfaceSheet)
+  }
+
+  private var composer: some View {
       HStack(spacing: 8) {
         TextField(placeholder, text: $draft, axis: .vertical)
           .textFieldStyle(.plain)
@@ -142,17 +151,12 @@ struct ChatScreen: View {
       }
       .padding(.horizontal, 12)
       .padding(.vertical, 8)
-    }
-    .background(Theme.surfaceSheet)
   }
 
-  private var placeholder: String {
-    if blocked { return "blocked，去 Mac 处理或先回答确认" }
-    return "发一句话给 Claude…"
-  }
+  private var placeholder: String { "发一句话给 Claude…" }
 
   private var canSend: Bool {
-    !blocked && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 
   private func send() {
@@ -259,11 +263,13 @@ struct ToolLine: View {
 }
 
 /// 确认卡（stateless-bridge 10）：工具权限 = 工具名 + 说明 + 入参摘要 + 拒绝/批准，
-/// 按 requestId 作答、撤卡等服务端 resolved；本版答不了的类型只提示去 Mac。
+/// 按 requestId 作答、撤卡等服务端 resolved；11：选择题见 ``QuestionCard``；
+/// 本版答不了的类型只提示去 Mac。
 struct PromptCard: View {
   let prompt: Prompt
   let error: String?
   let onAnswer: (Bool) -> Void
+  let onAnswerQuestion: ([QuestionResponse]) -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -287,6 +293,9 @@ struct PromptCard: View {
           choice("拒绝", color: Theme.textPrimary) { onAnswer(false) }
           choice("批准", color: Theme.tint) { onAnswer(true) }
         }
+      case .question(let questions):
+        QuestionCard(questions: questions, error: error, header: header("Claude 在问你"), onSubmit: onAnswerQuestion)
+          .id(prompt.requestId)  // 草稿跟 requestId 走：换了一条确认就重来
       case .unsupported:
         header("Claude 在等你确认")
         Text("这类确认手机上还答不了 · 去 Mac 处理")
@@ -318,8 +327,8 @@ struct PromptCard: View {
         .foregroundStyle(color)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
-        .background(Theme.surfaceEmphasis, in: RoundedRectangle(cornerRadius: 14))
-        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .background(Theme.surfaceEmphasis, in: RoundedRectangle(cornerRadius: Theme.confirmChoiceRadius))
+        .contentShape(RoundedRectangle(cornerRadius: Theme.confirmChoiceRadius))
     }
     .buttonStyle(.plain)
   }

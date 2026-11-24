@@ -65,14 +65,30 @@ data class Space(
 
 data class ToolResult(val ok: Boolean, val preview: String = "")
 
-/** 确认卡片的内容（stateless-bridge 10：本版只实现工具权限）。 */
+/** 确认卡片的内容（stateless-bridge 10 工具权限、11 选择题）。 */
 sealed interface PromptContent {
     /** Claude 要执行某个工具，等批准。summary = 服务端算好的入参摘要（命令 / 路径…）。 */
     data class Permission(val toolName: String, val summary: String, val description: String = "") : PromptContent
 
-    /** 本版客户端还不会答的类型（选择题、读屏兜底）：只提示去电脑上处理。 */
+    /** Claude 在问选择题（AskUserQuestion）：可多题，每题单选或多选，也可直接输入文字。 */
+    data class Questions(val questions: List<Question>) : PromptContent
+
+    /** 本版客户端还不会答的类型（读屏兜底）：只提示去电脑上处理。 */
     data object Unsupported : PromptContent
 }
+
+/** 选择题里的一题。 */
+data class Question(
+    val question: String,
+    val header: String,
+    val options: List<QuestionOption>,
+    val multiSelect: Boolean,
+)
+
+data class QuestionOption(val label: String, val description: String)
+
+/** 一题的作答：所选 labels（按选项顺序）或自由文本，二选一。 */
+data class QuestionResponse(val index: Int, val labels: List<String>, val text: String)
 
 /** 一个待确认（服务端挂起审批表里的一条，按 requestId 作答与撤卡）。 */
 data class Prompt(

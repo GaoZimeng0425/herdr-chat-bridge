@@ -36,6 +36,8 @@ rounded:
   avatar: 12dp
   tool-cluster: 18dp
   confirm-panel-top: 26dp
+  tag: 7dp                       # 描边小签（Common.Tag；stateless-bridge 11 从内联迁入）
+  confirm-choice: 14dp           # 确认卡内的作答键、选择题选项行与文本框（stateless-bridge 11 收编，原 ConfirmChoice 内联 14）
   user-bubble: "22dp（右下角 7dp 收角）"
   input-field: 24dp
   chip: 18dp
@@ -45,6 +47,7 @@ spacing:
   section-indent: 34dp           # 分组标题左缩进（对齐卡片内文字）
   avatar: 36dp                   # 方圆角头像
   gap-inline: 13dp               # 头像与内容列
+  question-scroll-max: 380dp     # 选择题卡多题内滚上限（stateless-bridge 11），提交键常驻可见
   block-gap: 10dp                # 会话页列表层块间距（User/AI/工具簇/思考卡两两一致，05 票收编——组件不带块间外距）
 fade:
   list-top: 20dp                 # 列表上缘渐隐（android-pad 03 票；真 alpha mask 标准件）
@@ -57,7 +60,7 @@ glass:
   list-clearance: 88dp           # 主列表底部预留（胶囊 60+底距 14+余量 14——末项可完整滚出胶囊区可点）
 large-screen:                   # 大屏形态（android-pad 02 票）：单断点，双栏 or 手机，无 Medium 态
   breakpoint: "840dp（window-core Expanded 窗宽下界，只看窗宽不看设备型号；策略收 PadLayout 纯函数）。<840 一律手机形——含 600，用户拍板「600 就跟手机一样」，刻意跳过 Medium 半宽双栏态"
-  two-pane: "≥840 呈 ListDetailPaneScaffold 双栏：左列 = tab 内容（Inbox 分组列表 / Spaces 列表→空间内下钻）+ 底部胶囊行；右 pane = 选中会话聊天常驻（blocked 确认面板照常停靠 Composer 上方）/ ⚙ 设置 / 未选中空态「从左侧选择一个会话」。AnimatedPane 仅作标准 pane 容器——Expanded 双栏常显、无转场可跑，不破无动画纪律（02 票评审 D3 记录）"
+  two-pane: "≥840 呈 ListDetailPaneScaffold 双栏：左列 = tab 内容（Inbox 分组列表 / Spaces 列表→空间内下钻）+ 底部胶囊行；右 pane = 选中会话聊天常驻（blocked 确认卡照常盖住 Composer）/ ⚙ 设置 / 未选中空态「从左侧选择一个会话」。AnimatedPane 仅作标准 pane 容器——Expanded 双栏常显、无转场可跑，不破无动画纪律（02 票评审 D3 记录）"
   left-bottom-row: "floating-tab-bar 同件复用：[Inbox|Spaces] 两 tab + ⚙（trailing 槽进同一玻璃胶囊，选中=chip 语言浅底黑字）；⚙=设置进右 pane，点任一会话让位回聊天；列表穿行其下、glass.list-clearance 底隙"
   selection: "选中会话 = shell 内部状态而非路由 push（saveable，旋转/跨 840 断点不丢）；双栏下系统返回键语义不被污染；ChatScreen 双栏不显返回箭头（列表常显），compact push 流保留"
   phone-unchanged: "<840 与现状一致：三 Tab pager + 悬浮胶囊 + push 聊天/返回栈零改动（600 回归有 Roborazzi 基线钉住）"
@@ -71,7 +74,8 @@ components:
   floating-tab-bar: "悬浮玻璃胶囊 Tab 栏（android-pad 05 票，用户拍板 liquid glass 悬浮形态）：底部居中不贴底不贴左右、列表穿行其下、选中项=chip 语言浅底黑字小胶囊；pad 双栏左栏底部胶囊行同款复用（02 票）"
   empty-state: "空态占位"
   tool-cluster: "工具簇折叠卡（会话页私有，暂不抽）"
-  confirm-panel: "挂起确认时的停靠式确认卡（Composer 上方，会话页私有；chatv2 04 票）。工具权限（stateless-bridge 10）= ⚠ 标题「Claude 想执行 <工具>」+ 说明（text-primary，可空）+ 入参摘要（等宽 text-secondary）+ 作答失败提示（warn 行）+ 等宽两键「拒绝 | 批准」（Surf2 圆角 14，批准字色 tint）；本版答不了的类型只显「去 Mac 处理」（zcode 只通知变体已随 zcode 支持移除 2026-11-23）"
+  confirm-panel: "挂起确认时的底部确认卡（盖住 Composer，会话页私有；chatv2 04 票起，stateless-bridge 11 改盖住）。工具权限（stateless-bridge 10）= ⚠ 标题「Claude 想执行 <工具>」+ 说明（text-primary，可空）+ 入参摘要（等宽 text-secondary）+ 作答失败提示（warn 行）+ 等宽两键「拒绝 | 批准」（Surf2 `confirm-choice` 圆角，批准字色 tint）；选择题见 `question-panel` 行；本版答不了的类型（读屏兜底）只显「去 Mac 处理」（zcode 只通知变体已随 zcode 支持移除 2026-11-23）"
+  question-panel: "选择题卡（stateless-bridge 11，AskUserQuestion）：确认卡同停靠位同外形（Sheet 底 + confirm-panel-top），⚠ 标题「Claude 在问你」；每题 = header 用 Tag 小签（多选加 11sp tertiary「可多选」）+ 问题（13sp text-primary）+ 选项行（Surf2 `confirm-choice` 圆角全宽，单选 ○/● 多选 ☐/☑，label 13.5sp semibold + 说明 11.5sp secondary；选中 = 记号与 label 转 tint）+ 自由文本框（Surf2 `confirm-choice`，占位「或者直接输入…」）；选项与文字互斥；分页一次一题（2026-11-24 真机验收用户拍板），多题时标题行右端「‹ 1/2 ›」翻页（12sp secondary 页码，箭头两端置灰，按压裁进 `confirm-choice`）；单题超 `question-scroll-max` 内滚；底部全宽键（Surf2 `confirm-choice`）非末题 =「下一题」（本题答了 tint 才可点），末题 =「提交」（每题都答了 tint 才可点，否则 tertiary）；作答失败提示同 confirm-panel"
   scan-frame: "扫码取景框（扫码页私有）：居中 260dp 方形区域 + text-primary 色四角描边（臂长 14%·3dp），框下 C.Err 行内提示；相机权限被拒 = 空态文案 + Surf 底手动输入次按钮"
 ---
 
@@ -114,7 +118,7 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   reasoning 先例）、ToolCluster（工具簇折叠卡，
   **跨消息合并**：连续消息里的工具段合成一簇，默认折叠一行摘要 `Bash ×3 · Read ×1`，
   running 带转圈；合并逻辑 = `chat/displayBlocks` 纯函数带测试）、ComposerBar（一体化
-  输入容器，chatv2 01 行为 + 容器形）、ConfirmPanel（blocked 时停靠 Composer 上方，
+  输入容器，chatv2 01 行为 + 容器形）、ConfirmPanel（blocked 时盖住 Composer，
   chatv2 04 票）、StreamingCursor、ConnState。
 
 ## 组件组织（对照 Now in Android 官方范式，2026-11-21 引入）
@@ -162,13 +166,12 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 - **手工看板分类已删**（2026-11-21 用户推翻）：idea/waiting/done 是固定语义分类，
   不该手机手设——⋯ 菜单与 setIndex 链路整体移除；Inbox 的 index chips 仅作历史
   label 的只读筛选（Mac 侧 hc 仍可设置），AgentRow 的 index Tag 同为只读展示。
-- **确认（blocked，chatv2 04 票停靠式）**：blocked 以服务端挂起的确认（prompt）为准，不看
-  agent.state（stateless-bridge 10）。ConfirmPanel **停靠 Composer 上方**——输入栏
-  常驻可见可打字（blocked=可编辑不可发：占位符「等待确认中…」、发送键禁发、停止键保留
-  可打断；打好草稿答完即发，衔接排队语义）；`confirm-panel-top: 26dp` 顶圆角卡形态不变，
-  交互态裁形照总规矩 7；工具权限卡形态见 `confirm-panel` 行；作答后卡片等服务端
-  resolved 才撤（任一端先答，其余设备随之撤卡）。（2026-11-21 旧形态「覆盖 Composer」已废弃——ZCode
-  SessionPane.tsx:6534-6551：权限卡必须与输入框共享 bottom dock，外层渲染挤占下半屏。）
+- **确认（blocked）**：blocked 以服务端挂起的确认（prompt）为准，不看 agent.state
+  （stateless-bridge 10）。**确认卡盖住 Composer**（2026-11-24 真机验收用户拍板，推翻 chatv2 04 票
+  「停靠 Composer 上方、输入栏常驻」）：挂起期间底部只有确认卡（`confirm-panel-top: 26dp` 顶圆角，
+  工具权限见 `confirm-panel` 行、选择题见 `question-panel` 行），输入栏与停止键都不显示；草稿
+  per-terminal 持久化，卡撤后原样回来。交互态裁形照总规矩 7；作答后卡片等服务端 resolved 才撤
+  （任一端先答，其余设备随之撤卡）。
 - **Spaces**：一列全部空间（含 0 agent，置灰沉底）；点进空间内列表（复用 Inbox
   分组 + tab 号序）。
 - **`/` 命令面板**（cmdpal 02 票）：草稿以 `/` 开头（无空格段） → 输入栏上方停靠候选列（Sheet 底 + `confirm-panel-top`
@@ -198,7 +201,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 - `AgentRow(emphasized)` 参数已无视觉作用（底色统一后），待删
 - BridgeClient.State→色 的 when 映射在 InboxScreen 与 SettingsScreen 各一份（2026-11-21 review 发现，重构时收 Common.kt）
 - RowCard 头像白字 `0xFFF4F4F5`（=C.T1）与 Tag 边框 `0xFF303036` 未走 token 表（同上，收编时机：下次动到时）
-- rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、chip 18dp、confirm-panel-top 26dp（cmdpal 02，ConfirmPanel 存量同引）；Inbox chips 存量 18dp、avatar 12dp、CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
+- rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、chip 18dp、confirm-panel-top 26dp（cmdpal 02，ConfirmPanel 存量同引）、confirm-choice 14dp 与 tag 7dp（stateless-bridge 11）；Inbox chips 存量 18dp、avatar 12dp、CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
 - `EmptyState` 内多余的一层 Column（无害，顺手清）
 - ConnState 可改为 DotLabel 变体（颜色映射不同，暂保留）
 - iOS 端（07 票）接入 **token 层**：ios/HerdrChat/App/Theme.swift（颜色/圆角/

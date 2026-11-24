@@ -158,13 +158,30 @@ final class AppModel {
     }
   }
 
-  /// 回答当前卡片上的工具权限（按 requestId）；撤卡等服务端 resolved，失败给提示。
-  func answerPermission(allow: Bool) {
-    guard let terminal = store.openTerminal, let requestId = store.prompt?.requestId else { return }
+  /// 回答工具权限。requestId 取自用户点的那张卡（不读 store 的当前卡：点击与换卡之间
+  /// 不能把作答串到下一条确认上）；撤卡等服务端 resolved，失败给提示。
+  func answerPermission(requestId: String, allow: Bool) {
+    answer(requestId) { service, terminal in
+      try await service.answerPermission(terminal: terminal, requestId: requestId, allow: allow)
+    }
+  }
+
+  /// 回答选择题（每题选项或文字）；requestId 同上取自卡片。
+  func answerQuestion(requestId: String, _ responses: [QuestionResponse]) {
+    answer(requestId) { service, terminal in
+      try await service.answerQuestion(terminal: terminal, requestId: requestId, responses: responses)
+    }
+  }
+
+  private func answer(
+    _ requestId: String, send: @escaping @Sendable (BridgeClientService, String) async throws -> Void
+  ) {
+    guard let terminal = store.openTerminal else { return }
     store.markAnswering()
+    let service = service
     Task { [weak self] in
       do {
-        try await self?.service.answerPermission(terminal: terminal, requestId: requestId, allow: allow)
+        try await send(service, terminal)
       } catch {
         let handled = isPromptResolved(error)
         await MainActor.run { self?.store.markAnswerFailed(requestId: requestId, alreadyHandled: handled) }

@@ -107,11 +107,25 @@ message AnswerPromptRequest {
   string request_id = 3;        // ChatPrompt.request_id 原样带回
   oneof answer {
     PermissionAnswer permission = 4;  // 工具权限：批准 / 拒绝
+    QuestionAnswer question = 5;      // 选择题：每个问题选项或自由文本（11 票）
   }
 }
 
 message PermissionAnswer {
   bool allow = 1;  // true = 批准，false = 拒绝（Claude 读到「用户拒绝」的工具错误）
+}
+
+// 选择题作答：QuestionPrompt.questions 每题恰一条。服务端翻译成 hook 的 updatedInput
+// （原入参 + answers{问题原文: 答案}，多选 label 用 ", " 连接）；不完整或 label 不在选项里
+// → INVALID_ARGUMENT，确认仍挂着。
+message QuestionAnswer {
+  repeated QuestionResponse responses = 1;
+}
+
+message QuestionResponse {
+  int32 index = 1;             // QuestionPrompt.questions 下标
+  repeated string labels = 2;  // 所选选项 label：单选恰一个，多选至少一个
+  string text = 3;             // 自由文本；与 labels 二选一
 }
 
 message ReadScreenRequest {

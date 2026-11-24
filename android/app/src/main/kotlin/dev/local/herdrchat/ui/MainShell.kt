@@ -93,6 +93,7 @@ internal fun MainShell(
                         onReopen = vm::reopenChat,
                         onInterrupt = { report -> vm.interrupt(onFail = report) },
                         onAnswer = vm::answerPermission,
+                        onAnswerQuestion = vm::answerQuestion,
                         onLoadEarlier = { report -> vm.loadEarlier(onExpired = report) },
                         // 双栏：左列列表常显，返回箭头无意义
                         showBack = false,

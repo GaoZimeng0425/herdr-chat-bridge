@@ -169,6 +169,28 @@ class GrpcBridgeClient(
         )
     }
 
+    /** 回答选择题（每题一条：labels 或自由文本；按 requestId，晚到的抛 ABORTED）。 */
+    suspend fun answerQuestion(terminal: String, requestId: String, responses: List<QuestionResponse>) {
+        val ch = requireChannel()
+        val answer = Bridge.QuestionAnswer.newBuilder().addAllResponses(
+            responses.map {
+                Bridge.QuestionResponse.newBuilder()
+                    .setIndex(it.index)
+                    .addAllLabels(it.labels)
+                    .setText(it.text)
+                    .build()
+            },
+        )
+        unaryStub(ch).answerPrompt(
+            Bridge.AnswerPromptRequest.newBuilder()
+                .setTerminal(terminal)
+                .setRequestId(requestId)
+                .setQuestion(answer)
+                .build(),
+            authMetadata(),
+        )
+    }
+
     /** 命令清单（unary 15s）：服务端按终端 cwd 扫描。以异常冒出，调用方出失败重试态。 */
     suspend fun listCommands(terminal: String): List<Bridge.CommandInfo> {
         val ch = requireChannel()

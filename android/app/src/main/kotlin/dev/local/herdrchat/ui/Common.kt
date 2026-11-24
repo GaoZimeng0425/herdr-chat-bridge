@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.ui.theme.C
+import dev.local.herdrchat.ui.theme.S
 
 // —— 通用 UI 小组件（各屏共用，样式单点） ——
 
@@ -93,7 +94,7 @@ fun Tag(text: String, modifier: Modifier = Modifier) {
         fontSize = 10.5.sp,
         color = C.T2,
         modifier = modifier
-            .border(1.dp, Color(0xFF303036), RoundedCornerShape(7.dp))
+            .border(1.dp, Color(0xFF303036), S.tag)
             .padding(horizontal = 6.dp, vertical = 1.dp),
     )
 }

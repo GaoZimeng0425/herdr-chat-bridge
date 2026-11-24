@@ -100,7 +100,15 @@ public enum ProtoMapping {
       switch p.content {
       case .permission(let perm):
         .permission(toolName: perm.toolName, summary: perm.summary, description: perm.description_p)
-      case .question, .screen, nil:
+      case .question(let q):
+        .question(q.questions.map { item in
+          Question(
+            question: item.question, header: item.header,
+            options: item.options.map { QuestionOption(label: $0.label, description: $0.description_p) },
+            multiSelect: item.multiSelect
+          )
+        })
+      case .screen, nil:
         .unsupported
       }
     return Prompt(terminal: terminal, requestId: p.requestID, createdAt: p.createdAt, content: content)
