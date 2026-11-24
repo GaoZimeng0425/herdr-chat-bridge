@@ -45,5 +45,6 @@
 - **复检（7f092ff）**：**APPROVED**——147/147 + 真库 live + 五探针（间隙送达/零变更无假报/回填正常/turn 恒 1/幂等重推）全部符合。残留观察（留痕不阻塞）：watchParts 补基线 try? 失败退化一次幂等假 update；collect 中段 throw 下拍重捞可能重复送达（snapshot 校准兜底）；loopTask 弱引用空醒（生产常驻无影响）。turn-burst 已固化回归用例（newSessionBurstCountsTurnOnce，148/148）。
 - 跨票注记：票面验收 2 的「permission 变化」属 05 票（02 票已注记 pendingPermission 恒 false 的既定链），本票交付 presence/finish/列表增删三个维度。
 - **真机围观清单**（部署后验）：重连不缺最新几条（P1 症状）、点开在途会话无闪重绘（P2-2 症状）、开着会话页看 Desktop 侧对话实时长出。
+- 后续注记（2026-11-22，android-chat-v2 调研带入）：ZCode 官方远控有「非 owner 端不渲染流式正文」过滤（single-owner-stream-rendering.md）；我们 SQLite 直读是权威全量、无需照抄，Desktop 驱动时手机端照常全量渲染即等价 owner 视角。记档备查。
 
 **Status:** done（2026-11-22，两轴评审 APPROVED @7f092ff）

@@ -4,7 +4,7 @@
 
 **Blocked by:** 05
 
-**Status:** in-progress
+**Status:** in-progress（2026-11-24 搁置：用户「ios 可以先不做」）
 
 - [ ] iPhone 走 Tailscale 全链路：列表 / 打开会话 / 发送 / 流式回复（**待真机装机眼验**——机器侧等价路径已全绿，见 Comments；用户侧 Xcode Run 即可）
 - [x] 弱网语义与 Android 对齐：打开失败出错误+重试，恢复自动重开（黑洞闸门 loopback 钉住；恢复自动重开＝watch 死亡恢复 onReady → reopenCurrentSession + Open 流租约）

@@ -17,7 +17,7 @@
 
 **Blocked by:** 02（blocked 态派生）、04（写路径通道）
 
-**Status:** in-progress（2026-11-22，mini-spike 完毕 + 实施落地，评审前）
+**Status:** wontfix（2026-11-24，zcode 整体放弃；本行为旧状态，实际进度见文末 done 行）
 
 ## Mini-spike 结论（2026-11-22，实测 ZCode.app 3.19.1 / CLI 0.18.0 + 开源仓源码考古 + 真库活数据）
 

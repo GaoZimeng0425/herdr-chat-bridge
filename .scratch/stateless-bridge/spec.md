@@ -1,6 +1,6 @@
 # Spec: 服务端去共享状态 + 确认流程改走 hook
 
-Status: ready-for-agent
+Status: done（2026-11-24 全 13 票收官：01–13 均 done，确认流程 = hook 为主 + 读屏兜底）
 
 **来源**：2026-11-23 全仓审计（第一性原理 + ub-mode）之后的讨论，用户逐条拍板。方向也记在项目记忆 `server-architecture-direction`。
 

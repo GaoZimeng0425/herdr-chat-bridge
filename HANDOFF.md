@@ -69,6 +69,10 @@ wsServer 要点：
 
 ## 下一步：步骤⑥ promptParser + iOS 端
 
+- **架构债待改造（2026-11-24 全仓审核落库）**：spec 与 9 张分票在 `.scratch/architecture-debt/`
+  （全部 `Status: needs-triage`）。核心结论：proto 类型直接当领域模型（P1-1）、数据源泄漏 gRPC 错误码
+  （P1-2）、两端连接恢复语义分叉（P1-3）、配对格式三份实现（P1-4）。推荐先做独立的 04（配对共享）
+  / 07（iOS 命令面板），再 01→02→03 主线；动工前照主流程先 grill，代码实施在 worktree 隔离。
 - **feature 收官（2026-11-23）：command-palette 命令面板**——spec 与工单在 `.scratch/command-palette/`（两票
   全 done）。01（merge 23ecd61）：proto `CommandsService.List`（additive）+ Claude 六根扫描器（frontmatter
   宽松子集、同名项目级优先）+ TTL 60s 缓存（失败不缓存）；已随 build.sh 部署。02（merge 70d2b36）：Android

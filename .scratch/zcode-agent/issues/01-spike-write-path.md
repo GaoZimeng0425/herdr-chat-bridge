@@ -8,7 +8,7 @@
 
 **Blocked by:** 无（可立即开工；与 swift-grpc-bridge 迁移并行无冲突，不碰产品码）
 
-**Status:** ready-for-human
+**Status:** wontfix（2026-11-24，zcode 整体放弃：无法实现与 web 端一致的体验）
 
 - [x] 三问各有明确结论（可行/不可行/条件可行），附最小复现命令与输出片段（token/密钥/对话内容打码）——见 spec.md「Spike 01 结论」与 samples/01、04
 - [x] 协议帧样例入档（方法名 + 负载形状，够写 provider 的程度）——samples/02（-p json/stream-json）、samples/03（app-server 全方法表+时序）
