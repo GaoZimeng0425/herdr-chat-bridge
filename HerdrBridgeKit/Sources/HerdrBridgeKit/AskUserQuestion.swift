@@ -11,28 +11,36 @@ enum AskUserQuestion {
 
   static let toolName = "AskUserQuestion"
 
-  /// 入参 → 卡片上的问题结构。不是 AskUserQuestion 或形状认不出（没有可答的问题）= nil，
-  /// 调用方退回工具权限卡（易碎逻辑：未知格式不报错）。
-  static func prompt(toolName: String, input: HcJSON) -> Bridge_V1_QuestionPrompt? {
-    guard toolName == Self.toolName, let items = input["questions"]?.array else { return nil }
+  /// 入参 → 卡片上的问题结构；形状认不出 = nil（易碎逻辑：未知格式不报错）。
+  /// 一处不对就整体认不出：缺问题原文、问题原文重复（answers 以它为键）、选项缺 label 或重复。
+  /// 调用方对认不出的 AskUserQuestion 不挂卡、交回终端——当成权限卡「批准」会让 Claude 拿不到答案。
+  static func prompt(input: HcJSON) -> Bridge_V1_QuestionPrompt? {
+    guard let items = input["questions"]?.array, !items.isEmpty else { return nil }
     let questions = items.compactMap(question)
-    guard !questions.isEmpty, questions.count == items.count else { return nil }
+    guard questions.count == items.count, Set(questions.map(\.question)).count == questions.count else {
+      return nil
+    }
     return .with { $0.questions = questions }
   }
 
   private static func question(_ item: HcJSON) -> Bridge_V1_Question? {
     guard let text = item["question"]?.string, !text.isEmpty else { return nil }
+    let rawOptions = item["options"]?.array ?? []
+    let options: [Bridge_V1_QuestionOption] = rawOptions.compactMap { option in
+      guard let label = option["label"]?.string, !label.isEmpty else { return nil }
+      return .with {
+        $0.label = label
+        $0.description_p = option["description"]?.string ?? ""
+      }
+    }
+    guard options.count == rawOptions.count, Set(options.map(\.label)).count == options.count else {
+      return nil
+    }
     return .with {
       $0.question = text
       $0.header = item["header"]?.string ?? ""
       $0.multiSelect = item["multiSelect"]?.bool ?? false
-      $0.options = (item["options"]?.array ?? []).compactMap { option in
-        guard let label = option["label"]?.string, !label.isEmpty else { return nil }
-        return .with {
-          $0.label = label
-          $0.description_p = option["description"]?.string ?? ""
-        }
-      }
+      $0.options = options
     }
   }
 

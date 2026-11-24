@@ -118,8 +118,8 @@ struct ChatScreen: View {
       if let prompt = model.store.prompt {
         PromptCard(
           prompt: prompt, error: model.store.promptError,
-          onAnswer: { allow in model.answerPermission(allow: allow) },
-          onAnswerQuestion: { responses in model.answerQuestion(responses) }
+          onAnswer: { allow in model.answerPermission(requestId: prompt.requestId, allow: allow) },
+          onAnswerQuestion: { responses in model.answerQuestion(requestId: prompt.requestId, responses) }
         )
       }
       HStack(spacing: 8) {

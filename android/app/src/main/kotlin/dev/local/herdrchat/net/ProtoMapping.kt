@@ -73,7 +73,7 @@ object ProtoMapping {
                 summary = p.permission.summary,
                 description = p.permission.description,
             )
-            Bridge.ChatPrompt.ContentCase.QUESTION -> PromptContent.Question(
+            Bridge.ChatPrompt.ContentCase.QUESTION -> PromptContent.Questions(
                 p.question.questionsList.map { q ->
                     Question(
                         question = q.question,

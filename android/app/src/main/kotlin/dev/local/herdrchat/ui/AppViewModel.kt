@@ -276,26 +276,21 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     }
 
-    /** 回答当前卡片上的工具权限（按 requestId）；撤卡等服务端 resolved。 */
-    fun answerPermission(allow: Boolean) {
-        val terminal = store.openTerminal ?: return
-        val requestId = store.prompt?.requestId ?: return
-        store.markAnswering()
-        launchUnary(
-            "answerPrompt",
-            onFail = { store.markAnswerFailed(requestId, alreadyHandled = isPromptResolved(it)) },
-        ) { client.answerPermission(terminal, requestId, allow) }
-    }
+    /** 回答工具权限。requestId 取自用户点的那张卡（不读 store 的当前卡：点击与换卡之间不能把作答串到下一条确认上）；撤卡等服务端 resolved。 */
+    fun answerPermission(requestId: String, allow: Boolean) =
+        answer(requestId) { terminal -> client.answerPermission(terminal, requestId, allow) }
 
-    /** 回答当前卡片上的选择题（按 requestId）；撤卡等服务端 resolved。 */
-    fun answerQuestion(responses: List<QuestionResponse>) {
+    /** 回答选择题（每题选项或文字）；requestId 同上取自卡片。 */
+    fun answerQuestion(requestId: String, responses: List<QuestionResponse>) =
+        answer(requestId) { terminal -> client.answerQuestion(terminal, requestId, responses) }
+
+    private fun answer(requestId: String, send: suspend (terminal: String) -> Unit) {
         val terminal = store.openTerminal ?: return
-        val requestId = store.prompt?.requestId ?: return
         store.markAnswering()
         launchUnary(
             "answerPrompt",
             onFail = { store.markAnswerFailed(requestId, alreadyHandled = isPromptResolved(it)) },
-        ) { client.answerQuestion(terminal, requestId, responses) }
+        ) { send(terminal) }
     }
 
     fun interrupt(onFail: (String) -> Unit = {}) {

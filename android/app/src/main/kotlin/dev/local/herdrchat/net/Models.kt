@@ -71,7 +71,7 @@ sealed interface PromptContent {
     data class Permission(val toolName: String, val summary: String, val description: String = "") : PromptContent
 
     /** Claude 在问选择题（AskUserQuestion）：可多题，每题单选或多选，也可直接输入文字。 */
-    data class Question(val questions: List<dev.local.herdrchat.net.Question>) : PromptContent
+    data class Questions(val questions: List<Question>) : PromptContent
 
     /** 本版客户端还不会答的类型（读屏兜底）：只提示去电脑上处理。 */
     data object Unsupported : PromptContent

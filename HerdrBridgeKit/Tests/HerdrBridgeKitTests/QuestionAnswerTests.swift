@@ -56,7 +56,7 @@ struct QuestionAnswerTests {
 
   /// 挂起一个选择题、开好流，交给 body（shown 已到）。
   func withPendingQuestion(
-    _ body: (Chat, PermissionApprovalTests.StreamLog, Bridge_V1_ChatPrompt, PermissionApprovalTests.HookCall) async throws -> Void
+    _ body: (PermissionApprovalTests.World, Chat, PermissionApprovalTests.StreamLog, Bridge_V1_ChatPrompt, PermissionApprovalTests.HookCall) async throws -> Void
   ) async throws {
     let lines = [
       world.base.userMsg("问我", "0001"),
@@ -73,7 +73,7 @@ struct QuestionAnswerTests {
         )
         await world.eventually("流收到 prompt.shown") { await log.prompts.count == 1 }
         let shown = try #require(await log.prompts.first)
-        try await body(chat, log, shown, hook)
+        try await body(w, chat, log, shown, hook)
       }
     }
   }
@@ -88,7 +88,7 @@ struct QuestionAnswerTests {
 
   @Test
   func shownCarriesQuestionStructure() async throws {
-    try await withPendingQuestion { _, _, shown, hook in
+    try await withPendingQuestion { _, _, _, shown, hook in
       guard case .question(let q)? = shown.content else {
         Issue.record("shown 不是选择题：\(String(describing: shown.content))")
         hook.terminate()
@@ -109,7 +109,7 @@ struct QuestionAnswerTests {
 
   @Test
   func choicesBecomeUpdatedInputAnswers() async throws {
-    try await withPendingQuestion { chat, log, shown, hook in
+    try await withPendingQuestion { _, chat, log, shown, hook in
       // 多选按选项顺序以 ", " 连接（与作答顺序无关）
       try await answer(chat, requestId: shown.requestID, [
         response(0, labels: ["绿"]),
@@ -125,7 +125,7 @@ struct QuestionAnswerTests {
 
   @Test
   func freeTextIsPassedVerbatim() async throws {
-    try await withPendingQuestion { chat, _, shown, hook in
+    try await withPendingQuestion { _, chat, _, shown, hook in
       try await answer(chat, requestId: shown.requestID, [
         response(0, text: "都不要，吃饺子"),
         response(1, labels: ["香蕉"]),
@@ -137,7 +137,7 @@ struct QuestionAnswerTests {
 
   @Test
   func invalidAnswersAreRejectedAndKeepThePrompt() async throws {
-    try await withPendingQuestion { chat, log, shown, hook in
+    try await withPendingQuestion { _, chat, log, shown, hook in
       let id = shown.requestID
       let invalid: [[Bridge_V1_QuestionResponse]] = [
         [response(0, labels: ["绿"])],  // 漏答一题
@@ -158,6 +158,43 @@ struct QuestionAnswerTests {
       try await answer(chat, requestId: id, [response(0, labels: ["红"]), response(1, labels: ["香蕉"])])
       let input = await updatedInput(of: hook)
       #expect(input?["answers"] == ["选哪种颜色？": "红", "要哪些水果？": "香蕉"])
+    }
+  }
+
+  @Test
+  func answeredInTerminalResolvesAnsweredElsewhere() async throws {
+    try await withPendingQuestion { w, _, log, shown, hook in
+      // 电脑上作答：jsonl 写入该 AskUserQuestion 的 tool_result（关联键 = name + 嵌套 questions 入参）
+      try world.base.append(world.toolResult(id: "toolu_q", uuid: "r1") + "\n", to: w.jsonl)
+      await world.eventually("流收到 answeredElsewhere") { await log.resolved.count == 1 }
+      #expect(await log.resolved.first?.requestID == shown.requestID)
+      #expect(await log.resolved.first?.outcome == .answeredElsewhere)
+      let (status, body) = await world.reply(of: hook)
+      #expect(status == 200)
+      #expect(body.isEmpty)
+    }
+  }
+
+  @Test(arguments: [
+    ["questions": [["question": "同一句？", "options": [["label": "A"]]], ["question": "同一句？", "options": [["label": "B"]]]]],
+    ["questions": [["question": "缺 label？", "options": [["description": "x"]]]]],
+    ["questions": [["header": "缺问题原文", "options": [["label": "A"]]]]],
+    ["questions": []],
+  ] as [HcJSON])
+  func unrecognizedShapeHandsBackToTerminal(input: HcJSON) async throws {
+    try await world.withWorld { w in
+      try await world.client(w) { chat, _ in
+        let log = PermissionApprovalTests.StreamLog()
+        let stream = world.openStream(chat, log: log)
+        defer { stream.cancel() }
+        await world.eventually("流拿到快照") { await log.events.count > 0 }
+        let hook = try world.postHook(w, payload: world.payload(w, toolName: "AskUserQuestion", toolInput: input))
+        // 不挂卡（当成权限卡「批准」会让 Claude 拿不到答案），hook 立即拿空响应、终端照常
+        let (status, body) = await world.reply(of: hook)
+        #expect(status == 200)
+        #expect(body.isEmpty)
+        #expect(await log.prompts.isEmpty)
+      }
     }
   }
 

@@ -102,18 +102,14 @@ public actor PendingApprovals {
   /// 调用方任务被取消（hook 连接关闭）即 cancelled。
   public func wait(for request: PermissionHookRequest) async -> PermissionDecision? {
     let requestId = UUID().uuidString.lowercased()
+    guard let content = Self.content(for: request) else {
+      options.log?("approval: \(request.terminal) AskUserQuestion 形状认不出，交回终端")
+      return nil
+    }
     let prompt = Bridge_V1_ChatPrompt.with {
       $0.requestID = requestId
       $0.createdAt = Int64((Date().timeIntervalSince1970 * 1000).rounded())
-      if let question = AskUserQuestion.prompt(toolName: request.toolName, input: request.toolInput) {
-        $0.question = question
-      } else {
-        $0.permission = .with {
-          $0.toolName = request.toolName
-          $0.summary = permissionSummary(toolName: request.toolName, input: request.toolInput)
-          $0.description_p = request.toolInput["description"]?.string ?? ""
-        }
-      }
+      $0.content = content
     }
     return await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
@@ -122,6 +118,18 @@ public actor PendingApprovals {
     } onCancel: {
       Task { await self.resolve(requestId, .cancelled) }
     }
+  }
+
+  /// 卡片内容：AskUserQuestion = 选择题（认不出 = nil，不挂卡），其余 = 工具权限。
+  private static func content(for request: PermissionHookRequest) -> Bridge_V1_ChatPrompt.OneOf_Content? {
+    guard request.toolName != AskUserQuestion.toolName else {
+      return AskUserQuestion.prompt(input: request.toolInput).map { .question($0) }
+    }
+    return .permission(.with {
+      $0.toolName = request.toolName
+      $0.summary = permissionSummary(toolName: request.toolName, input: request.toolInput)
+      $0.description_p = request.toolInput["description"]?.string ?? ""
+    })
   }
 
   private func insert(

@@ -24,13 +24,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.chat.QuestionDraft
 import dev.local.herdrchat.net.Question
+import dev.local.herdrchat.net.QuestionOption
 import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.ui.theme.C
+import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
 
 /** 选择题卡（stateless-bridge 11，DESIGN `question-panel` 行）：确认卡同款停靠位与外形；
@@ -45,16 +47,9 @@ internal fun QuestionPanel(
     onSubmit: (List<QuestionResponse>) -> Unit,
 ) {
     var draft by remember(requestId) { mutableStateOf(QuestionDraft.of(questions)) }
-    Column(
-        Modifier.fillMaxWidth().background(C.Sheet, S.confirmPanelTop)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("⚠", fontSize = 15.sp, color = C.Warn)
-            Text("Claude 在问你", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.Warn)
-        }
+    ConfirmShell("Claude 在问你") {
         Column(
-            Modifier.padding(top = 10.dp).heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+            Modifier.padding(top = 10.dp).heightIn(max = S.questionScrollMax).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             questions.forEachIndexed { index, question ->
@@ -71,18 +66,12 @@ internal fun QuestionPanel(
             Text(error, fontSize = 11.sp, color = C.Warn, modifier = Modifier.padding(top = 10.dp))
         }
         val responses = draft.responses
-        Text(
-            if (questions.size > 1) "提交 ${questions.size} 个回答" else "提交",
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.SemiBold,
+        ConfirmChoice(
+            label = if (questions.size > 1) "提交 ${questions.size} 个回答" else "提交",
             color = if (responses != null) C.Tint else C.T3,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 14.dp).fillMaxWidth()
-                .clip(S.confirmChoice)
-                .background(C.Surf2, S.confirmChoice)
-                .clickable(enabled = responses != null) { responses?.let(onSubmit) }
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-        )
+            modifier = Modifier.padding(top = 14.dp).fillMaxWidth(),
+            enabled = responses != null,
+        ) { responses?.let(onSubmit) }
     }
 }
 
@@ -145,5 +134,44 @@ private fun QuestionBlock(
                 }
             },
         )
+    }
+}
+
+// —— Roborazzi 基线（stateless-bridge 11）——
+
+/** 选择题卡：多题纵排，单选 ○/●、多选 ☐/☑ + 说明，每题可直接输入文字；未答全时「提交」置灰。 */
+@Preview
+@Composable
+internal fun DockedQuestionPreview() {
+    HerdrTheme {
+        Column(Modifier.background(C.Bg)) {
+            QuestionPanel(
+                requestId = "r2",
+                questions = listOf(
+                    Question(
+                        "这次重构先动哪一层？",
+                        "范围",
+                        listOf(
+                            QuestionOption("服务端", "PendingApprovals 与 hook 路由"),
+                            QuestionOption("客户端", "两端确认卡"),
+                        ),
+                        multiSelect = false,
+                    ),
+                    Question(
+                        "要顺带补哪些测试？",
+                        "测试",
+                        listOf(QuestionOption("seam", ""), QuestionOption("截图", "Roborazzi 基线"), QuestionOption("真机", "")),
+                        multiSelect = true,
+                    ),
+                ),
+                error = null,
+                onSubmit = {},
+            )
+            ComposerBar(
+                draft = "", onDraftChange = {},
+                working = false, blocked = true, failed = false, elapsed = null,
+                onSend = {}, onInterrupt = {}, onRetry = {},
+            )
+        }
     }
 }

@@ -133,7 +133,7 @@ class ProtoMappingTest {
             )
             .build()
         assertEquals(
-            PromptContent.Question(listOf(Question("选哪种颜色？", "颜色", listOf(QuestionOption("红", "热烈")), multiSelect = true))),
+            PromptContent.Questions(listOf(Question("选哪种颜色？", "颜色", listOf(QuestionOption("红", "热烈")), multiSelect = true))),
             (ProtoMapping.chatEvent(question, "tA") as BridgeEvent.PromptShown).prompt.content,
         )
         // 本版还不会答的类型（读屏兜底）归 Unsupported，不崩

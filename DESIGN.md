@@ -36,6 +36,7 @@ rounded:
   avatar: 12dp
   tool-cluster: 18dp
   confirm-panel-top: 26dp
+  tag: 7dp                       # 描边小签（Common.Tag；stateless-bridge 11 从内联迁入）
   confirm-choice: 14dp           # 确认卡内的作答键、选择题选项行与文本框（stateless-bridge 11 收编，原 ConfirmChoice 内联 14）
   user-bubble: "22dp（右下角 7dp 收角）"
   input-field: 24dp
@@ -46,6 +47,7 @@ spacing:
   section-indent: 34dp           # 分组标题左缩进（对齐卡片内文字）
   avatar: 36dp                   # 方圆角头像
   gap-inline: 13dp               # 头像与内容列
+  question-scroll-max: 380dp     # 选择题卡多题内滚上限（stateless-bridge 11），提交键常驻可见
   block-gap: 10dp                # 会话页列表层块间距（User/AI/工具簇/思考卡两两一致，05 票收编——组件不带块间外距）
 fade:
   list-top: 20dp                 # 列表上缘渐隐（android-pad 03 票；真 alpha mask 标准件）
@@ -73,7 +75,7 @@ components:
   empty-state: "空态占位"
   tool-cluster: "工具簇折叠卡（会话页私有，暂不抽）"
   confirm-panel: "挂起确认时的停靠式确认卡（Composer 上方，会话页私有；chatv2 04 票）。工具权限（stateless-bridge 10）= ⚠ 标题「Claude 想执行 <工具>」+ 说明（text-primary，可空）+ 入参摘要（等宽 text-secondary）+ 作答失败提示（warn 行）+ 等宽两键「拒绝 | 批准」（Surf2 `confirm-choice` 圆角，批准字色 tint）；选择题见 `question-panel` 行；本版答不了的类型（读屏兜底）只显「去 Mac 处理」（zcode 只通知变体已随 zcode 支持移除 2026-11-23）"
-  question-panel: "选择题卡（stateless-bridge 11，AskUserQuestion）：确认卡同停靠位同外形（Sheet 底 + confirm-panel-top），⚠ 标题「Claude 在问你」；每题 = header 用 Tag 小签（多选加 11sp tertiary「可多选」）+ 问题（13sp text-primary）+ 选项行（Surf2 `confirm-choice` 圆角全宽，单选 ○/● 多选 ☐/☑，label 13.5sp semibold + 说明 11.5sp secondary；选中 = 记号与 label 转 tint）+ 自由文本框（Surf2 `confirm-choice`，占位「或者直接输入…」）；选项与文字互斥；多题纵排，超 380dp 内滚；底部全宽「提交」/「提交 N 个回答」（Surf2 `confirm-choice`，答全 tint 否则 tertiary 且不可点）；作答失败提示同 confirm-panel"
+  question-panel: "选择题卡（stateless-bridge 11，AskUserQuestion）：确认卡同停靠位同外形（Sheet 底 + confirm-panel-top），⚠ 标题「Claude 在问你」；每题 = header 用 Tag 小签（多选加 11sp tertiary「可多选」）+ 问题（13sp text-primary）+ 选项行（Surf2 `confirm-choice` 圆角全宽，单选 ○/● 多选 ☐/☑，label 13.5sp semibold + 说明 11.5sp secondary；选中 = 记号与 label 转 tint）+ 自由文本框（Surf2 `confirm-choice`，占位「或者直接输入…」）；选项与文字互斥；多题纵排，超 `question-scroll-max` 内滚；底部全宽「提交」/「提交 N 个回答」（Surf2 `confirm-choice`，答全 tint 否则 tertiary 且不可点）；作答失败提示同 confirm-panel"
   scan-frame: "扫码取景框（扫码页私有）：居中 260dp 方形区域 + text-primary 色四角描边（臂长 14%·3dp），框下 C.Err 行内提示；相机权限被拒 = 空态文案 + Surf 底手动输入次按钮"
 ---
 
@@ -200,7 +202,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 - `AgentRow(emphasized)` 参数已无视觉作用（底色统一后），待删
 - BridgeClient.State→色 的 when 映射在 InboxScreen 与 SettingsScreen 各一份（2026-11-21 review 发现，重构时收 Common.kt）
 - RowCard 头像白字 `0xFFF4F4F5`（=C.T1）与 Tag 边框 `0xFF303036` 未走 token 表（同上，收编时机：下次动到时）
-- rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、chip 18dp、confirm-panel-top 26dp（cmdpal 02，ConfirmPanel 存量同引）；Inbox chips 存量 18dp、avatar 12dp、CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
+- rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、chip 18dp、confirm-panel-top 26dp（cmdpal 02，ConfirmPanel 存量同引）、confirm-choice 14dp 与 tag 7dp（stateless-bridge 11）；Inbox chips 存量 18dp、avatar 12dp、CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
 - `EmptyState` 内多余的一层 Column（无害，顺手清）
 - ConnState 可改为 DotLabel 变体（颜色映射不同，暂保留）
 - iOS 端（07 票）接入 **token 层**：ios/HerdrChat/App/Theme.swift（颜色/圆角/

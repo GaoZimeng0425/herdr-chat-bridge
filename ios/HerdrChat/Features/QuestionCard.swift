@@ -27,7 +27,7 @@ struct QuestionCard: View {
           }
         }
       }
-      .frame(maxHeight: 380)
+      .frame(maxHeight: Theme.questionScrollMax)
       .fixedSize(horizontal: false, vertical: true)
       if let error {
         Text(error)
@@ -47,7 +47,7 @@ struct QuestionCard: View {
             .foregroundStyle(Theme.textSecondary)
             .padding(.horizontal, 6)
             .padding(.vertical, 1)
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.textTertiary))
+            .overlay(RoundedRectangle(cornerRadius: Theme.tagRadius).strokeBorder(Theme.textTertiary))
         }
         if question.multiSelect {
           Text("可多选").font(.caption2).foregroundStyle(Theme.textTertiary)

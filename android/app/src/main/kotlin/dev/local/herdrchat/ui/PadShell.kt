@@ -200,7 +200,8 @@ private fun padDetailStub(): @Composable (String?, Boolean) -> Unit = { sel, set
             onRetry = {},
             onReopen = {},
             onInterrupt = {},
-            onAnswer = {},
+            onAnswer = { _, _ -> },
+            onAnswerQuestion = { _, _ -> },
             onLoadEarlier = {},
             showBack = false,
         )
