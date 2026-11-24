@@ -14,8 +14,14 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 LEASE_SH="$REPO/mac/scripts/deploy-lease.sh"
 BRANCH="$(git -C "$REPO" rev-parse --abbrev-ref HEAD)"
-if [ "${1:-}" = "--release" ]; then
-  exec zsh "$LEASE_SH" release "$BRANCH"
+case "${1:-}" in
+  "") ;;
+  --release) exec zsh "$LEASE_SH" release "$BRANCH" ;;
+  *) echo "用法: zsh mac/build.sh [--release]" >&2; exit 2 ;;
+esac
+if [ "$BRANCH" = "HEAD" ]; then
+  echo "✋ 游离 HEAD 认不出持有者，部署租约无法互斥——先切到分支再部署。" >&2
+  exit 1
 fi
 zsh "$LEASE_SH" check "$BRANCH"  # 先查再编译：租约被占就别白跑十几分钟
 APP_NAME="HerdrChatBridge"
