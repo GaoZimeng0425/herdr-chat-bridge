@@ -39,18 +39,21 @@ struct AgentLivenessTests {
     return path
   }
 
-  /// 起全套：fake hc（快照 + 延迟帧）+ HcAgentSource + HcChatSource + BridgeServer + gRPC 客户端。
+  /// 起全套：fake hc（快照 + 闸门帧）+ HcAgentSource + HcChatSource + BridgeServer + gRPC 客户端。
+  /// 有 frames 时须传 gate，并在 Watch 收到首快照后 gate.open() 放帧。
   func withBridge<R: Sendable>(
     terminals: [HcJSON],
     frames: [HcJSON] = [],
+    gate: FrameGate? = nil,
     _ body: (Bridge_V1_AgentsService.Client<HTTP2ClientTransport.Posix>,
              Bridge_V1_ChatService.Client<HTTP2ClientTransport.Posix>) async throws -> R
   ) async throws -> R {
     let snapshot: HcJSON = ["seq": .number(100), "terminals": .array(terminals)]
     var env = ["FAKE_SNAPSHOT": String(decoding: snapshot.encoded(), as: UTF8.self)]
     if !frames.isEmpty {
-      env["FAKE_FRAMES"] = try writeFrames(frames)
-      env["FAKE_FRAME_GAP_MS"] = "800"  // Watch 先连上，再看结束事件
+      // 帧必须走闸门（Watch 先连上再放）；缺 gate 会退回 fake 的计时放帧——09 票根因
+      precondition(gate != nil, "withBridge: 有 frames 必须传 FrameGate")
+      env.merge(gate!.env(frames: try writeFrames(frames))) { _, new in new }
     }
     let hcClient = HcClient(options: .init(
       command: ["/usr/bin/python3", Self.fakeHcPath],
@@ -120,9 +123,11 @@ struct AgentLivenessTests {
       "seq": 101, "terminal": "t1", "type": "finished",
       "data": ["exit_code": 0, "finished_ms": 1_795_147_708_981, "reason": "exited", "signal": nil],
     ]]
+    let gate = FrameGate()
     try await withBridge(
       terminals: [term("t1", whereLabel: "MEETING / 1"), term("t2", whereLabel: "MEETING / 2")],
-      frames: [finished]
+      frames: [finished],
+      gate: gate
     ) { agents, chat in
       let seen: [String] = try await agents.watch(request: .init(message: .init()), options: options) { stream in
         var out: [String] = []
@@ -130,6 +135,7 @@ struct AgentLivenessTests {
           let line = describe(event.kind)
           if line == "status" { continue }  // bridge/hc 连接状态（07）与列表口径无关
           out.append(line)
+          if line.hasPrefix("snapshot") { gate.open() }  // 首快照到手 = Watch 已订阅，放结束事件（重复 open 幂等）
           if out.last == "gone:t1" || out.count == 4 { break }
         }
         return out

@@ -64,6 +64,19 @@ import Testing
   }
 
   @Test func stopStartServerRecoversAgentsAndChat() async throws {
+    try await stopStartRecovers(gap: .zero)
+  }
+
+  @Test func chatStreamRetriesAcrossStopStartGap() async throws {
+    // 09 票回归锁（纪律 ③）：停→启之间留空窗，让会话流的租约重发落进空窗
+    // （unavailable）。服务层须自己退避重开，不靠 onReady→VM 重开——watch 的
+    // 重发可能恰好避开空窗而不触发 onReady，会话就永远死着（满载下间歇红的根因）。
+    // 本 Recorder 不实现 VM 的 onReady 重开，故只有服务层自愈才能变绿。
+    try await stopStartRecovers(gap: .milliseconds(2500))
+  }
+
+  /// 菜单「停止→启动」场景：gap = 停与启之间的空窗。
+  func stopStartRecovers(gap: Duration) async throws {
     let (server1, _, chat1) = try await makeServer(port: 0)
     let port = server1.port
     let rec = Recorder()
@@ -89,6 +102,7 @@ import Testing
 
     // 菜单「停止→启动」等价物
     server1.stop()
+    try await Task.sleep(for: gap)
     let (server2, _, chat2) = try await makeServer(port: port)
     defer { server2.stop() }
 
@@ -98,7 +112,13 @@ import Testing
       await rec.events.count(where: { if case .agentsSnapshot = $0 { return true } else { return false } }) >= 2
     }
 
-    // ② 会话流恢复：新服务端上的 append 在 chat 租约内到达
+    // ② 会话流恢复：新服务端上的 append 在 chat 租约内到达。
+    //    09 票：会话流与 agents 流各自重连——先等会话流在新服务端重开（第二条
+    //    chatSnapshot；open 先登记订阅再回快照），再 append。否则满载下 append
+    //    抢在重开之前，消息进了新快照而非 append 事件，下面的等待只能超时。
+    await waitUntil("停启后会话流重开", timeout: 8) {
+      await rec.events.count(where: { if case .chatSnapshot = $0 { return true } else { return false } }) >= 2
+    }
     await chat2.append(
       terminal: "t1",
       message: protoMsg("after-restart", role: .assistant, text: "重启后的话"))

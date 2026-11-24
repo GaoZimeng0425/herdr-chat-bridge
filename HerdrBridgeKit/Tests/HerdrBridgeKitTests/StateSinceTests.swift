@@ -125,10 +125,12 @@ struct StateSinceTests {
         "data": ["status": ["app": .string("claude-code"), "state": .string("idle")]],
       ]],
     ]
+    let gate = FrameGate()
     let env = base.snapshotEnv([base.agentTerm("t1", whereLabel: "MEETING / 1", state: "working")])
-      .merging(["FAKE_FRAMES": try base.writeFrames(frames), "FAKE_FRAME_GAP_MS": "150"]) { _, new in new }
+      .merging(gate.env(frames: try base.writeFrames(frames))) { _, new in new }
     try await base.withSource(env: env, claudeDir: dir) { source in
       let updates = await source.subscribe()
+      gate.open()  // 订阅就绪才放帧
       for await event in updates.stream {
         if case .updated(let agent) = event {
           #expect(agent.state == .idle)

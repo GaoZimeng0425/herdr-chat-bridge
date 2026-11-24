@@ -74,8 +74,8 @@ struct HcConnectionTests {
         await seen.append(method)
       }
       _ = try await conn.request("events.subscribe", params: [:])
-      // 帧间隔默认 30ms，等一拍再验收
-      try await Task.sleep(for: .milliseconds(300))
+      // 09 票：固定睡 300ms 改等条件（满载下帧的读取/派发可滞后）
+      _ = await awaitUntil { await seen.all.contains("event") }
       let methods = await seen.all
       #expect(methods.contains("event"))
     }
@@ -114,7 +114,10 @@ struct HcConnectionTests {
     // 竞态、无确定性测试缝（死透后的请求会被 request 入口的 dead 拦截，触达
     // 不了 writeLine）——以信号处置断言直接锁修复点：重置默认 → 起连接 →
     // 处置必须翻回 SIG_IGN。删掉 ignoreSigpipe 时本条确定性变红。
-    signal(SIGPIPE, SIG_DFL)
+    // 「重置」用空处理函数而非 SIG_DFL：测试并行跑，SIG_DFL 窗口里任何并发的
+    // 写死管道都会把整个测试进程 signal 13 带走（09 票崩溃族之一）；空处理函数
+    // 同样能区分「被置回 SIG_IGN」，且窗口内 EPIPE 照常以错误返回。
+    signal(SIGPIPE) { _ in }
     try await withFake { conn in
       _ = try await conn.request("hello", params: ["generation": 1])
     }
