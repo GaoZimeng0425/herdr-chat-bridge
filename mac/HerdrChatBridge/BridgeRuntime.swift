@@ -32,6 +32,7 @@ final class BridgeRuntime: ObservableObject {
   private var agentsSource: HcAgentSource?
   private var server: BridgeServer?
   private var hookEndpoint: HookEndpoint?
+  private var dropApprovalsFollow: (@Sendable () async -> Void)?
   let hookInstaller = PermissionHookInstaller.standard()
   private var dropHcState: (@Sendable () async -> Void)?
   private var dropHcChange: (@Sendable () async -> Void)?
@@ -55,6 +56,12 @@ final class BridgeRuntime: ObservableObject {
     guard server == nil else { return }
     startupError = nil
     refreshHookInstalled()
+    // 升级后旧脚本可能落后于当前版本（10 票：打断时要带走 curl），装着就刷新
+    do {
+      try hookInstaller.refreshScriptIfInstalled()
+    } catch {
+      log.write("hook: 刷新脚本失败：\(error)")
+    }
     let config = BridgeConfig.load()
     let host = config.listenHost
 
@@ -78,14 +85,19 @@ final class BridgeRuntime: ObservableObject {
         command: config.hcCommand,
         log: { LogSink.shared.write($0) }
       ))
+      // 挂起审批表（stateless-bridge 10）：hook 端点写入、Open 流订阅、设备作答取出
+      let approvals = PendingApprovals(options: .init(log: { LogSink.shared.write($0) }))
       let agents = HcAgentSource(
         hc: hc,
         bridgeVersion: bridgeVersion,
         hasTranscript: { pid in
           resolveSession(pid: pid)?.transcriptPath != nil
-        }
+        },
+        pendingSince: { await approvals.pendingSince(terminal: $0) }
       )
-      let chat = HcChatSource(hc: hc, options: .init(log: { LogSink.shared.write($0) }))
+      let chat = HcChatSource(
+        hc: hc, options: .init(log: { LogSink.shared.write($0) }), approvals: approvals
+      )
 
       // 状态回流：hc up/down + 终端计数（回调在 HcClient 的执行上下文，跳回主演员）
       dropHcState = await hc.onHcState { [weak self] state in
@@ -124,7 +136,9 @@ final class BridgeRuntime: ObservableObject {
       let (a, t) = await Self.counts(of: hc)
       countsChanged(agents: a, terminals: t)
       log.write("bridge 启动：\(started.host):\(started.port)（hc \(config.hcCommand.first ?? "")）")
-      await startHookEndpoint(hc: hc)
+      dropApprovalsFollow = await approvals.follow(hc)
+      await approvals.setOnPendingChange { [agents] in await agents.refresh(terminal: $0) }
+      await startHookEndpoint(hc: hc, approvals: approvals)
     } catch {
       startupError = "启动失败：\(error)"
       log.write(startupError!)
@@ -146,6 +160,7 @@ final class BridgeRuntime: ObservableObject {
     server = nil
     if let hookEndpoint { await hookEndpoint.stop() }
     hookEndpoint = nil
+    if let drop = dropApprovalsFollow { await drop(); dropApprovalsFollow = nil }
     if let drop = dropHcState { await drop(); dropHcState = nil }
     if let drop = dropHcChange { await drop(); dropHcChange = nil }
     if let agents = agentsSource { await agents.stop() }  // 内含 hc.stop()（杀两条连接）
@@ -180,13 +195,13 @@ final class BridgeRuntime: ObservableObject {
   }
 
   /// 端点起不来只影响 hook：脚本连不上就快速放行，bridge 其余照常。
-  private func startHookEndpoint(hc: HcClient) async {
+  private func startHookEndpoint(hc: HcClient, approvals: PendingApprovals) async {
     let secretURL = hookInstaller.secretURL
     let socketURL = hookInstaller.socketURL
     let router = PermissionHookRouter(
       terminals: { await hc.terminals() },
       log: { LogSink.shared.write($0) },
-      onRequest: { _ in }  // 本票只写日志（router 已记）；10 票起挂起并推给设备
+      onRequest: { await approvals.wait(for: $0) }  // 阻塞到设备作答或其他结束信号
     )
     do {
       hookEndpoint = try await HookEndpoint.start(

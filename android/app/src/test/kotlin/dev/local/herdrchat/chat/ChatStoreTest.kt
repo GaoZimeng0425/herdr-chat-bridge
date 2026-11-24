@@ -6,10 +6,11 @@ import dev.local.herdrchat.net.BridgeStatus
 import dev.local.herdrchat.net.ChatMessage
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.Prompt
-import dev.local.herdrchat.net.PromptOption
+import dev.local.herdrchat.net.PromptContent
 import dev.local.herdrchat.net.Space
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -107,22 +108,52 @@ class ChatStoreTest {
     }
 
     @Test
-    fun `append 追加 update 按 id 覆盖 reset 清空并带走 prompt`() {
+    fun `reset 清空消息但挂起的确认只由 resolved 撤`() {
         val store = ChatStore()
         store.open("tA")
         store.onEvent(snapshot(msg("m1", "user", "问"), msg("m2", "assistant", "答")))
-        store.onEvent(
-            BridgeEvent.PromptShown(
-                Prompt(terminal = "tA", screen = "确认？", options = listOf(PromptOption("允许", listOf("enter")))),
-            ),
-        )
-        assertEquals("确认？", store.prompt?.screen)
+        store.onEvent(BridgeEvent.PromptShown(permission("r1", "ls")))
         store.onEvent(BridgeEvent.ChatReset("tA"))
         assertTrue(store.messages.isEmpty())
-        assertNull(store.prompt)
+        assertEquals("r1", store.prompt?.requestId)
         // reset 后同流新快照（会话切换）照常落地
         store.onEvent(snapshot(msg("n1", "user", "新会话")))
         assertEquals(listOf("n1"), store.messages.map { it.id })
+    }
+
+    private fun permission(id: String, summary: String, terminal: String = "tA") =
+        Prompt(terminal = terminal, requestId = id, content = PromptContent.Permission("Bash", summary))
+
+    @Test
+    fun `确认按 requestId 归档 各自 resolved 撤卡`() {
+        val store = ChatStore()
+        store.open("tA")
+        store.onEvent(BridgeEvent.PromptShown(permission("r1", "ls")))
+        store.onEvent(BridgeEvent.PromptShown(permission("r2", "rm x")))
+        store.onEvent(BridgeEvent.PromptShown(permission("r1", "ls"))) // 重推不重复
+        store.onEvent(BridgeEvent.PromptShown(permission("r9", "别的终端", terminal = "tB")))
+        assertEquals(listOf("r2", "r1"), store.prompts.map { it.requestId })
+        store.onEvent(BridgeEvent.PromptResolved("tA", "r2"))
+        assertEquals("r1", store.prompt?.requestId)
+        store.onEvent(BridgeEvent.PromptResolved("tA", "r1"))
+        assertNull(store.prompt)
+    }
+
+    @Test
+    fun `作答失败 已处理则撤卡提示 其他失败留卡可重试`() {
+        val store = ChatStore()
+        store.open("tA")
+        store.onEvent(BridgeEvent.PromptShown(permission("r1", "ls")))
+        store.markAnswerFailed("r1", alreadyHandled = false)
+        assertEquals("r1", store.prompt?.requestId)
+        assertNotNull(store.promptError)
+        store.markAnswering()
+        assertNull(store.promptError)
+        store.markAnswerFailed("r1", alreadyHandled = true)
+        assertNull(store.prompt)
+        assertEquals("这个确认已在别处处理", store.promptError)
+        store.open("tA")
+        assertNull(store.promptError)
     }
 
     @Test

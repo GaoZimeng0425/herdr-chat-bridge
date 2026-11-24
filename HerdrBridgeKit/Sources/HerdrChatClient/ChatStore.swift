@@ -40,7 +40,12 @@ public final class ChatStore {
   public private(set) var bridgeStatus: BridgeStatus?
   public private(set) var openTerminal: String?
   public private(set) var messages: [UiMessage] = []
-  public private(set) var prompt: Prompt?
+  /// 当前会话挂起的确认（按到达先后）；会话页 blocked 以此为准，而不是 agent.state。
+  public private(set) var prompts: [Prompt] = []
+  /// 卡片上显示的那一条：最新到达的（较早的多半是电脑上已答、tool_result 还没落盘的）。
+  public var prompt: Prompt? { prompts.last }
+  /// 上一次作答失败的提示（下一次作答或换会话时清掉）。
+  public private(set) var promptError: String?
   /// 快照请求进行中（UI 转圈）；快照事件或失败清除。
   public private(set) var loading = false
   /// 快照没回来（超时/被拒/断流）——UI 给错误 + 重试入口。
@@ -58,7 +63,8 @@ public final class ChatStore {
   public func open(terminal: String) {
     openTerminal = terminal
     messages = []
-    prompt = nil
+    prompts = []
+    promptError = nil
     loading = true
     openFailed = false
     moreHistory = false
@@ -69,7 +75,8 @@ public final class ChatStore {
   public func close() {
     openTerminal = nil
     messages = []
-    prompt = nil
+    prompts = []
+    promptError = nil
     loading = false
     openFailed = false
     moreHistory = false
@@ -189,14 +196,35 @@ public final class ChatStore {
 
     case .chatReset(let terminal):
       guard terminal == openTerminal else { return }
+      // 挂起的确认不随会话切换清：它们由服务端 resolved 撤
       messages = []
-      prompt = nil
       moreHistory = false
       cursor = ""
 
     case .promptShown(let prompt):
       guard prompt.terminal == openTerminal else { return }
-      self.prompt = prompt
+      prompts.removeAll { $0.requestId == prompt.requestId }
+      prompts.append(prompt)
+      promptError = nil
+
+    case .promptResolved(let terminal, let requestId):
+      guard terminal == openTerminal else { return }
+      prompts.removeAll { $0.requestId == requestId }
+    }
+  }
+
+  /// 作答前清掉上一次的失败提示。
+  public func markAnswering() {
+    promptError = nil
+  }
+
+  /// 作答失败：已被别处处理（alreadyHandled）→ 撤卡并提示；其他失败 → 卡留着，提示可重试。
+  public func markAnswerFailed(requestId: String, alreadyHandled: Bool) {
+    if alreadyHandled {
+      prompts.removeAll { $0.requestId == requestId }
+      promptError = "这个确认已在别处处理"
+    } else {
+      promptError = "作答没送达，请重试"
     }
   }
 

@@ -1,0 +1,324 @@
+import Foundation
+import GRPCCore
+import HerdrBridgeKitProto
+
+/// 设备对一个工具权限的决定，回给阻塞中的 hook。
+public enum PermissionDecision: Sendable, Equatable {
+  case allow
+  case deny(message: String)
+
+  /// 设备拒绝时 Claude 读到的工具错误文本（01 spike：message 原样成为 tool_result）。
+  public static let deviceDenyMessage = "用户在手机上拒绝了这次操作"
+
+  /// hook stdout（01 spike 2.1.330 实测格式）。
+  public var hookBody: Data {
+    let decision: HcJSON =
+      switch self {
+      case .allow: ["behavior": "allow"]
+      case .deny(let message): ["behavior": "deny", "message": .string(message)]
+      }
+    let body: HcJSON = ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": decision]]
+    return body.encoded()
+  }
+}
+
+/// 挂起审批表（spec「状态模型」第二类共享状态，stateless-bridge 10）。
+///
+/// 只在本 actor 内写。hook 进来一个权限请求 → 挂一条 pending、向该终端所有 Open 流广播
+/// `prompt.shown`，hook 连接一直阻塞到下面任一结束信号；结束时**原子取出并删除**、
+/// 广播 `prompt.resolved`，再把结果交回 hook：
+/// - 设备作答（answered）→ hook 拿到 allow / deny；
+/// - jsonl 出现该工具调用的 tool_result、或 hc 状态离开 blocked（answeredElsewhere）；
+/// - hook 连接关闭（cancelled：打断时 Claude 给 hook 发 SIGTERM）；
+/// - 超时（timedOut）。
+/// 后三者给 hook 空响应（不给 decision）让它退出，终端那边照常。
+/// 对已结束（或从未有过）的 requestId 作答 → ABORTED，无副作用。
+public actor PendingApprovals {
+
+  public struct Options: Sendable {
+    /// 挂起上限：略短于 hook 配置的 timeout，赶在 Claude 杀 hook 之前给出 timedOut。
+    public var timeout: Duration
+    /// 盯 jsonl 里 tool_result 的轮询间隔（电脑上作答后约 0.5s 写入）；关联 tool_use 的重试同节奏。
+    public var resultPollInterval: Duration
+    /// 关联 tool_use 最多重试几次（hook 触发前它通常已落盘，偶尔晚到）。
+    public var correlateAttempts: Int
+    /// hc 离开 blocked 后再等多久才认定「已在别处作答」：连续两个权限请求之间 hc 会
+    /// 短暂 blocked → working → blocked，宽限内回到 blocked 就不撤后一个的卡。
+    public var leaveBlockedGrace: Duration
+    public var log: (@Sendable (String) -> Void)?
+
+    public init(
+      timeout: Duration = .seconds(PermissionHookSettings.timeoutSeconds - 10),
+      resultPollInterval: Duration = .milliseconds(250),
+      correlateAttempts: Int = 8,
+      leaveBlockedGrace: Duration = .milliseconds(1500),
+      log: (@Sendable (String) -> Void)? = nil
+    ) {
+      self.timeout = timeout
+      self.resultPollInterval = resultPollInterval
+      self.correlateAttempts = correlateAttempts
+      self.leaveBlockedGrace = leaveBlockedGrace
+      self.log = log
+    }
+  }
+
+  public typealias Sink = @Sendable (Bridge_V1_ChatEvent.OneOf_Kind) -> Void
+
+  private struct Entry {
+    let terminal: String
+    let prompt: Bridge_V1_ChatPrompt
+    let continuation: CheckedContinuation<PermissionDecision?, Never>
+    /// 挂起期间见过 hc 报 blocked（离开 blocked 这个信号只对它们算数）。
+    var sawBlocked: Bool
+    /// 关联上的 tool_use（同终端两条同款请求不能认领同一个）。
+    var toolUseId: String?
+    var watchers: [Task<Void, Never>] = []
+  }
+
+  private let options: Options
+  private var pending: [String: Entry] = [:]
+  private var subscribers: [String: [UUID: Sink]] = [:]
+  private var blockedTerminals: Set<String> = []
+  private var leaveTimers: [String: Task<Void, Never>] = [:]
+  private var onPendingChange: (@Sendable (String) async -> Void)?
+
+  public init(options: Options = Options()) {
+    self.options = options
+  }
+
+  /// 某终端的挂起集合变了（新增或结束）就回调：Watch 据此重推该终端（blocked 的 state_since）。
+  public func setOnPendingChange(_ callback: @escaping @Sendable (String) async -> Void) {
+    onPendingChange = callback
+  }
+
+  // MARK: - hook 侧
+
+  /// 挂起一个权限请求，阻塞到结束信号。返回 nil = 不给 decision（终端照常）。
+  /// 调用方任务被取消（hook 连接关闭）即 cancelled。
+  public func wait(for request: PermissionHookRequest) async -> PermissionDecision? {
+    let requestId = UUID().uuidString.lowercased()
+    let prompt = Bridge_V1_ChatPrompt.with {
+      $0.requestID = requestId
+      $0.createdAt = Int64((Date().timeIntervalSince1970 * 1000).rounded())
+      $0.permission = .with {
+        $0.toolName = request.toolName
+        $0.summary = permissionSummary(toolName: request.toolName, input: request.toolInput)
+        $0.description_p = request.toolInput["description"]?.string ?? ""
+      }
+    }
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        insert(requestId, request: request, prompt: prompt, continuation: continuation)
+      }
+    } onCancel: {
+      Task { await self.resolve(requestId, .cancelled) }
+    }
+  }
+
+  private func insert(
+    _ requestId: String, request: PermissionHookRequest, prompt: Bridge_V1_ChatPrompt,
+    continuation: CheckedContinuation<PermissionDecision?, Never>
+  ) {
+    // 插入时 hc 已报 blocked 就算见过：hook 在终端弹框之后才 POST，hc 的 blocked 往往先到，
+    // 一律从 false 起会让最常见的情况失去这个信号。继承上一条请求残留的 blocked 时，
+    // 由 leaveBlockedGrace 兜住（本条的框已弹出，它的 blocked 会在宽限内到）。
+    var entry = Entry(
+      terminal: request.terminal, prompt: prompt, continuation: continuation,
+      sawBlocked: blockedTerminals.contains(request.terminal)
+    )
+    let timeout = options.timeout
+    entry.watchers.append(Task { [weak self] in
+      try? await Task.sleep(for: timeout)
+      guard !Task.isCancelled else { return }
+      await self?.resolve(requestId, .timedOut)
+    })
+    if let path = request.transcriptPath {
+      entry.watchers.append(watchToolResult(
+        requestId: requestId, path: path, toolName: request.toolName, input: request.toolInput
+      ))
+    }
+    pending[requestId] = entry
+    options.log?("approval: 挂起 \(request.terminal) \(request.toolName) \(requestId.prefix(8))")
+    broadcast(request.terminal, .prompt(prompt))
+    notifyPendingChange(request.terminal)
+    if Task.isCancelled { resolve(requestId, .cancelled) }
+  }
+
+  /// 关联键：transcript 里最后一个还没有 tool_result、name 和 input 与负载一致、且没被别的
+  /// 挂起认领的 tool_use（负载没有 tool_use_id；hook 触发前 130–230ms 该 tool_use 通常已落盘，
+  /// 偶尔晚到就短重试）。之后只读新增字节，见到它的 tool_result 即「已在电脑上作答」。
+  /// 关联不上就只靠 hc 状态信号。
+  private func watchToolResult(
+    requestId: String, path: URL, toolName: String, input: HcJSON
+  ) -> Task<Void, Never> {
+    let interval = options.resultPollInterval
+    let attempts = options.correlateAttempts
+    let log = options.log
+    return Task.detached { [weak self] in
+      var claimed: (id: String, offset: Int)?
+      for _ in 0..<attempts where claimed == nil && !Task.isCancelled {
+        guard let self else { return }
+        let taken = await self.claimedToolUseIds()
+        if let found = findPendingToolUse(path: path, name: toolName, input: input, excluding: taken),
+          await self.claim(found.id, for: requestId)
+        {
+          claimed = found
+        } else {
+          try? await Task.sleep(for: interval)
+        }
+      }
+      guard let found = claimed else {
+        log?("approval: \(requestId.prefix(8)) 关联不到 tool_use，只靠 hc 状态判定")
+        return
+      }
+      var scanner = ToolResultScanner(path: path, offset: found.offset, toolUseId: found.id)
+      while !Task.isCancelled {
+        if scanner.sawResult() {
+          await self?.resolve(requestId, .answeredElsewhere)
+          return
+        }
+        try? await Task.sleep(for: interval)
+      }
+    }
+  }
+
+  private func claimedToolUseIds() -> Set<String> {
+    Set(pending.values.compactMap(\.toolUseId))
+  }
+
+  /// 认领 tool_use：已被别的挂起认领（或本条已结束）→ false。
+  private func claim(_ toolUseId: String, for requestId: String) -> Bool {
+    guard pending[requestId] != nil, !claimedToolUseIds().contains(toolUseId) else { return false }
+    pending[requestId]?.toolUseId = toolUseId
+    return true
+  }
+
+  // MARK: - 设备侧
+
+  /// 设备作答：先答者生效。已结束 / 不属于该终端 / 未知 → ABORTED，无副作用。
+  public func answer(
+    terminal: String, requestId: String, answer: Bridge_V1_AnswerPromptRequest.OneOf_Answer?
+  ) throws {
+    guard let entry = pending[requestId], entry.terminal == terminal else {
+      throw RPCError(code: .aborted, message: "prompt_resolved: 该确认已被处理（\(requestId)）")
+    }
+    guard case .permission(let permission)? = answer, case .permission? = entry.prompt.content else {
+      throw RPCError(code: .invalidArgument, message: "bad_request: 缺少工具权限的作答（批准或拒绝）")
+    }
+    resolve(
+      requestId, .answered,
+      decision: permission.allow ? .allow : .deny(message: PermissionDecision.deviceDenyMessage)
+    )
+  }
+
+  /// 订阅某终端的 prompt 生命周期事件：先同步补推仍挂起的 shown（按产生先后），再推增量。
+  /// 返回退订闭包。
+  public func subscribe(terminal: String, sink: @escaping Sink) -> @Sendable () async -> Void {
+    let id = UUID()
+    subscribers[terminal, default: [:]][id] = sink
+    pending.values
+      .filter { $0.terminal == terminal }
+      .sorted { $0.prompt.createdAt < $1.prompt.createdAt }
+      .forEach { sink(.prompt($0.prompt)) }
+    return { [weak self] in await self?.unsubscribe(terminal: terminal, id: id) }
+  }
+
+  /// 该终端最早一条挂起审批的产生时刻（blocked 的 state_since）；没有挂起 = nil。
+  public func pendingSince(terminal: String) -> Int64? {
+    pending.values.filter { $0.terminal == terminal }.map(\.prompt.createdAt).min()
+  }
+
+  // MARK: - hc 状态信号
+
+  /// 跟随 hc 终端表：每次变化都喂给 ``observe(_:)``。返回停止跟随的闭包。
+  public func follow(_ hc: HcClient) async -> @Sendable () async -> Void {
+    let drop = await hc.onChange { [weak self, weak hc] _, _ in
+      guard let hc else { return }
+      await self?.observe(await hc.terminals())
+    }
+    observe(await hc.terminals())
+    return drop
+  }
+
+  /// hc 离开 blocked：宽限期后仍不是 blocked，就把挂起期间见过 blocked 的条目判为已在别处作答。
+  public func observe(_ terminals: [HcTerminal]) {
+    blockedTerminals = Set(terminals.filter { $0.status?.state == .blocked }.map(\.address))
+    for terminal in Set(pending.values.map(\.terminal)) {
+      if blockedTerminals.contains(terminal) {
+        for (id, entry) in pending where entry.terminal == terminal {
+          pending[id]?.sawBlocked = true
+        }
+        leaveTimers.removeValue(forKey: terminal)?.cancel()
+      } else if leaveTimers[terminal] == nil,
+        pending.values.contains(where: { $0.terminal == terminal && $0.sawBlocked })
+      {
+        let grace = options.leaveBlockedGrace
+        leaveTimers[terminal] = Task { [weak self] in
+          try? await Task.sleep(for: grace)
+          guard !Task.isCancelled else { return }
+          await self?.confirmLeftBlocked(terminal)
+        }
+      }
+    }
+  }
+
+  private func confirmLeftBlocked(_ terminal: String) {
+    leaveTimers[terminal] = nil
+    guard !blockedTerminals.contains(terminal) else { return }
+    for (id, entry) in pending where entry.terminal == terminal && entry.sawBlocked {
+      resolve(id, .answeredElsewhere)
+    }
+  }
+
+  // MARK: - 内部
+
+  /// 原子取出并删除；已不在表里（别的信号先到）= 什么都不做。
+  private func resolve(_ requestId: String, _ outcome: Bridge_V1_PromptOutcome, decision: PermissionDecision? = nil) {
+    guard let entry = pending.removeValue(forKey: requestId) else { return }
+    entry.watchers.forEach { $0.cancel() }
+    if !pending.values.contains(where: { $0.terminal == entry.terminal }) {
+      leaveTimers.removeValue(forKey: entry.terminal)?.cancel()
+    }
+    entry.continuation.resume(returning: decision)
+    options.log?("approval: \(entry.terminal) \(requestId.prefix(8)) 结束：\(outcome)")
+    broadcast(entry.terminal, .resolved(.with {
+      $0.requestID = requestId
+      $0.outcome = outcome
+    }))
+    notifyPendingChange(entry.terminal)
+  }
+
+  private func notifyPendingChange(_ terminal: String) {
+    guard let onPendingChange else { return }
+    Task { await onPendingChange(terminal) }
+  }
+
+  private func broadcast(_ terminal: String, _ event: Bridge_V1_ChatEvent.OneOf_Kind) {
+    subscribers[terminal]?.values.forEach { $0(event) }
+  }
+
+  private func unsubscribe(terminal: String, id: UUID) {
+    subscribers[terminal]?[id] = nil
+    if subscribers[terminal]?.isEmpty == true { subscribers[terminal] = nil }
+  }
+}
+
+/// 卡片上的入参摘要：Bash = 命令全文，文件类 = 完整路径，其余 = 入参 JSON（截断）。
+let permissionSummaryLimit = 600
+
+func permissionSummary(toolName: String, input: HcJSON) -> String {
+  let limit = permissionSummaryLimit
+  let text: String
+  if let command = input["command"]?.string {
+    text = command
+  } else if let path = input["file_path"]?.string ?? input["notebook_path"]?.string ?? input["path"]?.string {
+    text = path
+  } else if let url = input["url"]?.string {
+    text = url
+  } else if case .object(let fields) = input, !fields.isEmpty {
+    text = String(decoding: input.encoded(), as: UTF8.self)
+  } else {
+    text = toolName
+  }
+  return text.count > limit ? String(text.prefix(limit)) + "…" : text
+}

@@ -23,8 +23,11 @@ public protocol ChatSource: Sendable {
   /// 打断（04 票起真实现透传 hc terminal.interrupt）。
   func interrupt(terminal: String) async throws
 
-  /// 回答确认卡（04 票起真实现透传 hc terminal.keys）。
-  func answerPrompt(terminal: String, keys: [String]) async throws
+  /// 按 requestId 回答确认卡（stateless-bridge 10：真实现交给挂起审批表，翻译成 hook decision）。
+  /// 该确认已结束或未知 → RPCError ABORTED；载荷缺失或不符 → INVALID_ARGUMENT。
+  func answerPrompt(
+    terminal: String, requestId: String, answer: Bridge_V1_AnswerPromptRequest.OneOf_Answer?
+  ) async throws
 }
 
 /// open() 的原子产物：先落快照、后消费事件流。
@@ -50,7 +53,7 @@ public enum ChatSourceError: Error, Equatable, Sendable {
 }
 
 /// 内存假会话源：loopback 测试用。append/update/reset/prompt 是测试驱动口，
-/// 对应真实现里 TranscriptReader 的增量产出与 hc blocked 事件。
+/// 对应真实现里 TranscriptReader 的增量产出与挂起审批表的 prompt 生命周期。
 public actor InMemoryChatSource: ChatSource {
   /// 一个订阅：续流句柄 + 该订阅的快照窗口（reset 后的新快照按同参截断）。
   private struct Subscriber {
@@ -64,7 +67,8 @@ public actor InMemoryChatSource: ChatSource {
   /// 写路径记账（断言透传用；02/04 换真 hc 后由那边的事件对账）。
   public private(set) var sentTexts: [String: [String]] = [:]
   public private(set) var interrupted: [String] = []
-  public private(set) var answeredPrompts: [String: [String]] = [:]
+  /// 作答记账：terminal → (requestId, 作答载荷)。
+  public private(set) var answeredPrompts: [String: [(requestId: String, answer: Bridge_V1_AnswerPromptRequest.OneOf_Answer?)]] = [:]
 
   public init() {}
 
@@ -122,9 +126,11 @@ public actor InMemoryChatSource: ChatSource {
     interrupted.append(terminal)
   }
 
-  public func answerPrompt(terminal: String, keys: [String]) async throws {
+  public func answerPrompt(
+    terminal: String, requestId: String, answer: Bridge_V1_AnswerPromptRequest.OneOf_Answer?
+  ) async throws {
     guard messages[terminal] != nil else { throw ChatSourceError.noSuchTerminal(terminal) }
-    answeredPrompts[terminal, default: []].append(contentsOf: keys)
+    answeredPrompts[terminal, default: []].append((requestId, answer))
   }
 
   /// 新消息 → append 事件。
@@ -163,14 +169,14 @@ public actor InMemoryChatSource: ChatSource {
     }
   }
 
-  /// agent 进入 blocked：推 prompt 事件（确认卡片）。
-  public func prompt(
-    terminal: String, screen: String, options: [Bridge_V1_PromptOption]
-  ) {
-    broadcast(
-      terminal,
-      .prompt(.with { $0.screen = screen; $0.options = options })
-    )
+  /// 出现一个待确认：推 prompt.shown。
+  public func prompt(terminal: String, _ prompt: Bridge_V1_ChatPrompt) {
+    broadcast(terminal, .prompt(prompt))
+  }
+
+  /// 确认结束：推 prompt.resolved。
+  public func resolve(terminal: String, requestId: String, outcome: Bridge_V1_PromptOutcome) {
+    broadcast(terminal, .resolved(.with { $0.requestID = requestId; $0.outcome = outcome }))
   }
 
   private func broadcast(_ terminal: String, _ event: Bridge_V1_ChatEvent.OneOf_Kind) {

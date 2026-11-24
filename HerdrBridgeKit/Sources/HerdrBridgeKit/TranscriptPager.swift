@@ -106,7 +106,7 @@ func readPageBackward(
 
 /// 从 end 往前逐行回调（新 → 旧，带行首偏移）；body 返回 false 即停，此时返回 true。
 /// 跨块拼行用块列表、找到换行再拼（`chunk + buf` 遇 MB 级单行会退化成平方）。
-private func forEachLineBackward(
+func forEachLineBackward(
   _ handle: FileHandle, end: Int, chunkSize: Int, _ body: (Data, Int) -> Bool
 ) -> Bool {
   var pieces: [Data] = []  // 当前未完成行的片段，新 → 旧

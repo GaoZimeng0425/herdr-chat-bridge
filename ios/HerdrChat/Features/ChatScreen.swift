@@ -10,6 +10,7 @@ struct ChatScreen: View {
   @State private var draft = ""
   @FocusState private var inputFocused: Bool
 
+  /// blocked 以挂起的确认为准（stateless-bridge 10），不看 agent.state。
   private var blocked: Bool { model.store.prompt != nil }
   /// 输入置灰防排队误解（04 票忙闸在服务端双保险）
 
@@ -106,9 +107,17 @@ struct ChatScreen: View {
 
   private var bottomBar: some View {
     VStack(spacing: 8) {
+      if model.store.prompt == nil, let error = model.store.promptError {
+        // 卡已撤（多半别处先答了）：提示挂在卡外，后到的设备也看得见
+        Text(error)
+          .font(.caption)
+          .foregroundStyle(Theme.stateWarn)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, 16)
+      }
       if let prompt = model.store.prompt {
-        PromptCard(prompt: prompt) { option in
-          model.answer(option)
+        PromptCard(prompt: prompt, error: model.store.promptError) { allow in
+          model.answerPermission(allow: allow)
         }
       }
       HStack(spacing: 8) {
@@ -249,28 +258,40 @@ struct ToolLine: View {
   }
 }
 
-/// 确认卡（IA ⑦ 最小版）：屏幕原文 + 选项按钮（选项来自服务端 prompt 事件）。
+/// 确认卡（stateless-bridge 10）：工具权限 = 工具名 + 说明 + 入参摘要 + 拒绝/批准，
+/// 按 requestId 作答、撤卡等服务端 resolved；本版答不了的类型只提示去 Mac。
 struct PromptCard: View {
   let prompt: Prompt
-  let onAnswer: (PromptOption) -> Void
+  let error: String?
+  let onAnswer: (Bool) -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Label(
-        "Claude 在等你确认",
-        systemImage: "exclamationmark.bubble"
-      )
-      .font(.subheadline)
-      .fontWeight(.semibold)
-      .foregroundStyle(Theme.stateWarn)
-      if !prompt.screen.isEmpty {
-        Text(prompt.screen)
+      switch prompt.content {
+      case .permission(let toolName, let summary, let description):
+        header("Claude 想执行 \(toolName)")
+        if !description.isEmpty {
+          Text(description)
+            .font(.subheadline)
+            .foregroundStyle(Theme.textPrimary)
+        }
+        Text(summary)
+          .font(.caption.monospaced())
+          .foregroundStyle(Theme.textSecondary)
+        if let error {
+          Text(error)
+            .font(.caption)
+            .foregroundStyle(Theme.stateWarn)
+        }
+        HStack(spacing: 8) {
+          choice("拒绝", color: Theme.textPrimary) { onAnswer(false) }
+          choice("批准", color: Theme.tint) { onAnswer(true) }
+        }
+      case .unsupported:
+        header("Claude 在等你确认")
+        Text("这类确认手机上还答不了 · 去 Mac 处理")
           .font(.caption)
           .foregroundStyle(Theme.textSecondary)
-          .lineLimit(6)
-      }
-      if !prompt.options.isEmpty {
-        FlowButtons(options: prompt.options, onAnswer: onAnswer)
       }
     }
     .padding(12)
@@ -281,28 +302,25 @@ struct PromptCard: View {
     )
     .padding(.horizontal, 12)
   }
-}
 
-/// 选项按钮的简易换行布局（Layout 精确流式排布待后续票）。
-struct FlowButtons: View {
-  let options: [PromptOption]
-  let onAnswer: (PromptOption) -> Void
+  private func header(_ text: String) -> some View {
+    Label(text, systemImage: "exclamationmark.bubble")
+      .font(.subheadline)
+      .fontWeight(.semibold)
+      .foregroundStyle(Theme.stateWarn)
+  }
 
-  var body: some View {
-    let columns = [GridItem(.adaptive(minimum: 140), spacing: 8)]
-    LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-      ForEach(Array(options.enumerated()), id: \.offset) { _, option in
-        Button {
-          onAnswer(option)
-        } label: {
-          Text(option.label)
-            .font(.footnote)
-            .lineLimit(1)
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.bordered)
-        .tint(Theme.tint)
-      }
+  /// DESIGN confirm-panel：等宽两键，surfaceEmphasis 底圆角 14，批准字色 tint。
+  private func choice(_ label: String, color: Color, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Text(label)
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(color)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background(Theme.surfaceEmphasis, in: RoundedRectangle(cornerRadius: 14))
+        .contentShape(RoundedRectangle(cornerRadius: 14))
     }
+    .buttonStyle(.plain)
   }
 }

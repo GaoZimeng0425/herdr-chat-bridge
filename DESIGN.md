@@ -71,7 +71,7 @@ components:
   floating-tab-bar: "悬浮玻璃胶囊 Tab 栏（android-pad 05 票，用户拍板 liquid glass 悬浮形态）：底部居中不贴底不贴左右、列表穿行其下、选中项=chip 语言浅底黑字小胶囊；pad 双栏左栏底部胶囊行同款复用（02 票）"
   empty-state: "空态占位"
   tool-cluster: "工具簇折叠卡（会话页私有，暂不抽）"
-  confirm-panel: "blocked 时的停靠式确认卡（Composer 上方，会话页私有；chatv2 04 票）。options 空 = 解析失败只显屏幕原文 +「去 Mac 处理」（zcode 只通知变体已随 zcode 支持移除 2026-11-23）"
+  confirm-panel: "挂起确认时的停靠式确认卡（Composer 上方，会话页私有；chatv2 04 票）。工具权限（stateless-bridge 10）= ⚠ 标题「Claude 想执行 <工具>」+ 说明（text-primary，可空）+ 入参摘要（等宽 text-secondary）+ 作答失败提示（warn 行）+ 等宽两键「拒绝 | 批准」（Surf2 圆角 14，批准字色 tint）；本版答不了的类型只显「去 Mac 处理」（zcode 只通知变体已随 zcode 支持移除 2026-11-23）"
   scan-frame: "扫码取景框（扫码页私有）：居中 260dp 方形区域 + text-primary 色四角描边（臂长 14%·3dp），框下 C.Err 行内提示；相机权限被拒 = 空态文案 + Surf 底手动输入次按钮"
 ---
 
@@ -162,11 +162,12 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 - **手工看板分类已删**（2026-11-21 用户推翻）：idea/waiting/done 是固定语义分类，
   不该手机手设——⋯ 菜单与 setIndex 链路整体移除；Inbox 的 index chips 仅作历史
   label 的只读筛选（Mac 侧 hc 仍可设置），AgentRow 的 index Tag 同为只读展示。
-- **确认（blocked，chatv2 04 票停靠式）**：ConfirmPanel **停靠 Composer 上方**——输入栏
+- **确认（blocked，chatv2 04 票停靠式）**：blocked 以服务端挂起的确认（prompt）为准，不看
+  agent.state（stateless-bridge 10）。ConfirmPanel **停靠 Composer 上方**——输入栏
   常驻可见可打字（blocked=可编辑不可发：占位符「等待确认中…」、发送键禁发、停止键保留
   可打断；打好草稿答完即发，衔接排队语义）；`confirm-panel-top: 26dp` 顶圆角卡形态不变，
-  交互态裁形照总规矩 7；选项 FlowRow 自适应换行（≥5 不挤爆，对齐 iOS）；解析失败只显示
-  屏幕原文 +「去 Mac 处理」。（2026-11-21 旧形态「覆盖 Composer」已废弃——ZCode
+  交互态裁形照总规矩 7；工具权限卡形态见 `confirm-panel` 行；作答后卡片等服务端
+  resolved 才撤（任一端先答，其余设备随之撤卡）。（2026-11-21 旧形态「覆盖 Composer」已废弃——ZCode
   SessionPane.tsx:6534-6551：权限卡必须与输入框共享 bottom dock，外层渲染挤占下半屏。）
 - **Spaces**：一列全部空间（含 0 agent，置灰沉底）；点进空间内列表（复用 Inbox
   分组 + tab 号序）。

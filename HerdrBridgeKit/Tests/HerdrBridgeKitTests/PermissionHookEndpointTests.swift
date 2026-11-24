@@ -41,7 +41,7 @@ struct PermissionHookEndpointTests {
     let router = PermissionHookRouter(
       claudeDir: world.claudeDir,
       terminals: { terminals },
-      onRequest: { await recorder.add($0) }
+      onRequest: { await recorder.add($0); return nil }
     )
     let endpoint = try await HookEndpoint.start(socketURL: tempSocket(), secret: { configured }, handler: router.handle)
     do {
@@ -154,7 +154,7 @@ struct PermissionHookEndpointTests {
     try await withEndpoint(world: world, terminals: [herdrTerminal()], secret: secret) { (endpoint: HookEndpoint) async throws in
       let reply = try await post(endpoint, body: payload(), secret: secret)
       #expect(reply.status == 200)
-      #expect(reply.body.isEmpty)  // 本票阶段不给 decision
+      #expect(reply.body.isEmpty)  // onRequest 不给 decision → 空响应
     }
     let requests = await world.recorder.requests
     #expect(requests.count == 1)

@@ -65,13 +65,22 @@ data class Space(
 
 data class ToolResult(val ok: Boolean, val preview: String = "")
 
-data class PromptOption(val label: String, val keys: List<String> = emptyList())
+/** 确认卡片的内容（stateless-bridge 10：本版只实现工具权限）。 */
+sealed interface PromptContent {
+    /** Claude 要执行某个工具，等批准。summary = 服务端算好的入参摘要（命令 / 路径…）。 */
+    data class Permission(val toolName: String, val summary: String, val description: String = "") : PromptContent
 
-/** 确认卡片（agent blocked 时的屏幕原文 + 选项）。 */
+    /** 本版客户端还不会答的类型（选择题、读屏兜底）：只提示去电脑上处理。 */
+    data object Unsupported : PromptContent
+}
+
+/** 一个待确认（服务端挂起审批表里的一条，按 requestId 作答与撤卡）。 */
 data class Prompt(
     val terminal: String,
-    val screen: String = "",
-    val options: List<PromptOption> = emptyList(),
+    val requestId: String,
+    val content: PromptContent,
+    /** 挂起产生时刻（epoch 毫秒）。 */
+    val createdAt: Long = 0,
 )
 
 /**

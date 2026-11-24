@@ -10,6 +10,7 @@ import NIOPosix
 /// 收走密钥并回伪造的 allow。套接字放在属主独占（700）的目录里，别人既抢不到也连不上。
 /// 防伪造另一层：每个请求都要带 `HookSecret.header`，值与安装时生成的密钥逐字节相等；
 /// 密钥缺失、头缺失、值不对一律 401，不进 handler。一请求一连接（`Connection: close`）。
+/// handler 可以一直阻塞（10 票挂起审批）；hook 进程被杀、连接关闭时 handler 所在任务被取消。
 public final class HookEndpoint: Sendable {
 
   public static let permissionRequestPath = "/permission-request"
@@ -52,7 +53,9 @@ public final class HookEndpoint: Sendable {
     let channel = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
       .childChannelInitializer { child in
         child.eventLoop.makeCompletedFuture {
-          try child.pipeline.syncOperations.configureHTTPServerPipeline()
+          // 不要 pipelining 辅助：它在响应发出前压住 read，挂起期间就读不到对端关闭（EOF），
+          // 打断时的 cancelled 信号会丢。一请求一连接，本就不需要它。
+          try child.pipeline.syncOperations.configureHTTPServerPipeline(withPipeliningAssistance: false)
           try child.pipeline.syncOperations.addHandler(
             HookHTTPHandler(secret: secret, handler: handler)
           )
@@ -85,6 +88,7 @@ private final class HookHTTPHandler: ChannelInboundHandler, RemovableChannelHand
   private var head: HTTPRequestHead?
   private var body = ByteBuffer()
   private var tooLarge = false
+  private var inflight: Task<Void, Never>?
 
   init(secret: @escaping @Sendable () -> String?, handler: @escaping HookEndpoint.Handler) {
     self.secret = secret
@@ -127,10 +131,18 @@ private final class HookHTTPHandler: ChannelInboundHandler, RemovableChannelHand
     let payload = Data(body.readableBytesView)
     let handler = self.handler
     let promise = context.eventLoop.makePromise(of: HookEndpoint.Response.self)
-    promise.completeWithTask { await handler(payload) }
+    inflight = Task { promise.succeed(await handler(payload)) }
     promise.futureResult.assumeIsolated().whenSuccess { response in
+      self.inflight = nil
       self.write(response, version: head.version, context: context)
     }
+  }
+
+  /// 对端（hook 里的 curl）走了：还在等结果的 handler 随之取消。
+  func channelInactive(context: ChannelHandlerContext) {
+    inflight?.cancel()
+    inflight = nil
+    context.fireChannelInactive()
   }
 
   private func write(_ response: HookEndpoint.Response, version: HTTPVersion, context: ChannelHandlerContext) {

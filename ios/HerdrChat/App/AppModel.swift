@@ -158,10 +158,17 @@ final class AppModel {
     }
   }
 
-  func answer(_ option: PromptOption) {
-    guard let terminal = store.openTerminal else { return }
+  /// 回答当前卡片上的工具权限（按 requestId）；撤卡等服务端 resolved，失败给提示。
+  func answerPermission(allow: Bool) {
+    guard let terminal = store.openTerminal, let requestId = store.prompt?.requestId else { return }
+    store.markAnswering()
     Task { [weak self] in
-      _ = try? await self?.service.answerPrompt(terminal: terminal, keys: option.keys)
+      do {
+        try await self?.service.answerPermission(terminal: terminal, requestId: requestId, allow: allow)
+      } catch {
+        let handled = isPromptResolved(error)
+        await MainActor.run { self?.store.markAnswerFailed(requestId: requestId, alreadyHandled: handled) }
+      }
     }
   }
 

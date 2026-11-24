@@ -17,6 +17,8 @@ public actor HcAgentSource: AgentSource {
   private let hasTranscript: @Sendable (Int32) -> Bool
   /// Claude 数据目录（state_since 从会话 jsonl 推导用；nil = ~/.claude）。
   private let claudeDir: URL?
+  /// 该终端最早一条挂起审批的产生时刻（blocked 的 state_since；stateless-bridge 10）。
+  private let pendingSince: @Sendable (String) async -> Int64?
   private var subscribers: [UUID: AsyncStream<Bridge_V1_AgentEvent.OneOf_Kind>.Continuation] = [:]
   private var lastSpacesKey: String?
   private var dropHcChange: (@Sendable () async -> Void)?
@@ -29,12 +31,14 @@ public actor HcAgentSource: AgentSource {
     hc: HcClient,
     bridgeVersion: String = "dev",
     hasTranscript: @escaping @Sendable (Int32) -> Bool = { _ in false },
-    claudeDir: URL? = nil
+    claudeDir: URL? = nil,
+    pendingSince: @escaping @Sendable (String) async -> Int64? = { _ in nil }
   ) {
     self.hc = hc
     self.bridgeVersion = bridgeVersion
     self.hasTranscript = hasTranscript
     self.claudeDir = claudeDir
+    self.pendingSince = pendingSince
   }
 
   /// 起 hc 客户端并挂事件监听（先挂监听再 start，避免漏首快照后的增量）。
@@ -92,7 +96,7 @@ public actor HcAgentSource: AgentSource {
 
   public func snapshot() async -> AgentView {
     let terminals = await hc.terminals()
-    return AgentView(agents: agentsList(terminals), spaces: toSpaces(terminals))
+    return AgentView(agents: await agentsList(terminals), spaces: toSpaces(terminals))
   }
 
   public func subscribe() async -> CancellableEventStream<Bridge_V1_AgentEvent.OneOf_Kind> {
@@ -120,21 +124,31 @@ public actor HcAgentSource: AgentSource {
     )
     // 回执即成功；index 的新值由 hc 的 labels 事件异步推（updated）
     guard let after = await hc.get(terminal) else { return nil }
-    return toAgent(after, hasTranscript: transcriptOf(after), stateSince: stateSince(after))
+    return toAgent(after, hasTranscript: transcriptOf(after), stateSince: await stateSince(after))
+  }
+
+  /// 重推单个终端（挂起审批增删后 blocked 的 state_since 变了；10 票）。非 agent 不推。
+  public func refresh(terminal: String) async {
+    guard let row = await hc.get(terminal), row.isAgent else { return }
+    broadcast(.updated(toAgent(row, hasTranscript: transcriptOf(row), stateSince: await stateSince(row))))
   }
 
   // MARK: - 内部
 
-  /// 状态起点：每次现从会话 jsonl 推导（stateless-bridge 06，服务端不存锚）。
-  private func stateSince(_ t: HcTerminal) -> Int64 {
-    deriveStateSince(pid: t.foreground?.pid, state: t.status?.state, claudeDir: claudeDir)
+  /// 状态起点：blocked 取最早一条挂起审批的产生时刻（10 票），否则从会话 jsonl 推导
+  /// （stateless-bridge 06，服务端不存锚）。
+  private func stateSince(_ t: HcTerminal) async -> Int64 {
+    if t.status?.state == .blocked, let since = await pendingSince(t.address) { return since }
+    return deriveStateSince(pid: t.foreground?.pid, state: t.status?.state, claudeDir: claudeDir)
   }
 
   /// 快照里的 agents：HcTerminal.isAgent。
-  private func agentsList(_ terminals: [HcTerminal]) -> [Bridge_V1_Agent] {
-    terminals
-      .filter(\.isAgent)
-      .map { toAgent($0, hasTranscript: transcriptOf($0), stateSince: stateSince($0)) }
+  private func agentsList(_ terminals: [HcTerminal]) async -> [Bridge_V1_Agent] {
+    var agents: [Bridge_V1_Agent] = []
+    for t in terminals where t.isAgent {
+      agents.append(toAgent(t, hasTranscript: transcriptOf(t), stateSince: await stateSince(t)))
+    }
+    return agents
   }
 
   private func transcriptOf(_ t: HcTerminal) -> Bool {
@@ -146,7 +160,7 @@ public actor HcAgentSource: AgentSource {
     switch kind {
     case .snapshot:
       lastSpacesKey = spacesKey(terminals)
-      broadcast(makeSnapshotEvent(terminals))
+      broadcast(await makeSnapshotEvent(terminals))
       if !initialPushed {
         initialPushed = true
         initialContinuation?.resume()
@@ -157,11 +171,11 @@ public actor HcAgentSource: AgentSource {
       let key = spacesKey(terminals)
       if key != lastSpacesKey {
         lastSpacesKey = key
-        broadcast(makeSnapshotEvent(terminals))
+        broadcast(await makeSnapshotEvent(terminals))
       }
       for addr in addrs {
         if let row = await hc.get(addr), row.isAgent {
-          broadcast(.updated(toAgent(row, hasTranscript: transcriptOf(row), stateSince: stateSince(row))))
+          broadcast(.updated(toAgent(row, hasTranscript: transcriptOf(row), stateSince: await stateSince(row))))
         } else {
           // finished / removed / 不再是 agent → 手机端移出列表
           broadcast(.gone(addr))
@@ -174,9 +188,10 @@ public actor HcAgentSource: AgentSource {
     broadcast(.status(await bridgeStatus()))
   }
 
-  private func makeSnapshotEvent(_ terminals: [HcTerminal]) -> Bridge_V1_AgentEvent.OneOf_Kind {
-    .snapshot(.with {
-      $0.agents = agentsList(terminals)
+  private func makeSnapshotEvent(_ terminals: [HcTerminal]) async -> Bridge_V1_AgentEvent.OneOf_Kind {
+    let agents = await agentsList(terminals)
+    return .snapshot(.with {
+      $0.agents = agents
       $0.spaces = toSpaces(terminals)
     })
   }

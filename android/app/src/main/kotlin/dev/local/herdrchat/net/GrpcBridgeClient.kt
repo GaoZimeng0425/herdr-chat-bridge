@@ -156,11 +156,14 @@ class GrpcBridgeClient(
         )
     }
 
-    suspend fun answerPrompt(terminal: String, keys: List<String>) {
+    /** 回答工具权限确认（按 requestId；先答者生效，晚到的抛 ABORTED）。 */
+    suspend fun answerPermission(terminal: String, requestId: String, allow: Boolean) {
         val ch = requireChannel()
         unaryStub(ch).answerPrompt(
             Bridge.AnswerPromptRequest.newBuilder()
-                .setTerminal(terminal).addAllKeys(keys)
+                .setTerminal(terminal)
+                .setRequestId(requestId)
+                .setPermission(Bridge.PermissionAnswer.newBuilder().setAllow(allow))
                 .build(),
             authMetadata(),
         )

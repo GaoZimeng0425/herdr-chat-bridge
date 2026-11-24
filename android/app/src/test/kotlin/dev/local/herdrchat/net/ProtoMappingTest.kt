@@ -112,11 +112,25 @@ class ProtoMappingTest {
         assertEquals(BridgeEvent.ChatReset("tA"), ProtoMapping.chatEvent(reset, "tA"))
 
         val prompt = Bridge.ChatEvent.newBuilder()
-            .setPrompt(Bridge.ChatPrompt.newBuilder().setScreen("S").addOptions(Bridge.PromptOption.newBuilder().setLabel("ok").addKeys("enter")))
+            .setPrompt(
+                Bridge.ChatPrompt.newBuilder().setRequestId("r1").setCreatedAt(42)
+                    .setPermission(Bridge.ToolPermission.newBuilder().setToolName("Bash").setSummary("ls -la").setDescription("列目录")),
+            )
             .build()
         val mapped = ProtoMapping.chatEvent(prompt, "tA") as BridgeEvent.PromptShown
-        assertEquals("S", mapped.prompt.screen)
-        assertEquals(listOf("enter"), mapped.prompt.options.single().keys)
+        assertEquals(
+            Prompt("tA", "r1", PromptContent.Permission("Bash", "ls -la", "列目录"), createdAt = 42),
+            mapped.prompt,
+        )
+        // 本版还不会答的类型（选择题 / 读屏兜底）归 Unsupported，不崩
+        val screen = Bridge.ChatEvent.newBuilder()
+            .setPrompt(Bridge.ChatPrompt.newBuilder().setRequestId("r2").setScreen(Bridge.ScreenPrompt.newBuilder().setScreen("S")))
+            .build()
+        assertEquals(PromptContent.Unsupported, (ProtoMapping.chatEvent(screen, "tA") as BridgeEvent.PromptShown).prompt.content)
+        val resolved = Bridge.ChatEvent.newBuilder()
+            .setResolved(Bridge.PromptResolved.newBuilder().setRequestId("r1").setOutcome(Bridge.PromptOutcome.PROMPT_OUTCOME_ANSWERED))
+            .build()
+        assertEquals(BridgeEvent.PromptResolved("tA", "r1"), ProtoMapping.chatEvent(resolved, "tA"))
     }
 
     @Test

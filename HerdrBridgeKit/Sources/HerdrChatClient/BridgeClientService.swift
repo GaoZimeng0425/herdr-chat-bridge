@@ -363,12 +363,16 @@ public actor BridgeClientService {
     )
   }
 
-  /// 回答确认卡。
-  public func answerPrompt(terminal: String, keys: [String]) async throws {
+  /// 回答工具权限确认（按 requestId；先答者生效，晚到的抛 ABORTED，见 ``isPromptResolved(_:)``）。
+  public func answerPermission(terminal: String, requestId: String, allow: Bool) async throws {
     let client = try requireClient()
     let chat = Bridge_V1_ChatService.Client(wrapping: client)
     _ = try await chat.answerPrompt(
-      request: authedRequest(.with { $0.terminal = terminal; $0.keys = keys }),
+      request: authedRequest(.with {
+        $0.terminal = terminal
+        $0.requestID = requestId
+        $0.permission = .with { $0.allow = allow }
+      }),
       options: unaryOptions(config.unaryTimeout)
     )
   }
@@ -483,4 +487,9 @@ private final class FirstEventGate: @unchecked Sendable {
       return first
     }
   }
+}
+
+/// 作答失败是不是「这个确认已被处理」（别的设备或电脑上先答、超时、被打断）：ABORTED。
+public func isPromptResolved(_ error: any Error) -> Bool {
+  (error as? RPCError)?.code == .aborted
 }

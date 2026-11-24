@@ -4,6 +4,7 @@ import bridge.v1.Bridge
 import bridge.v1.appendOrNull
 import bridge.v1.promptOrNull
 import bridge.v1.resetOrNull
+import bridge.v1.resolvedOrNull
 import bridge.v1.snapshotOrNull
 import bridge.v1.statusOrNull
 import bridge.v1.updateOrNull
@@ -64,8 +65,16 @@ object ProtoMapping {
 
     fun prompt(p: Bridge.ChatPrompt, terminal: String): Prompt = Prompt(
         terminal = terminal,
-        screen = p.screen,
-        options = p.optionsList.map { PromptOption(it.label, it.keysList) },
+        requestId = p.requestId,
+        createdAt = p.createdAt,
+        content = when (p.contentCase) {
+            Bridge.ChatPrompt.ContentCase.PERMISSION -> PromptContent.Permission(
+                toolName = p.permission.toolName,
+                summary = p.permission.summary,
+                description = p.permission.description,
+            )
+            else -> PromptContent.Unsupported // 选择题 / 读屏兜底：11、12 票
+        },
     )
 
     /** Watch 流事件；形状不认识的事件返回 null（上层记日志跳过——易碎逻辑跳不崩）。 */
@@ -106,6 +115,7 @@ object ProtoMapping {
         ev.updateOrNull != null -> BridgeEvent.ChatUpdated(terminal, chatMessage(ev.update))
         ev.resetOrNull != null -> BridgeEvent.ChatReset(terminal)
         ev.promptOrNull != null -> BridgeEvent.PromptShown(prompt(ev.prompt, terminal))
+        ev.resolvedOrNull != null -> BridgeEvent.PromptResolved(terminal, ev.resolved.requestId)
         else -> null
     }
 
@@ -126,6 +136,10 @@ object ProtoMapping {
  * 服务端约定 FAILED_PRECONDITION + message 前缀 `cursor_expired`（同码的 `not_an_agent` 不算）；
  * 客户端收到后重新打开会话回到最新一页。
  */
+/** 确认已被处理（别的设备或电脑上先答、超时、被打断）：AnswerPrompt 的 ABORTED。 */
+fun isPromptResolved(error: Throwable): Boolean =
+    error is io.grpc.StatusException && error.status.code == io.grpc.Status.Code.ABORTED
+
 fun isCursorExpired(error: Throwable): Boolean =
     error is io.grpc.StatusException &&
         error.status.code == io.grpc.Status.Code.FAILED_PRECONDITION &&

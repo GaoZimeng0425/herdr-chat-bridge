@@ -219,6 +219,7 @@ struct HcChatSourceTests {
           case .append(let m): "append:\(m.parts.first?.text ?? "")"
           case .update: "update"
           case .prompt: "prompt"
+          case .resolved: "resolved"
           case nil: "nil"
           }
         }
@@ -333,7 +334,7 @@ struct HcChatSourceTests {
     }
   }
 
-  @Test func sendInterruptAnswerPromptPassthroughToHc() async throws {
+  @Test func sendInterruptPassthroughToHc() async throws {
     let reqLog = FileManager.default.temporaryDirectory
       .appendingPathComponent("reqlog-\(UUID().uuidString).jsonl")
     try await withServer(
@@ -351,33 +352,26 @@ struct HcChatSourceTests {
           .with { $0.terminal = "t1"; $0.text = "写路径第一条" }, options: options
         )
         _ = try await chat.interrupt(.with { $0.terminal = "t1" }, options: options)
-        _ = try await chat.answerPrompt(
-          .with { $0.terminal = "t1"; $0.keys = ["down", "enter"] }, options: options
-        )
       }
-      // 三个请求都原样落到 hc（method + 参数形状逐字段对拍）
+      // 两个请求都原样落到 hc（method + 参数形状逐字段对拍）；确认卡作答不再发按键（10 票）
       let entries = try self.readReqLog(reqLog)
-      #expect(entries.count == 3)
-      #expect(entries.map { $0["method"] as? String } == [
-        "terminal.send", "terminal.interrupt", "terminal.keys",
-      ])
+      #expect(entries.count == 2)
+      #expect(entries.map { $0["method"] as? String } == ["terminal.send", "terminal.interrupt"])
       for entry in entries {
         let params = entry["params"] as? [String: Any]
         #expect(params?["terminal"] as? String == "t1")
       }
       let sendParams = entries.first?["params"] as? [String: Any]
       #expect(sendParams?["text"] as? String == "写路径第一条")
-      let keysParams = entries.last?["params"] as? [String: Any]
-      #expect(keysParams?["keys"] as? [String] == ["down", "enter"])
     }
   }
 
   @Test func writeErrorsMapToStatusCodes() async throws {
-    // 三方法 × 三种拒绝：未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION；hc 报错 → UNAVAILABLE
+    // send/interrupt × 三种拒绝：未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION；hc 报错 → UNAVAILABLE
     try await withServer(
       extraTerminals: [plainTerm("t9")],
       lines: [userMsg("在", "0001")],
-      hcEnv: ["FAKE_FAIL_METHODS": "terminal.send,terminal.interrupt,terminal.keys"]
+      hcEnv: ["FAKE_FAIL_METHODS": "terminal.send,terminal.interrupt"]
     ) { server, _, _ in
       try await withGRPCClient(
         transport: .http2NIOPosix(
@@ -394,9 +388,11 @@ struct HcChatSourceTests {
           await self.expectCode(expected, "interrupt \(terminal)") {
             _ = try await chat.interrupt(.with { $0.terminal = terminal }, options: self.options)
           }
-          await self.expectCode(expected, "answerPrompt \(terminal)") {
+          // 作答不查终端表：终端没了它的确认也已结束 → 「已被处理」（10 票）
+          await self.expectCode(.aborted, "answerPrompt \(terminal)") {
             _ = try await chat.answerPrompt(
-              .with { $0.terminal = terminal; $0.keys = ["enter"] }, options: self.options
+              .with { $0.terminal = terminal; $0.requestID = "r1"; $0.permission = .with { $0.allow = true } },
+              options: self.options
             )
           }
         }
@@ -406,11 +402,6 @@ struct HcChatSourceTests {
         }
         await self.expectCode(.unavailable, "interrupt t1", messagePrefix: "hc interrupt") {
           _ = try await chat.interrupt(.with { $0.terminal = "t1" }, options: self.options)
-        }
-        await self.expectCode(.unavailable, "answerPrompt t1", messagePrefix: "hc keys") {
-          _ = try await chat.answerPrompt(
-            .with { $0.terminal = "t1"; $0.keys = ["enter"] }, options: self.options
-          )
         }
       }
     }

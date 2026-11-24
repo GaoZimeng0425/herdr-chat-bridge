@@ -25,6 +25,7 @@
 ///                                   message 前缀带方法来源，如 "hc send: …"）
 ///   bad_request       → INVALID_ARGUMENT（03 票：会话未打开等）
 ///   screen.read 占位   → UNIMPLEMENTED（01 票）
+///   prompt_resolved   → ABORTED（stateless-bridge 10：确认已被处理或 request_id 未知）
 
 import SwiftProtobuf
 
@@ -36,6 +37,60 @@ import SwiftProtobuf
 fileprivate nonisolated struct _GeneratedWithProtocGenSwiftVersion: SwiftProtobuf.ProtobufAPIVersionCheck {
   struct _2: SwiftProtobuf.ProtobufAPIVersion_2 {}
   typealias Version = _2
+}
+
+public nonisolated enum Bridge_V1_PromptOutcome: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+
+  /// 某台设备经 AnswerPrompt 作答
+  case answered // = 1
+
+  /// 在电脑终端里作答（jsonl 出现 tool_result 或 hc 离开 blocked）
+  case answeredElsewhere // = 2
+
+  /// 挂起超时，交回终端提问框
+  case timedOut // = 3
+
+  /// 被打断（hook 连接关闭）
+  case cancelled // = 4
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .answered
+    case 2: self = .answeredElsewhere
+    case 3: self = .timedOut
+    case 4: self = .cancelled
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .answered: return 1
+    case .answeredElsewhere: return 2
+    case .timedOut: return 3
+    case .cancelled: return 4
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Bridge_V1_PromptOutcome] = [
+    .unspecified,
+    .answered,
+    .answeredElsewhere,
+    .timedOut,
+    .cancelled,
+  ]
+
 }
 
 public nonisolated enum Bridge_V1_AgentState: SwiftProtobuf.Enum, Swift.CaseIterable {
@@ -211,7 +266,38 @@ public nonisolated struct Bridge_V1_AnswerPromptRequest: Sendable {
 
   public var terminal: String = String()
 
-  public var keys: [String] = []
+  /// ChatPrompt.request_id 原样带回
+  public var requestID: String = String()
+
+  public var answer: Bridge_V1_AnswerPromptRequest.OneOf_Answer? = nil
+
+  /// 工具权限：批准 / 拒绝
+  public var permission: Bridge_V1_PermissionAnswer {
+    get {
+      if case .permission(let v)? = answer {return v}
+      return Bridge_V1_PermissionAnswer()
+    }
+    set {answer = .permission(newValue)}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated enum OneOf_Answer: Equatable, Sendable {
+    /// 工具权限：批准 / 拒绝
+    case permission(Bridge_V1_PermissionAnswer)
+
+  }
+
+  public init() {}
+}
+
+public nonisolated struct Bridge_V1_PermissionAnswer: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// true = 批准，false = 拒绝（Claude 读到「用户拒绝」的工具错误）
+  public var allow: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -367,13 +453,22 @@ public nonisolated struct Bridge_V1_ChatEvent: Sendable {
     set {kind = .reset(newValue)}
   }
 
-  /// agent 进入 blocked，确认卡片选项
+  /// prompt.shown：出现一个待确认（新 Open 流在首个快照后补推仍挂起的）
   public var prompt: Bridge_V1_ChatPrompt {
     get {
       if case .prompt(let v)? = kind {return v}
       return Bridge_V1_ChatPrompt()
     }
     set {kind = .prompt(newValue)}
+  }
+
+  /// prompt.resolved：该确认已结束，客户端按 request_id 撤卡
+  public var resolved: Bridge_V1_PromptResolved {
+    get {
+      if case .resolved(let v)? = kind {return v}
+      return Bridge_V1_PromptResolved()
+    }
+    set {kind = .resolved(newValue)}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -387,8 +482,10 @@ public nonisolated struct Bridge_V1_ChatEvent: Sendable {
     case update(Bridge_V1_ChatMessage)
     /// 会话切换：客户端清空，等新快照（同一条流上，无需重开）
     case reset(Bridge_V1_ChatReset)
-    /// agent 进入 blocked，确认卡片选项
+    /// prompt.shown：出现一个待确认（新 Open 流在首个快照后补推仍挂起的）
     case prompt(Bridge_V1_ChatPrompt)
+    /// prompt.resolved：该确认已结束，客户端按 request_id 撤卡
+    case resolved(Bridge_V1_PromptResolved)
 
   }
 
@@ -424,7 +521,127 @@ public nonisolated struct Bridge_V1_ChatReset: Sendable {
   public init() {}
 }
 
+/// 一个待确认（stateless-bridge 10）。同一终端可同时挂多条，按 request_id 区分；
+/// 客户端以挂起的 prompt（而非 agent.state）判定会话页是否 blocked。
 public nonisolated struct Bridge_V1_ChatPrompt: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var requestID: String = String()
+
+  /// 挂起产生时刻（epoch 毫秒）
+  public var createdAt: Int64 = 0
+
+  public var content: Bridge_V1_ChatPrompt.OneOf_Content? = nil
+
+  /// 工具权限（10 票）
+  public var permission: Bridge_V1_ToolPermission {
+    get {
+      if case .permission(let v)? = content {return v}
+      return Bridge_V1_ToolPermission()
+    }
+    set {content = .permission(newValue)}
+  }
+
+  /// 选择题 AskUserQuestion（11 票）
+  public var question: Bridge_V1_QuestionPrompt {
+    get {
+      if case .question(let v)? = content {return v}
+      return Bridge_V1_QuestionPrompt()
+    }
+    set {content = .question(newValue)}
+  }
+
+  /// 读屏兜底：hook 覆盖不到的终端弹框（12 票）
+  public var screen: Bridge_V1_ScreenPrompt {
+    get {
+      if case .screen(let v)? = content {return v}
+      return Bridge_V1_ScreenPrompt()
+    }
+    set {content = .screen(newValue)}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated enum OneOf_Content: Equatable, Sendable {
+    /// 工具权限（10 票）
+    case permission(Bridge_V1_ToolPermission)
+    /// 选择题 AskUserQuestion（11 票）
+    case question(Bridge_V1_QuestionPrompt)
+    /// 读屏兜底：hook 覆盖不到的终端弹框（12 票）
+    case screen(Bridge_V1_ScreenPrompt)
+
+  }
+
+  public init() {}
+}
+
+/// 工具权限：Claude 要执行某个工具，等批准。
+public nonisolated struct Bridge_V1_ToolPermission: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// 如 "Bash"、"Edit"
+  public var toolName: String = String()
+
+  /// 入参摘要（服务端算好：Bash=命令，文件类=路径，其余=入参 JSON 截断）
+  public var summary: String = String()
+
+  /// 入参自带的说明（Bash 的 description），可空
+  public var description_p: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Bridge_V1_QuestionPrompt: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var questions: [Bridge_V1_Question] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Bridge_V1_Question: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var question: String = String()
+
+  public var header: String = String()
+
+  public var options: [Bridge_V1_QuestionOption] = []
+
+  public var multiSelect: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Bridge_V1_QuestionOption: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var label: String = String()
+
+  public var description_p: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Bridge_V1_ScreenPrompt: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
@@ -432,7 +649,7 @@ public nonisolated struct Bridge_V1_ChatPrompt: Sendable {
   /// 触发确认的屏幕原文
   public var screen: String = String()
 
-  /// 空 = 无可选项（解析失败或只能桌面处理：客户端不画按钮）
+  /// 空 = 解析不出选项（客户端只显示原文）
   public var options: [Bridge_V1_PromptOption] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -447,7 +664,19 @@ public nonisolated struct Bridge_V1_PromptOption: Sendable {
 
   public var label: String = String()
 
-  public var keys: [String] = []
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Bridge_V1_PromptResolved: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var requestID: String = String()
+
+  public var outcome: Bridge_V1_PromptOutcome = .unspecified
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -600,7 +829,8 @@ public nonisolated struct Bridge_V1_Agent: Sendable {
 
   /// 服务端不存锚（bridge 重启不归零不跳变；stateless-bridge 06）：
   /// WORKING=当前轮最后一条用户输入的时间；其余状态=最后一条记录的
-  /// 时间（BLOCKED 暂同）。会话文件不存在时为 0，客户端不显示计时。
+  /// 时间；BLOCKED=最早一条挂起审批的产生时刻（无挂起时同其余
+  /// 状态）。会话文件不存在时为 0，客户端不显示计时。
   /// Inbox 相对时间与「已工作 Xs」计时共用此值
   public var turn: Int32 = 0
 
@@ -774,6 +1004,10 @@ public nonisolated struct Bridge_V1_ToolResult: Sendable {
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "bridge.v1"
+
+nonisolated extension Bridge_V1_PromptOutcome: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0PROMPT_OUTCOME_UNSPECIFIED\0\u{1}PROMPT_OUTCOME_ANSWERED\0\u{1}PROMPT_OUTCOME_ANSWERED_ELSEWHERE\0\u{1}PROMPT_OUTCOME_TIMED_OUT\0\u{1}PROMPT_OUTCOME_CANCELLED\0")
+}
 
 nonisolated extension Bridge_V1_AgentState: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0AGENT_STATE_UNSPECIFIED\0\u{1}AGENT_STATE_IDLE\0\u{1}AGENT_STATE_WORKING\0\u{1}AGENT_STATE_DONE\0\u{1}AGENT_STATE_BLOCKED\0\u{1}AGENT_STATE_ERROR\0")
@@ -965,7 +1199,7 @@ nonisolated extension Bridge_V1_InterruptRequest: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Bridge_V1_AnswerPromptRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AnswerPromptRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}keys\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{4}\u{2}request_id\0\u{1}permission\0\u{b}keys\0\u{c}\u{2}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -974,25 +1208,76 @@ nonisolated extension Bridge_V1_AnswerPromptRequest: SwiftProtobuf.Message, Swif
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.terminal) }()
-      case 2: try { try decoder.decodeRepeatedStringField(value: &self.keys) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.requestID) }()
+      case 4: try {
+        var v: Bridge_V1_PermissionAnswer?
+        var hadOneofValue = false
+        if let current = self.answer {
+          hadOneofValue = true
+          if case .permission(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.answer = .permission(v)
+        }
+      }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
     if !self.terminal.isEmpty {
       try visitor.visitSingularStringField(value: self.terminal, fieldNumber: 1)
     }
-    if !self.keys.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.keys, fieldNumber: 2)
+    if !self.requestID.isEmpty {
+      try visitor.visitSingularStringField(value: self.requestID, fieldNumber: 3)
     }
+    try { if case .permission(let v)? = self.answer {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Bridge_V1_AnswerPromptRequest, rhs: Bridge_V1_AnswerPromptRequest) -> Bool {
     if lhs.terminal != rhs.terminal {return false}
-    if lhs.keys != rhs.keys {return false}
+    if lhs.requestID != rhs.requestID {return false}
+    if lhs.answer != rhs.answer {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_PermissionAnswer: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PermissionAnswer"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}allow\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.allow) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.allow != false {
+      try visitor.visitSingularBoolField(value: self.allow, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_PermissionAnswer, rhs: Bridge_V1_PermissionAnswer) -> Bool {
+    if lhs.allow != rhs.allow {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1223,7 +1508,7 @@ nonisolated extension Bridge_V1_CommandInfo: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Bridge_V1_ChatEvent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ChatEvent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}snapshot\0\u{1}append\0\u{1}update\0\u{1}reset\0\u{1}prompt\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}snapshot\0\u{1}append\0\u{1}update\0\u{1}reset\0\u{1}prompt\0\u{1}resolved\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1296,6 +1581,19 @@ nonisolated extension Bridge_V1_ChatEvent: SwiftProtobuf.Message, SwiftProtobuf.
           self.kind = .prompt(v)
         }
       }()
+      case 6: try {
+        var v: Bridge_V1_PromptResolved?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .resolved(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .resolved(v)
+        }
+      }()
       default: break
       }
     }
@@ -1326,6 +1624,10 @@ nonisolated extension Bridge_V1_ChatEvent: SwiftProtobuf.Message, SwiftProtobuf.
     case .prompt?: try {
       guard case .prompt(let v)? = self.kind else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+    }()
+    case .resolved?: try {
+      guard case .resolved(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
     }()
     case nil: break
     }
@@ -1400,6 +1702,250 @@ nonisolated extension Bridge_V1_ChatReset: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Bridge_V1_ChatPrompt: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ChatPrompt"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{4}\u{3}request_id\0\u{3}created_at\0\u{1}permission\0\u{1}question\0\u{1}screen\0\u{b}options\0\u{c}\u{1}\u{1}\u{c}\u{2}\u{1}")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 3: try { try decoder.decodeSingularStringField(value: &self.requestID) }()
+      case 4: try { try decoder.decodeSingularInt64Field(value: &self.createdAt) }()
+      case 5: try {
+        var v: Bridge_V1_ToolPermission?
+        var hadOneofValue = false
+        if let current = self.content {
+          hadOneofValue = true
+          if case .permission(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.content = .permission(v)
+        }
+      }()
+      case 6: try {
+        var v: Bridge_V1_QuestionPrompt?
+        var hadOneofValue = false
+        if let current = self.content {
+          hadOneofValue = true
+          if case .question(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.content = .question(v)
+        }
+      }()
+      case 7: try {
+        var v: Bridge_V1_ScreenPrompt?
+        var hadOneofValue = false
+        if let current = self.content {
+          hadOneofValue = true
+          if case .screen(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.content = .screen(v)
+        }
+      }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.requestID.isEmpty {
+      try visitor.visitSingularStringField(value: self.requestID, fieldNumber: 3)
+    }
+    if self.createdAt != 0 {
+      try visitor.visitSingularInt64Field(value: self.createdAt, fieldNumber: 4)
+    }
+    switch self.content {
+    case .permission?: try {
+      guard case .permission(let v)? = self.content else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+    }()
+    case .question?: try {
+      guard case .question(let v)? = self.content else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+    }()
+    case .screen?: try {
+      guard case .screen(let v)? = self.content else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
+    }()
+    case nil: break
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_ChatPrompt, rhs: Bridge_V1_ChatPrompt) -> Bool {
+    if lhs.requestID != rhs.requestID {return false}
+    if lhs.createdAt != rhs.createdAt {return false}
+    if lhs.content != rhs.content {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_ToolPermission: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ToolPermission"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}tool_name\0\u{1}summary\0\u{1}description\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.toolName) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.summary) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.description_p) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.toolName.isEmpty {
+      try visitor.visitSingularStringField(value: self.toolName, fieldNumber: 1)
+    }
+    if !self.summary.isEmpty {
+      try visitor.visitSingularStringField(value: self.summary, fieldNumber: 2)
+    }
+    if !self.description_p.isEmpty {
+      try visitor.visitSingularStringField(value: self.description_p, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_ToolPermission, rhs: Bridge_V1_ToolPermission) -> Bool {
+    if lhs.toolName != rhs.toolName {return false}
+    if lhs.summary != rhs.summary {return false}
+    if lhs.description_p != rhs.description_p {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_QuestionPrompt: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".QuestionPrompt"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}questions\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.questions) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.questions.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.questions, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_QuestionPrompt, rhs: Bridge_V1_QuestionPrompt) -> Bool {
+    if lhs.questions != rhs.questions {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_Question: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".Question"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}question\0\u{1}header\0\u{1}options\0\u{3}multi_select\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.question) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.header) }()
+      case 3: try { try decoder.decodeRepeatedMessageField(value: &self.options) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.multiSelect) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.question.isEmpty {
+      try visitor.visitSingularStringField(value: self.question, fieldNumber: 1)
+    }
+    if !self.header.isEmpty {
+      try visitor.visitSingularStringField(value: self.header, fieldNumber: 2)
+    }
+    if !self.options.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.options, fieldNumber: 3)
+    }
+    if self.multiSelect != false {
+      try visitor.visitSingularBoolField(value: self.multiSelect, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_Question, rhs: Bridge_V1_Question) -> Bool {
+    if lhs.question != rhs.question {return false}
+    if lhs.header != rhs.header {return false}
+    if lhs.options != rhs.options {return false}
+    if lhs.multiSelect != rhs.multiSelect {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_QuestionOption: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".QuestionOption"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}label\0\u{1}description\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.label) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.description_p) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.label.isEmpty {
+      try visitor.visitSingularStringField(value: self.label, fieldNumber: 1)
+    }
+    if !self.description_p.isEmpty {
+      try visitor.visitSingularStringField(value: self.description_p, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_QuestionOption, rhs: Bridge_V1_QuestionOption) -> Bool {
+    if lhs.label != rhs.label {return false}
+    if lhs.description_p != rhs.description_p {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_ScreenPrompt: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ScreenPrompt"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}screen\0\u{1}options\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
@@ -1425,7 +1971,7 @@ nonisolated extension Bridge_V1_ChatPrompt: SwiftProtobuf.Message, SwiftProtobuf
     try unknownFields.traverse(visitor: &visitor)
   }
 
-  public static func ==(lhs: Bridge_V1_ChatPrompt, rhs: Bridge_V1_ChatPrompt) -> Bool {
+  public static func ==(lhs: Bridge_V1_ScreenPrompt, rhs: Bridge_V1_ScreenPrompt) -> Bool {
     if lhs.screen != rhs.screen {return false}
     if lhs.options != rhs.options {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
@@ -1435,7 +1981,7 @@ nonisolated extension Bridge_V1_ChatPrompt: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension Bridge_V1_PromptOption: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PromptOption"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}label\0\u{1}keys\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}label\0\u{b}keys\0\u{c}\u{2}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1444,7 +1990,6 @@ nonisolated extension Bridge_V1_PromptOption: SwiftProtobuf.Message, SwiftProtob
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.label) }()
-      case 2: try { try decoder.decodeRepeatedStringField(value: &self.keys) }()
       default: break
       }
     }
@@ -1454,15 +1999,46 @@ nonisolated extension Bridge_V1_PromptOption: SwiftProtobuf.Message, SwiftProtob
     if !self.label.isEmpty {
       try visitor.visitSingularStringField(value: self.label, fieldNumber: 1)
     }
-    if !self.keys.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.keys, fieldNumber: 2)
-    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Bridge_V1_PromptOption, rhs: Bridge_V1_PromptOption) -> Bool {
     if lhs.label != rhs.label {return false}
-    if lhs.keys != rhs.keys {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_PromptResolved: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PromptResolved"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}request_id\0\u{1}outcome\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.requestID) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.outcome) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.requestID.isEmpty {
+      try visitor.visitSingularStringField(value: self.requestID, fieldNumber: 1)
+    }
+    if self.outcome != .unspecified {
+      try visitor.visitSingularEnumField(value: self.outcome, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_PromptResolved, rhs: Bridge_V1_PromptResolved) -> Bool {
+    if lhs.requestID != rhs.requestID {return false}
+    if lhs.outcome != rhs.outcome {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

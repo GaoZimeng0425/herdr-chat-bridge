@@ -103,17 +103,50 @@ import Testing
     #expect(store.messages[0].parts == [.text("开头"), .text("变长了")])
   }
 
-  @Test func resetClearsAndPromptBinds() {
+  func permission(_ id: String, _ summary: String, terminal: String = "t1") -> Prompt {
+    Prompt(terminal: terminal, requestId: id, content: .permission(toolName: "Bash", summary: summary, description: ""))
+  }
+
+  @Test func resetClearsMessagesButKeepsPendingPrompt() {
     let store = ChatStore()
     store.open(terminal: "t1")
     store.onEvent(.chatSnapshot(terminal: "t1", messages: [msg("m1", text: "旧会话")], more: true))
     #expect(store.moreHistory)
-    store.onEvent(.promptShown(prompt: Prompt(terminal: "t1", screen: "确认？", options: [PromptOption(label: "1. Yes", keys: ["1"])])))
-    #expect(store.prompt?.options.first?.label == "1. Yes")
+    store.onEvent(.promptShown(prompt: permission("r1", "ls")))
     store.onEvent(.chatReset(terminal: "t1"))
     #expect(store.messages.isEmpty)
-    #expect(store.prompt == nil)
     #expect(!store.moreHistory)
+    #expect(store.prompt?.requestId == "r1")  // 只有 resolved 撤卡
+  }
+
+  @Test func promptsAreKeyedByRequestIdAndResolvedIndividually() {
+    let store = ChatStore()
+    store.open(terminal: "t1")
+    store.onEvent(.promptShown(prompt: permission("r1", "ls")))
+    store.onEvent(.promptShown(prompt: permission("r2", "rm x")))
+    store.onEvent(.promptShown(prompt: permission("r1", "ls")))  // 重推不重复
+    store.onEvent(.promptShown(prompt: permission("r9", "别的终端", terminal: "t2")))
+    #expect(store.prompts.map(\.requestId) == ["r2", "r1"])
+    store.onEvent(.promptResolved(terminal: "t1", requestId: "r2"))
+    #expect(store.prompt?.requestId == "r1")
+    store.onEvent(.promptResolved(terminal: "t1", requestId: "r1"))
+    #expect(store.prompt == nil)
+  }
+
+  @Test func answerFailureHints() {
+    let store = ChatStore()
+    store.open(terminal: "t1")
+    store.onEvent(.promptShown(prompt: permission("r1", "ls")))
+    store.markAnswerFailed(requestId: "r1", alreadyHandled: false)
+    #expect(store.prompt?.requestId == "r1")
+    #expect(store.promptError != nil)
+    store.markAnswering()
+    #expect(store.promptError == nil)
+    store.markAnswerFailed(requestId: "r1", alreadyHandled: true)
+    #expect(store.prompt == nil)
+    #expect(store.promptError == "这个确认已在别处处理")
+    store.open(terminal: "t1")
+    #expect(store.promptError == nil)
   }
 
   @Test func historyPrependsWithDedup() {

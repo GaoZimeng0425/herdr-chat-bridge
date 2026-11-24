@@ -92,7 +92,7 @@ internal fun MainShell(
                         onRetry = vm::retrySend,
                         onReopen = vm::reopenChat,
                         onInterrupt = { report -> vm.interrupt(onFail = report) },
-                        onAnswer = vm::answerPrompt,
+                        onAnswer = vm::answerPermission,
                         onLoadEarlier = { report -> vm.loadEarlier(onExpired = report) },
                         // 双栏：左列列表常显，返回箭头无意义
                         showBack = false,

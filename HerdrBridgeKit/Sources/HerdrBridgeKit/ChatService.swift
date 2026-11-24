@@ -83,7 +83,9 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
     context: ServerContext
   ) async throws -> Google_Protobuf_Empty {
     try await mapError {
-      try await source.answerPrompt(terminal: request.terminal, keys: Array(request.keys))
+      try await source.answerPrompt(
+        terminal: request.terminal, requestId: request.requestID, answer: request.answer
+      )
     }
   }
 
