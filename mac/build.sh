@@ -7,9 +7,23 @@
 # cdhash、授权全丢；稳定自签让 TCC/Keychain 授权跨构建存活。
 # 证书不存在时拒绝静默回退 ad-hoc —— 先跑 scripts/make-signing-cert.sh；
 # 临时显式回退：HERDR_SIGNING_IDENTITY=- zsh mac/build.sh
-# 用法: zsh mac/build.sh
+# 部署租约（并行 tab 轮流部署 + 真机验收）：被别的分支持有时拒绝部署；验收完由持有者释放。
+# 用法: zsh mac/build.sh            构建并部署当前分支（取得/续租部署租约）
+#       zsh mac/build.sh --release  真机验收完，释放当前分支持有的部署租约
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+LEASE_SH="$REPO/mac/scripts/deploy-lease.sh"
+BRANCH="$(git -C "$REPO" rev-parse --abbrev-ref HEAD)"
+case "${1:-}" in
+  "") ;;
+  --release) exec zsh "$LEASE_SH" release "$BRANCH" ;;
+  *) echo "用法: zsh mac/build.sh [--release]" >&2; exit 2 ;;
+esac
+if [ "$BRANCH" = "HEAD" ]; then
+  echo "✋ 游离 HEAD 认不出持有者，部署租约无法互斥——先切到分支再部署。" >&2
+  exit 1
+fi
+zsh "$LEASE_SH" check "$BRANCH"  # 先查再编译：租约被占就别白跑十几分钟
 APP_NAME="HerdrChatBridge"
 BUILD_DIR="$REPO/mac/build/DerivedData"
 INSTALL_PATH="/Applications/$APP_NAME.app"
@@ -46,6 +60,7 @@ if [ "$SIGNING_IDENTITY" != "-" ]; then
   codesign --force --deep --sign "$SIGNING_IDENTITY" "$APP_BUNDLE"
 fi
 
+zsh "$LEASE_SH" acquire "$BRANCH"
 echo "④ 优雅退出正在运行的 $APP_NAME…"
 osascript -e "tell application id \"$BUNDLE_ID\" to quit" 2>/dev/null || true
 sleep 1
@@ -58,3 +73,4 @@ cp -R "$APP_BUNDLE" "$INSTALL_PATH"
 echo "⑥ 拉起 $APP_NAME…"
 open "$INSTALL_PATH"
 echo "✅ 完成，$APP_NAME 已从 /Applications 运行（签名: ${SIGNING_IDENTITY}）。"
+echo "🔒 部署租约归 $BRANCH；真机验收完执行：zsh mac/build.sh --release"
