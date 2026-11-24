@@ -99,6 +99,25 @@ import Testing
     #expect(spaces == [Space(name: "MEETING", terminals: 3, agents: 2, hottest: .blocked)])
   }
 
+  @Test func questionPromptMaps() {
+    let p = Bridge_V1_ChatPrompt.with {
+      $0.requestID = "r1"
+      $0.createdAt = 7
+      $0.question = .with {
+        $0.questions = [.with {
+          $0.question = "选哪种颜色？"
+          $0.header = "颜色"
+          $0.multiSelect = true
+          $0.options = [.with { $0.label = "红"; $0.description_p = "热烈" }]
+        }]
+      }
+    }
+    let prompt = ProtoMapping.prompt(p, terminal: "t1")
+    #expect(prompt.content == .question([
+      Question(question: "选哪种颜色？", header: "颜色", options: [.init(label: "红", description: "热烈")], multiSelect: true)
+    ]))
+  }
+
   @Test func unknownEnumMapsToNil() {
     // 服务端比客户端新：未知枚举值 → nil（跳过不报错）
     #expect(ProtoMapping.agentState(.UNRECOGNIZED(99)) == nil)

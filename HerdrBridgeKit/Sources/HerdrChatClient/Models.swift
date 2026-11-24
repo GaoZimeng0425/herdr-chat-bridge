@@ -158,12 +158,52 @@ public struct Space: Equatable, Identifiable, Sendable {
   }
 }
 
-/// 确认卡片的内容（stateless-bridge 10：本版只实现工具权限）。
+/// 确认卡片的内容（stateless-bridge 10 工具权限、11 选择题）。
 public enum PromptContent: Equatable, Sendable {
   /// Claude 要执行某个工具，等批准。summary = 服务端算好的入参摘要（命令 / 路径…）。
   case permission(toolName: String, summary: String, description: String)
-  /// 本版客户端还不会答的类型（选择题、读屏兜底）：只提示去电脑上处理。
+  /// Claude 在问选择题（AskUserQuestion）：可多题，每题单选或多选，也可直接输入文字。
+  case question([Question])
+  /// 本版客户端还不会答的类型（读屏兜底）：只提示去电脑上处理。
   case unsupported
+}
+
+/// 选择题里的一题。
+public struct Question: Equatable, Sendable {
+  public let question: String
+  public let header: String
+  public let options: [QuestionOption]
+  public let multiSelect: Bool
+
+  public init(question: String, header: String, options: [QuestionOption], multiSelect: Bool) {
+    self.question = question
+    self.header = header
+    self.options = options
+    self.multiSelect = multiSelect
+  }
+}
+
+public struct QuestionOption: Equatable, Sendable {
+  public let label: String
+  public let description: String
+
+  public init(label: String, description: String) {
+    self.label = label
+    self.description = description
+  }
+}
+
+/// 一题的作答：所选 labels（按选项顺序）或自由文本，二选一。
+public struct QuestionResponse: Equatable, Sendable {
+  public let index: Int
+  public let labels: [String]
+  public let text: String
+
+  public init(index: Int, labels: [String], text: String) {
+    self.index = index
+    self.labels = labels
+    self.text = text
+  }
 }
 
 /// 一个待确认（服务端挂起审批表里的一条，按 requestId 作答与撤卡）。

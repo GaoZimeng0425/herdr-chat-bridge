@@ -116,9 +116,11 @@ struct ChatScreen: View {
           .padding(.horizontal, 16)
       }
       if let prompt = model.store.prompt {
-        PromptCard(prompt: prompt, error: model.store.promptError) { allow in
-          model.answerPermission(allow: allow)
-        }
+        PromptCard(
+          prompt: prompt, error: model.store.promptError,
+          onAnswer: { allow in model.answerPermission(allow: allow) },
+          onAnswerQuestion: { responses in model.answerQuestion(responses) }
+        )
       }
       HStack(spacing: 8) {
         TextField(placeholder, text: $draft, axis: .vertical)
@@ -259,11 +261,13 @@ struct ToolLine: View {
 }
 
 /// 确认卡（stateless-bridge 10）：工具权限 = 工具名 + 说明 + 入参摘要 + 拒绝/批准，
-/// 按 requestId 作答、撤卡等服务端 resolved；本版答不了的类型只提示去 Mac。
+/// 按 requestId 作答、撤卡等服务端 resolved；11：选择题见 ``QuestionCard``；
+/// 本版答不了的类型只提示去 Mac。
 struct PromptCard: View {
   let prompt: Prompt
   let error: String?
   let onAnswer: (Bool) -> Void
+  let onAnswerQuestion: ([QuestionResponse]) -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -287,6 +291,10 @@ struct PromptCard: View {
           choice("拒绝", color: Theme.textPrimary) { onAnswer(false) }
           choice("批准", color: Theme.tint) { onAnswer(true) }
         }
+      case .question(let questions):
+        header("Claude 在问你")
+        QuestionCard(questions: questions, error: error, onSubmit: onAnswerQuestion)
+          .id(prompt.requestId)  // 草稿跟 requestId 走：换了一条确认就重来
       case .unsupported:
         header("Claude 在等你确认")
         Text("这类确认手机上还答不了 · 去 Mac 处理")
@@ -318,8 +326,8 @@ struct PromptCard: View {
         .foregroundStyle(color)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
-        .background(Theme.surfaceEmphasis, in: RoundedRectangle(cornerRadius: 14))
-        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .background(Theme.surfaceEmphasis, in: RoundedRectangle(cornerRadius: Theme.confirmChoiceRadius))
+        .contentShape(RoundedRectangle(cornerRadius: Theme.confirmChoiceRadius))
     }
     .buttonStyle(.plain)
   }

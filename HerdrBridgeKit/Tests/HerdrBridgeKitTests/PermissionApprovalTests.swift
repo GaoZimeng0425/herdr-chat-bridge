@@ -26,13 +26,13 @@ struct PermissionApprovalTests {
     var jsonl: URL { claudeDir.appendingPathComponent("projects/-Users-demo/\(sessionId).jsonl") }
   }
 
-  func assistantToolUse(id: String, uuid: String, input: HcJSON) -> String {
+  func assistantToolUse(id: String, uuid: String, name: String = "Bash", input: HcJSON) -> String {
     let json: HcJSON = [
       "type": "assistant", "uuid": .string(uuid), "timestamp": "2026-11-20T13:00:05.000Z",
       "isSidechain": false,
       "message": [
         "id": .string("msg_\(uuid)"), "role": "assistant",
-        "content": [["type": "tool_use", "id": .string(id), "name": "Bash", "input": input]],
+        "content": [["type": "tool_use", "id": .string(id), "name": .string(name), "input": input]],
       ],
     ]
     return String(decoding: json.encoded(), as: UTF8.self)
@@ -128,13 +128,13 @@ struct PermissionApprovalTests {
     }
   }
 
-  func payload(_ world: World) -> Data {
+  func payload(_ world: World, toolName: String = "Bash", toolInput: HcJSON? = nil) -> Data {
     let json: HcJSON = [
       "session_id": .string(world.sessionId),
       "transcript_path": .string(world.jsonl.path),
       "hook_event_name": "PermissionRequest",
-      "tool_name": "Bash",
-      "tool_input": toolInput,
+      "tool_name": .string(toolName),
+      "tool_input": toolInput ?? self.toolInput,
     ]
     return json.encoded()
   }
@@ -190,7 +190,7 @@ struct PermissionApprovalTests {
     func terminate() { kill(process.processIdentifier, SIGTERM) }
   }
 
-  func postHook(_ world: World) throws -> HookCall {
+  func postHook(_ world: World, payload body: Data? = nil) throws -> HookCall {
     try HookCall(
       executable: "/usr/bin/curl",
       arguments: [
@@ -198,7 +198,7 @@ struct PermissionApprovalTests {
         "-w", "\n%{http_code}", "-H", "\(HookSecret.header): \(secret)",
         "http://localhost\(HookEndpoint.permissionRequestPath)",
       ],
-      stdin: payload(world)
+      stdin: body ?? payload(world)
     )
   }
 

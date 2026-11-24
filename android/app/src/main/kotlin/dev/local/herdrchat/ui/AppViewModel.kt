@@ -21,6 +21,7 @@ import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.net.GrpcBridgeClient
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.Prompt
+import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.isCursorExpired
 import dev.local.herdrchat.net.isPromptResolved
 import dev.local.herdrchat.widget.WidgetRenderer
@@ -284,6 +285,17 @@ class AppViewModel(private val context: Context) : ViewModel() {
             "answerPrompt",
             onFail = { store.markAnswerFailed(requestId, alreadyHandled = isPromptResolved(it)) },
         ) { client.answerPermission(terminal, requestId, allow) }
+    }
+
+    /** 回答当前卡片上的选择题（按 requestId）；撤卡等服务端 resolved。 */
+    fun answerQuestion(responses: List<QuestionResponse>) {
+        val terminal = store.openTerminal ?: return
+        val requestId = store.prompt?.requestId ?: return
+        store.markAnswering()
+        launchUnary(
+            "answerPrompt",
+            onFail = { store.markAnswerFailed(requestId, alreadyHandled = isPromptResolved(it)) },
+        ) { client.answerQuestion(terminal, requestId, responses) }
     }
 
     fun interrupt(onFail: (String) -> Unit = {}) {

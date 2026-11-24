@@ -5,6 +5,8 @@ import HerdrBridgeKitProto
 /// 设备对一个工具权限的决定，回给阻塞中的 hook。
 public enum PermissionDecision: Sendable, Equatable {
   case allow
+  /// 批准并改写入参（选择题：原入参 + answers，01 spike §4）。
+  case allowWithInput(HcJSON)
   case deny(message: String)
 
   /// 设备拒绝时 Claude 读到的工具错误文本（01 spike：message 原样成为 tool_result）。
@@ -15,6 +17,7 @@ public enum PermissionDecision: Sendable, Equatable {
     let decision: HcJSON =
       switch self {
       case .allow: ["behavior": "allow"]
+      case .allowWithInput(let input): ["behavior": "allow", "updatedInput": input]
       case .deny(let message): ["behavior": "deny", "message": .string(message)]
       }
     let body: HcJSON = ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": decision]]
@@ -67,6 +70,8 @@ public actor PendingApprovals {
   private struct Entry {
     let terminal: String
     let prompt: Bridge_V1_ChatPrompt
+    /// hook 负载里的原入参（选择题作答要原样带回，再加 answers）。
+    let toolInput: HcJSON
     let continuation: CheckedContinuation<PermissionDecision?, Never>
     /// 挂起期间见过 hc 报 blocked（离开 blocked 这个信号只对它们算数）。
     var sawBlocked: Bool
@@ -93,17 +98,21 @@ public actor PendingApprovals {
 
   // MARK: - hook 侧
 
-  /// 挂起一个权限请求，阻塞到结束信号。返回 nil = 不给 decision（终端照常）。
+  /// 挂起一个权限请求（AskUserQuestion 挂成选择题），阻塞到结束信号。返回 nil = 不给 decision（终端照常）。
   /// 调用方任务被取消（hook 连接关闭）即 cancelled。
   public func wait(for request: PermissionHookRequest) async -> PermissionDecision? {
     let requestId = UUID().uuidString.lowercased()
     let prompt = Bridge_V1_ChatPrompt.with {
       $0.requestID = requestId
       $0.createdAt = Int64((Date().timeIntervalSince1970 * 1000).rounded())
-      $0.permission = .with {
-        $0.toolName = request.toolName
-        $0.summary = permissionSummary(toolName: request.toolName, input: request.toolInput)
-        $0.description_p = request.toolInput["description"]?.string ?? ""
+      if let question = AskUserQuestion.prompt(toolName: request.toolName, input: request.toolInput) {
+        $0.question = question
+      } else {
+        $0.permission = .with {
+          $0.toolName = request.toolName
+          $0.summary = permissionSummary(toolName: request.toolName, input: request.toolInput)
+          $0.description_p = request.toolInput["description"]?.string ?? ""
+        }
       }
     }
     return await withTaskCancellationHandler {
@@ -123,7 +132,7 @@ public actor PendingApprovals {
     // 一律从 false 起会让最常见的情况失去这个信号。继承上一条请求残留的 blocked 时，
     // 由 leaveBlockedGrace 兜住（本条的框已弹出，它的 blocked 会在宽限内到）。
     var entry = Entry(
-      terminal: request.terminal, prompt: prompt, continuation: continuation,
+      terminal: request.terminal, prompt: prompt, toolInput: request.toolInput, continuation: continuation,
       sawBlocked: blockedTerminals.contains(request.terminal)
     )
     let timeout = options.timeout
@@ -202,13 +211,25 @@ public actor PendingApprovals {
     guard let entry = pending[requestId], entry.terminal == terminal else {
       throw RPCError(code: .aborted, message: "prompt_resolved: 该确认已被处理（\(requestId)）")
     }
-    guard case .permission(let permission)? = answer, case .permission? = entry.prompt.content else {
+    resolve(requestId, .answered, decision: try decision(for: entry, answer: answer))
+  }
+
+  /// 作答载荷要与卡片类型对上（权限答批准/拒绝，选择题答每题选项或文字）；对不上 → INVALID_ARGUMENT。
+  private func decision(
+    for entry: Entry, answer: Bridge_V1_AnswerPromptRequest.OneOf_Answer?
+  ) throws -> PermissionDecision {
+    switch (entry.prompt.content, answer) {
+    case (.permission?, .permission(let permission)?):
+      return permission.allow ? .allow : .deny(message: PermissionDecision.deviceDenyMessage)
+    case (.question(let questions)?, .question(let response)?):
+      return .allowWithInput(
+        try AskUserQuestion.updatedInput(original: entry.toolInput, questions: questions, answer: response)
+      )
+    case (.question?, _):
+      throw RPCError(code: .invalidArgument, message: "bad_request: 缺少选择题的作答")
+    default:
       throw RPCError(code: .invalidArgument, message: "bad_request: 缺少工具权限的作答（批准或拒绝）")
     }
-    resolve(
-      requestId, .answered,
-      decision: permission.allow ? .allow : .deny(message: PermissionDecision.deviceDenyMessage)
-    )
   }
 
   /// 订阅某终端的 prompt 生命周期事件：先同步补推仍挂起的 shown（按产生先后），再推增量。

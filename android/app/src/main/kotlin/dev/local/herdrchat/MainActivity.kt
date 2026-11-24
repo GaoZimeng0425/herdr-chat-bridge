@@ -200,6 +200,7 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
                     onReopen = vm::reopenChat,
                     onInterrupt = { report -> vm.interrupt(onFail = report) },
                     onAnswer = vm::answerPermission,
+                    onAnswerQuestion = vm::answerQuestion,
                     onLoadEarlier = { report -> vm.loadEarlier(onExpired = report) },
                     showBack = !twoPane,
                     onToggleFavorite = vm::toggleFavorite,

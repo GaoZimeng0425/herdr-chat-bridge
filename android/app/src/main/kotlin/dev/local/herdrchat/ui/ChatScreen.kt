@@ -97,6 +97,9 @@ import dev.local.herdrchat.chat.workingElapsed
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.PromptContent
+import dev.local.herdrchat.net.Question
+import dev.local.herdrchat.net.QuestionOption
+import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.ToolResult
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
@@ -125,6 +128,8 @@ fun ChatScreen(
     onInterrupt: (reportError: (String) -> Unit) -> Unit,
     /** 回答当前卡片上的工具权限：true = 批准，false = 拒绝。 */
     onAnswer: (Boolean) -> Unit,
+    /** 回答当前卡片上的选择题（每题选项或文字，stateless-bridge 11）。 */
+    onAnswerQuestion: (List<QuestionResponse>) -> Unit = {},
     onLoadEarlier: (onExpired: (String) -> Unit) -> Unit,
     showBack: Boolean = true,
     onToggleFavorite: (String) -> Unit = {},
@@ -270,7 +275,12 @@ fun ChatScreen(
                 PromptErrorLine(snapshot.promptError)
             }
             if (pending != null) {
-                ConfirmPanel(prompt = pending, error = snapshot.promptError, onAnswer = onAnswer)
+                ConfirmPanel(
+                    prompt = pending,
+                    error = snapshot.promptError,
+                    onAnswer = onAnswer,
+                    onAnswerQuestion = onAnswerQuestion,
+                )
             } else if (paletteQueryText != null) {
                 CommandPalettePanel(
                     state = snapshot.commands,
@@ -784,6 +794,53 @@ internal fun DockedConfirmPreview() {
             )
             ComposerBar(
                 draft = "确认完接着发这条", onDraftChange = {},
+                working = false, blocked = true, failed = false, elapsed = null,
+                onSend = {}, onInterrupt = {}, onRetry = {},
+            )
+        }
+    }
+}
+
+/** 选择题卡（stateless-bridge 11）：多题纵排，单选 ○/●、多选 ☐/☑ + 说明，每题可直接输入文字；
+ *  未答全时「提交」置灰。 */
+@Preview
+@Composable
+internal fun DockedQuestionPreview() {
+    HerdrTheme {
+        Column(Modifier.background(C.Bg)) {
+            ConfirmPanel(
+                prompt = Prompt(
+                    terminal = "t1",
+                    requestId = "r2",
+                    content = PromptContent.Question(
+                        listOf(
+                            Question(
+                                "这次重构先动哪一层？",
+                                "范围",
+                                listOf(
+                                    QuestionOption("服务端", "PendingApprovals 与 hook 路由"),
+                                    QuestionOption("客户端", "两端确认卡"),
+                                ),
+                                multiSelect = false,
+                            ),
+                            Question(
+                                "要顺带补哪些测试？",
+                                "测试",
+                                listOf(
+                                    QuestionOption("seam", ""),
+                                    QuestionOption("截图", "Roborazzi 基线"),
+                                    QuestionOption("真机", ""),
+                                ),
+                                multiSelect = true,
+                            ),
+                        ),
+                    ),
+                ),
+                error = null,
+                onAnswer = {},
+            )
+            ComposerBar(
+                draft = "", onDraftChange = {},
                 working = false, blocked = true, failed = false, elapsed = null,
                 onSend = {}, onInterrupt = {}, onRetry = {},
             )

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -21,15 +20,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.PromptContent
+import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
 
 /** blocked 时的确认卡（04 票停靠式）：停靠输入栏上方的内联卡（不替换输入栏）。
  *  stateless-bridge 10：工具权限 = 工具名 + 说明 + 入参摘要 + 拒绝/批准（按 requestId 作答，
- *  撤卡等服务端 resolved）；本版答不了的类型只提示去 Mac。交互态裁形照总规矩 7。 */
+ *  撤卡等服务端 resolved）；11：选择题见 [QuestionPanel]；本版答不了的类型只提示去 Mac。
+ *  交互态裁形照总规矩 7。 */
 @Composable
-internal fun ConfirmPanel(prompt: Prompt, error: String?, onAnswer: (Boolean) -> Unit) {
-    val permission = prompt.content as? PromptContent.Permission
+internal fun ConfirmPanel(
+    prompt: Prompt,
+    error: String?,
+    onAnswer: (Boolean) -> Unit,
+    onAnswerQuestion: (List<QuestionResponse>) -> Unit = {},
+) {
+    val content = prompt.content
+    if (content is PromptContent.Question) {
+        QuestionPanel(prompt.requestId, content.questions, error, onAnswerQuestion)
+        return
+    }
+    val permission = content as? PromptContent.Permission
     Column(
         Modifier.fillMaxWidth().background(C.Sheet, S.confirmPanelTop)
             .padding(horizontal = 18.dp, vertical = 16.dp),
@@ -76,8 +87,8 @@ private fun ConfirmChoice(label: String, color: Color, modifier: Modifier, onCli
         fontWeight = FontWeight.SemiBold,
         color = color,
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp)) // 总规矩 7：clip 先于 background/clickable
-            .background(C.Surf2, RoundedCornerShape(14.dp))
+            .clip(S.confirmChoice) // 总规矩 7：clip 先于 background/clickable
+            .background(C.Surf2, S.confirmChoice)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         textAlign = TextAlign.Center,

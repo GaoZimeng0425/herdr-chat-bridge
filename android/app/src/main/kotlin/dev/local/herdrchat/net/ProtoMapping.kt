@@ -73,7 +73,17 @@ object ProtoMapping {
                 summary = p.permission.summary,
                 description = p.permission.description,
             )
-            else -> PromptContent.Unsupported // 选择题 / 读屏兜底：11、12 票
+            Bridge.ChatPrompt.ContentCase.QUESTION -> PromptContent.Question(
+                p.question.questionsList.map { q ->
+                    Question(
+                        question = q.question,
+                        header = q.header,
+                        options = q.optionsList.map { QuestionOption(it.label, it.description) },
+                        multiSelect = q.multiSelect,
+                    )
+                },
+            )
+            else -> PromptContent.Unsupported // 读屏兜底：12 票
         },
     )
 

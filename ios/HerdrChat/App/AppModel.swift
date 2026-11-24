@@ -172,6 +172,20 @@ final class AppModel {
     }
   }
 
+  /// 回答当前卡片上的选择题（每题选项或文字，按 requestId）；撤卡等服务端 resolved。
+  func answerQuestion(_ responses: [QuestionResponse]) {
+    guard let terminal = store.openTerminal, let requestId = store.prompt?.requestId else { return }
+    store.markAnswering()
+    Task { [weak self] in
+      do {
+        try await self?.service.answerQuestion(terminal: terminal, requestId: requestId, responses: responses)
+      } catch {
+        let handled = isPromptResolved(error)
+        await MainActor.run { self?.store.markAnswerFailed(requestId: requestId, alreadyHandled: handled) }
+      }
+    }
+  }
+
   /// 看板分类（IA ④ 会话页 ⋯ 菜单；nil = 清除）。设置成功由 Watch 流的
   /// updated 事件跨端可见，本地不抢跑。
   func setIndex(_ index: String?) {

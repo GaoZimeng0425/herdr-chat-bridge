@@ -1,0 +1,149 @@
+package dev.local.herdrchat.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.local.herdrchat.chat.QuestionDraft
+import dev.local.herdrchat.net.Question
+import dev.local.herdrchat.net.QuestionResponse
+import dev.local.herdrchat.ui.theme.C
+import dev.local.herdrchat.ui.theme.S
+
+/** 选择题卡（stateless-bridge 11，DESIGN `question-panel` 行）：确认卡同款停靠位与外形；
+ *  每题 = header 小签 + 问题 + 选项行（单选 ○/● 、多选 ☐/☑，label + 说明）+ 自由文本框，
+ *  多题纵排、超高内滚；每题答上才能「提交」。选项与文本互斥（[QuestionDraft]）。
+ *  草稿跟 requestId 走：换了一条确认就重来。 */
+@Composable
+internal fun QuestionPanel(
+    requestId: String,
+    questions: List<Question>,
+    error: String?,
+    onSubmit: (List<QuestionResponse>) -> Unit,
+) {
+    var draft by remember(requestId) { mutableStateOf(QuestionDraft.of(questions)) }
+    Column(
+        Modifier.fillMaxWidth().background(C.Sheet, S.confirmPanelTop)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("⚠", fontSize = 15.sp, color = C.Warn)
+            Text("Claude 在问你", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.Warn)
+        }
+        Column(
+            Modifier.padding(top = 10.dp).heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            questions.forEachIndexed { index, question ->
+                QuestionBlock(
+                    question = question,
+                    selected = { draft.isSelected(index, it) },
+                    text = draft.text(index),
+                    onToggle = { draft = draft.toggle(index, it) },
+                    onText = { draft = draft.setText(index, it) },
+                )
+            }
+        }
+        if (error != null) {
+            Text(error, fontSize = 11.sp, color = C.Warn, modifier = Modifier.padding(top = 10.dp))
+        }
+        val responses = draft.responses
+        Text(
+            if (questions.size > 1) "提交 ${questions.size} 个回答" else "提交",
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (responses != null) C.Tint else C.T3,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 14.dp).fillMaxWidth()
+                .clip(S.confirmChoice)
+                .background(C.Surf2, S.confirmChoice)
+                .clickable(enabled = responses != null) { responses?.let(onSubmit) }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        )
+    }
+}
+
+@Composable
+private fun QuestionBlock(
+    question: Question,
+    selected: (String) -> Boolean,
+    text: String,
+    onToggle: (String) -> Unit,
+    onText: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (question.header.isNotBlank()) Tag(question.header)
+            if (question.multiSelect) Text("可多选", fontSize = 11.sp, color = C.T3)
+        }
+        Text(question.question, fontSize = 13.sp, color = C.T1, lineHeight = 19.sp)
+        question.options.forEach { option ->
+            val on = selected(option.label)
+            val mark = when {
+                question.multiSelect -> if (on) "☑" else "☐"
+                else -> if (on) "●" else "○"
+            }
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(S.confirmChoice) // 总规矩 7：clip 先于 background/clickable
+                    .background(C.Surf2, S.confirmChoice)
+                    .clickable { onToggle(option.label) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(mark, fontSize = 13.sp, color = if (on) C.Tint else C.T3)
+                Column {
+                    Text(
+                        option.label,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (on) C.Tint else C.T1,
+                    )
+                    if (option.description.isNotBlank()) {
+                        Text(option.description, fontSize = 11.5.sp, color = C.T2, lineHeight = 17.sp)
+                    }
+                }
+            }
+        }
+        BasicTextField(
+            value = text,
+            onValueChange = onText,
+            cursorBrush = SolidColor(C.Tint),
+            textStyle = TextStyle(fontSize = 13.sp, lineHeight = 19.sp, color = C.T1),
+            maxLines = 4,
+            modifier = Modifier.fillMaxWidth(),
+            decorationBox = { field ->
+                Box(
+                    Modifier.fillMaxWidth().background(C.Surf2, S.confirmChoice)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    if (text.isEmpty()) Text("或者直接输入…", fontSize = 13.sp, color = C.T3)
+                    field()
+                }
+            },
+        )
+    }
+}
