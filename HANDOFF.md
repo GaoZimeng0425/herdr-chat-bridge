@@ -85,6 +85,11 @@ wsServer 要点：
 - **新 feature（2026-11-20 晚拍板，用户选「技术最优解」）：Swift 原生 bridge + gRPC 迁移**——spec 与 8 张 tracer-bullet 工单在 `.scratch/swift-grpc-bridge/`（01 契约骨架 → 02 hc/鉴权 → 03 读路径 → 04 写路径 → 05 mac app 收编 → 06 Android / 07 iOS 可并行 → 08 删旧层）。工具链事实在记忆 `grpc-swift-toolchain`（grpc-swift-2 新仓库、依赖配平组合、macOS 15+/iOS 18+、首编 ~15min）。实施：逐票 `/implement`、票间 `/clear`。⑥ promptParser 与 widget 排在迁移之后（08 前不动 WS 协议）。
 - **zcode 第二来源已整体移除（2026-11-23 用户拍板，merge 见 git log）**：无法手机审批（05 票 mini-spike 终审代答三路全死）= 围观无价值。三端代码/proto（Source 枚举 ZCODE 值、Agent/ChatMsg source 字段 reserved）/文档全清；工单目录 `.scratch/zcode-agent/` 保留作历史（spec 顶部有移除标注）。将来官方开放本地应答面，git 历史全套可捞。
 - **流程新规（2026-11-21）**：①代码实施一律 worktree 分支隔离（AGENTS.md 硬规则）；②UI 遵循 DESIGN.md 升格硬规则，新增总规矩 7「交互态裁形」（按压/涟漪裁进圆角）——存量违规清理票已收官（2026-11-23 merge `eecdc9e`：RowCard/Settings 断开行/Inbox chips 三处修裁形 + `S.rowCard` shape token 收编，两轴 APPROVED、基线像素级 diff 无回归；按压手感留真机）。
+- **工具链待办：SwiftPM 构建缓存（SE-0547，Swift 6.5 实现）**：Xcode 自带 Swift 升到 ≥ 6.5 后开——判据
+  `swift package build-cache --help` 正常输出；执行 `swift package build-cache configure --global --enable-caching`，
+  `swift package build-cache info` 能打印即完成。默认 opt-in；提案靠路径归一化让不同路径下的同一份代码命中同一份
+  编译结果（Xcode 26 自带的编译缓存缺这一步，实测在 worktree 间几乎零收益）——开启后拿新 worktree 首编实测收益；
+  只加速、不减少磁盘占用。本机 Swift 6.4.2 实测 `Unknown subcommand 'build-cache'`（2026-11-24）。
 - **bridge 心跳已补（2026-11-20 晚）**：WsServer `heartbeatMs`（默认 30s，0 关闭）周期 ping、两个周期无 pong `terminate()`；手机端 OkHttp `pingInterval(15s)`。半开/黑洞连接由两端共同在 30s 量级判死，配合上一轮的请求级 15s 超时兜底。已随 mac app 重部署 + 真机验证（ping 到达/僵尸清除各有 bun 测试）。
 - ~~步骤⑥（确认卡片）~~：已由 stateless-bridge 10–12 完成（hook 为主 + 读屏兜底 `ScreenPromptParser`，2026-11-24）。
 - UI 定稿资料：`prototype/hifi-grok.html`（Grok 风七屏+Compose 落地对照表）、`prototype/ia-wireframe.html`（结构八屏）、`prototype/refs-gallery.html`（竞品 R1-R10）。**扫码配对（R9）已实现**（2026-11-21，merge `5519298`：Mac 菜单栏出码 + 两端扫码直连；多设备管理列为候选 feature——现状单设备、扫码=替换）。logo 源形与四概念对比在 `prototype/logo/`（**C·herd 已装机**，preview.html 双击即看）。
