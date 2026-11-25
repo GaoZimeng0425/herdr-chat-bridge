@@ -31,7 +31,7 @@ hcClient 要点：两条 `hc connect` 子进程（事件订阅 / 普通请求）
 transcript/session 要点：
 
 - `resolveSession(pid)`：`sessions/<pid>.json` → sessionId → `projects/` 目录 glob `<sessionId>.jsonl`（不拼目录名）；`watchSession` 监听 pid 文件变化（sessionId 变 = /clear、/resume → 调用方推 chat.reset）。
-- `normalizeRecords`：assistant 按 `message.id` 合并多行 block，thinking 跳过；user 只认字符串 content（数组里的 text 块是 skill 注入，跳过）；tool_result 按 tool_use_id 挂回；isSidechain 与未知类型（attachment/mode/ai-title/atis-latch/cost-state 等 14 种，实测普查）静默跳过；坏 JSON 行跳过。fixtures 用真实形状+虚构内容：`test/transcript/fixtures/session-sample.jsonl`。
+- `normalizeRecords`：assistant 按 `message.id` 合并多行 block，thinking 透传成 reasoning 块（截 2000 字）；user 只认字符串 content（数组里的 text 块是 skill 注入，跳过）；tool_result 按 tool_use_id 挂回；isSidechain 与未知类型（attachment/mode/ai-title/atis-latch/cost-state 等 14 种，实测普查）静默跳过；坏 JSON 行跳过。fixtures 用真实形状+虚构内容：`test/transcript/fixtures/session-sample.jsonl`。
 - `TranscriptReader`：字节偏移增量 + 半行缓存 + 截断视为重写（`poll()` 返回 appended/updated/reset）；归一化对全量行重跑再 diff，保证与首读同一套合并逻辑。
 - `--chat`：hcClient 表查终端 → pid → resolveSession → readAll → 打印。
 
@@ -42,7 +42,7 @@ transcript/session 要点：
 - 步骤 ③（wsServer+鉴权）：真 bridge + 真 claude 终端，客户端四步 `auth → agents.list → chat.open → chat.send` 全走通：ack ok → 同文本 user 回声 `chat.append` → assistant 回复「收到」实时 `chat.append`；websocat 冒烟：对 token 得 `auth.ok`（hcVersion 0.1.21），错 token 得 `close 4401 "bad token"`（2026-11-20，t17j）。
 - 步骤 ④（常驻，app 形态替代 launchd）：`open HerdrChatBridge.app` → bridge-bin 子进程起、监听 100.119.43.15:7790、websocat `auth.ok`、日志实时写；`kill -9` 子进程 → 1s 内自愈重启（pid 换新）；quit app → 子进程带走、端口释放。INT→退出 0.05s。**「重启 Mac 自动连上」待用户在菜单勾选登录项后自然验证**（SMAppService，未替用户重启机器）。
 
-wsServer 要点：
+wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删除；现行对应物见 `docs/技术方案.md` §5）：
 
 - `src/ws/frame.ts`：protocol.md v1 全帧集 zod（ClientFrame/ServerFrame 判别联合），改协议先改这里 + protocol.md + fixtures + 三端同 commit。
 - `src/ws/server.ts`：第一帧必须 auth（10s 超时/错 token → 4401）；连接级只存 auth 状态 + 打开的 terminal；hc onChange → `agent.update`/`agent.gone`（snapshot → 全量 `agents`）；chat.open 同时建 hub 订阅；chat.send/interrupt/prompt.answer 透传 hc；screen.read 按协议回 bad_request 占位（步骤⑥做读屏）。
@@ -55,7 +55,7 @@ wsServer 要点：
 
 - **「已连接但点开 session 空白」（2026-11-20 晚修，深夜补全）**：第一轮根因是 Tailscale 断流后手机 socket 半死（bridge 回包黑洞，logcat 证明 chat.messages 从未到达），叠加三个 app 端 bug：①`BridgeClient` 换 socket 不关旧的（断网风暴后 3 条并发 authed 连接、广播帧 ×3 重复、僵尸在 bridge 占订阅）；②重连自动重开硬编码 rid=2，与 store 自增 openRid 对不上时快照被静默丢弃；③ChatStore/UI 无 loading/失败态。修法：generation 令牌作废旧 socket 回调 + open() 先 cancel；onAuthed 回调上移到 AppViewModel 用新 rid 重开。**当晚只落了 Store/ViewModel 半边，ChatScreen 三态没真正落地，且真主因漏了**：`vm.openChat(terminal)` 直接写在组合体里（无 LaunchedEffect），任何 snapshot 变化都重跑 → `open()` 清空 messages → 桥回新快照 → 再重组再重开，无限循环（logcat 实证 rid 77→83 每 2-8s 一条快照）；同轮白底：chat/space 路由不画背景 + window 主题 `Theme.Material.Light` → 白底透出、近白正文不可见。补修真机验证过（点开会话恰一条快照、20s 无新增、背景 #000000）：openChat 移进 `LaunchedEffect(terminal)`；NavHost 外包 `Box(C.Bg)`；ChatScreen 三态（失败重试/转圈/空会话）+ `onReopen=vm::reopenChat`。logcat 取证路径：`adb logcat -s BridgeClient:V` + bridge 日志 `~/Library/Logs/herdr-chat-bridge.log` 的 `hub: <t> 会话` 行。
 - claude 信任弹窗默认选中 **「No, exit」**，接受要 `keys down enter`（§6 确认卡片同款语义）；本仓库目录已信任。`claude -p` 不上报 OSC 状态，触发状态事件要交互模式；claude 在 `~/.bun/bin/claude`。
-- 开发 shell 的 PATH 没有 `~/.local/bin`，跑 main 要 `PATH="$HOME/.local/bin:$PATH" bun run src/main.ts`（或 config 里 hcCommand 写绝对路径）。
+- （已过时：bun 层已删）开发 shell 的 PATH 没有 `~/.local/bin`，跑 main 要 `PATH="$HOME/.local/bin:$PATH" bun run src/main.ts`（或 config 里 hcCommand 写绝对路径）。
 - bridge 类型检查 `bunx tsc --noEmit`（devDep `@types/bun`、`@types/ws`；注意要在 `bridge/` 目录下跑）。
 - `node:http` 的 `listen(port, undefined, cb)` 会把 cb 挤掉（undefined 占了 hostname 位），promise 永不 resolve——host 为空时只传 (port, cb)。
 - 修过 HcClient.stop 竞态：请求连接要 spawn 即登记 + 停止闸门，否则 stop 抢在 hello 前会悬挂（曾表现为 afterEach 5s 超时 + dangling process）。
@@ -64,10 +64,9 @@ wsServer 要点：
 
 1. `AGENTS.md` — 环境要点、纪律、matt skills 流程
 2. `docs/技术方案.md` — 总设计；做双端 UI 前读 §5（协议）、§3（状态判定）、§6（确认卡片）
-3. `docs/protocol.md` — WS v1 契约（改协议先改这里）
-4. `protocol/README.md` — fixtures 约定（bridge 已能产出全部 v1 帧，可以开始真实录制替换种子）
+3. `HerdrBridgeKit/Protos/bridge/v1/bridge.proto` — 现行契约（改协议先改这里；`docs/protocol.md` 是 WS 时代的归档）
 
-## 下一步：步骤⑥ promptParser + iOS 端
+## 下一步
 
 - **架构债待改造（2026-11-24 全仓审核落库）**：spec 与 9 张分票在 `.scratch/architecture-debt/`
   （全部 `Status: needs-triage`）。核心结论：proto 类型直接当领域模型（P1-1）、数据源泄漏 gRPC 错误码
@@ -115,4 +114,4 @@ wsServer 要点：
 
 ## 纪律
 
-见 `AGENTS.md` 硬规则；协议改动 = `docs/protocol.md` + fixtures 重录 + 三端代码同一个 commit。
+见 `AGENTS.md` 硬规则；协议改动 = 改 `HerdrBridgeKit/Protos/bridge/v1/bridge.proto` → 跑 `zsh HerdrBridgeKit/scripts/gen-proto.sh swift` 重新生成 → 三端代码同步，三者同一个 commit。
