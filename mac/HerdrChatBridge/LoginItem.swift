@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 import ServiceManagement
 
@@ -19,3 +20,4 @@ enum LoginItem {
         }
     }
 }
+#endif

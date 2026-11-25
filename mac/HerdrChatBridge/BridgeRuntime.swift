@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 import HerdrBridgeKit
 import SwiftUI
@@ -315,3 +316,4 @@ final class LogSink: @unchecked Sendable {
     }
   }
 }
+#endif

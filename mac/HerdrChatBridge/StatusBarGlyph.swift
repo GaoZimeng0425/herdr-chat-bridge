@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 
 /// 菜单栏图标：C·herd 剪影（源形 `prototype/logo/concepts/mono/c-herd-mono.svg`，108 网格）。
@@ -64,3 +65,4 @@ enum StatusBarGlyph {
         slash.stroke()
     }
 }
+#endif
