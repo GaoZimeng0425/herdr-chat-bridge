@@ -55,6 +55,11 @@ ok "被拒时不产出新包" test ! -e "$TMP/Fresh.app"
 ok "被拒后不留临时目录" test -z "$(find "$TMP" -maxdepth 1 -name 'Fresh.app*')"
 expect 2 "参数个数不对报用法" zsh "$ASSEMBLE" "$TMP/HerdrChatBridge"
 
+# 输出路径带尾斜杠：当成同一个包，照常重建，已有的包不能丢
+expect 0 "输出路径带尾斜杠也能组包" zsh "$ASSEMBLE" "$TMP/HerdrChatBridge" "$TMP/Info.plist" "$TMP/Out.app/"
+ok "带尾斜杠时包结构正确" test -x "$TMP/Out.app/Contents/MacOS/HerdrChatBridge"
+ok "带尾斜杠时不留临时目录" test -z "$(find "$TMP" -maxdepth 2 -name '.tmp.*')"
+
 # Swift 向后兼容库（Xcode 构建会自动嵌进 Frameworks/）：包离开构建目录也要能加载
 probe_plist() {  # probe_plist <可执行名> <输出 plist>
   printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>%s</string></dict></plist>\n' "$1" > "$2"
@@ -67,12 +72,12 @@ xcrun clang -rpath @executable_path/../Frameworks -o "$TMP/WithProbe" "$TMP/main
 xcrun clang -o "$TMP/WithNoRpath" "$TMP/main.c" "$TMP/libswiftCompatibilityProbe.dylib"
 xcrun clang -rpath @executable_path/../Frameworks -o "$TMP/WithGhost" "$TMP/main.c" "$TMP/libswiftCompatibilityGhost.dylib"
 probe_plist WithProbe "$TMP/probe.plist"
-probe_plist WithNoRpath "$TMP/northpath.plist"
+probe_plist WithNoRpath "$TMP/no-rpath.plist"
 probe_plist WithGhost "$TMP/ghost.plist"
 rm "$TMP/libswiftCompatibilityGhost.dylib"
 expect 0 "依赖 Swift 兼容库的可执行文件组包成功" zsh "$ASSEMBLE" "$TMP/WithProbe" "$TMP/probe.plist" "$TMP/Probe.app"
 ok "兼容库嵌进 Contents/Frameworks" test -f "$TMP/Probe.app/Contents/Frameworks/libswiftCompatibilityProbe.dylib"
-out=$(zsh "$ASSEMBLE" "$TMP/WithNoRpath" "$TMP/northpath.plist" "$TMP/NoRpath.app" 2>&1); rc=$?
+out=$(zsh "$ASSEMBLE" "$TMP/WithNoRpath" "$TMP/no-rpath.plist" "$TMP/NoRpath.app" 2>&1); rc=$?
 case "$rc:$out" in
   1:*搜索路径*) echo "✔ 二进制缺 Frameworks 搜索路径时拒绝组包并说明原因" ;;
   *) echo "✘ 二进制缺 Frameworks 搜索路径时拒绝组包并说明原因（exit $rc：$out）"; fails=$((fails + 1)) ;;

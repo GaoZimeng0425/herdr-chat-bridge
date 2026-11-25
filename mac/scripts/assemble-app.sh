@@ -8,7 +8,8 @@
 # @executable_path/../Frameworks 搜索路径——那是链接参数给出来的，缺了就拒绝组包。
 set -euo pipefail
 [ $# -eq 3 ] || { echo "用法: zsh mac/scripts/assemble-app.sh <可执行文件> <Info.plist> <输出.app>" >&2; exit 2; }
-exe=$1 plist=$2 app=$3
+exe=$1 plist=$2
+app="${3%/}"  # 去掉尾斜杠：带着它，临时目录会建到包里面，替换那步就连包一起删了
 refuse() { echo "✋ 组包失败：$1" >&2; exit 1; }
 [ -f "$exe" ] || refuse "找不到可执行文件 $exe"
 [ -f "$plist" ] || refuse "找不到 Info.plist $plist"
@@ -36,10 +37,9 @@ if [ -n "$compat" ]; then
   libdirs=("${exe:h}")
   swift_bin=$(xcrun --find swift 2>/dev/null || true)
   [ -n "$swift_bin" ] && libdirs+=("${swift_bin:h:h}"/lib/swift*/macosx(N))
-  libdirs+=(/usr/lib/swift)
   for lib in ${=compat}; do
     for dir in "${libdirs[@]}"; do
-      if [ -f "$dir/$lib" ] && [ ! -L "$dir/$lib" ]; then
+      if [ -f "$dir/$lib" ]; then
         cp "$dir/$lib" "$stage/Contents/Frameworks/$lib"
         break
       fi
