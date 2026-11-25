@@ -1,3 +1,4 @@
+#if os(macOS)
 import SwiftUI
 
 struct MenuView: View {
@@ -57,3 +58,4 @@ struct MenuView: View {
             .keyboardShortcut("q")
     }
 }
+#endif

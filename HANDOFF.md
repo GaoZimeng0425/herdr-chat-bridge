@@ -4,7 +4,7 @@
 > 环境要点与长期纪律见 `AGENTS.md`（会话入口先读它，再看本页的「现状/下一步」）。
 >
 > **cutover 速览（2026-11-23，迁移票 08）**：bun/TS bridge 与 WS 协议层已删，仓库构建只剩
-> Xcode + gradle 两条链。现行架构 = 单进程纯 Swift：`HerdrBridgeKit/`（SPM 三 target：服务端/
+> SwiftPM + gradle 两条链（Xcode 只管 iOS；2026-11-25 起 mac app 也由 SwiftPM 构建）。现行架构 = 单进程纯 Swift：`HerdrBridgeKit/`（SPM 三 target：服务端/
 > proto 契约/客户端，gRPC `bridge.v1` 在 `Protos/bridge/v1/bridge.proto`，单一源）→ `mac/` 菜单栏
 > app 内嵌服务端（`zsh mac/build.sh` 构建即部署）→ Android（grpc-kotlin，proto 符号链接）+
 > iOS（共用 kit 生成码）。下表 `bridge/`/`protocol/` 行为历史记录；协议看 proto 头注释。
@@ -21,7 +21,7 @@ Tailscale 连 `<tailscale-ip>:7790`（明文 h2c）。（zcode 第二来源已�
 |---|---|---|
 | `bridge/` | **（已删，cutover 08）** 能力全部迁入 `HerdrBridgeKit/`（hcClient/ChatHub/transcriptReader/normalize + zcode 全链路）；契约在 proto | 迁移 01-08 票记录在 `.scratch/swift-grpc-bridge/` |
 | 确认流程 | **stateless-bridge 10–12 全 done（2026-11-24）**：PermissionRequest hook 为主（工具权限、选择题 AskUserQuestion，手机/平板/电脑先答者生效），hook 覆盖不到的终端弹框（信任文件夹等）与 hook 失效时**读屏兜底**（屏幕原文 + 解析出的选项，作答服务端重读核对后按键）；`ReadScreen` 已实装；详见技术方案 §6 | 三票各自真机验收过（工单 `.scratch/stateless-bridge/issues/10–12`） |
-| `mac/` | **HerdrChatBridge.app**（SwiftUI MenuBarExtra，LSUIElement）：状态图标（**C·herd 自绘剪影三态** `StatusBarGlyph.swift`：素形=hc 通/感叹号角标=hc 未通/斜杠=未运行）、启停 bridge、SMAppService 登录项开关、打开日志、退出；**「显示配对二维码」小窗**（R9，2026-11-21：`PairQrView` + kit `PairPayload`/`QrCode`）；单进程（05 票收编，多进程体系下线）；`build.sh` 一键构建 | xcodebuild BUILD SUCCEEDED；swiftc harness 11/11；open .app 端到端全绿（下节）；菜单栏图标真机验证（2026-11-21）；QR golden+往返测试 |
+| `mac/` | **HerdrChatBridge.app**（SwiftUI MenuBarExtra，LSUIElement）：状态图标（**C·herd 自绘剪影三态** `StatusBarGlyph.swift`：素形=hc 通/感叹号角标=hc 未通/斜杠=未运行）、启停 bridge、SMAppService 登录项开关、打开日志、退出；**「显示配对二维码」小窗**（R9，2026-11-21：`PairQrView` + kit `PairPayload`/`QrCode`）；单进程（05 票收编，多进程体系下线）；`build.sh` 一键构建 | SwiftPM 构建 + 组包脚本 24 项行为测试；换构建链后的部署核对（2026-11-25：进程路径/签名者/登录项/7790 均对上）；菜单栏图标真机验证（2026-11-21）；QR golden+往返测试；**新构建链的真机眼验留用户**（图标三态、配对二维码、登录项开关、手机回连） |
 | `android/` | **UI v2（定稿 B·Grok 风）已装机**：底部三 Tab Inbox/Spaces/设置；Inbox=需要你→置顶→回复中→空闲→完成(折叠)+看板 chips 单行横滚；Spaces 一列+空间内列表；会话页 AI 无气泡（secondary 色文本流，弃 CLAUDE 标）+工具段跨消息合成一簇+markdown 样式（码块底/链接 tint）+⋯sheet 看板+确认面板覆盖 Composer+加载更早(chat.history)；**首启引导=扫码配对主按钮（手输兜底）+ 设置「重新配对」**（R9：CameraX+zxing，旋转/解码在 `net/QrDecode.kt` 带 6 测试；断开连接=解配对回引导页，两端同语义）；**C·herd 自定义 launcher 图标** | `testDebugUnitTest` 全绿（spotless+截图 verify 机器门槛）；扫码配对真机眼验过（2026-11-21） |
 | `ios/` | xcodegen 工程 + SwiftUI（07 票最小闭环：Inbox/聊天/设置）；**扫码配对 sheet**（R9：AVFoundation，引导/设置双入口；`NSCameraUsageDescription` 已声明；`DEVELOPMENT_TEAM` 收编 project.yml） | xcodebuild BUILD SUCCEEDED；扫码 sheet **真机眼验留用户**（Xcode 连机 Run） |
 | `protocol/` | **（已删，cutover 08）** WS fixtures 体系随旧层退役；Swift 测试输入在 `HerdrBridgeKit/Tests/Fixtures/` | — |
@@ -108,10 +108,9 @@ wsServer 要点：
 
 ## mac app 备注
 
-- 构建+部署：`zsh mac/build.sh` 一条命令——bun compile → xcodegen → xcodebuild Release（侧关签名）→ **稳定身份重签** → 退出旧实例 → **替换 /Applications/HerdrChatBridge.app** → 拉起。日常换新版就跑它。
-- **签名体系**（照搬 pulse/NemoNotch 实战）：登录钥匙串里的稳定自签证书 `HerdrChatBridge Local Code Signing`（10 年，`mac/scripts/make-signing-cert.sh` 生成，首次已导入）。为什么不用 ad-hoc：每次重建换 cdhash，TCC/Keychain 授权全丢、syspolicyd 重复评估。注意：Resources/ 里的裸 Mach-O（bridge-bin）**不在 `--deep` 遍历范围**，要单独先签再签 app 本体（build.sh 已处理）。临时回退：`HERDR_SIGNING_IDENTITY=-`。证书丢失/换机：重跑 make-signing-cert.sh 并接受授权重新授予一次。
-- `mac/Resources/bridge-bin` 与 `mac/build/` 不进 git（.gitignore）；`HerdrChatBridge.xcodeproj` 提交进仓（同 ios 惯例）。
-- 壳↔bridge 协议：`--status-json`，stdout 一行一 JSON `{ev,hc,agents,terminals,listen,bridgeVersion,hcVersion}`，人读渲染转 stderr。
+- 构建+部署：`zsh mac/build.sh` 一条命令——`swift build -c release --product HerdrChatBridge` → `mac/scripts/assemble-app.sh` 组 .app（暂存在 `mac/build/`，行为测试 `zsh mac/scripts/assemble-app.test.sh`）→ **稳定身份重签** → 退出旧实例 → **替换 /Applications/HerdrChatBridge.app** → 拉起。日常换新版就跑它；空 worktree 首次构建约 15 分钟。
+- **签名体系**（照搬 pulse/NemoNotch 实战）：登录钥匙串里的稳定自签证书 `HerdrChatBridge Local Code Signing`（10 年，`mac/scripts/make-signing-cert.sh` 生成，首次已导入）。为什么不用 ad-hoc：每次重建换 cdhash，TCC/Keychain 授权全丢、syspolicyd 重复评估。临时回退：`HERDR_SIGNING_IDENTITY=-`。证书丢失/换机：重跑 make-signing-cert.sh 并接受授权重新授予一次。
+- mac app 没有 Xcode 工程（2026-11-25 起 SwiftPM 构建）：`mac/HerdrChatBridge/Info.plist` 是无占位符的字面文件，bundle 信息直接改它；`HerdrBridgeKit/Sources/HerdrChatBridge` 是指向 `mac/HerdrChatBridge` 的符号链接；`mac/build/`（暂存包）不进 git（.gitignore）。
 - 换签名身份后若登录项失效：菜单里取消再勾一次「开机自动启动」。
 
 ## 纪律

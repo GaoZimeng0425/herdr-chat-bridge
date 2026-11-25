@@ -1,3 +1,4 @@
+#if os(macOS)
 import HerdrBridgeKit
 import SwiftUI
 
@@ -104,3 +105,4 @@ struct PairQrView: View {
     return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
   }
 }
+#endif

@@ -83,5 +83,12 @@ let package = Package(
       name: "herdr-chat-dump",
       dependencies: ["HerdrBridgeKit"]
     ),
+    // mac 菜单栏 app（部署入口，仅 macOS）：源码留在 mac/HerdrChatBridge，经 Sources 下的
+    // 符号链接进包，与 swift test 共用同一份 .build；iOS 工程也引用本包，源文件以 #if os(macOS) 包住
+    .executableTarget(
+      name: "HerdrChatBridge",
+      dependencies: ["HerdrBridgeKit"],
+      exclude: ["Info.plist"]
+    ),
   ]
 )

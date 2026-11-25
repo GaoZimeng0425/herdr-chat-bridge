@@ -1,8 +1,9 @@
 #!/bin/zsh
-# 一键构建 + 真实签名 + 部署：xcodegen → xcodebuild(Release,关签名) →
-# 稳定身份重签 → 优雅退出旧实例 → 换 /Applications 副本 → 拉起。
-# 05 票起单进程纯 Swift：bun compile / bridge-bin 嵌入与单独签名全部下线，
-# 构建链只剩 xcodebuild 一条（首次解析 grpc-swift-2 依赖约 15 分钟）。
+# 一键构建 + 真实签名 + 部署：swift build Release → 组 .app → 稳定身份重签 →
+# 优雅退出旧实例 → 换 /Applications 副本 → 拉起。
+# 05 票起单进程纯 Swift：bun compile / bridge-bin 嵌入与单独签名全部下线。
+# Mac app 是 HerdrBridgeKit 包里的 HerdrChatBridge target，与 swift test 共用同一份 .build
+# （空 worktree 首次构建要全量编译 grpc-swift-2 等依赖，约 15 分钟）。
 # 部署链照搬 pulse scripts/build.sh（更早源自 NemoNotch）：ad-hoc 每次重建换
 # cdhash、授权全丢；稳定自签让 TCC/Keychain 授权跨构建存活。
 # 证书不存在时拒绝静默回退 ad-hoc —— 先跑 scripts/make-signing-cert.sh；
@@ -25,7 +26,8 @@ if [ "$BRANCH" = "HEAD" ]; then
 fi
 zsh "$LEASE_SH" check "$BRANCH"  # 先查再编译：租约被占就别白跑十几分钟
 APP_NAME="HerdrChatBridge"
-BUILD_DIR="$REPO/mac/build/DerivedData"
+KIT="$REPO/HerdrBridgeKit"
+STAGE="$REPO/mac/build/$APP_NAME.app"
 INSTALL_PATH="/Applications/$APP_NAME.app"
 BUNDLE_ID="dev.local.herdr-chat-bridge"
 
@@ -43,34 +45,30 @@ if [ "$SIGNING_IDENTITY" != "-" ]; then
   echo "==> 签名身份: $SIGNING_IDENTITY"
 fi
 
-echo "① xcodegen…"
-(cd "$REPO/mac" && xcodegen generate)
+echo "① swift build Release…"
+# @executable_path 搜索路径：让嵌入包内的 Swift 兼容库在 /Applications 里也加载得到（assemble-app.sh 会校验）
+swift build --package-path "$KIT" -c release --product "$APP_NAME" \
+  -Xlinker -rpath -Xlinker @executable_path/../Frameworks
+BIN="$(swift build --package-path "$KIT" -c release --show-bin-path)/$APP_NAME"
+[ -x "$BIN" ] || { echo "❌ 未找到产物 $BIN" >&2; exit 1; }
 
-echo "② xcodebuild Release（侧关签名，产物统一由下方重签）…"
-(cd "$REPO/mac" && xcodebuild build \
-  -project HerdrChatBridge.xcodeproj -scheme HerdrChatBridge \
-  -configuration Release -derivedDataPath "$BUILD_DIR" -quiet \
-  CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO)
-
-APP_BUNDLE="$BUILD_DIR/Build/Products/Release/$APP_NAME.app"
-[ -d "$APP_BUNDLE" ] || { echo "❌ 未找到产物 $APP_BUNDLE" >&2; exit 1; }
-
-if [ "$SIGNING_IDENTITY" != "-" ]; then
-  echo "③ 重签（$SIGNING_IDENTITY）…"
-  codesign --force --deep --sign "$SIGNING_IDENTITY" "$APP_BUNDLE"
-fi
+echo "② 组 .app 并以 $SIGNING_IDENTITY 重签…"
+zsh "$REPO/mac/scripts/assemble-app.sh" "$BIN" "$REPO/mac/HerdrChatBridge/Info.plist" "$STAGE"
+dsymutil "$STAGE/Contents/MacOS/$APP_NAME" -o "$STAGE.dSYM" || echo "⚠️ 调试符号（dSYM）没生成，不影响运行"
+codesign --force --deep --sign "$SIGNING_IDENTITY" "$STAGE"
+codesign --verify --deep --strict "$STAGE"
 
 zsh "$LEASE_SH" acquire "$BRANCH"
-echo "④ 优雅退出正在运行的 $APP_NAME…"
+echo "③ 优雅退出正在运行的 $APP_NAME…"
 osascript -e "tell application id \"$BUNDLE_ID\" to quit" 2>/dev/null || true
 sleep 1
 pkill -x "$APP_NAME" 2>/dev/null || true
 
-echo "⑤ 安装到 $INSTALL_PATH…"
+echo "④ 安装到 $INSTALL_PATH…"
 rm -rf "$INSTALL_PATH"
-cp -R "$APP_BUNDLE" "$INSTALL_PATH"
+cp -R "$STAGE" "$INSTALL_PATH"
 
-echo "⑥ 拉起 $APP_NAME…"
+echo "⑤ 拉起 $APP_NAME…"
 open "$INSTALL_PATH"
 echo "✅ 完成，$APP_NAME 已从 /Applications 运行（签名: ${SIGNING_IDENTITY}）。"
 echo "🔒 部署租约归 $BRANCH；真机验收完执行：zsh mac/build.sh --release"

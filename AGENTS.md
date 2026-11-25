@@ -1,9 +1,9 @@
 # AGENTS.md — herdr-chat-bridge
 
 手机聊天界面遥控 Mac 上 Herdr 里跑的 Claude Code。（zcode 第二来源已于 2026-11-23 移除——无法手机审批，用户拍板；git 历史可捞。）**单进程纯 Swift bridge**（迁移
-cutover 后，bun/TS 层已删）：`HerdrBridgeKit/`（仓根 SPM 包，三 target：HerdrBridgeKit 服务端 /
-HerdrBridgeKitProto 契约 / HerdrChatClient 客户端，mac app 与 iOS app 共用）、`mac/`（菜单栏 app，
-内嵌服务端）、`android/`（Compose）、`ios/`（SwiftUI）。平台门槛 **macOS 15+ / iOS 18+**
+cutover 后，bun/TS 层已删）：`HerdrBridgeKit/`（仓根 SPM 包，三个库 target：HerdrBridgeKit 服务端 /
+HerdrBridgeKitProto 契约 / HerdrChatClient 客户端，mac app 与 iOS app 共用）、`mac/`（菜单栏 app：包内
+可执行 target `HerdrChatBridge`，源码留在 `mac/HerdrChatBridge/` 经符号链接进包；内嵌服务端）、`android/`（Compose）、`ios/`（SwiftUI）。平台门槛 **macOS 15+ / iOS 18+**
 （grpc-swift 依赖配平，见记忆 grpc-swift-toolchain）。
 
 ## 会话入口
@@ -17,8 +17,9 @@ HerdrBridgeKitProto 契约 / HerdrChatClient 客户端，mac app 与 iOS app 共
 
 ## 硬规则
 
-- 构建链只有 Xcode + gradle 两条：Swift 侧在 `HerdrBridgeKit/` 下 `swift build` / `swift test`（常驻
-  服务由 mac app 内嵌，跑 `zsh mac/build.sh` 构建即部署，并占住部署租约——真机验收完 `zsh mac/build.sh --release`）；Android 侧照下条 gradle 环境变量。对接 hc 前先加载 herdr-core skill（`~/.agents/skills/herdr-core`），`hc` 在 `~/.local/bin/hc`。
+- 构建链只有 SwiftPM + gradle 两条（Xcode 只管 iOS）：Swift 侧在 `HerdrBridgeKit/` 下 `swift build` / `swift test`
+  （mac app 是包内 target，一并编译；部署跑 `zsh mac/build.sh` = `swift build -c release` → 组 .app → 稳定自签，
+  占住部署租约——真机验收完 `zsh mac/build.sh --release`）；Android 侧照下条 gradle 环境变量。对接 hc 前先加载 herdr-core skill（`~/.agents/skills/herdr-core`），`hc` 在 `~/.local/bin/hc`。
 - proto 是三端契约的单一源（符号链接同一文件）；`HerdrBridgeKit/Tests/Fixtures/` 是 Swift 测试
   的仓内输入（缺失要大声死，别静默空数组）。
 - git 提交身份：`-c user.name=GaoZimeng0425 -c user.email=gaozimeng0425@gmail.com`（个人仓库惯例，不改全局配置）。
