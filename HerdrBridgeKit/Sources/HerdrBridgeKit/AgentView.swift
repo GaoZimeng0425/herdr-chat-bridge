@@ -3,14 +3,16 @@ import HerdrBridgeKitProto
 
 /// hc 终端 → 协议 Agent 视图（移植 bridge/src/ws/agentView.ts；技术方案 §3：
 /// status 为 null 的终端不进聊天列表，由调用方过滤；这里只做字段映射）。
-/// stateSince：调用方（HcAgentSource）按会话 jsonl 推导后传入（deriveStateSince）。
+/// stateSince / model：调用方（HcAgentSource）一次读会话 jsonl 末尾推导后传入（deriveTranscriptTail）。
 public func toAgent(
-  _ t: HcTerminal, hasTranscript: Bool, stateSince: Int64
+  _ t: HcTerminal, hasTranscript: Bool, stateSince: Int64, model: String
 ) -> Bridge_V1_Agent {
   let labels = t.labels
   return .with {
     $0.terminal = t.address
     $0.title = t.title ?? ""
+    $0.parent = t.parent
+    $0.model = model
     $0.where = labels["where"] ?? ""
     $0.space = labels["herdr.space"] ?? ""
     $0.cwd = t.cwd ?? t.foreground?.cwd ?? ""

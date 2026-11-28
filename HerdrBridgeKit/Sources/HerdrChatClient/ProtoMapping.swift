@@ -43,7 +43,9 @@ public enum ProtoMapping {
       pinned: a.pinned,
       helpers: a.helpers,
       seen: a.seen,
-      index: a.hasIndex ? a.index : nil
+      index: a.hasIndex ? a.index : nil,
+      parent: a.parent,
+      model: a.model
     )
   }
 
@@ -147,13 +149,26 @@ public enum ProtoMapping {
           summary: call.summary,
           result: call.hasResult
             ? ToolResult(ok: call.result.ok, preview: call.result.preview)
-            : nil
+            : nil,
+          task: taskChange(call.task)
         )
       )
     case .reasoning(let reasoning):
       return .reasoning(Thinking(text: reasoning.text))
     case nil:
       return nil
+    }
+  }
+
+  /// 任务变更：对端以后新增的分支（落进 unknown fields，task == nil）→ nil，丢字段不丢工具调用。
+  static func taskChange(_ task: Bridge_V1_ToolCall.OneOf_Task?) -> TaskChange? {
+    switch task {
+    case .taskCreated(let created):
+      .created(id: created.id, title: created.title, description: created.description_p)
+    case .taskStatus(let status):
+      .status(id: status.id, status: status.status)
+    case nil:
+      nil
     }
   }
 

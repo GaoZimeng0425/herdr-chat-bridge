@@ -32,6 +32,8 @@ object ProtoMapping {
         helpers = a.helpers.toLong(),
         seen = a.seen.toLong(),
         index = if (a.hasIndex()) a.index else null,
+        parent = a.parent,
+        model = a.model,
     )
 
     fun space(s: Bridge.Space): Space = Space(
@@ -54,6 +56,7 @@ object ProtoMapping {
                     name = p.tool.name,
                     summary = p.tool.summary,
                     result = if (p.tool.hasResult()) ToolResult(p.tool.result.ok, p.tool.result.preview) else null,
+                    task = taskChange(p.tool),
                 )
                 Bridge.Part.KindCase.REASONING -> Part.Reasoning(text = p.reasoning.text)
                 else -> null // 未知形态跳过不崩（易碎逻辑纪律）
@@ -130,6 +133,17 @@ object ProtoMapping {
         ev.resetOrNull != null -> BridgeEvent.ChatReset(terminal)
         ev.promptOrNull != null -> BridgeEvent.PromptShown(prompt(ev.prompt, terminal))
         ev.resolvedOrNull != null -> BridgeEvent.PromptResolved(terminal, ev.resolved.requestId)
+        else -> null
+    }
+
+    /** 任务变更：只有 TaskCreate / TaskUpdate 的调用带；其余（含对端以后新增的分支）归 null。 */
+    private fun taskChange(tool: Bridge.ToolCall): TaskChange? = when (tool.taskCase) {
+        Bridge.ToolCall.TaskCase.TASK_CREATED -> TaskChange.Created(
+            id = tool.taskCreated.id,
+            title = tool.taskCreated.title,
+            description = tool.taskCreated.description,
+        )
+        Bridge.ToolCall.TaskCase.TASK_STATUS -> TaskChange.Status(tool.taskStatus.id, tool.taskStatus.status)
         else -> null
     }
 

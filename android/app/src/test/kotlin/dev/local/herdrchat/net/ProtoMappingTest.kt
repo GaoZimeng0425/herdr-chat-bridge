@@ -189,6 +189,45 @@ class ProtoMappingTest {
     }
 
     @Test
+    fun `agent 的父会话与模型映射 缺省归空串`() {
+        // parity-1-discover 00：协议里是普通 string，空串 = 没有 / 取不到
+        val withBoth = protoAgent().toBuilder().setParent("t3").setModel("opus-5-5").build()
+        assertEquals("t3", ProtoMapping.agent(withBoth).parent)
+        assertEquals("opus-5-5", ProtoMapping.agent(withBoth).model)
+        val bare = ProtoMapping.agent(protoAgent())
+        assertEquals("", bare.parent)
+        assertEquals("", bare.model)
+    }
+
+    @Test
+    fun `工具调用的任务变更 两种都映射 普通工具为 null`() {
+        fun toolPart(call: Bridge.ToolCall.Builder): Part =
+            ProtoMapping.chatMessage(
+                Bridge.ChatMessage.newBuilder().setId("m1").setRole(Bridge.Role.ROLE_ASSISTANT)
+                    .addParts(Bridge.Part.newBuilder().setTool(call))
+                    .build(),
+            ).parts.single()
+
+        val created = toolPart(
+            Bridge.ToolCall.newBuilder().setToolUseId("tu1").setName("TaskCreate")
+                .setTaskCreated(
+                    Bridge.TaskCreated.newBuilder().setId(4).setTitle("换掉硬编码颜色").setDescription("把 #fff 换成 token"),
+                ),
+        ) as Part.Tool
+        assertEquals(TaskChange.Created(4, "换掉硬编码颜色", "把 #fff 换成 token"), created.task)
+
+        val status = toolPart(
+            Bridge.ToolCall.newBuilder().setToolUseId("tu2").setName("TaskUpdate")
+                .setTaskStatus(Bridge.TaskStatusUpdated.newBuilder().setId(1).setStatus("in_progress")),
+        ) as Part.Tool
+        assertEquals(TaskChange.Status(1, "in_progress"), status.task)
+
+        val plain = toolPart(Bridge.ToolCall.newBuilder().setToolUseId("tu3").setName("Bash").setSummary("ls")) as Part.Tool
+        assertNull(plain.task)
+        assertEquals("ls", plain.summary)
+    }
+
+    @Test
     fun `history 回复带回更早一页的游标`() {
         val reply = Bridge.HistoryReply.newBuilder()
             .setMore(true).setBefore("cur-2")

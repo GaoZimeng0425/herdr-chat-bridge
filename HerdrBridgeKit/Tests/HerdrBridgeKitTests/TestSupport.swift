@@ -1,4 +1,31 @@
 import Foundation
+import HerdrBridgeKitProto
+
+/// 任务工具夹具（Tests/Fixtures/session-tasks.jsonl：真实形状、虚构内容）与它在网线上的期望形态。
+/// NormalizeTests（归一化层）与 ParityFieldsLoopbackTests（回环契约层）共用：夹具改了只改一处。
+enum TasksFixture {
+  /// 夹具行（旧 → 新）。夹具在仓内随 commit 走：缺失 = 构建破损，大声死优于静默空数组。
+  static let lines: [String] = {
+    let path = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("Tests/Fixtures/session-tasks.jsonl")
+    guard let text = try? String(contentsOf: path, encoding: .utf8) else {
+      fatalError("fixture 缺失: \(path.path)")
+    }
+    return text.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+  }()
+
+  /// 夹具里 6 个工具调用各自的任务变更（按出现顺序；nil = 不带）。
+  /// #1 后直接 #4：编号不连续，只能从结果文本读；#9 从没创建过就被更新。
+  static let expectedTasks: [Bridge_V1_ToolCall.OneOf_Task?] = [
+    .taskCreated(.with { $0.id = 1; $0.title = "加深色变量"; $0.description_p = "在 theme 里补一套深色 token" }),
+    .taskCreated(.with { $0.id = 4; $0.title = "换掉硬编码颜色"; $0.description_p = "把页面里的 #fff 换成 token" }),
+    .taskStatus(.with { $0.id = 1; $0.status = "in_progress" }),
+    .taskStatus(.with { $0.id = 9; $0.status = "completed" }),
+    nil,  // 结果认不出的创建（工具报错）：不带字段
+    nil,  // 普通工具，结果文本长得像任务结果也不算
+  ]
+}
 
 /// 等条件成立再断言（zcode 09 票，ChatHub/HcClient 共用）：满载并行下事件/轮询
 /// 任务的调度可滞后数百毫秒（协作线程池饿死，同族先例=HcConnection 的

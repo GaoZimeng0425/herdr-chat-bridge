@@ -928,6 +928,12 @@ public nonisolated struct Bridge_V1_Agent: Sendable {
   /// Clears the value of `index`. Subsequent reads from it will return its default value.
   public mutating func clearIndex() {self._index = nil}
 
+  /// 父会话的终端地址（这个会话是哪个会话起的；hc 终端的 parent，启动时定一次）；
+  public var parent: String = String()
+
+  /// 空串 = 没有父会话
+  public var model: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1053,7 +1059,35 @@ public nonisolated struct Bridge_V1_ToolCall: Sendable {
   /// Clears the value of `result`. Subsequent reads from it will return its default value.
   public mutating func clearResult() {self._result = nil}
 
+  /// 任务变更（parity-1-discover 00）：只认 TaskCreate / TaskUpdate 两个工具，客户端据此重建
+  /// 任务清单。缺省 = 不是这两个工具，或入参认不出（TaskCreate 还要结果文本认得出编号）。
+  public var task: Bridge_V1_ToolCall.OneOf_Task? = nil
+
+  public var taskCreated: Bridge_V1_TaskCreated {
+    get {
+      if case .taskCreated(let v)? = task {return v}
+      return Bridge_V1_TaskCreated()
+    }
+    set {task = .taskCreated(newValue)}
+  }
+
+  public var taskStatus: Bridge_V1_TaskStatusUpdated {
+    get {
+      if case .taskStatus(let v)? = task {return v}
+      return Bridge_V1_TaskStatusUpdated()
+    }
+    set {task = .taskStatus(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  /// 任务变更（parity-1-discover 00）：只认 TaskCreate / TaskUpdate 两个工具，客户端据此重建
+  /// 任务清单。缺省 = 不是这两个工具，或入参认不出（TaskCreate 还要结果文本认得出编号）。
+  public nonisolated enum OneOf_Task: Equatable, Sendable {
+    case taskCreated(Bridge_V1_TaskCreated)
+    case taskStatus(Bridge_V1_TaskStatusUpdated)
+
+  }
 
   public init() {}
 
@@ -1068,6 +1102,44 @@ public nonisolated struct Bridge_V1_ToolResult: Sendable {
   public var ok: Bool = false
 
   public var preview: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// TaskCreate 的结构化形态。编号从工具结果文本解析（"Task #4 created successfully: …"）：
+/// 编号不连续（见过 #1 后直接 #4），不能数第几个；结果未到或文本认不出 → 整个任务变更字段缺省，
+/// 结果到达后经 update 事件补上。
+public nonisolated struct Bridge_V1_TaskCreated: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: Int32 = 0
+
+  /// 入参 subject
+  public var title: String = String()
+
+  /// 入参 description
+  public var description_p: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// TaskUpdate 的结构化形态。
+public nonisolated struct Bridge_V1_TaskStatusUpdated: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// 入参 taskId
+  public var id: Int32 = 0
+
+  /// pending / in_progress / completed，原样透传
+  public var status: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -2473,7 +2545,7 @@ nonisolated extension Bridge_V1_Space: SwiftProtobuf.Message, SwiftProtobuf._Mes
 
 nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Agent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}title\0\u{1}where\0\u{1}space\0\u{1}cwd\0\u{1}app\0\u{1}state\0\u{3}state_since\0\u{1}turn\0\u{3}with_transcript\0\u{1}pinned\0\u{1}helpers\0\u{1}seen\0\u{1}index\0\u{b}source\0\u{c}\u{f}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}title\0\u{1}where\0\u{1}space\0\u{1}cwd\0\u{1}app\0\u{1}state\0\u{3}state_since\0\u{1}turn\0\u{3}with_transcript\0\u{1}pinned\0\u{1}helpers\0\u{1}seen\0\u{1}index\0\u{2}\u{2}parent\0\u{1}model\0\u{b}source\0\u{c}\u{f}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -2495,6 +2567,8 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
       case 12: try { try decoder.decodeSingularInt32Field(value: &self.helpers) }()
       case 13: try { try decoder.decodeSingularInt32Field(value: &self.seen) }()
       case 14: try { try decoder.decodeSingularStringField(value: &self._index) }()
+      case 16: try { try decoder.decodeSingularStringField(value: &self.parent) }()
+      case 17: try { try decoder.decodeSingularStringField(value: &self.model) }()
       default: break
       }
     }
@@ -2547,6 +2621,12 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
     try { if let v = self._index {
       try visitor.visitSingularStringField(value: v, fieldNumber: 14)
     } }()
+    if !self.parent.isEmpty {
+      try visitor.visitSingularStringField(value: self.parent, fieldNumber: 16)
+    }
+    if !self.model.isEmpty {
+      try visitor.visitSingularStringField(value: self.model, fieldNumber: 17)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -2565,6 +2645,8 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
     if lhs.helpers != rhs.helpers {return false}
     if lhs.seen != rhs.seen {return false}
     if lhs._index != rhs._index {return false}
+    if lhs.parent != rhs.parent {return false}
+    if lhs.model != rhs.model {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -2740,7 +2822,7 @@ nonisolated extension Bridge_V1_Reasoning: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Bridge_V1_ToolCall: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ToolCall"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}tool_use_id\0\u{1}name\0\u{1}summary\0\u{1}result\0\u{b}provider_executed\0\u{c}\u{5}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}tool_use_id\0\u{1}name\0\u{1}summary\0\u{1}result\0\u{4}\u{2}task_created\0\u{3}task_status\0\u{b}provider_executed\0\u{c}\u{5}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -2752,6 +2834,32 @@ nonisolated extension Bridge_V1_ToolCall: SwiftProtobuf.Message, SwiftProtobuf._
       case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.summary) }()
       case 4: try { try decoder.decodeSingularMessageField(value: &self._result) }()
+      case 6: try {
+        var v: Bridge_V1_TaskCreated?
+        var hadOneofValue = false
+        if let current = self.task {
+          hadOneofValue = true
+          if case .taskCreated(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.task = .taskCreated(v)
+        }
+      }()
+      case 7: try {
+        var v: Bridge_V1_TaskStatusUpdated?
+        var hadOneofValue = false
+        if let current = self.task {
+          hadOneofValue = true
+          if case .taskStatus(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.task = .taskStatus(v)
+        }
+      }()
       default: break
       }
     }
@@ -2774,6 +2882,17 @@ nonisolated extension Bridge_V1_ToolCall: SwiftProtobuf.Message, SwiftProtobuf._
     try { if let v = self._result {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
     } }()
+    switch self.task {
+    case .taskCreated?: try {
+      guard case .taskCreated(let v)? = self.task else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+    }()
+    case .taskStatus?: try {
+      guard case .taskStatus(let v)? = self.task else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
+    }()
+    case nil: break
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -2782,6 +2901,7 @@ nonisolated extension Bridge_V1_ToolCall: SwiftProtobuf.Message, SwiftProtobuf._
     if lhs.name != rhs.name {return false}
     if lhs.summary != rhs.summary {return false}
     if lhs._result != rhs._result {return false}
+    if lhs.task != rhs.task {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -2817,6 +2937,81 @@ nonisolated extension Bridge_V1_ToolResult: SwiftProtobuf.Message, SwiftProtobuf
   public static func ==(lhs: Bridge_V1_ToolResult, rhs: Bridge_V1_ToolResult) -> Bool {
     if lhs.ok != rhs.ok {return false}
     if lhs.preview != rhs.preview {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_TaskCreated: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TaskCreated"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}title\0\u{1}description\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularInt32Field(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.title) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.description_p) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.id != 0 {
+      try visitor.visitSingularInt32Field(value: self.id, fieldNumber: 1)
+    }
+    if !self.title.isEmpty {
+      try visitor.visitSingularStringField(value: self.title, fieldNumber: 2)
+    }
+    if !self.description_p.isEmpty {
+      try visitor.visitSingularStringField(value: self.description_p, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_TaskCreated, rhs: Bridge_V1_TaskCreated) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.title != rhs.title {return false}
+    if lhs.description_p != rhs.description_p {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_TaskStatusUpdated: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TaskStatusUpdated"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}status\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularInt32Field(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.status) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.id != 0 {
+      try visitor.visitSingularInt32Field(value: self.id, fieldNumber: 1)
+    }
+    if !self.status.isEmpty {
+      try visitor.visitSingularStringField(value: self.status, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_TaskStatusUpdated, rhs: Bridge_V1_TaskStatusUpdated) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.status != rhs.status {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
