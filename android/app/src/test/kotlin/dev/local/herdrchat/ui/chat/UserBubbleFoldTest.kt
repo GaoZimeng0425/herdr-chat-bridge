@@ -54,7 +54,7 @@ class UserBubbleFoldTest {
         .around(compose)
 
     @Test
-    fun `长消息默认折叠且展开行可见`() {
+    fun `长消息默认折叠且可展开收起`() {
         val long = (1..30).joinToString("\n\n") { "第 $it 段：这是一条很长的用户消息，用来展示折叠。" }
         compose.setContent {
             HerdrTheme {
@@ -64,8 +64,8 @@ class UserBubbleFoldTest {
             }
         }
         compose.waitForIdle()
-        val showMore = compose.onNodeWithText("展开").fetchSemanticsNode().boundsInRoot
-        compose.onNodeWithText("展开").assertIsDisplayed()
+        val showMore = compose.onNodeWithText("展开全文").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithText("展开全文").assertIsDisplayed()
         // 折叠线之下不该再有正文：每一段要么被整个裁掉，要么底边不越过「展开」行的顶边
         val paragraphs = compose.onAllNodes(hasText("第 ", substring = true)).fetchSemanticsNodes()
         assertEquals(30, paragraphs.size)
@@ -75,9 +75,15 @@ class UserBubbleFoldTest {
         }
         // 最后一段在折叠时看不见，点「展开」后才露出来
         compose.onNodeWithText("第 30 段", substring = true).assertIsNotDisplayed()
-        compose.onNodeWithText("展开").performClick()
+        compose.onNodeWithText("展开全文").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("第 30 段", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("展开").assertIsNotDisplayed()
+        compose.onNodeWithText("展开全文").assertIsNotDisplayed()
+        // 展开后够高的消息下面是「收起」，点一下回到折叠态
+        compose.onNodeWithText("收起").assertIsDisplayed()
+        compose.onNodeWithText("收起").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("第 30 段", substring = true).assertIsNotDisplayed()
+        compose.onNodeWithText("展开全文").assertIsDisplayed()
     }
 }

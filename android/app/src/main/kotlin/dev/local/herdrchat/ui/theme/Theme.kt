@@ -61,7 +61,7 @@ object S {
 
     // 会话页消息样式尺寸（DESIGN.md md 尺寸表；数值取自 T3 Code 手机端）
     val codeFrame = RoundedCornerShape(8.dp) // rounded.md-code-frame：代码块 / 表格外框
-    val toolRowPress = RoundedCornerShape(6.dp) // rounded.md-tool-row：工具行按下底
+    val toolRowPress = RoundedCornerShape(5.25.dp) // rounded.md-tool-row：工具行 / 「展开」行按下底（rounded-md）
     val userBubble = RoundedCornerShape(20.dp) // rounded.user-bubble（四角同圆）
 
     // 以下几行换算自 T3 的 Tailwind 类名：T3 配置的 rem = 14（metro.config.js），不是网页默认的 16
@@ -71,7 +71,7 @@ object S {
     val toolMarkSlot = 14.dp // md.tool-mark-slot：行尾「✕ / 箭头」的占位格（h-4；图标本身 11dp）
     val thinkingIndent = 24.5.dp // md.thinking-indent：思考文本相对行头的左缩进（ml-7）
     val toolRowPadding = 1.75.dp // md.tool-row-padding：行的左右内边距（px-0.5）
-    val toolMarkGap = 3.5.dp // md.tool-mark-gap：行尾「✕」与箭头之间的间距（gap-px）
+    val toolMarkGap = 1.dp // md.tool-mark-gap：行尾「✕」与箭头之间的间距（gap-px 是字面 1px）
     val toolGap = 1.dp // md.tool-gap：工具行间距
     val toolGroupMax = 256.dp // md.tool-group-max：展开后的工具列表限高（超出内滚）
     val toolDetailMax = 210.dp // md.tool-detail-max：单次调用详情限高（max-h-60）
@@ -81,7 +81,9 @@ object S {
     val userFoldHeight = 176.dp // md.user-fold-height：用户消息折叠后露出的高度
     val userFoldThreshold = 352.dp // md.user-fold-threshold：用户消息总高达到它才可折叠
     val userFoldFade = 24.5.dp // md.user-fold-fade：折叠底部的渐隐高度（h-7）
-    val userShowMoreTop = 5.25.dp // md.user-show-more-top：「展开」行上距（mt-1.5）
+    val userShowMoreTop = 5.25.dp // md.user-show-more-top：「展开全文 / 收起」行上距（mt-1.5）
+    val userBubblePaddingH = 12.25.dp // md.user-bubble-padding：用户气泡内边距，横向（px-3.5）
+    val userBubblePaddingV = 8.75.dp // 纵向（py-2.5）
     val userShowMoreMin = 38.5.dp // md.user-show-more-min：「展开」行最小高（min-h-11），上距 5.25
 }
 

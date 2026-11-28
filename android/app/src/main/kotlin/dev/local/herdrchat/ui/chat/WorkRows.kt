@@ -154,7 +154,7 @@ internal fun ToolLogRow(tool: Part.Tool, live: Boolean, initiallyExpanded: Boole
                 color = C.FgMuted,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp, bottom = 4.dp, end = 8.dp)
+                    .padding(top = 1.75.dp, bottom = 3.5.dp, end = 8.dp) // T3 pt-0.5 pb-1 paddingRight 8
                     .heightIn(max = S.toolDetailMax)
                     .verticalScroll(rememberScrollState()),
             )
@@ -166,14 +166,19 @@ private const val COPIED_FEEDBACK_MS = 1_200L
 
 /**
  * 思考块（对齐 T3 的 thought 行与 reasoning 组）：
- * - 进行中：行头直接显示至多 4 行思路（弱化色），点一下展开全文；
- * - 展开后：思考全文按 markdown 渲染（正文刻度），限高内滚；结束后默认收起，行头是「已思考」。
+ * - 进行中且还没展开：行头直接显示至多 4 行思路（弱化色），下面跟一行带微光的「思考中」；点一下展开全文；
+ * - 展开后：思考全文按 markdown 渲染（正文刻度），限高内滚；
+ * - 结束后默认收起，行头是「已思考」。
+ * 与 T3 的一处结构差：T3 把思考和紧随的工具调用放进同一组、思路预览挂在工具组的组头上；
+ * 这边的思考与工具是两种独立的块，思路预览只出现在思考块自己这里。
  */
 @Composable
 internal fun ThinkingBlock(text: String, streaming: Boolean) {
-    var expanded by rememberSaveable(text.hashCode()) { mutableStateOf(false) }
+    // 按位置记状态即可：流式期间文本每个增量都在变，拿文本当键会把展开状态一拍一拍地重置
+    var expanded by rememberSaveable { mutableStateOf(false) }
     val hasText = text.isNotBlank()
     Column(Modifier.fillMaxWidth()) {
+        // 进行中且还没展开：先给至多 4 行思路（大脑图标顶对齐）
         if (streaming && hasText && !expanded) {
             WorkLogRow(
                 icon = HerdrIcons.Thinking,
@@ -184,22 +189,22 @@ internal fun ThinkingBlock(text: String, streaming: Boolean) {
                 maxLines = THOUGHT_PREVIEW_LINES,
                 onToggle = { expanded = true },
             )
-        } else {
-            WorkLogRow(
-                icon = HerdrIcons.Thinking,
-                iconTint = C.FgMuted,
-                live = streaming,
-                expanded = expanded,
-                label = if (streaming) "思考中" else "已思考",
-                onToggle = if (hasText) ({ expanded = !expanded }) else null,
-            )
         }
+        // 思路行下面跟一行带微光的「思考中」；结束后收成「已思考」
+        WorkLogRow(
+            icon = HerdrIcons.Thinking,
+            iconTint = C.FgMuted,
+            live = streaming,
+            expanded = expanded,
+            label = if (streaming) "思考中" else "已思考",
+            onToggle = if (hasText) ({ expanded = !expanded }) else null,
+        )
         if (expanded && hasText) {
             val scroll = rememberScrollState()
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = S.thinkingIndent, top = 4.dp, bottom = 4.dp)
+                    .padding(start = S.thinkingIndent, top = 3.5.dp, bottom = 3.5.dp) // T3 py-1
                     .heightIn(max = S.thinkingMax)
                     .scrollEdges(scroll)
                     .verticalScroll(scroll),
@@ -245,7 +250,8 @@ private fun WorkLogRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            Modifier.weight(1f).then(if (live) Modifier.mdShimmer() else Modifier),
+            // 不占满剩余宽度：微光只扫到文字末尾（T3 的扫程是内容宽度）
+            Modifier.weight(1f, fill = false).then(if (live) Modifier.mdShimmer() else Modifier),
             // 多行的思路预览图标顶对齐（T3 items-start），单行行居中
             verticalAlignment = if (maxLines > 1) Alignment.Top else Alignment.CenterVertically,
         ) {

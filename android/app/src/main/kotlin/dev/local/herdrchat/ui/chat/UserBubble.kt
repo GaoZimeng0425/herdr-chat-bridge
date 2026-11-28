@@ -13,7 +13,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,6 +35,7 @@ import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.chat.segmentParts
 import dev.local.herdrchat.ui.Tag
 import dev.local.herdrchat.ui.markdown.MarkdownContent
+import dev.local.herdrchat.ui.markdown.MarkdownTone
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
 import dev.local.herdrchat.ui.theme.Ty
@@ -48,10 +48,13 @@ import dev.local.herdrchat.ui.theme.Ty
 internal fun UserBubble(message: UiMessage, showQueued: Boolean, onRetry: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         Surface(color = C.Bubble, shape = S.userBubble, modifier = Modifier.widthIn(max = maxWidth * USER_BUBBLE_MAX_WIDTH)) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Column(Modifier.padding(horizontal = S.userBubblePaddingH, vertical = S.userBubblePaddingV)) {
                 for (segment in segmentParts(message.parts)) {
                     when (segment) {
-                        is Segment.Text -> FoldableBody(key = segment.text) { MarkdownContent(segment.text) }
+                        // T3：用户消息保留换行（preserveSoftBreaks），行内代码带浅底
+                        is Segment.Text -> FoldableBody(stateKey = segment.text) {
+                            MarkdownContent(segment.text, tone = MarkdownTone.User, preserveSoftBreaks = true)
+                        }
                         is Segment.Reasoning -> ThinkingBlock(text = segment.text, streaming = false)
                         is Segment.Tools -> ToolLogGroup(tools = segment.tools, working = false)
                     }
@@ -87,78 +90,90 @@ private const val USER_BUBBLE_MAX_WIDTH = 0.85f
  * 正文不会压到「展开」行上。
  */
 @Composable
-private fun FoldableBody(key: Any, content: @Composable () -> Unit) {
-    var expanded by rememberSaveable(key) { mutableStateOf(false) }
-    val bodyPolicy = remember(key) {
+private fun FoldableBody(stateKey: Any, content: @Composable () -> Unit) {
+    var expanded by rememberSaveable(stateKey) { mutableStateOf(false) }
+    val bodyPolicy = remember(stateKey) {
         MeasurePolicy { measurables, constraints ->
             // 这个槽里只有一项：内容不限高量出来，这一层按外层给的约束定高并裁掉溢出
             val placeable = measurables.first().measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
             layout(placeable.width, constraints.constrainHeight(placeable.height)) { placeable.place(0, 0) }
         }
     }
-    // 「已展开」在创建时定格成普通值：度量过程不跟踪快照状态，变了就靠下面的 key(expanded) 整个重建
-    val outerPolicy = remember(key, expanded) {
+    // 「已展开」在创建时定格成普通值：度量过程不跟踪快照状态，变了就换一份策略，布局节点随之重新度量
+    val outerPolicy = remember(stateKey, expanded) {
         MultiContentMeasurePolicy { measurables, constraints ->
             // 每个内容槽给的是一个列表（一个槽可能产出多项），这里每个槽各只有一项
             val (body, fade, showMore) = measurables.map { it.first() }
             val loose = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
             val fullHeight = body.maxIntrinsicHeight(constraints.maxWidth)
-            val folded = !expanded && fullHeight >= S.userFoldThreshold.roundToPx()
+            val tall = fullHeight >= S.userFoldThreshold.roundToPx()
+            val folded = !expanded && tall
             if (!folded) {
                 val placeable = body.measure(loose)
-                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                // 展开之后够高的消息下面留一行「收起」；本来就不高的消息没有这一行
+                val showMorePlaceable = if (tall) showMore.measure(loose) else null
+                val width = maxOf(placeable.width, showMorePlaceable?.width ?: 0)
+                layout(width, placeable.height + (showMorePlaceable?.height ?: 0)) {
+                    placeable.place(0, 0)
+                    // 这一行靠右贴着气泡边
+                    showMorePlaceable?.place(width - showMorePlaceable.width, placeable.height)
+                }
             } else {
                 val visible = minOf(fullHeight, S.userFoldHeight.roundToPx())
                 val fadeHeight = minOf(S.userFoldFade.roundToPx(), visible)
                 val bodyPlaceable = body.measure(constraints.copy(minHeight = 0, maxHeight = visible))
-                val fadePlaceable = fade.measure(constraints.copy(minHeight = fadeHeight, maxHeight = fadeHeight))
+                val fadePlaceable = fade.measure(
+                    constraints.copy(minWidth = bodyPlaceable.width, maxWidth = bodyPlaceable.width, minHeight = fadeHeight, maxHeight = fadeHeight),
+                )
                 val showMorePlaceable = showMore.measure(loose)
-                layout(bodyPlaceable.width, visible + showMorePlaceable.height) {
+                val width = maxOf(bodyPlaceable.width, showMorePlaceable.width)
+                layout(width, visible + showMorePlaceable.height) {
                     bodyPlaceable.place(0, 0)
                     fadePlaceable.place(0, visible - fadeHeight)
-                    showMorePlaceable.place(0, visible)
+                    showMorePlaceable.place(width - showMorePlaceable.width, visible)
                 }
             }
         }
     }
-    key(expanded) {
-        Layout(
-            contents = listOf(
-                {
-                    Layout(
-                        content = { Box(Modifier.fillMaxWidth()) { content() } },
-                        modifier = Modifier.fillMaxWidth().clipToBounds(),
-                        measurePolicy = bodyPolicy,
-                    )
-                },
-                { Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to C.Bubble.copy(alpha = 0f), 1f to C.Bubble))) },
-                { ShowMoreRow { expanded = true } },
-            ),
-            modifier = Modifier.fillMaxWidth(),
-            measurePolicy = outerPolicy,
-        )
-    }
+    // 这几层都不占满宽度：气泡要包住文字，最宽到 85%
+    Layout(
+        contents = listOf(
+            {
+                Layout(
+                    content = { Box { content() } },
+                    modifier = Modifier.clipToBounds(),
+                    measurePolicy = bodyPolicy,
+                )
+            },
+            { Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to C.Bubble.copy(alpha = 0f), 1f to C.Bubble))) },
+            { ShowMoreRow(expanded = expanded) { expanded = !expanded } },
+        ),
+        measurePolicy = outerPolicy,
+    )
 }
 
-/** 「展开」行：上距 [S.userShowMoreTop]、最小高 [S.userShowMoreMin]、文字靠右；按下反馈裁进圆角（总规矩 7）。 */
+/** 「展开全文 / 收起」行（T3 的 Show full message / Show less）：上距 [S.userShowMoreTop]、最小高
+ *  [S.userShowMoreMin]、文字靠右、78% 白；整行可点，按下反馈裁进圆角（总规矩 7）。 */
 @Composable
-private fun ShowMoreRow(onExpand: () -> Unit) {
+private fun ShowMoreRow(expanded: Boolean, onToggle: () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
             .padding(top = S.userShowMoreTop)
-            .heightIn(min = S.userShowMoreMin),
+            .heightIn(min = S.userShowMoreMin)
+            .clip(S.toolRowPress)
+            .clickable(onClick = onToggle),
         contentAlignment = Alignment.CenterEnd,
     ) {
         Text(
-            "展开",
+            if (expanded) "收起" else "展开全文",
             fontSize = Ty.labelSize,
             fontWeight = FontWeight.Medium,
-            color = C.FgMuted,
-            modifier = Modifier
-                .clip(S.toolRowPress)
-                .clickable(onClick = onExpand)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+            color = C.T1.copy(alpha = USER_TEXT_MUTED_ALPHA),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
         )
     }
 }
+
+/** T3：用户气泡里的次要文字 = 78% 白（user-bubble-foreground-muted）。 */
+private const val USER_TEXT_MUTED_ALPHA = 0.78f

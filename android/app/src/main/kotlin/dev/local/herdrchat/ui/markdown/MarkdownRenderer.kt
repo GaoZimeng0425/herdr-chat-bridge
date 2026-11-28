@@ -27,6 +27,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -78,54 +79,91 @@ private val PARSER: Parser = Parser.builder()
 /** 同步解析 markdown 源文。 */
 fun markdownRoot(text: String): Node = PARSER.parse(text)
 
+/** 一条 markdown 属于谁：AI 消息还是用户消息。只影响行内代码、引用竖线、分隔线的颜色（T3 的两套 textStyle）。 */
+enum class MarkdownTone { Assistant, User }
+
 /** 渲染一块区域时的上下文：[tight] = 紧凑列表项里的段落（段后不留距）。 */
 internal class RenderScope(
     val tight: Boolean,
+    val tone: MarkdownTone,
+    val preserveSoftBreaks: Boolean,
     val openUrl: (String) -> Unit,
-)
+) {
+    /** 引用竖线与分隔线的颜色：AI 消息用边框色，用户气泡里 T3 用正文色。 */
+    val accent: Color get() = if (tone == MarkdownTone.User) C.T1 else C.Border
+}
 
 internal fun headingStyle(level: Int): TextStyle {
     val size = headingSize(level)
     return MdBody.copy(fontSize = size, lineHeight = size * 1.35f, fontWeight = FontWeight.Bold, color = C.T1)
 }
 
-/** 行内渲染：粗体 / 斜体 / 删除线 / 行内代码 / 链接（白名单外的剥成纯文本）/ 图片（取 alt）。 */
-fun renderInline(node: Node, openUrl: (String) -> Unit): AnnotatedString = buildAnnotatedString { appendInline(node, openUrl) }
+/**
+ * 行内渲染：粗体 / 斜体 / 删除线 / 行内代码 / 链接（白名单外的剥成纯文本）/ 图片（取 alt）。
+ * 软换行照 T3：AI 消息渲染成空格，用户消息（[preserveSoftBreaks]）保留换行。
+ */
+fun renderInline(
+    node: Node,
+    openUrl: (String) -> Unit,
+    tone: MarkdownTone = MarkdownTone.Assistant,
+    preserveSoftBreaks: Boolean = false,
+): AnnotatedString = InlineRenderer(tone, preserveSoftBreaks, openUrl).render(node)
 
-private fun AnnotatedString.Builder.appendInline(node: Node, openUrl: (String) -> Unit) {
-    var child = node.firstChild
-    while (child != null) {
-        val part = child
-        when (part) {
-            is Text -> append(part.literal)
-            is SoftLineBreak -> append(" ") // T3 的原生 markdown 把软换行渲染成空格
-            is HardLineBreak -> append("\n")
-            is Emphasis -> withStyle(SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) { appendInline(part, openUrl) }
-            is StrongEmphasis -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { appendInline(part, openUrl) }
-            is Strikethrough -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { appendInline(part, openUrl) }
-            is Code -> withStyle(SpanStyle(fontFamily = Mono, fontSize = Ty.bodySize * 0.9f, color = C.FgMuted)) { append(part.literal) }
-            is Link -> appendLink(part, openUrl)
-            is Image -> append((part.firstChild as? Text)?.literal?.takeIf { it.isNotBlank() } ?: "图片")
-            is HtmlInline -> Unit
-            else -> if (part.firstChild != null) appendInline(part, openUrl) else append(part.literalText())
+/** 行内渲染器：语气与换行处理在创建时定下来，不用逐层传参。 */
+private class InlineRenderer(
+    tone: MarkdownTone,
+    private val preserveSoftBreaks: Boolean,
+    private val openUrl: (String) -> Unit,
+) {
+    // 行内代码：AI 消息弱化色无底；用户气泡里 78% 白字 + 18% 白底（T3 md-user-code-bg）
+    private val codeStyle = if (tone == MarkdownTone.User) {
+        SpanStyle(
+            fontFamily = Mono,
+            fontSize = Ty.bodySize * 0.9f,
+            color = C.T1.copy(alpha = 0.78f),
+            background = C.T1.copy(alpha = 0.18f),
+        )
+    } else {
+        SpanStyle(fontFamily = Mono, fontSize = Ty.bodySize * 0.9f, color = C.FgMuted)
+    }
+
+    fun render(node: Node): AnnotatedString = buildAnnotatedString { node.inline(this) }
+
+    private fun Node.inline(out: AnnotatedString.Builder) {
+        var child = firstChild
+        while (child != null) {
+            val part = child
+            when (part) {
+                is Text -> out.append(part.literal)
+                is SoftLineBreak -> out.append(if (preserveSoftBreaks) "\n" else " ")
+                is HardLineBreak -> out.append("\n")
+                is Emphasis -> out.withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { part.inline(this) }
+                is StrongEmphasis -> out.withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { part.inline(this) }
+                is Strikethrough -> out.withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { part.inline(this) }
+                is Code -> out.withStyle(codeStyle) { append(part.literal) }
+                is Link -> link(part, out)
+                is Image -> out.append((part.firstChild as? Text)?.literal?.takeIf { it.isNotBlank() } ?: "图片")
+                is HtmlInline -> Unit
+                else -> if (part.firstChild != null) part.inline(out) else out.append(part.literalText())
+            }
+            child = part.next
         }
-        child = part.next
     }
-}
 
-/** 链接：白名单内（http/https）才可点；AutomaticLink 也是 Link 的子类，走同一处。 */
-private fun AnnotatedString.Builder.appendLink(link: Link, openUrl: (String) -> Unit) {
-    val url = link.destination
-    if (!isClickableLink(url)) {
-        appendInline(link, openUrl)
-        return
+    /** 链接：白名单内（http/https）才可点；Autolink 也是 Link 的子类，走同一处。 */
+    private fun link(link: Link, out: AnnotatedString.Builder) {
+        val url = link.destination
+        if (!isClickableLink(url)) {
+            link.inline(out)
+            return
+        }
+        val clickable = LinkAnnotation.Clickable(
+            tag = url,
+            styles = TextLinkStyles(style = SpanStyle(color = C.Link)),
+            linkInteractionListener = { openUrl(url) },
+        )
+        out.withLink(clickable) { link.inline(this) }
     }
-    val clickable = LinkAnnotation.Clickable(
-        tag = url,
-        styles = TextLinkStyles(style = SpanStyle(color = C.Link)),
-        linkInteractionListener = { openUrl(url) },
-    )
-    withLink(clickable) { appendInline(link, openUrl) }
 }
 
 /** 文本类节点的字面内容（基类 Node 没有这个属性，只有具体节点有）。 */
@@ -156,7 +194,7 @@ private fun RenderNode(node: Node, scope: RenderScope) {
         is Paragraph -> InlineText(node, MdBody, Modifier.padding(bottom = if (scope.tight) 0.dp else 8.dp), scope)
         is BlockQuote -> MdQuote(node, scope)
         is ListBlock -> MdList(node, scope) // BulletList 与 OrderedList 的共同父类
-        is ThematicBreak -> HorizontalDivider(Modifier.fillMaxWidth().padding(vertical = 8.dp), thickness = 1.dp, color = C.Border)
+        is ThematicBreak -> HorizontalDivider(Modifier.fillMaxWidth().padding(vertical = 8.dp), thickness = 1.dp, color = scope.accent)
         is FencedCodeBlock -> MdCodeFrame(code = node.literal.trimEnd('\n'), language = node.info)
         is IndentedCodeBlock -> MdCodeFrame(code = node.literal.trimEnd('\n'), language = "")
         is TableBlock -> MdTable(node, scope)
@@ -173,17 +211,19 @@ private fun RenderNode(node: Node, scope: RenderScope) {
 /** 一个块 / 单元格的行内文本：同步渲染成带样式的字符串；对齐随 [style] 的 textAlign（表格单元格用）。 */
 @Composable
 private fun InlineText(node: Node, style: TextStyle, modifier: Modifier, scope: RenderScope) {
-    val text = remember(node, scope.openUrl) { renderInline(node, scope.openUrl) }
-    Text(text, style = style, modifier = modifier.fillMaxWidth(), textAlign = style.textAlign)
+    val text = remember(node, scope.openUrl, scope.tone, scope.preserveSoftBreaks) {
+        renderInline(node, scope.openUrl, scope.tone, scope.preserveSoftBreaks)
+    }
+    Text(text, style = style, modifier = modifier, textAlign = style.textAlign)
 }
 
 /** 引用：左侧 2dp 竖线（边框色）+ 12 间距，里面的文字与正文同色（T3 的 mutedColor 就是正文色）；下距 8。 */
 @Composable
 private fun MdQuote(node: BlockQuote, scope: RenderScope) {
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).height(IntrinsicSize.Min)) {
-        Box(Modifier.width(2.dp).fillMaxHeight().background(C.Border))
+        Box(Modifier.width(2.dp).fillMaxHeight().background(scope.accent))
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            RenderBlocks(node, RenderScope(tight = false, openUrl = scope.openUrl))
+            RenderBlocks(node, RenderScope(tight = false, tone = scope.tone, preserveSoftBreaks = scope.preserveSoftBreaks, openUrl = scope.openUrl))
         }
     }
 }
@@ -194,7 +234,7 @@ private fun MdQuote(node: BlockQuote, scope: RenderScope) {
 private fun MdList(node: ListBlock, scope: RenderScope) {
     val ordered = node is OrderedList
     val tight = node.isTight
-    val itemScope = RenderScope(tight = tight, openUrl = scope.openUrl)
+    val itemScope = RenderScope(tight = tight, tone = scope.tone, preserveSoftBreaks = scope.preserveSoftBreaks, openUrl = scope.openUrl)
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         var number = if (ordered) (node as OrderedList).startNumber else 0
         var child = node.firstChild
@@ -241,7 +281,8 @@ private fun MdTable(node: TableBlock, scope: RenderScope) {
 @Composable
 private fun MdTableRow(row: Node, columns: Int, scope: RenderScope) {
     val header = (row.firstChild as? TableCell)?.isHeader == true
-    Row(Modifier.fillMaxWidth().background(if (header) C.Card else Color.Transparent)) {
+    // 行高取最高的一格：缺格时补的空格也有完整的边框
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).background(if (header) C.Card else Color.Transparent)) {
         var cells = 0
         var child = row.firstChild
         while (child != null) {
@@ -253,7 +294,7 @@ private fun MdTableRow(row: Node, columns: Int, scope: RenderScope) {
                     TableCell.Alignment.RIGHT -> TextAlign.End
                     else -> TextAlign.Start
                 }
-                Box(Modifier.weight(1f).border(1.dp, C.Border).padding(horizontal = 10.dp, vertical = 7.dp)) {
+                Box(Modifier.weight(1f).fillMaxHeight().border(1.dp, C.Border).padding(horizontal = 10.dp, vertical = 7.dp)) {
                     InlineText(
                         cell,
                         MdBody.copy(fontWeight = if (header) FontWeight.Bold else FontWeight.Normal, textAlign = textAlign),
@@ -266,7 +307,7 @@ private fun MdTableRow(row: Node, columns: Int, scope: RenderScope) {
             child = cell.next
         }
         repeat((columns - cells).coerceAtLeast(0)) {
-            Box(Modifier.weight(1f).border(1.dp, C.Border).padding(horizontal = 10.dp, vertical = 7.dp))
+            Box(Modifier.weight(1f).fillMaxHeight().border(1.dp, C.Border).padding(horizontal = 10.dp, vertical = 7.dp))
         }
     }
 }

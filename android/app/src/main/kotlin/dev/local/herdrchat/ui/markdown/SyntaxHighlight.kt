@@ -70,6 +70,7 @@ object MdSyntax {
             var i = 0
             // 见过一次没闭合的块注释，后面就不可能再有闭合符——不再逐个重找
             var blockComments = true
+            var markupCommentsOpen = true
             // 行内没闭合的引号：到行尾为止，同一种引号不再当字符串起点
             var doubleQuoteDeadUntil = -1
             var singleQuoteDeadUntil = -1
@@ -106,12 +107,14 @@ object MdSyntax {
                         span(commentStyle, i, end)
                         i = end
                     }
-                    c == '<' && markupComments && code.startsWith("<!--", i) -> {
+                    c == '<' && markupComments && markupCommentsOpen && code.startsWith("<!--", i) -> {
                         val end = code.indexOf("-->", i + 4)
                         if (end >= 0) {
                             span(commentStyle, i, end + 3)
                             i = end + 3
                         } else {
+                            // 见过一次没闭合的，后面不可能再有闭合符
+                            markupCommentsOpen = false
                             i++
                         }
                     }

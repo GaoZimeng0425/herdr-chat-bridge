@@ -69,7 +69,12 @@ internal fun headingSize(level: Int) = when (level) {
  * （[markdownSafe] 预检、[sanitizeMarkdownLinks] 剥非 http(s) 链接）。
  */
 @Composable
-fun MarkdownContent(text: String, modifier: Modifier = Modifier) {
+fun MarkdownContent(
+    text: String,
+    modifier: Modifier = Modifier,
+    tone: MarkdownTone = MarkdownTone.Assistant,
+    preserveSoftBreaks: Boolean = false,
+) {
     val renderable = remember(text) { markdownSafe(text) }
     if (!renderable) {
         Text(text, style = MdBody, modifier = modifier)
@@ -78,8 +83,9 @@ fun MarkdownContent(text: String, modifier: Modifier = Modifier) {
     val realHandler = LocalUriHandler.current
     val openUrl: (String) -> Unit = remember(realHandler) { { url -> if (isClickableLink(url)) realHandler.openUri(url) } }
     val root = remember(text) { markdownRoot(sanitizeMarkdownLinks(text)) }
-    Column(modifier.fillMaxWidth()) {
-        RenderBlocks(root, RenderScope(tight = false, openUrl = openUrl))
+    // 不占满宽度：段落各自包住文字，用户气泡才能跟着文字收（AI 消息在外层本来就是整行宽）
+    Column(modifier) {
+        RenderBlocks(root, RenderScope(tight = false, tone = tone, preserveSoftBreaks = preserveSoftBreaks, openUrl = openUrl))
     }
 }
 

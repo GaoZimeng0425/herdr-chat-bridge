@@ -1,5 +1,6 @@
 package dev.local.herdrchat.ui.markdown
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.font.FontFamily
@@ -56,6 +57,25 @@ class MarkdownRenderTest {
     @Test fun htmlInlineIsStrippedAndImageFallsBackToAlt() {
         assertEquals("加粗 图片说明", inline("加<b>粗</b> ![图片说明](https://example.com/a.png)").text)
         assertEquals("图片", inline("![](https://example.com/a.png)").text)
+    }
+
+    // —— 语气（AI / 用户）与软换行：T3 里 AI 消息的软换行是空格，用户消息保留换行 ——
+
+    @Test fun userMessagesKeepSoftBreaks() {
+        val root = markdownRoot("第一行\n第二行").firstChild as Paragraph
+        assertEquals("第一行 第二行", renderInline(root, open).text)
+        assertEquals("第一行\n第二行", renderInline(root, open, preserveSoftBreaks = true).text)
+    }
+
+    @Test fun inlineCodeLooksDifferentInsideUserBubbles() {
+        fun codeColor(tone: MarkdownTone) =
+            renderInline(markdownRoot("a `x` b").firstChild as Paragraph, open, tone).spanStyles.single().item
+        val assistant = codeColor(MarkdownTone.Assistant)
+        val user = codeColor(MarkdownTone.User)
+        assertEquals(C.FgMuted, assistant.color)
+        assertEquals(Color.Unspecified, assistant.background)
+        assertEquals(C.T1.copy(alpha = 0.78f), user.color)
+        assertEquals(C.T1.copy(alpha = 0.18f), user.background)
     }
 
     // —— 链接：白名单内可点，其余剥成纯文本 ——
