@@ -159,24 +159,25 @@ struct TranscriptScaleTests {
   private func bytesInUseMB() -> Double { Double(mstats().bytes_used) / 1_048_576 }
 
   @Test func truncatedPreviewsDoNotPinTheirSource() {
-    // 一段 64MB 的工具输出，经 JSON 解析得到（与真实路径一致：这样截断面对的才是桥接来的字符串）
-    let data = Data(#"{"content":""#.utf8) + Data(repeating: 0x61, count: 64 << 20) + Data("\"}".utf8)
+    // 一次工具调用，结果是 64MB 的输出（经 JSON 解析得到，与真实路径一致：这样截断面对的
+    // 才是桥接来的字符串）
+    let toolUse = #"{"type":"assistant","uuid":"a1","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"cat big.log","description":"看日志"}}]}}"#
+    let toolResult = Data(
+      #"{"type":"user","uuid":"r1","message":{"role":"user","content":[{"tool_use_id":"toolu_1","type":"tool_result","content":""#.utf8
+    ) + Data(repeating: 0x61, count: 64 << 20) + Data("\"}]}}".utf8)
+    let lines = [toolUse, String(decoding: toolResult, as: UTF8.self)]
     let base = bytesInUseMB()
-    var previews: [String] = []
-    do {
-      guard let content = HcJSON.parse(data)?["content"] else {
-        Issue.record("测试数据没解析成功")
-        return
-      }
-      #expect(content.string?.count == 64 << 20)  // 确认面对的正是那段输出
-      for _ in 0..<4 { previews.append(resultPreview(content: content)) }
-    }  // 来源（整棵解析树）在这里释放
+    var messages: [ChatMsg] = []
+    autoreleasepool { messages = normalizeRecords(lines, terminal: "t") }  // 解析树在这里面就放掉了
+    guard case .tool(let call)? = messages.first?.parts.first else {
+      Issue.record("没归一化出工具调用")
+      return
+    }
+    #expect(call.result?.preview.count == 501)  // 500 字加省略号：确认面对的正是那段输出
     let held = bytesInUseMB() - base
-    let lengths = previews.map { $0.count }
-    #expect(lengths.allSatisfy { $0 == 501 }, "预览应各截成 500 字加省略号，实际 \(lengths)")
     // 性质：截断产物是独立存储。工具输出动辄几十 KB，预览若还引用着来源，
     // 一份 2.2MB 的消息就能在内存里占出上百 MB
-    #expect(held < 32, "来源已释放，4 个预览（各 \(lengths) 字）仍占着 \(held)MB")
+    #expect(held < 32, "来源已释放，500 字的预览仍让这条消息占着 \(held)MB")
   }
 
   @Test func readingLeavesNothingInTheThreadsReleaseQueue() throws {
