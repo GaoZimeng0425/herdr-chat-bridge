@@ -79,29 +79,32 @@ func isLineStart(_ offset: Int, in path: URL) -> Bool {
 func readPageBackward(
   path: URL, terminal: String, end: Int, limit: Int, chunkSize: Int = 64 * 1024
 ) -> TranscriptPage {
-  guard limit > 0, end > 0, let handle = FileHandle(forReadingAtPath: path.path) else {
-    return TranscriptPage(messages: [], olderOffset: nil)
-  }
-  defer { try? handle.close() }
-  var collected: [(offset: Int, line: String)] = []  // 新 → 旧
-  var groups = Set<String>()
-  // 收一行（行首偏移 start）；遇到第 limit+1 个组返回 false 停读（这行属于更早一页）
-  let stoppedEarly = forEachLineBackward(handle, end: end, chunkSize: chunkSize) { bytes, start in
-    let line = String(decoding: bytes.last == UInt8(ascii: "\r") ? bytes.dropLast() : bytes, as: UTF8.self)
-    guard !line.isEmpty else { return true }
-    if let key = messageGroupKey(line), !groups.contains(key) {
-      if groups.count == limit { return false }
-      groups.insert(key)
+  // 整次翻页一个自动释放池：倒读的每一块、逐行解析产生的延迟释放对象在返回前放掉，不挂在调用线程上
+  autoreleasepool {
+    guard limit > 0, end > 0, let handle = FileHandle(forReadingAtPath: path.path) else {
+      return TranscriptPage(messages: [], olderOffset: nil)
     }
-    collected.append((start, line))
-    return true
+    defer { try? handle.close() }
+    var collected: [(offset: Int, line: String)] = []  // 新 → 旧
+    var groups = Set<String>()
+    // 收一行（行首偏移 start）；遇到第 limit+1 个组返回 false 停读（这行属于更早一页）
+    let stoppedEarly = forEachLineBackward(handle, end: end, chunkSize: chunkSize) { bytes, start in
+      let line = String(decoding: bytes.last == UInt8(ascii: "\r") ? bytes.dropLast() : bytes, as: UTF8.self)
+      guard !line.isEmpty else { return true }
+      if let key = messageGroupKey(line), !groups.contains(key) {
+        if groups.count == limit { return false }
+        groups.insert(key)
+      }
+      collected.append((start, line))
+      return true
+    }
+    let ordered = Array(collected.reversed())
+    let indexed = normalizeIndexed(ordered.map(\.line), terminal: terminal)
+    return TranscriptPage(
+      messages: indexed.messages,
+      olderOffset: stoppedEarly ? indexed.firstLines.first.map { ordered[$0].offset } : nil
+    )
   }
-  let ordered = Array(collected.reversed())
-  let indexed = normalizeIndexed(ordered.map(\.line), terminal: terminal)
-  return TranscriptPage(
-    messages: indexed.messages,
-    olderOffset: stoppedEarly ? indexed.firstLines.first.map { ordered[$0].offset } : nil
-  )
 }
 
 /// 从 end 往前逐行回调（新 → 旧，带行首偏移）；body 返回 false 即停，此时返回 true。

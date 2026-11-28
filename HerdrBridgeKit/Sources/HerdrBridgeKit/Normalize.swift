@@ -55,12 +55,17 @@ public func normalizeRecords(_ lines: [String], terminal: String) -> [ChatMsg] {
 /// 一条记录若「开」一条消息，返回它所属消息组的键；不开消息的记录（tool_result / isMeta 的
 /// user、未知类型、坏行、sidechain）返回 nil。与 ``normalizeIndexed`` 的建消息条件同源——
 /// 倒读分页靠它计组，两边口径必须一致（stateless-bridge 05，spike 01 分组规则）。
+/// 翻页逐行调用它，所以自己排空：剥系统标签会产生延迟释放对象。
 func messageGroupKey(_ line: String) -> String? {
-  guard let r = HcJSON.parse(Data(line.utf8))?.object else { return nil }
-  return messageGroupKey(record: r)
+  autoreleasepool {
+    guard mayBeChatRecord(line.utf8) else { return nil }  // 非 user / assistant 的记录不开消息
+    guard let r = HcJSON.parse(Data(line.utf8))?.object else { return nil }
+    return messageGroupKey(record: r)
+  }
 }
 
-private func messageGroupKey(record r: [String: HcJSON]) -> String? {
+/// 已解析记录的分组键，不经预筛——预筛的契约测试拿它当基准，所以不设 private。
+func messageGroupKey(record r: [String: HcJSON]) -> String? {
   if r["isSidechain"]?.bool == true { return nil }
   let message = r["message"]
   switch r["type"]?.string {
@@ -82,22 +87,46 @@ private func line(_ r: [String: HcJSON]) -> String {
 
 /// ``normalizeRecords`` 加上每条消息首条记录在 lines 里的下标（分页切点）。
 func normalizeIndexed(_ lines: [String], terminal: String) -> (messages: [ChatMsg], firstLines: [Int]) {
-  var messages: [ChatMsg] = []
-  var firstLines: [Int] = []
-  var messageIndexById: [String: Int] = [:]  // message.id → messages 下标
-  var partIndexByToolUseId: [String: (msg: Int, part: Int)] = [:]
+  var normalizer = TranscriptNormalizer(terminal: terminal)
+  for (index, line) in lines.enumerated() { normalizer.feed(line.utf8, mark: index) }
+  return (normalizer.messages, normalizer.marks)
+}
 
-  for (lineIndex, line) in lines.enumerated() {
-    guard let r = HcJSON.parse(Data(line.utf8))?.object else {
-      continue  // 坏行（含半行写入）静默跳过
+/// 归一化的可恢复状态：逐条喂入完整记录，随时可取当前消息。一次性归一化
+/// （``normalizeIndexed``）与 ``TranscriptReader`` 的增量跟随共用它——合并规则只有这一份。
+struct TranscriptNormalizer {
+  private let terminal: String
+  private var messageIndexById: [String: Int] = [:]  // message.id → messages 下标
+  private var partIndexByToolUseId: [String: (msg: Int, part: Int)] = [:]
+  /// 归一化消息；marks 与之一一对应（每条消息首条记录的标记，由喂入方定：行下标或字节偏移）
+  private(set) var messages: [ChatMsg] = []
+  private(set) var marks: [Int] = []
+
+  init(terminal: String) {
+    self.terminal = terminal
+  }
+
+  /// 喂一条完整记录（一行的 UTF-8 字节）。返回它是不是归一化关心的记录：无关类型的行
+  /// （请求体、文件快照…）在解析前就筛掉，坏行解析失败同样算不关心——两者都不会动到消息。
+  @discardableResult
+  mutating func feed(_ bytes: some Collection<UInt8>, mark: Int) -> Bool {
+    autoreleasepool {
+      guard mayBeChatRecord(bytes), let record = HcJSON.parse(Data(bytes))?.object else { return false }
+      apply(record, mark: mark)
+      return true
     }
-    if r["isSidechain"]?.bool == true { continue }
+  }
+
+  /// 一条已解析的记录并入现有消息（``normalizeRecords`` 列的规则全在这里）。不经预筛——
+  /// 预筛的契约测试拿它当基准，所以不设 private。
+  mutating func apply(_ r: [String: HcJSON], mark: Int) {
+    if r["isSidechain"]?.bool == true { return }
     let type = r["type"]?.string
     let message = r["message"]
 
     if type == "user", let message {
       if let text = userInputText(r) {
-        firstLines.append(lineIndex)
+        marks.append(mark)
         messages.append(ChatMsg(
           id: r["uuid"]?.string ?? UUID().uuidString,
           terminal: terminal,
@@ -111,14 +140,14 @@ func normalizeIndexed(_ lines: [String], terminal: String) -> (messages: [ChatMs
           attachToolResult(block, partIndexByToolUseId: &partIndexByToolUseId, messages: &messages)
         }
       }
-      continue
+      return
     }
 
     if type == "assistant", let message, case .array(let content)? = message["content"] {
       let key = message["id"]?.string ?? r["uuid"]?.string ?? UUID().uuidString
       var index = messageIndexById[key]
       if index == nil {
-        firstLines.append(lineIndex)
+        marks.append(mark)
         messages.append(ChatMsg(
           id: r["uuid"]?.string ?? UUID().uuidString,
           terminal: terminal,
@@ -155,7 +184,6 @@ func normalizeIndexed(_ lines: [String], terminal: String) -> (messages: [ChatMs
     }
     // 未知 type：跳过
   }
-  return (messages, firstLines)
 }
 
 private func attachToolResult(
