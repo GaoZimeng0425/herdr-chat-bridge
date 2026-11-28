@@ -1,10 +1,17 @@
 ---
 version: 1.1
 name: herdr chat
-platforms: [android, ios(待开工)]
-source-of-truth: "android/app/src/main/kotlin/dev/local/herdrchat/ui/theme/Theme.kt、ios/HerdrChat/App/Theme.swift 与本表同步修改"
+platforms: [android, ios(最小闭环，不跟新功能)]
+source-of-truth: "android/app/src/main/kotlin/dev/local/herdrchat/ui/theme/Theme.kt 与本表同步修改；ios/HerdrChat/App/Theme.swift 只跟基础 token——会话页消息样式（md-*）只落 Android（2026-11-28 拍板）"
   button-primary: "#F4F4F5"      # 主按钮/发送键 = 浅底黑字（Grok 标志）
   on-button-primary: "#000000"
+  md-card: "#111111"            # 会话页：代码块底 / 表头底（T3 Code 暗色主题，下同）
+  md-border: "#191919"          # 会话页：代码块与表格外框、引用竖线、分隔线、表格网格线
+  md-user-bubble: "#161616"     # 用户气泡底
+  md-foreground-muted: "#838383" # 会话页弱化色：工具行标签、思考文本、引用、行内代码、列表符号
+  md-link: "#3B70F1"            # markdown 链接
+  md-danger: "#FF6467"          # 失败的工具（图标 40% 透明度、✕）
+  md-success: "#34D399"         # 「已复制」
 identity-palette:               # space 身份色（识别实体，非状态）：按 space 名 hash 稳定取色
   - "#2E6E7E"                   # 青
   - "#3D5A99"                   # 蓝
@@ -21,16 +28,20 @@ typography:
   section-header: "11.5sp tertiary（分组标题）"
   tag: "10.5sp（描边小签：helpers/看板）"
   chip: "12.5sp（筛选胶囊）"
-  bubble-user: "14.5sp / 行高 21sp（primary 色）"
-  bubble-ai: "14.5sp / 行高 23sp（markdown，secondary 色区分 AI——弃 CLAUDE 小标，2026-11-20 用户拍板）"
-  md-heading: "H1-H3 = 15.5/15/14.5sp semibold primary 色"
-  md-code-block: "12sp 等宽 surface-row 底 10dp 圆角 行高 18sp（工具输出预览区同刻度——嵌在工具簇内时底色按层级用 surface-2，限高内滚不二次截断）"
-  md-code-inline: "13sp 等宽 surface-row 底"
-  md-link: "tint 色 + 下划线"
-  md-spacing: "段距 7sp / 列表项距 4sp"
+  bubble-user: "14sp / 行高 19sp（primary 色；用户气泡内文字）"
+  md-body: "16sp / 行高 23sp（markdown 正文与 AI 文本流，primary 色）"
+  md-h1-h6: "21/19/17/15/15/15sp，行高 = 字号 ×1.35，bold，primary 色"
+  md-code-block: "13sp 等宽 行高 19sp primary 色，md-card 底 + md-code-frame 圆角 + 发丝边框，内边距 12，上距 4 下距 12；默认横向滚动不折行"
+  md-code-inline: "14.4sp（正文 ×0.9）等宽 foreground-muted 色，无底色"
+  md-link: "md-link 色，无下划线"
+  md-spacing: "段落下距 8；标题上距 8；列表项紧凑不留距 / 宽松 8；引用与分隔线上下 8"
+  md-row: "14sp / 行高 19sp foreground-muted（工具行标签、思考文本）"
+  md-caption: "12sp / 行高 16sp 等宽 foreground-muted（工具输出）"
+  md-label: "13sp medium foreground-muted（「展开」行）"
+  md-micro: "11sp medium（「已复制」md-success 色）；代码块语言名 = 代码字号 ×0.9 ×0.85 medium，primary 色 60%"
   tool-line: "12.5sp（簇内工具行）"
   micro-label: "11sp tertiary（微标注：排队/发送中/展开收起/turn 耗时签）"
-  thinking-card: "11.5sp tertiary（思考卡：收起=思考中…/已思考+末行摘要，展开=纯文本限高 200dp 内滚不走 markdown。05 票）"
+  thinking: "md-row 刻度（思考块：行头「思考中 / 已思考」；进行中文本摊开、限高 384 内滚）"
 rounded:
   row-card: 16dp
   avatar: 12dp
@@ -38,7 +49,9 @@ rounded:
   confirm-panel-top: 26dp
   tag: 7dp                       # 描边小签（Common.Tag；stateless-bridge 11 从内联迁入）
   confirm-choice: 14dp           # 确认卡内的作答键、选择题选项行与文本框（stateless-bridge 11 收编，原 ConfirmChoice 内联 14）
-  user-bubble: "22dp（右下角 7dp 收角）"
+  user-bubble: 20dp                # 用户气泡，四角同圆
+  md-code-frame: 8dp             # 代码块 / 表格外框
+  md-tool-row: 6dp               # 工具行按下底
   input-field: 24dp
   chip: 18dp
 spacing:
@@ -49,7 +62,15 @@ spacing:
   gap-inline: 13dp               # 头像与内容列
   question-scroll-max: 380dp     # 选择题卡多题内滚上限（stateless-bridge 11），提交键常驻可见
   screen-scroll-max: 160dp       # 读屏兜底卡的屏幕原文限高（stateless-bridge 12），选项键常驻可见
-  block-gap: 10dp                # 会话页列表层块间距（User/AI/工具簇/思考卡两两一致，05 票收编——组件不带块间外距）
+  block-gap: 10dp                # 会话页列表层块间距（User/AI/工具日志/思考块两两一致，05 票收编——组件不带块间外距）
+  md-tool-icon-slot: 24dp        # 工具行图标格（图标本身 14dp），图标与标签间距 6
+  md-tool-row-min: 32dp          # 工具行最小高；行距 1
+  md-tool-group-max: 256dp       # 展开后的工具列表限高（超出内滚，上下缘 12 渐隐）
+  md-tool-detail-max: 240dp      # 单次调用输出限高
+  md-thinking-max: 384dp         # 思考文本限高（底部 12 渐隐）
+  md-code-header-min: 32dp       # 代码块头部栏最小高；动作图标 14dp、间距 14
+  user-bubble-max-width: "85%"   # 用户气泡最大宽（占内容宽）
+  user-fold-lines: 12            # 用户消息超过这么多行默认折叠（底部 28 渐隐，「展开」行最小高 44）
   chat-list-bottom: 34dp         # 聊天列表底部预留（fade.list-bottom 28 + 余量 6——滚到底时末块完整露出在渐隐之上；2026-11-28 真机反馈）
 fade:
   list-top: 20dp                 # 列表上缘渐隐（android-pad 03 票；真 alpha mask 标准件）
@@ -75,7 +96,10 @@ components:
   fading-edges: "列表上下缘渐隐 modifier（Offscreen+DstIn 真 mask 不依赖背景色；android-pad 03 票；聊天消息列表同挂 05 票）"
   floating-tab-bar: "悬浮玻璃胶囊 Tab 栏（android-pad 05 票，用户拍板 liquid glass 悬浮形态）：底部居中不贴底不贴左右、列表穿行其下、选中项=chip 语言浅底黑字小胶囊；pad 双栏左栏底部胶囊行同款复用（02 票）"
   empty-state: "空态占位"
-  tool-cluster: "工具簇折叠卡（会话页私有，暂不抽）"
+  markdown: "会话页 markdown 渲染器（ui/markdown）：commonmark 同步解析 + 自己逐块渲染，首帧即有真实高度；不用 compose-richtext（它的解析在副作用里异步做，首帧为空，「列表初值即末块」的落点会偏到更早的消息；且不公开语法树）"
+  md-code-frame: "代码块：头部栏（语言名 + 自动换行开关 + 复制）+ 等宽正文；单遍正则语法高亮（GitHub Dark 配色：注释/字符串/数字/关键字/函数调用五类）"
+  tool-log: "工具调用的工作日志（T3 Code 三层）：单次调用 = 一行；多次调用默认收成一行组头（进行中显示当前在跑的那件事并带微光——扫 1.35s 停 1.45s；结束后是整组汇总「执行 N 条命令 · 读取 N 个文件 …」），点开是逐行列表（限高 256 内滚 + 上下缘 12 渐隐），再点某行看输出（md-caption，限高 240）。行 = 24dp 图标格（图标 14，种类：命令=终端 / 读取=眼睛 / 修改=铅笔 / 搜索=放大镜 / 联网=地球 / 子任务=机器人 / 计划=对勾 / 提问=对话 / 技能=闪电 / 其它=扳手）+ 单行标签（服务端给的调用摘要，空白折叠、上限 200 字）+ 右侧「已复制」/ 失败 ✕ / 展开箭头（均 11dp，占 16dp 格）；最小高 32、行距 1、按下裁 6dp；长按复制"
+  thinking-block: "思考块：大脑图标 + 「思考中 / 已思考」行（同工具行）；进行中文本摊开（左缩进 30、限高 384 内滚、底部渐隐），结束后收起可点开；纯文本不走 markdown"
   confirm-panel: "挂起确认时的底部确认卡（盖住 Composer，会话页私有；chatv2 04 票起，stateless-bridge 11 改盖住）。工具权限（stateless-bridge 10）= ⚠ 标题「Claude 想执行 <工具>」+ 说明（text-primary，可空）+ 入参摘要（等宽 text-secondary）+ 作答失败提示（warn 行）+ 等宽两键「拒绝 | 批准」（Surf2 `confirm-choice` 圆角，批准字色 tint）；选择题见 `question-panel` 行；读屏兜底（stateless-bridge 12）= ⚠「终端在等你选择」+ 屏幕原文（等宽 10.5sp text-secondary，超 `screen-scroll-max` 内滚、默认贴底）+ 作答失败提示 + 竖排全宽选项键（Surf2 `confirm-choice` 圆角，字色 text-primary；认不出选项则只显「认不出选项 · 去 Mac 处理」）；认不出的内容只显「去 Mac 处理」（zcode 只通知变体已随 zcode 支持移除 2026-11-23）"
   question-panel: "选择题卡（stateless-bridge 11，AskUserQuestion）：确认卡同停靠位同外形（Sheet 底 + confirm-panel-top），⚠ 标题「Claude 在问你」；每题 = header 用 Tag 小签（多选加 11sp tertiary「可多选」）+ 问题（13sp text-primary）+ 选项行（Surf2 `confirm-choice` 圆角全宽，单选 ○/● 多选 ☐/☑，label 13.5sp semibold + 说明 11.5sp secondary；选中 = 记号与 label 转 tint）+ 自由文本框（Surf2 `confirm-choice`，占位「或者直接输入…」）；选项与文字互斥；分页一次一题（2026-11-24 真机验收用户拍板），多题时标题行右端「‹ 1/2 ›」翻页（12sp secondary 页码，箭头两端置灰，按压裁进 `confirm-choice`）；单题超 `question-scroll-max` 内滚；底部全宽键（Surf2 `confirm-choice`）非末题 =「下一题」（本题答了 tint 才可点），末题 =「提交」（每题都答了 tint 才可点，否则 tertiary）；作答失败提示同 confirm-panel"
   scan-frame: "扫码取景框（扫码页私有）：居中 260dp 方形区域 + text-primary 色四角描边（臂长 14%·3dp），框下 C.Err 行内提示；相机权限被拒 = 空态文案 + Surf 底手动输入次按钮"
@@ -107,6 +131,11 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
 `prototype/hifi-grok.html`（含落地对照表）；竞品参考：`prototype/refs-gallery.html`
 （R7 needs-you 分组、R9 扫码配对等结论）。
 
+**会话页消息样式照抄 T3 Code 手机端**（2026-11-28 用户拍板：markdown 各组件、工具调用
+展示、颜色与字号刻度以 `t3code/apps/mobile` 为准，先只做 Android）。两边主色系几乎一致
+（纯黑底、近白前景），底色沿用本表；T3 的卡片 / 边框 / 链接 / 弱化色单列为 `md-*` token。
+这一条覆盖上文「AI 输出用 secondary 色区分」——会话页 AI 正文改用 primary 色 16sp。
+
 ## Components
 
 - **RowCard**（`ui/RowCard.kt`）：行卡壳 = surface-row 底 + 16 圆角 + 36dp 头像 +
@@ -116,12 +145,12 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
 - **ScreenHeader / SectionHeader / DotLabel / Tag / EmptyState**（`ui/Common.kt`）：
   见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）。
   （SourceBadge 已随 zcode 支持移除，2026-11-23。）
-- **会话页私有**（单处使用，出现第二个调用方再抽）：ThinkingCard（思考卡，05 票，ZCode
-  reasoning 先例）、ToolCluster（工具簇折叠卡，
-  **跨消息合并**：连续消息里的工具段合成一簇，默认折叠一行摘要 `Bash ×3 · Read ×1`，
-  running 带转圈；合并逻辑 = `chat/displayBlocks` 纯函数带测试）、ComposerBar（一体化
-  输入容器，chatv2 01 行为 + 容器形）、ConfirmPanel（blocked 时盖住 Composer，
-  chatv2 04 票）、ConnState（流式光标 StreamingCursor 已撤，见「会话页」）。
+- **会话页消息件**（`ui/chat/` 与 `ui/markdown/`，出现第二个调用方再抽）：
+  MarkdownContent + MdCodeFrame（见 frontmatter `markdown` / `md-code-frame`）、
+  ToolLogGroup / ToolLogRow（`tool-log`；跨消息合并逻辑 = `chat/displayBlocks`，呈现规则
+  与可见性过滤 = `chat/ToolPresentation.kt`，均为纯函数带测试）、ThinkingBlock
+  （`thinking-block`）、UserBubble（见「会话页」）、ComposerBar（一体化输入容器，chatv2
+  01 行为 + 容器形）、ConfirmPanel（blocked 时盖住 Composer，chatv2 04 票）、ConnState。
 
 ## 组件组织（对照 Now in Android 官方范式，2026-11-21 引入）
 
@@ -129,7 +158,7 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
 core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 
 1. **三层归位**：token（`ui/theme/Theme.kt`）→ 标准件（Common.kt / RowCard.kt）→
-   组合件（屏私有，如 ToolCluster/ConfirmPanel）。新件先归层再动手。
+   组合件（屏私有，如 ToolLogGroup/ConfirmPanel）。新件先归层再动手。
 2. **包装而非重绘**：新标准件优先包装 M3 官方组件（如 `Surface(onClick=…)` 自带
    裁形与无障碍语义），保持官方 API 习惯面；官方没有的形态才用 Foundation 自绘，
    自绘必须 `clip(shape)` 先于 `clickable`（总规矩 7）。存量自绘件补裁形即可，不重写。
@@ -150,16 +179,20 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   去重按首现序——没有的 label 不出 chip（死分类 = bug 温床）。
 - **Inbox 分组序**：需要你（blocked/error，blocked 在前）→ 置顶 → 回复中 → 空闲 → 完成
   （全部直显，不折叠）。置顶条目不重复进状态组。
-- **会话页**：AI 无气泡（secondary 色文本流）；块级流（working 末条为进行中的纯文本，
-  两段式渲染）；**无流式光标**（2026-11-28 撤）：原先它单独占一行、不贴文字末尾；消失
-  时机只能挂会话状态，后台任务没跑完就一直闪——协议不带「消息写完」信号，改成贴末尾后
-  时机仍做不准。贴末尾本身不难，要恢复得先解决时机（参照的 T3 Code markdown 同样没有
-  流式光标）。工具段跨消息合成一簇、默认折叠；「↑ 加载更早」= chat.history。**头部单行**：
-  返回 + 标题（单行省略）；状态行移除（列表已有状态点）。**进入即落在最新一条**
-  （2026-11-28 真机反馈：不要从顶部动画滚下来）：列表初值就是末块，不经过滚动调用；
-  滚到底时末块完整露出在渐隐之上（`spacing.chat-list-bottom`）。末块比屏幕高时停在该块
-  开头——这是列表初值的固有行为（要停在结尾得等首帧测出块高再滚一次，会闪一下开头），
-  不是拍板结果，待定。
+- **会话页**（消息样式对齐 T3 Code 手机端）：AI = 无气泡、全文宽文字流，primary 色
+  16sp；块级流（working 末条为进行中的纯文本，两段式渲染）；**无流式光标**（2026-11-28
+  撤：原先单独占一行、不贴文字末尾，消失时机只能挂会话状态——协议不带「消息写完」信号；
+  参照的 T3 Code markdown 同样没有流式光标，进行中由工具行的微光表示）。用户消息 = 靠右
+  气泡（md-user-bubble 底、20 圆角、最大宽 85%），超过 12 行默认折叠、底部渐隐 +「展开」
+  行。工具调用 = 工作日志（`components.tool-log`）；思考 = 思考块；两者按「聊天里的工具
+  调用」设置过滤。「↑ 加载更早」= chat.history。**头部单行**：返回 + 标题（单行省略）。
+  **进入即落在最新一条**（2026-11-28 真机反馈：不要从顶部动画滚下来）：列表初值就是
+  末块，不经过滚动调用；滚到底时末块完整露出在渐隐之上（`spacing.chat-list-bottom`）。
+  末块比屏幕高时停在该块开头——列表初值的固有行为，不是拍板结果，待定。
+- **聊天里的工具调用**（设置页，对齐 T3 Code 的 ToolCallVisibility，默认全部显示）：
+  全部显示 / 隐藏成功的（只留进行中与失败的）/ 全部隐藏（工具与思考都不显示）/
+  仅最终回答（只留最后一次工具调用之后的 AI 文本，用户消息照常）。审批、提问、失败
+  提示是独立面板，始终显示。
 - **输入栏占位符**：idle =「发一句话 · 输入 / 选命令」——`/` 命令入口的唯一常驻提示
   （2026-11-28 真机反馈：输入栏上方的引导胶囊撤掉）；其余态见「已工作计时占位符」。
 - **输入栏范式**（2026-11-21 真机反馈三轮拍板，grokbot 对齐；chatv2 01 行为 + 容器形
@@ -219,6 +252,11 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   （2026-11-28 行为测试实测，改动前就有）——两件事在同一处逻辑，工单
   `.scratch/android-chat-v2/issues/08-scroll-follow.md`
 - ConnState 可改为 DotLabel 变体（颜色映射不同，暂保留）
+- 自写 markdown 渲染器（`ui/markdown`）的已知缺口：不支持任务列表勾选框与数学公式；
+  图片只显示 alt 文字；内联 HTML 剥标签、HTML 块原样显示；语法高亮是单遍正则的近似
+  （按语言只切换注释符），不是语言感知的解析
+- 与 T3 Code 的两处刻意的差：字体仍是系统字体（T3 用 DM Sans）；表格单元格按 T3 用
+  正文字号 16sp，窄屏偏挤
 - iOS 端（07 票）接入 **token 层**：ios/HerdrChat/App/Theme.swift（颜色/圆角/
   状态点映射，纯黑底 Grok 风）；**排版刻度（sp→pt 映射）与组件细节（row-card
   骨架、描边小签全参数、气泡收角）留 UI 完整票**——07 是协议迁移最小闭环，

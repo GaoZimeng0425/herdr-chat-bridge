@@ -14,6 +14,7 @@ import dev.local.herdrchat.chat.FavoriteCommand
 import dev.local.herdrchat.chat.FavoriteStore
 import dev.local.herdrchat.chat.PaletteCommand
 import dev.local.herdrchat.chat.SendState
+import dev.local.herdrchat.chat.ToolVisibility
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeEvent
@@ -71,6 +72,8 @@ data class Snapshot(
     val commands: CommandCatalogUi = CommandCatalogUi.Idle,
     /** 命令收藏（全局列表）。 */
     val favorites: List<FavoriteCommand> = emptyList(),
+    /** 聊天里显示多少工具调用（对齐 T3 Code 的 ToolCallVisibility；审批/提问不受它影响）。 */
+    val toolVisibility: ToolVisibility = ToolVisibility.ShowAll,
 )
 
 class AppViewModel(private val context: Context) : ViewModel() {
@@ -113,6 +116,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     })
     private var favorites: List<FavoriteCommand> = emptyList()
+    private var toolVisibility: ToolVisibility = ToolVisibility.ShowAll
 
     /** 命令清单 UI 态（当前打开会话的）。 */
     private var commandsUi: CommandCatalogUi = CommandCatalogUi.Idle
@@ -146,6 +150,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 val url = prefs[stringPreferencesKey("url")].orEmpty()
                 val token = prefs[stringPreferencesKey("token")].orEmpty()
                 if (url.isNotBlank() && token.isNotBlank()) client.connect(url, token)
+                toolVisibility = ToolVisibility.fromRaw(prefs[stringPreferencesKey("toolCallVisibility")])
                 publish(url = url, token = token)
             }
         }
@@ -331,6 +336,13 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     }
 
+    /** 工具调用可见性：只落盘，由偏好收集器汇入快照。 */
+    fun setToolVisibility(visibility: ToolVisibility) {
+        viewModelScope.launch {
+            context.prefs.edit { it[stringPreferencesKey("toolCallVisibility")] = visibility.name }
+        }
+    }
+
     /** unary 调用：快败（deadline 已在客户端配好），失败记日志 + 可选回执处理，不打断 UI。 */
     private fun launchUnary(
         what: String,
@@ -387,6 +399,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             draft = currentDraft,
             commands = commandsUi,
             favorites = favorites,
+            toolVisibility = toolVisibility,
         )
     }
 }

@@ -1,0 +1,117 @@
+package dev.local.herdrchat.chat
+
+import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.ToolResult
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** 工具呈现规则（对齐 T3 Code）：种类、行标签、整组汇总、可见性过滤。 */
+class ToolPresentationTest {
+
+    private fun tool(id: String, name: String, summary: String = "", ok: Boolean? = null) =
+        Part.Tool(toolUseId = id, name = name, summary = summary, result = ok?.let { ToolResult(ok = it, preview = "out") })
+
+    // —— 种类：Claude 内建工具与 MCP 工具名 ——
+
+    @Test fun builtinToolKinds() {
+        assertEquals(ToolKind.Command, toolKind("Bash"))
+        assertEquals(ToolKind.Read, toolKind("Read"))
+        assertEquals(ToolKind.Read, toolKind("NotebookRead"))
+        assertEquals(ToolKind.Edit, toolKind("Edit"))
+        assertEquals(ToolKind.Edit, toolKind("MultiEdit"))
+        assertEquals(ToolKind.Search, toolKind("Grep"))
+        assertEquals(ToolKind.Search, toolKind("Glob"))
+        assertEquals(ToolKind.Web, toolKind("WebSearch"))
+        assertEquals(ToolKind.Web, toolKind("WebFetch"))
+        assertEquals(ToolKind.Agent, toolKind("Task"))
+        assertEquals(ToolKind.Plan, toolKind("TodoWrite"))
+        assertEquals(ToolKind.Ask, toolKind("AskUserQuestion"))
+        assertEquals(ToolKind.Skill, toolKind("Skill"))
+        assertEquals(ToolKind.Other, toolKind("SomethingNew"))
+    }
+
+    @Test fun mcpToolNameUsesLastSegment() {
+        assertEquals(ToolKind.Read, toolKind("mcp__filesystem__read_file"))
+        assertEquals(ToolKind.Command, toolKind("mcp__shell__execute"))
+        // 没有运行时元数据，认不出的 MCP 工具如实归「其它」
+        assertEquals(ToolKind.Other, toolKind("mcp__github__create_pull_request"))
+    }
+
+    // —— 行标签 ——
+
+    @Test fun labelPrefersSummaryThenName() {
+        assertEquals("读 ChatScreen.kt", toolLabel(tool("t1", "Read", "读 ChatScreen.kt")))
+        assertEquals("Read", toolLabel(tool("t1", "Read", "  ")))
+    }
+
+    @Test fun labelCollapsesWhitespaceAndCapsLength() {
+        assertEquals("a b c", compactLabel("  a\n\tb   c "))
+        val long = "x".repeat(500)
+        val label = compactLabel(long)
+        assertEquals(200, label.length)
+        assertEquals('…', label.last())
+    }
+
+    // —— 整组汇总：按种类计数、首次出现序 ——
+
+    @Test fun summaryCountsByKindInFirstSeenOrder() {
+        val summary = toolGroupSummary(
+            listOf(
+                tool("a", "Bash"),
+                tool("b", "Bash"),
+                tool("c", "Read"),
+                tool("d", "Bash"),
+                tool("e", "Edit"),
+                tool("f", "Grep"),
+            ),
+        )
+        assertEquals("执行 3 条命令 · 读取 1 个文件 · 修改 1 处文件 · 搜索 1 次", summary)
+    }
+
+    @Test fun summarySinglePlanHasNoCount() {
+        assertEquals("更新计划", toolGroupSummary(listOf(tool("a", "TodoWrite"))))
+        assertEquals("更新计划 2 次", toolGroupSummary(listOf(tool("a", "TodoWrite"), tool("b", "TodoWrite"))))
+    }
+
+    // —— 可见性过滤 ——
+
+    private val blocks = listOf(
+        DisplayBlock.User(UiMessage(id = "u1", role = "user", ts = "", parts = emptyList())),
+        DisplayBlock.Rich("a:0", "a", "先看现状"),
+        DisplayBlock.Tools("tools:x", listOf(tool("x", "Read", ok = true))),
+        DisplayBlock.Reasoning("reasoning:0:a", "a", "想一想"),
+        DisplayBlock.Tools("tools:y,z", listOf(tool("y", "Bash", ok = false), tool("z", "Grep"))),
+        DisplayBlock.Rich("b:0", "b", "结论"),
+    )
+
+    @Test fun showAllKeepsEverything() {
+        assertEquals(blocks, visibleBlocks(blocks, ToolVisibility.ShowAll))
+    }
+
+    @Test fun hideSuccessfulDropsOnlySettledSuccessfulCalls() {
+        val names = visibleBlocks(blocks, ToolVisibility.HideSuccessful).map { it.key }
+        // 全成功的那组被隐藏；含失败、含进行中（没有结果）的组留着
+        assertEquals(listOf("u1", "a:0", "reasoning:0:a", "tools:y,z", "b:0"), names)
+    }
+
+    @Test fun hideAllDropsToolsAndReasoning() {
+        val names = visibleBlocks(blocks, ToolVisibility.HideAll).map { it.key }
+        assertEquals(listOf("u1", "a:0", "b:0"), names)
+    }
+
+    @Test fun zenKeepsOnlyAnswerAfterLastToolCall() {
+        val names = visibleBlocks(blocks, ToolVisibility.Zen).map { it.key }
+        assertEquals(listOf("u1", "b:0"), names)
+    }
+
+    @Test fun zenWithoutToolCallsKeepsEveryAnswer() {
+        val noTools = blocks.filterNot { it is DisplayBlock.Tools }
+        assertEquals(listOf("u1", "a:0", "b:0"), visibleBlocks(noTools, ToolVisibility.Zen).map { it.key })
+    }
+
+    @Test fun visibilityFallsBackToShowAll() {
+        assertEquals(ToolVisibility.ShowAll, ToolVisibility.fromRaw(null))
+        assertEquals(ToolVisibility.ShowAll, ToolVisibility.fromRaw("nonsense"))
+        assertEquals(ToolVisibility.Zen, ToolVisibility.fromRaw("Zen"))
+    }
+}
