@@ -91,6 +91,23 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   ①超长回复进入时停在其开头（现状）还是结尾；②「加载更早」后被拉回底部——工单
   `.scratch/android-chat-v2/issues/08-scroll-follow.md`；③是否恢复流式光标（贴末尾不难，卡在消失时机：
   协议不带「消息写完」信号）。
+- **会话页消息样式照抄 T3 Code 手机端已合并（2026-11-28，merge `dde37e5`）**：markdown 改自写同步渲染器
+  （commonmark 解析 + 逐块渲染；compose-richtext 已移除——它异步解析、首帧为空，会话页「初值即末块」在长回复
+  上落点会偏）；工具调用三层工作日志（单行 / 组头汇总带微光 / 展开逐行）+ 10 类图标；思考块；用户气泡（包住
+  文字、≥352 才折叠、最后一块不留底距）；设置页「聊天里的工具调用」四档（默认全部显示）；DESIGN.md 入表
+  md-* token 与组件条目。**验证分两段**：合到 `fc90f87` 时全仓 240 条单测全绿、截图比对（verify）过、
+  spotlessCheck 过；之后按 pad 真机反馈改的两处（`3acceaa`：气泡留白、行内代码色）**按用户指示没跑测试**
+  （只 assembleDebug），基线未重录——下次动会话页先跑 `verifyRoborazziDebug`，UserBubbles / QueuedBubble
+  等基线预期要重录。**真机眼验留用户**（pad 11-28 21:29 已装合并后的包；装后的留白没实测到，pad 灭屏）。
+  未做：任务列表勾选框（现显示字面 `[ ]`）、数学公式、mermaid、语法高亮只 5 类（T3 10 类）——等用户点名；
+  与 T3 的偏差（行内代码提亮、气泡不留底距、AI 软换行）记在 DESIGN.md。
+- **后台任务通知不再当用户发言（2026-11-28，merge `ab8a2a2`）**：宿主以 user 身份落盘的 `<task-notification>`
+  记录原先在 pad 上原样成了用户气泡；现在 `userInputText` 整条不算用户输入（用户气泡 / 轮起点 / 分页分组同一
+  口径）。**未跑测试、未做独立评审**（用例 `taskNotificationIsNotABubble` 已补未执行）——下次动 bridge 先
+  `swift test --filter NormalizeTests`。bridge 已 `zsh mac/build.sh` 重新部署（11-28 21:42，冷编译 660 秒，进程已在 7790 监听）；
+  **部署租约归 main，真机验收完执行 `zsh mac/build.sh --release`**。
+- **并行装包坑（2026-11-28 实录）**：从 feature 分支往 pad 装的包不含 main 上刚合入的 widget 05 DataStore 修复，
+  把别的会话装好的包盖了回去。往真机装包前先把 main 并进分支（或确认分支已含 main 上的修复）。
 
 - **新 feature（2026-11-20 晚拍板，用户选「技术最优解」）：Swift 原生 bridge + gRPC 迁移**——spec 与 8 张 tracer-bullet 工单在 `.scratch/swift-grpc-bridge/`（01 契约骨架 → 02 hc/鉴权 → 03 读路径 → 04 写路径 → 05 mac app 收编 → 06 Android / 07 iOS 可并行 → 08 删旧层）。工具链事实在记忆 `grpc-swift-toolchain`（grpc-swift-2 新仓库、依赖配平组合、macOS 15+/iOS 18+、首编 ~15min）。实施：逐票 `/implement`、票间 `/clear`。⑥ promptParser 与 widget 排在迁移之后（08 前不动 WS 协议）。
 - **zcode 第二来源已整体移除（2026-11-23 用户拍板，merge 见 git log）**：无法手机审批（05 票 mini-spike 终审代答三路全死）= 围观无价值。三端代码/proto（Source 枚举 ZCODE 值、Agent/ChatMsg source 字段 reserved）/文档全清；工单目录 `.scratch/zcode-agent/` 保留作历史（spec 顶部有移除标注）。将来官方开放本地应答面，git 历史全套可捞。
