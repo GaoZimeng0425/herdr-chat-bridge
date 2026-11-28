@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<!--
+  PROTOTYPE（throwaway）— 竞品参考画廊 v2：Moshi × Herdr 官方手机 app。
+  2026-11-28，编号接 prototype/refs-gallery.html 的 R1–R10。图片走远程 URL（App Store / 官网原图），不入仓。
+  配套：prototype/parity-wireframe.html（线稿）、.scratch/mobile-parity/prd.md（PRD）。
+  启动：双击本文件，或 open prototype/refs-gallery-v2.html
+-->
+<head>
+<meta charset="utf-8">
+<title>参考画廊 v2 — Moshi × Herdr 官方（R11–R30）</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "PingFang SC", sans-serif; background: #f2f2ef; color: #333; padding: 24px 28px 60px; }
+  h1 { font-size: 20px; margin-bottom: 4px; }
+  .sub { font-size: 12.5px; color: #777; margin-bottom: 6px; line-height: 1.7; }
+  .lg { font-size: 12.5px; color: #555; margin-bottom: 18px; }
+  .lg i { font-style: normal; display: inline-block; width: 12px; height: 12px; border: 2.5px solid #e07b00; border-radius: 3px; vertical-align: -2px; margin-right: 5px; }
+  h2 { font-size: 15px; margin: 26px 0 12px; border-left: 4px solid #333; padding-left: 10px; }
+  .g { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px; align-items: start; }
+  .c { background: #fff; border: 1.5px solid #bbb; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+  .c.star { border-color: #e07b00; box-shadow: 0 0 0 1.5px #e07b00; }
+  .c a { display: block; background: #111; line-height: 0; }
+  .c img { width: 100%; height: 330px; object-fit: contain; display: block; }
+  .c.wide img { height: 200px; }
+  .b { padding: 9px 11px 11px; font-size: 12px; line-height: 1.6; color: #444; }
+  .b .n { font-weight: 700; font-size: 12.5px; color: #111; }
+  .b .s { color: #999; font-size: 11px; margin-left: 5px; }
+  .b .k { display: block; margin-top: 3px; }
+  .b .k::before { content: "借鉴 "; color: #2f6fde; font-weight: 600; }
+  .m { color: #8a5a00; font-weight: 700; } .h { color: #1f6b3a; font-weight: 700; }
+</style>
+</head>
+<body>
+<h1>参考画廊 v2 — Moshi × Herdr 官方手机 app（R11–R30）</h1>
+<div class="sub">接 <code>prototype/refs-gallery.html</code> 的 R1–R10（Grok / Muse / Claude RC / CC Pocket）。点图看原图。每张下方「借鉴」一行=它在我们线稿（<code>prototype/parity-wireframe.html</code>）里对应的位置。</div>
+<div class="lg"><i></i>橙框 = 最值得抄的五张结构；<span class="m">M</span> = Moshi，<span class="h">H</span> = Herdr 官方。</div>
+<div id="root"></div>
+
+<script>
+const A = "https://is1-ssl.mzstatic.com/image/thumb/";
+const U = (p) => A + p + "/720x0w.jpg";
+const M = "Moshi", H = "Herdr 官方";
+const groups = [
+  ["Moshi · iPhone", [
+    { n: 11, src: M, url: U("PurpleSource211/v4/7a/ce/cf/7acecf0b-0eb0-72ed-5ec2-a9f00244ebeb/02-en-US-every-agent-one-inbox.png"), t: "Every agent. One inbox.", k: "行=图标+标题 / 一句最新动作 / 项目夹+模型小签，右缘状态点+相对时间；底部常驻用量条。→ A1 ①③", s: 1 },
+    { n: 12, src: M, url: U("PurpleSource211/v4/14/30/61/14306155-a52f-fa8b-27a7-b4c57b8982f0/03-en-US-talk-to-your-terminal.png"), t: "Chat View（树形）", k: "工具调用渲染成带缩进的树，Edit 直接内联红绿 diff；底部「auto mode on」模式行；听写条盖住键盘。→ B1 ⑤、B2 ①、B1 ⑥", s: 1 },
+    { n: 13, src: M, url: U("PurpleSource221/v4/b6/94/5a/b6945a0d-f609-ddd7-4579-4e6424f2b5a5/04-en-US-keep-agents-running.png"), t: "Workspace rail", k: "按 git worktree 分组，每组标分支；agent 行与普通终端（dev server / logs）混排；行尾带模型+上下文余量%。→ A2 ②、C1 ③" },
+    { n: 14, src: M, url: U("PurpleSource221/v4/d4/7b/7a/d47b7a53-7d10-5dd1-efa2-5be7e5a42a7e/05-en-US-send-images-to-agents.png"), t: "Chat View（气泡形）", k: "贴图作为右侧气泡；TodoWrite 渲染成勾选清单（完成项划线）；工具折成一行卡「✎ Update 路径 +4 ✓」。→ B1 ③④、B3", s: 1 },
+    { n: 15, src: M, url: U("PurpleSource221/v4/ca/9e/c9/ca9ec9a3-2d7b-3fda-944d-dd9832d3c42e/06-en-US-show-agent-usage.png"), t: "Live Activity + 用量小部件", k: "锁屏/灵动岛显示当前回合+上下文余量环；桌面小部件显示 5h/7d 限额环与重置倒计时。→ B5 ①、C6a ④" },
+    { n: 16, src: M, url: U("PurpleSource221/v4/ee/f8/9c/eef89c7a-e372-08c9-589d-e56a11b0db23/07-en-US-make-it-yours.png"), t: "浅色主题 + 快捷键栏", k: "同一会话页的浅色版；键盘上方一排可自定义按键（ctrl/shift/tab/⌘/粘贴/麦克风）。→ C5 ③、B2 ②" },
+    { n: 17, src: M, url: U("PurpleSource211/v4/96/2a/b4/962ab4bc-59e2-fcbf-4621-7c5474de101b/01-en-US-approve-from-anywhere.png"), t: "Approve from anywhere", k: "锁屏横幅里两个按钮直接批/拒。→ B5 ②" },
+  ]],
+  ["Moshi · iPad", [
+    { n: 18, src: M, url: U("PurpleSource211/v4/dc/74/60/dc7460ac-ca09-6bb2-11b0-434df0829543/01-en-US-approve-in-one-tap.png"), t: "Approve in one tap", k: "审批弹窗：标题 + 命令 +「这句话会做什么」解释 + 有效期倒计时 + 附言入口。→ B4 ①②③", s: 1 },
+    { n: 19, src: M, url: U("PurpleSource211/v4/7a/ce/cf/7acecf0b-0eb0-72ed-5ec2-a9f00244ebeb/02-en-US-every-agent-one-inbox.png"), t: "Inbox + Sessions + Connections", k: "左列 Inbox，中间每会话一张带实时缩略图的卡片，下方 CONNECTIONS 列出所有机器——一份列表跨所有主机。→ A2 ②、A3 ②" },
+    { n: 20, src: M, url: U("PurpleSource221/v4/68/f9/4a/68f94ad4-3e0e-648c-e4d2-30d3634dbead/03-en-US-split-view.png"), t: "Sessions and terminal, side by side", k: "左 rail 右会话的双栏；底部一行「auto mode on · esc to interrupt」。与我们 pad 双栏同构。" },
+    { n: 21, src: M, url: U("PurpleSource221/v4/ca/9e/c9/ca9ec9a3-2d7b-3fda-944d-dd9832d3c42e/06-en-US-show-agent-usage.png"), t: "Usage sheet", k: "5h/7d/Opus 三条窗口各带已用百分比与剩余时间；「5h 恢复时提醒我」开关。→ C4" },
+  ]],
+  ["Herdr 官方 · iPhone", [
+    { n: 22, src: H, url: U("PurpleSource211/v4/2d/5b/14/2d5b143b-eb1f-3162-0b0e-63dfc4b09b64/01-inbox.png"), t: "Inbox", k: "大标题 + 「Jump to a terminal」搜索框；行=首字母头像（按机器着色）+ 名称 + 当前动作 + 状态签 + 时间；完成后蓝点未读；底部悬浮胶囊两格带角标。→ A1 ②④⑥", s: 1 },
+    { n: 23, src: H, url: U("PurpleSource211/v4/da/52/5d/da525d00-28b2-2444-d1d7-9d43c210b996/02-approve.png"), t: "Approve（真终端 + 横幅）", k: "应用内横幅「X needs you」；真终端里 Claude 的权限提问原样呈现；底部可换页的按键栏。→ A1 横幅、B2 ②", s: 1 },
+    { n: 24, src: H, url: U("PurpleSource221/v4/6b/76/b0/6b76b0d9-b1ba-84bb-edf6-3c002b109a87/03-compose.png"), t: "Compose", k: "标题下三个页点=横滑切 pane；右上 pane 地图按钮；底部 compose：附件缩略行 + 文本 + 粘贴/附件/听写/停止/发送。→ A4 ①②、B3", s: 1 },
+    { n: 25, src: H, url: U("PurpleSource211/v4/52/3d/cf/523dcf7a-57e7-1522-d3db-3b64ed018242/04-spaces.png"), t: "Spaces", k: "按机器分组；每个空间行里把 tab 的 pane 布局画成小方块（蓝色=当前 pane）；右上加号新建。→ A3 ①②③", s: 1 },
+    { n: 26, src: H, url: U("PurpleSource221/v4/8b/32/95/8b329569-5399-f053-2f5c-abe8c0476158/05-space.png"), t: "Watch every pane of a tab", k: "tab 行 + pane 网格：每格带标题与状态签（需要你=橙色描边）；底部「+ 终端 / 重命名 / ⋯」。→ A4" },
+    { n: 27, src: H, url: U("PurpleSource211/v4/a0/af/8b/a0af8bf0-3211-1ef5-4e1b-c1f2367db79a/06-jump.png"), t: "Jump to any terminal", k: "搜索 sheet；helpers 用树线挂在父 agent 下面，各带状态与未读点。→ A2 ①" },
+    { n: 28, src: H, url: U("PurpleSource221/v4/df/2b/73/df2b7368-ec1e-b43d-ac13-fb4176a330d6/07-light.png"), t: "浅色主题 + 自定义按键", k: "按键栏里放快捷回复（yes、1、/new）；回合小结行「Baked for 23s · done 9:38 AM」。→ B2 ②、C5 ③" },
+  ]],
+  ["Herdr 官方 · iPad / 官网图", [
+    { n: 29, src: H, wide: 1, url: U("PurpleSource221/v4/f4/11/4b/f4114b4f-982d-2451-a345-b676f6561bd4/w3-space.png"), t: "iPad：侧栏 + pane 网格", k: "左栏 Spaces / Recents，底部 Settings + Add machine。与我们 pad 双栏同构，多机入口在侧栏底部。" },
+    { n: 30, src: H, wide: 1, url: "https://herdr.dev/mobile/foldable.webp", t: "折叠屏：侧栏与终端并排", k: "大屏一律侧栏+内容，与 android-pad 的 A3 方案一致。" },
+  ]],
+  ["Moshi · 设置页", [
+    { n: 31, src: M, url: "https://getmoshi.app/features/shortcut-panels.webp", t: "Shortcut panels", k: "自定义按键：修饰键 + 键 + 自定义序列 + 提示文案。→ C5 按键栏自定义" },
+    { n: 32, src: M, url: "https://getmoshi.app/features/gestures.webp", t: "Gestures", k: "单击/双击/三击/下滑/横滑/捏合都可绑定动作。终端透镜的交互词表。→ B2" },
+  ]],
+];
+const root = document.getElementById("root");
+for (const [title, items] of groups) {
+  const h = document.createElement("h2"); h.textContent = title; root.appendChild(h);
+  const g = document.createElement("div"); g.className = "g";
+  for (const it of items) {
+    const c = document.createElement("div"); c.className = "c" + (it.s ? " star" : "") + (it.wide ? " wide" : "");
+    c.innerHTML = `<a href="${it.url}" target="_blank" rel="noopener"><img loading="lazy" src="${it.url}" alt="R${it.n} ${it.t}"></a>
+      <div class="b"><span class="n">R${it.n}${it.s ? " ⭐" : ""}</span> ${it.t}<span class="s">${it.src}</span><span class="k">${it.k}</span></div>`;
+    g.appendChild(c);
+  }
+  root.appendChild(g);
+}
+</script>
+</body>
+</html>

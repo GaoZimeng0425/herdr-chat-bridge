@@ -68,6 +68,11 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **新 feature 线（2026-11-28 拍板）：对标 Moshi × Herdr 官方手机 app 的功能补齐**——PRD `.scratch/mobile-parity/prd.md`
+  （五步路线图：发现 → 发送 → 通知 → 洞察 → 多机；功能差集与编排借鉴），线稿 `prototype/parity-wireframe.png`，竞品画廊
+  `prototype/refs-gallery-v2.html`。**步 1「看得见、找得到」已 grill 三轮定稿并拆票**：spec 与七张 ready-for-agent 的票在
+  `.scratch/parity-1-discover/`。开工顺序：**先开 00（协议字段铺路，纯 Swift/proto）**；01–06 与在飞的 `feature/t3-style`
+  重叠，等它合入 main 再开。01 里有一项人工实测留用户（手机写的 `herdr.seen`，Mac 桌面端认不认）。只做 Android（AGENTS.md）。
 - **架构债待改造（2026-11-24 全仓审核落库）**：spec 与 9 张分票在 `.scratch/architecture-debt/`
   （全部 `Status: needs-triage`）。核心结论：proto 类型直接当领域模型（P1-1）、数据源泄漏 gRPC 错误码
   （P1-2）、两端连接恢复语义分叉（P1-3）、配对格式三份实现（P1-4）。推荐先做独立的 04（配对共享）

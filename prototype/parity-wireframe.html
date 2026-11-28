@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<!--
+  PROTOTYPE（throwaway）— 对标 Moshi × Herdr 官方手机 app 后的线稿骨架。
+  2026-11-28。配套 PRD：.scratch/mobile-parity/prd.md；参考截图：prototype/refs-gallery-v2.html。
+  启动：双击本文件，或 open prototype/parity-wireframe.html；同名 .png 是整页导出（窗口高度要大于整页，
+  否则底部被截；导出后 magick -trim 再加 40px 边）：
+    chrome-headless-shell --window-size=1480,3400 --force-device-scale-factor=2 --screenshot=… 本文件
+  图例：实线灰块 = 现有保留；虚线蓝底 = 新增（借鉴）；角标数字对应该屏下方说明。
+  来源缩写：M = Moshi，H = Herdr 官方手机 app，同类 = 其它 Herdr 手机客户端（Heeler/Corral/HerdrChat/Drover）。
+-->
+<head>
+<meta charset="utf-8">
+<title>线稿骨架 — 对标 Moshi × Herdr 官方（prototype）</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; background: #f2f2ef; color: #333;
+         padding: 26px 30px 44px; width: 1480px; }
+  h1 { font-size: 21px; margin-bottom: 4px; }
+  .sub { font-size: 12px; color: #888; margin-bottom: 14px; }
+  .thesis { background: #fff; border: 1.5px solid #999; padding: 12px 16px; margin-bottom: 12px; max-width: 1420px;
+            font-size: 13px; line-height: 1.8; }
+  em { font-style: normal; color: #2f6fde; font-weight: 600; }
+  .legend { display: flex; gap: 28px; align-items: center; font-size: 12px; color: #555; margin-bottom: 14px; flex-wrap: wrap; }
+  .sw { display: inline-block; width: 34px; height: 15px; vertical-align: -3px; margin-right: 6px; border-radius: 4px; }
+  .sw.old { background: #e4e4e0; }
+  .sw.new { background: #edf3ff; outline: 1.5px dashed #2f6fde; outline-offset: -1px; }
+  .nm.demo { display: inline-flex; position: static; width: 14px; height: 14px; border-radius: 50%; background: #2f6fde;
+             color: #fff; font-size: 9px; font-weight: 700; align-items: center; justify-content: center; margin-right: 5px; }
+  i.src { font-style: normal; font-size: 9.5px; font-weight: 700; padding: 1px 5px; border-radius: 5px; border: 1px solid; margin: 0 1px; }
+  i.m { color: #8a5a00; border-color: #d9a441; background: #fff7e6; }
+  i.h { color: #1f6b3a; border-color: #5fae7c; background: #eefaf1; }
+  i.p { color: #5a3e8e; border-color: #a98fd6; background: #f5f0fd; }
+
+  .map { display: flex; align-items: center; gap: 10px; margin: 6px 0 4px; flex-wrap: wrap; }
+  .mb { background: #fff; border: 1.5px solid #666; border-radius: 8px; padding: 7px 12px; font-size: 12px; display: flex; gap: 10px; align-items: center; }
+  .mb b { font-size: 12.5px; }
+  .ar { font-size: 18px; color: #999; }
+  .branches { font-size: 12px; color: #555; margin: 6px 0 0 2px; line-height: 1.9; }
+
+  .board { margin-top: 26px; }
+  .bt { font-size: 15.5px; font-weight: 700; border-left: 4px solid #333; padding-left: 10px; margin-bottom: 5px; }
+  .bs { font-size: 12px; color: #777; margin: 0 0 16px 14px; line-height: 1.7; }
+  .flow { display: flex; flex-wrap: wrap; gap: 28px 34px; align-items: flex-start; }
+  .step { display: flex; flex-direction: column; width: 250px; }
+  .cap { font-size: 11.5px; color: #555; line-height: 1.62; margin-top: 9px; }
+  .cap b { color: #111; display: block; font-size: 12.5px; margin-bottom: 2px; }
+  .cap span.n { display: block; }
+
+  /* ── 手机框 ── */
+  .phone { width: 240px; height: 500px; border: 1.5px solid #666; border-radius: 22px; background: #fff; position: relative;
+           overflow: hidden; display: flex; flex-direction: column; margin: 0 auto; flex: none; }
+  .phone.short { height: 300px; }
+  .sb { height: 18px; display: flex; justify-content: space-between; align-items: flex-end; font-size: 8px; color: #aaa; padding: 0 14px 2px; flex: none; }
+  .nav { display: flex; align-items: center; gap: 6px; padding: 6px 10px; min-height: 34px; flex: none; }
+  .body { flex: 1; overflow: hidden; position: relative; display: flex; flex-direction: column; }
+  .sp { flex: 1; }
+  .h1t { font-size: 17px; font-weight: 700; }
+  .col { flex: 1; min-width: 0; }
+  .t { font-size: 10.5px; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .s { font-size: 8.5px; color: #888; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ico { width: 22px; height: 22px; border-radius: 50%; background: #e4e4e0; display: flex; align-items: center; justify-content: center;
+         font-size: 10px; flex: none; color: #444; }
+  .ico.sq { border-radius: 7px; }
+  .srch { margin: 0 10px 6px; height: 26px; border-radius: 8px; background: #e4e4e0; color: #999; font-size: 10px;
+          display: flex; align-items: center; gap: 5px; padding: 0 8px; flex: none; }
+  .chips { display: flex; gap: 5px; padding: 0 10px 5px; flex: none; align-items: center; }
+  .chip { font-size: 9px; padding: 3px 8px; border-radius: 9px; background: #e4e4e0; color: #555; white-space: nowrap; }
+  .chip.on { background: #333; color: #fff; }
+  .sec { font-size: 9.5px; color: #888; padding: 8px 12px 3px; flex: none; }
+  .sec .cnt { color: #bbb; }
+  .row { margin: 0 10px 5px; border-radius: 10px; background: #e9e9e5; display: flex; align-items: center; gap: 7px; padding: 6px 8px;
+         position: relative; flex: none; min-height: 40px; }
+  .row.sl { background: #f1f1ee; }
+  .av { width: 24px; height: 24px; border-radius: 7px; flex: none; display: flex; align-items: center; justify-content: center;
+        font-size: 10px; font-weight: 700; color: #fff; position: relative; }
+  .avd { position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: #fff; border: 1px solid #8a8a86; }
+  .c1 { background: #2E6E7E; } .c2 { background: #8C5A2E; } .c3 { background: #3D5A99; } .c4 { background: #6B4A8C; }
+  .rt { flex: none; display: flex; align-items: center; gap: 4px; font-size: 8.5px; color: #888; position: relative; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; flex: none; }
+  .warn { background: #C98A2E; } .tint { background: #4E8FE0; } .ok { background: #5FA36B; } .idle { background: #c4c4c0; }
+  .ud { width: 6px; height: 6px; border-radius: 50%; background: #3B82F6; display: inline-block; flex: none; }
+  .bar { height: 6px; border-radius: 3px; background: #dcdcd8; margin: 4px 0; flex: none; }
+  .bar.lt { background: #e6e6e2; }
+  .w95 { width: 95%; } .w85 { width: 85%; } .w70 { width: 70%; } .w55 { width: 55%; } .w40 { width: 40%; }
+
+  /* 新增件 */
+  .n { position: relative; outline: 1.5px dashed #2f6fde; outline-offset: -1px; background: #edf3ff; }
+  .nm { position: absolute; top: -6px; right: -6px; width: 14px; height: 14px; border-radius: 50%; background: #2f6fde; color: #fff;
+        font-size: 9px; font-weight: 700; font-style: normal; display: flex; align-items: center; justify-content: center; z-index: 4;
+        line-height: 1; }
+  .nm.l { right: auto; left: -6px; }
+
+  /* 悬浮胶囊 */
+  .capbar { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 3px; padding: 4px;
+            border-radius: 20px; background: rgba(20,20,22,.9); align-items: center; z-index: 5; }
+  .capbar.n { background: rgba(20,20,22,.9); outline-color: #7fb0ff; }
+  .tab { font-size: 9px; color: #ccc; padding: 4px 9px; border-radius: 13px; position: relative; white-space: nowrap; }
+  .tab.on { background: #e6e6e2; color: #111; font-weight: 600; }
+  .tab.cog { padding: 4px 7px; }
+  .bdg { position: absolute; top: -4px; right: -5px; background: #e5484d; color: #fff; font-size: 7px; border-radius: 7px;
+         padding: 0 3px; line-height: 1.5; font-weight: 700; }
+
+  /* sheet */
+  .dim { position: absolute; inset: 0; background: #fff; }
+  .dim > * { opacity: .45; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 16px 16px 0 0;
+           border-top: 1.5px solid #cfcfcb; box-shadow: 0 -6px 18px rgba(0,0,0,.08); padding: 6px 10px 10px;
+           display: flex; flex-direction: column; gap: 3px; z-index: 3; }
+  .grab { width: 30px; height: 4px; border-radius: 2px; background: #ccc; margin: 0 auto 3px; flex: none; }
+  .sheet .srch { margin: 0 0 2px; }
+  .sheet .sec { padding: 5px 2px 2px; }
+  .sheet .row { margin: 0 0 5px; }
+  .x { margin-left: auto; color: #999; }
+  .tw { color: #aaa; font-family: Menlo, monospace; margin-right: 3px; }
+  .kid { font-size: 9.5px; color: #444; padding: 3px 0 3px 14px; display: flex; align-items: center; gap: 4px; }
+  .kid .sp { flex: 1; }
+  .kids { margin: -3px 10px 5px 41px; border-left: 1px solid #ddd; border-radius: 0 6px 6px 0; padding: 2px 6px 2px 0; }
+
+  /* pane 网格 */
+  .pm { display: inline-flex; gap: 2px; margin-top: 3px; }
+  .pm i { width: 11px; height: 7px; border-radius: 2px; background: #cfcfcb; display: inline-block; }
+  .pm i.a { background: #4E8FE0; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; padding: 0 10px; align-content: start; }
+  .pane { border: 1px solid #ddd; border-radius: 8px; height: 168px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+  .pane.hot { outline: 1.5px solid #d98a2b; }
+  .pt { font-size: 9.5px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 3px; }
+  .tag { font-size: 7.5px; padding: 1px 5px; border-radius: 5px; border: 1px solid #d9a441; color: #8a5a00; font-weight: 600; }
+  .scr { flex: 1; border-radius: 5px; background: #f3f3f0; padding: 5px; }
+  .scr .bar { height: 3px; margin: 3px 0; }
+  .acts { grid-column: 1 / -1; display: flex; gap: 5px; padding: 2px 0; }
+  .btn { font-size: 9.5px; padding: 5px 0; border-radius: 9px; text-align: center; background: #e4e4e0; color: #333; flex: 1; white-space: nowrap; }
+  .btn.pri { background: #333; color: #fff; }
+  .btn.sq { flex: none; width: 30px; }
+  .pgd { font-size: 7px; color: #4E8FE0; letter-spacing: 1px; line-height: 1; display: inline-block; padding: 1px 4px; border-radius: 5px; }
+
+  /* 会话页 */
+  .lens { display: flex; gap: 3px; padding: 5px 8px; flex: none; }
+  .ln { flex: 1; font-size: 9px; text-align: center; padding: 4px 0; border-radius: 8px; background: #e4e4e0; color: #666; white-space: nowrap; }
+  .ln.on { background: #333; color: #fff; font-weight: 600; }
+  .chat { padding: 4px 10px; gap: 4px; }
+  .ub { align-self: flex-end; max-width: 78%; background: #d9d9d5; border-radius: 11px 11px 3px 11px; padding: 5px 8px; font-size: 9.5px; }
+  .todo { border-radius: 8px; padding: 4px 7px; display: flex; flex-direction: column; gap: 2px; }
+  .todo div, .tk { font-size: 9px; display: flex; align-items: center; gap: 5px; }
+  .cb { width: 10px; text-align: center; color: #777; }
+  .strike { text-decoration: line-through; color: #999; }
+  .trow { border-radius: 8px; background: #efefec; padding: 4px 7px; display: flex; align-items: center; gap: 5px; }
+  .mono { font-family: "SF Mono", Menlo, monospace; font-size: 8px; }
+  .trow .ti { color: #666; font-size: 9px; }
+  .plus { color: #2f8a4a; font-size: 8px; margin-left: auto; }
+  .okk { color: #2f8a4a; font-size: 9px; }
+  .dimt { color: #999; }
+  .diff { border-radius: 8px; overflow: hidden; background: #edf3ff; }
+  .dl { font-family: "SF Mono", Menlo, monospace; font-size: 7.6px; line-height: 1.55; padding: 0 7px; white-space: nowrap; color: #555; }
+  .dl.rm { background: #fbe3e3; color: #a33; }
+  .dl.ad { background: #e3f4e6; color: #276; }
+  .turn { font-size: 8px; color: #999; align-self: flex-end; }
+  .dockc { padding: 0 10px 4px; flex: none; }
+  .cmp { display: flex; align-items: center; gap: 6px; margin: 0 8px 10px; padding: 5px 6px; border-radius: 14px; background: #f0f0ed;
+         border: 1px solid #ddd; flex: none; }
+  .fld { flex: 1; font-size: 9.5px; color: #999; }
+  .snd { width: 22px; height: 22px; border-radius: 50%; background: #333; color: #fff; font-size: 10px; display: flex;
+         align-items: center; justify-content: center; flex: none; }
+  .term { padding: 2px 10px; gap: 1px; font-family: "SF Mono", Menlo, monospace; font-size: 7.8px; line-height: 1.6; color: #555; }
+  .tl.gap { margin-top: 6px; }
+  .tl.sel { background: #e9e9e5; border-radius: 3px; }
+  .mode { margin: 0 10px 3px; font-size: 8.5px; color: #2f6fde; padding: 3px 7px; border-radius: 7px; flex: none; }
+  .cmi { margin: 4px 10px 0; font-size: 8.5px; color: #8a5a00; background: #fff4df; border-radius: 8px 8px 0 0; padding: 5px 8px; flex: none; }
+  .keybar { display: flex; gap: 4px; padding: 6px 8px 4px; justify-content: center; align-items: center; flex: none; margin: 0 6px; border-radius: 12px; }
+  .k { font-size: 8.5px; padding: 4px 7px; border-radius: 7px; background: #fff; border: 1px solid #cfdcf2; font-family: Menlo, monospace; color: #333; }
+  .k.w { padding: 4px 10px; }
+  .pgd2 { text-align: center; font-size: 7px; color: #2f6fde; letter-spacing: 2px; padding-bottom: 8px; flex: none; }
+  .atts { display: flex; gap: 5px; padding: 2px 0; }
+  .att { font-size: 9px; background: #fff; border: 1px solid #cfdcf2; border-radius: 7px; padding: 4px 7px; }
+  .ta { font-size: 10px; background: #f3f3f0; border-radius: 9px; padding: 7px 8px; min-height: 44px; }
+  .acts2 { display: flex; align-items: center; gap: 6px; padding: 4px 2px; }
+  .lst { font-size: 9px; color: #8a5a00; flex: 1; }
+  .stop { width: 22px; height: 22px; border-radius: 50%; background: #e5a13a; color: #fff; font-size: 9px; display: flex; align-items: center; justify-content: center; }
+  .go { width: 22px; height: 22px; border-radius: 50%; background: #4E8FE0; color: #fff; font-size: 10px; display: flex; align-items: center; justify-content: center; }
+  .hint { font-size: 8.5px; color: #555; padding: 3px 7px; border-radius: 7px; }
+  .ct { font-size: 11px; font-weight: 700; padding: 2px 0; }
+  .code { font-family: "SF Mono", Menlo, monospace; font-size: 9px; background: #f3f3f0; border-radius: 8px; padding: 6px 8px; color: #444; }
+  .why, .exp, .note { font-size: 9px; padding: 5px 8px; border-radius: 8px; color: #333; }
+  .two { display: flex; gap: 6px; padding-top: 3px; }
+
+  /* 锁屏 */
+  .lock { background: #141a24; border-color: #333; }
+  .lk { text-align: center; color: #fff; font-size: 40px; font-weight: 300; margin-top: 26px; line-height: 1; }
+  .lks { text-align: center; color: #9aa3b2; font-size: 9px; margin: 4px 0 22px; }
+  .la, .ntf { margin: 0 9px 9px; border-radius: 14px; padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; }
+  .la { background: rgba(255,255,255,.92); }
+  .ntf { background: rgba(255,255,255,.96); }
+  .lar { display: flex; align-items: center; gap: 5px; font-size: 8px; color: #777; }
+  .ubar { display: inline-block; width: 26px; height: 4px; border-radius: 2px; background: #e0e0dc; overflow: hidden; }
+  .ubar i { display: block; height: 100%; background: #5FA36B; }
+  .lt1 { font-size: 11.5px; font-weight: 700; }
+  .lt2 { font-size: 9px; color: #666; }
+  .ntf .btn.go2 { background: #333; color: #fff; }
+  .lkb { position: absolute; bottom: 12px; left: 0; right: 0; text-align: center; color: #9aa3b2; font-size: 8.5px; }
+
+  /* 看板 / 改动 / 文件 / 用量 / 设置 */
+  .sum { margin: 0 10px 4px; font-size: 8.5px; color: #333; padding: 4px 8px; border-radius: 8px; }
+  .kcard { margin: 0 10px 7px; border-radius: 11px; background: #f3f3f0; padding: 7px 8px; display: flex; flex-direction: column; gap: 3px; }
+  .kh { display: flex; align-items: center; gap: 7px; }
+  .ring { width: 22px; height: 22px; border-radius: 50%; border: 3px solid #5FA36B; border-left-color: #e0e0dc; display: flex; align-items: center;
+          justify-content: center; font-size: 6.5px; color: #555; flex: none; }
+  .kt { font-size: 9px; display: flex; align-items: center; gap: 5px; padding-left: 31px; color: #444; }
+  .need { color: #8a5a00; font-weight: 600; }
+  .frow { margin: 0 10px 4px; border-radius: 8px; background: #efefec; padding: 5px 8px; display: flex; gap: 6px; align-items: center; font-size: 9px; }
+  .st { font-family: Menlo, monospace; font-size: 8px; color: #555; width: 10px; }
+  .fn { flex: 1; font-family: "SF Mono", Menlo, monospace; font-size: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .frow .plus, .frow .minus { font-size: 8px; }
+  .minus { color: #b33; font-size: 8px; }
+  .dh { font-size: 8px; color: #666; padding: 3px 7px; background: #dde7f8; font-family: Menlo, monospace; }
+  .crumb { font-size: 9px; color: #777; padding: 4px 14px; }
+  .tr { font-size: 9.5px; padding: 3px 14px; display: flex; gap: 6px; color: #444; }
+  .tr.in { padding-left: 30px; }
+  .tr.sel2 { background: #e9e9e5; }
+  .tw2 { width: 10px; color: #999; }
+  .viewer { margin: 4px 10px 0; border-radius: 9px 9px 0 0; overflow: hidden; }
+  .vh { font-size: 9px; font-weight: 600; padding: 4px 8px; background: #dde7f8; color: #2f6fde; }
+  .vl { display: flex; gap: 4px; padding: 2px 8px; }
+  .vl .bar { margin: 1px 0; height: 4px; }
+  .b1 { background: #b9cdf3; } .b2 { background: #9fb3c9; } .b3 { background: #c9d6ea; }
+  .plan { margin: 2px 0 4px; border-radius: 10px; background: #f3f3f0; padding: 6px 8px; }
+  .plan .t { font-size: 10.5px; }
+  .ubr { display: flex; align-items: center; gap: 6px; font-size: 9px; padding: 3px 2px; }
+  .ubar.big { flex: 1; height: 6px; border-radius: 3px; }
+  .ubar.big i { background: #d98a2b; }
+  .ubar.big.g i { background: #5FA36B; }
+  .warnl { font-size: 8.5px; color: #8a5a00; background: #fff4df; border-radius: 7px; padding: 4px 8px; }
+  .srow { display: flex; align-items: center; gap: 6px; font-size: 9px; padding: 3px 2px; }
+  .tg { margin-left: auto; width: 22px; height: 12px; border-radius: 6px; background: #5FA36B; position: relative; }
+  .tg::after { content: ""; position: absolute; right: 1px; top: 1px; width: 10px; height: 10px; border-radius: 50%; background: #fff; }
+  .tg.off { background: #d4d4d0; } .tg.off::after { right: auto; left: 1px; }
+  .srow .s { display: block; }
+  .rrow { margin: 0 10px 5px; border-radius: 10px; background: #f3f3f0; padding: 6px 8px; display: flex; align-items: center; gap: 7px; flex: none; }
+  .rrow .t { font-size: 9.5px; }
+
+  /* 小部件 / 引导 */
+  .widget { width: 240px; height: 128px; border: 1.5px solid #666; border-radius: 14px; background: #17171b; padding: 8px 10px;
+            display: flex; flex-direction: column; gap: 5px; margin: 0 auto; }
+  .wh { display: flex; align-items: center; gap: 5px; font-size: 8.5px; color: #ccc; }
+  .wrow { display: flex; align-items: center; gap: 6px; font-size: 9px; color: #eee; background: #26262b; border-radius: 8px; padding: 5px 7px; }
+  .wf { font-size: 8px; color: #aaa; text-align: center; border-radius: 7px; }
+  .onb { align-items: center; justify-content: center; gap: 6px; padding: 0 14px; }
+  .logo { width: 34px; height: 34px; border-radius: 9px; background: #333; margin-bottom: 2px; }
+  .onb .t { font-size: 12px; }
+  .onb .btn { width: 100%; }
+</style>
+</head>
+<body>
+
+<h1>线稿骨架 — 对标 Moshi × Herdr 官方后的手机端信息架构</h1>
+<div class="sub">prototype（throwaway）· 2026-11-28 · 配套 PRD：<code>.scratch/mobile-parity/prd.md</code> · 参考截图画廊：<code>prototype/refs-gallery-v2.html</code></div>
+
+<div class="thesis">
+  <b>一句话</b>：底层不动（Mac bridge + Tailscale 直连 + 悬浮玻璃胶囊 + 纯黑 Grok 风 + 停靠式确认卡），在三层上补课——
+  <b>列表层</b>借 Herdr 官方的「可发现性」（搜索、未读、helpers、pane 地图）；
+  <b>会话层</b>保留我们的聊天优先，加一条<em>透镜条</em>把同一会话切成「对话 / 终端 / 改动 / 文件」四个视角（借 Moshi 的一键回终端 + 工作树评审）；
+  <b>工作层</b>新增看板 / 改动 / 文件 / 用量四个面（借 Moshi）。
+</div>
+
+<div class="legend">
+  <span><span class="sw old"></span>现有，保留</span>
+  <span><span class="sw new"></span>新增（借鉴）</span>
+  <span><b class="nm demo">1</b>角标 = 见该屏下方说明</span>
+  <span>来源：<i class="src m">M</i> Moshi　<i class="src h">H</i> Herdr 官方手机 app　<i class="src p">同类</i> 其它 Herdr 手机客户端</span>
+</div>
+
+<div class="map">
+  <div class="mb"><b>引导</b><span>扫码 · 手输 · <em>先逛逛演示</em></span></div><div class="ar">→</div>
+  <div class="mb"><b>主界面 · 悬浮胶囊</b><span>Inbox ｜ Spaces ｜ <em>看板</em>　＋ ⚙</span></div><div class="ar">→</div>
+  <div class="mb"><b>会话页 · <em>透镜条</em></b><span>对话 ｜ <em>终端</em> ｜ <em>改动</em> ｜ <em>文件</em></span></div>
+</div>
+<div class="branches">
+  Inbox → <em>搜索 / 跳转</em>　·　Spaces → 空间详情（tab → <em>pane 网格</em>）　·　看板 → <em>任务 / 提问 / 上下文余量</em>　·　设置 → <em>设备与机器 / 通知 / 语音 / 按键 / 外观</em>　·　系统面 → 小部件 · <em>通知 · Live Activity</em>
+</div>
+
+<!-- ═══════════ A 列表层 ═══════════ -->
+<div class="board">
+  <div class="bt">A · 列表层 — 先看见「谁需要你」</div>
+  <div class="bs">底座是我们现有的 Inbox / Spaces；只加「可发现性」：搜索、未读、helpers、pane 地图。分组序与胶囊不动（⚙ 挪进胶囊尾部槽，与 pad 现状一致，腾出第三格给看板）。</div>
+  <div class="flow">
+
+    <div class="step"><div class="phone">
+      <div class="sb"><span>9:41</span><span>●●● ⌁ ▭</span></div>
+      <div class="nav">
+        <div class="h1t">Inbox</div><div class="sp"></div>
+        <div class="n" style="display:flex;align-items:center;gap:3px;padding:2px 6px;border-radius:9px"><b class="nm">1</b>
+          <span class="ubar"><i style="width:58%"></i></span><span style="font-size:8px">5h</span>
+          <span class="ubar"><i style="width:42%"></i></span><span style="font-size:8px">7d</span></div>
+        <div class="ico">⚙</div>
+      </div>
+      <div class="srch n"><b class="nm l">2</b>🔍 跳到任意终端…</div>
+      <div class="chips"><span class="chip on">全部</span><span class="chip">idea</span><span class="chip">waiting</span></div>
+      <div class="body">
+        <div class="sec">需要你 <span class="cnt">1</span></div>
+        <div class="row"><div class="av c1">L</div>
+          <div class="col"><div class="t">Flaky test</div>
+            <div class="s">studio / 1</div></div>
+          <div class="rt"><span class="dot warn"></span><span>3m</span></div></div>
+        <div class="sec">置顶</div>
+        <div class="row"><div class="av c4">R</div><div class="col"><div class="t">Refactor the session store</div><div class="s">app-ios / 1</div></div><div class="rt"><span class="dot tint"></span><span>6m</span></div></div>
+        <div class="sec">回复中 1</div>
+        <div class="row"><div class="av c1">L</div><div class="col"><div class="t">Add retry jitter</div><div class="s">studio / 2</div></div><div class="rt"><span class="dot tint"></span><span>1m</span></div></div>
+        <div class="sec">空闲</div>
+        <div class="row"><div class="av c3">F</div><div class="col"><div class="t">Bump to 2.4.0</div><div class="s">laptop / 1</div></div><div class="rt"><span class="dot idle"></span><span>40m</span></div></div>
+        <div class="sec">完成</div>
+        <div class="row"><div class="av c2"><b class="nm l">3</b><span class="avd"></span>T</div>
+          <div class="col"><div class="t">Speed up compaction</div>
+            <div class="s n" style="border-radius:4px;padding:0 3px 0 12px"><b class="nm l">4</b>2 个子会话 · 1 个在跑</div></div>
+          <div class="rt"><span class="dot ok"></span><span>7m</span></div></div>
+      </div>
+      <div class="capbar n"><b class="nm">5</b><span class="tab on">Inbox<span class="bdg">1</span></span><span class="tab">Spaces</span><span class="tab">看板</span><span class="tab cog">⚙</span></div>
+    </div>
+    <div class="cap"><b>A1 · Inbox（增强）</b>
+      <span class="n">① 用量小条 ←<i class="src m">M</i>（Moshi 放底部常驻条；我们底部有胶囊，先放标题行，位置待拍板）</span>
+      <span class="n">② 搜索 / 跳转 ←<i class="src h">H</i></span>
+      <span class="n">③ 未读白点，在头像角上 ←<i class="src h">H</i>（未读是独立于分组的一层：数据=herdr.seen 游标；同组内没看过的排前面）</span>
+      <span class="n">④ 小签改叫「子会话」</span>
+      <span class="n">⑤ 胶囊角标「需要你 N」←<i class="src h">H</i>；第三格给看板</span>
+      <span class="n">分组序不动：需要你 → 置顶 → 回复中 → 空闲 → 完成；行的大字标题本身就是终端 title（Claude 写的任务摘要），Moshi 那种到工具级的活动行不抄</span></div></div>
+
+    <div class="step"><div class="phone">
+      <div class="sb"><span>9:41</span><span>●●● ⌁ ▭</span></div>
+      <div class="dim">
+        <div class="nav"><div class="h1t">Inbox</div><div class="sp"></div><div class="ico">⚙</div></div>
+        <div class="srch">🔍 跳到任意终端…</div>
+        <div class="sec">需要你</div>
+        <div class="row"><div class="av c1">L</div><div class="col"><div class="bar w85 lt"></div><div class="bar w55 lt"></div></div></div>
+        <div class="row"><div class="av c2">T</div><div class="col"><div class="bar w70 lt"></div><div class="bar w85 lt"></div></div></div>
+      </div>
+      <div class="sheet" style="height:318px">
+        <div class="grab"></div>
+        <div class="srch" style="background:#fff;border:1.5px solid #cfcfcb;color:#333">🔍 tide<span class="x">⊗</span></div>
+        <div class="sec">会话</div>
+        <div class="row"><div class="av c2"><span class="avd"></span>T</div>
+          <div class="col"><div class="t">Speed up compaction</div><div class="s">studio / 1 · 2 个子会话</div></div>
+          <div class="rt"><span>›</span></div></div>
+        <div class="kids n"><b class="nm">1</b>
+          <div class="kid"><span class="tw">├</span>🤖 Integration tests on staging<span class="sp"></span><span class="dot tint"></span></div>
+          <div class="kid"><span class="tw">└</span>🤖 Clippy<span class="sp"></span><span class="avd" style="position:static"></span></div></div>
+        <div class="sec">空间</div>
+        <div class="row"><div class="av c2">T</div><div class="col"><div class="t">tidepool</div><div class="s">3 个会话 · 5 个终端</div></div><div class="rt"><span>›</span></div></div>
+        <div class="hint n" style="margin-top:2px"><b class="nm l">2</b>空着时显示全部会话（与 Inbox 同序）和全部空间；回车不触发，点才跳</div>
+      </div>
+    </div>
+    <div class="cap"><b>A2 · 搜索 / 跳转（点 Inbox 顶部搜索框进入）</b>
+      <span class="n">① 子会话（helper）嵌在父会话下 ←<i class="src h">H</i>；只列上报了状态的</span>
+      <span class="n">② 空查询 = 全部列表 ←<i class="src h">H</i>「Jump to a terminal」；多机后范围再扩 ←<i class="src m">M</i></span></div></div>
+
+    <div class="step"><div class="phone">
+      <div class="sb"><span>9:41</span><span>●●● ⌁ ▭</span></div>
+      <div class="nav"><div class="h1t">Spaces</div><div class="sp"></div><div class="ico n"><b class="nm">1</b>＋</div><div class="ico">⚙</div></div>
+      <div class="body">
+        <div class="sec n" style="margin:0 10px 2px;border-radius:6px;padding:5px 8px"><b class="nm l">2</b>🖥 MacBook Pro · 在线</div>
+        <div class="row"><div class="av c1">L</div>
+          <div class="col"><div class="t">lumen-api</div><div class="pm n" style="border-radius:4px;padding:1px 3px"><b class="nm l">3</b><i class="a"></i><i></i><i></i></div></div>
+          <div class="rt"><span class="tag">1</span><span>›</span></div></div>
+        <div class="row"><div class="av c2">T</div>
+          <div class="col"><div class="t">tidepool</div><div class="pm"><i class="a"></i><i></i></div></div>
+          <div class="rt"><span class="dot tint"></span><span>›</span></div></div>
+        <div class="sec dimt">💻 home-server · 未连接</div>
+        <div class="row sl"><div class="av c3">F</div><div class="col"><div class="t" style="color:#999">fernweh</div><div class="s">laptop</div></div><div class="rt"><span>›</span></div></div>
+      </div>
+      <div class="capbar"><span class="tab">Inbox<span class="bdg">1</span></span><span class="tab on">Spaces</span><span class="tab">看板</span><span class="tab cog">⚙</span></div>
+    </div>
+    <div class="cap"><b>A3 · Spaces（增强）</b>
+      <span class="n">① 「＋」从手机新建终端 ←<i class="src h">H</i></span>
+      <span class="n">② 按机器分组 ←<i class="src h">H</i>（多机后生效）</span>
+      <span class="n">③ 每个 tab 画成 pane 小地图 ←<i class="src h">H</i></span></div></div>
+
+    <div class="step"><div class="phone">
+      <div class="sb"><span>9:41</span><span>●●● ⌁ ▭</span></div>
+      <div class="nav"><div class="ico">‹</div>
+        <div class="col" style="text-align:center"><div class="t" style="display:inline">lumen-api</div><div class="pgd n"><b class="nm">1</b>●○○</div></div>
+        <div class="pm n" style="padding:2px 4px;border-radius:5px"><b class="nm">2</b><i class="a"></i><i></i></div></div>
+      <div class="chips n" style="margin:0 6px 2px;border-radius:8px;padding:5px 8px"><b class="nm l">3</b><span class="chip on">agents ●</span><span class="chip">docs</span><span class="chip">＋</span></div>
+      <div class="body grid">
+        <div class="pane hot"><div class="pt">Flaky test<span class="tag">需要你</span></div>
+          <div class="scr"><div class="bar w95"></div><div class="bar w85"></div><div class="bar w70"></div><div class="bar w95"></div><div class="bar w55"></div></div></div>
+        <div class="pane"><div class="pt">Add retry jitter<span class="dot tint"></span></div>
+          <div class="scr"><div class="bar w70"></div><div class="bar w85"></div><div class="bar w55"></div></div></div>
+        <div class="acts n"><b class="nm">4</b><span class="btn">＋ 终端</span><span class="btn">✎ 重命名</span><span class="btn sq">⋯</span></div>
+      </div>
+      <div class="capbar"><span class="tab">Inbox<span class="bdg">1</span></span><span class="tab on">Spaces</span><span class="tab">看板</span><span class="tab cog">⚙</span></div>
+    </div>
+    <div class="cap"><b>A4 · 空间详情 → 一个 tab 的所有 pane</b>
+      <span class="n">① 标题下的页点：横滑标题切到同 tab 的下一个 pane ←<i class="src h">H</i></span>
+      <span class="n">② pane 地图按钮：点开就是本屏 ←<i class="src h">H</i></span>
+      <span class="n">③ tab 行：新建 tab ←<i class="src h">H</i></span>
+      <span class="n">④ 底部动作行 ←<i class="src h">H</i></span></div></div>
+
+  </div>
+</div>
+
+<!-- ═══════════ B 会话层 ═══════════ -->
+<div class="board">
+  <div class="bt">B · 会话层 — 一个会话，四个透镜</div>
+  <div class="bs">会话页仍以「对话」为主视图（这是我们对两家终端派的优势：markdown、工具簇、思考卡、turn 耗时都保留）。标题栏下加一条透镜条，终端 / 改动 / 文件各是一个只读视角；确认卡还是我们现有的停靠式。</div>
+  <div class="flow">
+
+    <div class="step"><div class="phone">
+      <div class="sb"><span>9:41</span><span>●●● ⌁ ▭</span></div>
+      <div class="nav"><div class="ico">‹</div>
+        <div class="col"><div class="t">✻ Sign-in timeout fix</div><div class="s n" style="border-radius:4px;padding:0 3px 0 12px;display:block"><b class="nm l">1</b>web-app · opus · main</div></div></div>
+      <div class="lens n" style="margin:0 6px;border-radius:10px"><b class="nm l">2</b><span class="ln on">对话</span><span class="ln">＞_ 终端</span><span class="ln">⎇ 改动 3</span><span class="ln">📁 文件</span></div>
+      <div class="body chat">
+        <div class="ub">把登录超时修掉，加个重试按钮</div>
+        <div class="bar w95"></div><div class="bar w85"></div>
+        <div class="todo n"><b class="nm l">3</b>
+          <div><span class="cb">☑</span><span class="strike">请求 10s 后中止</span></div>
+          <div><span class="cb">☑</span><span class="strike">报错下方加重试按钮</span></div>
+          <div><span class="cb">☐</span><span>跑鉴权测试</span></div></div>
+        <div class="trow n"><b class="nm l">4</b><span class="ti">✎</span><span class="mono">Update src/auth/sign-in.ts</span><span class="plus">+4</span><span class="okk">✓</span></div>
+        <div class="diff n"><b class="nm">5</b>
+          <div class="dl rm">41 −  const res = await fetch(url, opts)</div>
+          <div class="dl ad">41 +  const res = await fetch(url, {</div>
+          <div class="dl ad">43 +    signal: AbortSignal.timeout(10_000),</div></div>
+        <div class="trow"><span class="ti">＞_</span><span class="mono">Bash bun test auth</span><span class="plus dimt">14 pass</span></div>
+        <div class="turn">✻ 工作 1m 12s</div>
+      </div>
+      <div class="chips dockc"><span class="chip">/review</span><span class="chip">/test</span></div>
+      <div class="cmp"><span class="ico sq">＋</span><span class="fld">输入 / 选命令…</span><span class="ico sq n"><b class="nm">6</b>🎤</span><span class="snd">➤</span></div>
+    </div>
+    <div class="cap"><b>B1 · 会话页 · 对话透镜（增强）</b>
+      <span class="n">① 副行「项目 · 模型 · 分支」←<i class="src m">M</i></span>
+      <span class="n">② 透镜条：同一会话切视角 ←<i class="src m">M</i>（Chat ↔ 一键回终端）<i class="src p">同类</i>（终端+Chat 双视图）</span>
+      <span class="n">③ 任务清单（本机数据源是 TaskCreate/TaskUpdate）渲染成勾选清单 ←<i class="src m">M</i></span>
+      <span class="n">④ 工具行卡（现有工具簇，形态对齐）</span>
+      <span class="n">⑤ 点开看行内 diff ←<i class="src m">M</i><i class="src h">H</i></span>
+      <span class="n">⑥ 语音听写 ←<i class="src m">M</i><i class="src h">H</i></span></div></div>
+
+    <div class="step"><div class="phone">
+      <div class="sb"><span>9:41</span><span>●●● ⌁ ▭</span></div>
+      <div class="nav"><div class="ico">‹</div>
+        <div class="col"><div class="t">✻ Sign-in timeout fix</div><div class="s">web-app · opus · main</div></div></div>
+      <div class="lens" style="margin:0 6px;border-radius:10px"><span class="ln">对话</span><span class="ln on">＞_ 终端</span><span class="ln">⎇ 改动 3</span><span class="ln">📁 文件</span></div>
+      <div class="mode n"><b class="nm l">1</b>权限模式：accept edits　·　点切换</div>
+      <div class="body term">
+        <div class="tl">● Update(tests/test_retry.py)</div>
+        <div class="tl">● Running test suite five times</div>
+        <div class="tl">&nbsp;&nbsp;└ $ for i in 1 2 3 4 5; do uv run pytest -q</div>
+        <div class="tl gap">Do you want to make this edit to test_retry.py?</div>
+        <div class="tl sel">› 1. Yes</div>
+        <div class="tl">&nbsp;&nbsp;2. Yes, and switch to accept edits</div>
+        <div class="tl">&nbsp;&nbsp;3. No</div>
+        <div class="tl dimt">Esc 取消 · Tab 修改</div>
+      </div>
+      <div class="cmi">⚠ 需要你时，确认卡仍停靠在这里（与对话透镜同一张卡）</div>
+      <div class="keybar n"><b class="nm l">2</b><span class="k">esc</span><span class="k">ctrl</span><span class="k">tab</span><span class="k">↑</span><span class="k">↓</span><span class="k">↵</span><span class="k w">⌨</span></div>
+      <div class="pgd2">●○</div>
+    </div>
+    <div class="cap"><b>B2 · 会话页 · 终端透镜</b>
+      <span class="n">① 权限模式行 ←<i class="src m">M</i>（auto mode on）<i class="src p">同类</i>（cycle mode）</span>
+      <span class="n">② 按键栏（可换页 / 自定义）←<i class="src h">H</i><i class="src m">M</i>；屏文我们已能读（ReadScreen），缺的是发按键</span></div></div>
+
+    <div class="step"><div class="phone">
+      <div class="sb"><span>9:41</span><span>●●● ⌁ ▭</span></div>
+      <div class="dim">
+        <div class="nav"><div class="ico">‹</div><div class="col"><div class="bar w55 lt"></div></div></div>
+        <div class="body chat"><div class="ub">帮我看下这个报错</div><div class="bar w95 lt"></div><div class="bar w85 lt"></div><div class="bar w70 lt"></div><div class="bar w85 lt"></div><div class="bar w95 lt"></div><div class="bar w55 lt"></div></div>
+      </div>
+      <div class="sheet" style="height:262px">
+        <div class="grab"></div>
+        <div class="atts n"><b class="nm l">1</b><span class="att">🖼 截图 ×</span><span class="att">📄 app.log ×</span></div>
+        <div class="ta">yes, and add a regression test for the clock▏</div>
+        <div class="acts2 n"><b class="nm l">2</b><span class="ico sq">📋</span><span class="ico sq">📎</span><span class="lst">〜〜 Listening…</span><span class="stop">■</span><span class="go">↵</span></div>
+        <div class="hint n"><b class="nm l">3</b>图片 / 文件先传到 Mac，路径随消息一并送给 agent</div>
+        <div class="keybar"><span class="k">esc</span><span class="k">^C</span><span class="k">tab</span><span class="k">/new</span><span class="k">yes</span><span class="k">1</span><span class="k w">⌨</span></div>
+      </div>
+    </div>
+    <div class="cap"><b>B3 · Compose（写长句 / 贴图 / 听写）</b>
+      <span class="n">←<i class="src h">H</i> compose＋<i class="src m">M</i> image / file paste：一次编辑、一次发送</span>
+      <span class="n">① 附件缩略行 ② 粘贴 / 附件 / 听写 / 停止 / 发送 ③ 落盘语义（Herdr 官方同款：路径打进 prompt）</span></div></div>
+
+    <div class="step"><div class="phone">
+      <div class="sb"><span>9:41</span><span>●●● ⌁ ▭</span></div>
+      <div class="dim">
+        <div class="nav"><div class="ico">‹</div><div class="col"><div class="bar w55 lt"></div></div></div>
+        <div class="body chat"><div class="ub">部署到生产吧</div><div class="bar w95 lt"></div><div class="bar w85 lt"></div><div class="bar w70 lt"></div><div class="bar w85 lt"></div><div class="bar w95 lt"></div><div class="bar w40 lt"></div></div>
+      </div>
+      <div class="sheet" style="height:238px">
+        <div class="grab"></div>
+        <div class="ct">⚠ Claude 想执行 Bash</div>
+        <div class="code">$ wrangler deploy --env prod</div>
+        <div class="why n"><b class="nm l">1</b>会做什么：把登录超时修复发布到生产（测试 14/14 通过）</div>
+        <div class="exp n"><b class="nm l">2</b>⏱ 60 分钟内有效</div>
+        <div class="note n"><b class="nm l">3</b>批准时附一句话（选填）…</div>
+        <div class="two"><span class="btn">拒绝</span><span class="btn pri">批准</span></div>
+      </div>
+    </div>
+    <div class="cap"><b>B4 · 确认卡（增强，保留停靠式）</b>
+      <span class="n">壳子是我们现有的（hook 原生审批，比两家的读屏解析准）。加三样 ←<i class="src m">M</i>：① 「这句话会做什么」② 有效倒计时 ③ 批准时附言</span></div></div>
+
+    <div class="step"><div class="phone lock">
+      <div class="lk">9:41</div><div class="lks">11月28日 星期六</div>
+      <div class="la n"><b class="nm l">1</b>
+        <div class="lar"><span class="ubar"><i style="width:58%"></i></span><span>58%</span><span class="sp"></span><span>opus · app-ios　✻</span></div>
+        <div class="lt1">Working</div><div class="lt2">Refactoring the session store · 6 files</div></div>
+      <div class="ntf n"><b class="nm l">2</b>
+        <div class="lar"><span style="color:#d97757">✻</span><span>web-app · opus</span><span class="sp"></span><span>now</span></div>
+        <div class="lt1">Deploy to production?</div>
+        <div class="lt2">Bash wants to run wrangler deploy --env prod</div>
+        <div class="two"><span class="btn">拒绝</span><span class="btn go2">批准</span></div></div>
+      <div class="lkb">🔓 上滑打开</div>
+    </div>
+    <div class="cap"><b>B5 · 系统面（iOS 锁屏 / 灵动岛；iOS 端时再做）</b>
+      <span class="n">① Live Activity：当前回合 + 上下文余量 ←<i class="src m">M</i></span>
+      <span class="n">② 通知里直接批准 ←<i class="src m">M</i><i class="src h">H</i><i class="src p">同类</i>；两家都要经过自家推送服务器，我们要先定通道（PRD 决策点）</span></div></div>
+
+  </div>
+</div>
+
+<!-- ═══════════ C 工作层 ═══════════ -->
+<div class="board">
+  <div class="bt">C · 工作层 — 看任务、看改动、看余量</div>
+  <div class="bs">四张都是「读」的面，不改变写路径。看板是主界面第三格；改动 / 文件挂在会话页透镜条上；用量从 Inbox 标题行进；设置补设备与机器、通知、按键、外观。</div>
+  <div class="flow">
+
+    <div class="step"><div class="phone">
+      <div class="sb"><span>9:41</span><span>●●● ⌁ ▭</span></div>
+      <div class="nav"><div class="h1t">看板</div><div class="sp"></div><div class="ico">⚙</div></div>
+      <div class="sum n"><b class="nm l">1</b>3 在跑 · 1 等你答 · 上下文余量最低 58%</div>
+      <div class="body">
+        <div class="kcard n"><b class="nm">2</b>
+          <div class="kh"><div class="av c1">L</div><div class="col"><div class="t">Refactor the session store</div><div class="s">app-ios</div></div>
+            <div class="ring n" style="outline-offset:1px"><b class="nm">3</b>58%</div></div>
+          <div class="kt"><span class="cb">☑</span><span class="strike">拆 session store 接口</span></div>
+          <div class="kt"><span class="cb" style="color:#4E8FE0">●</span><span>迁移调用方</span></div>
+          <div class="kt"><span class="cb">☐</span><span>补测试</span></div></div>
+        <div class="kcard">
+          <div class="kh"><div class="av c2">T</div><div class="col"><div class="t">Which auth provider?</div><div class="s need">api · 等你选</div></div>
+            <div class="ring" style="border-color:#d98a2b;border-left-color:#e0e0dc">83%</div></div>
+          <div class="kt"><span class="cb">☑</span><span class="strike">对比 Clerk / Auth.js</span></div>
+          <div class="kt"><span class="cb">☐</span><span>定稿</span></div></div>
+        <div class="kcard">
+          <div class="kh"><div class="av c1">L</div><div class="col"><div class="t">Sign-in timeout fix</div><div class="s">web-app · 回复中</div></div>
+            <div class="ring">71%</div></div>
+          <div class="kt"><span class="cb">☑</span><span class="strike">加重试按钮</span></div>
+          <div class="kt"><span class="cb">☐</span><span>跑鉴权测试</span></div></div>
+      </div>
+      <div class="capbar"><span class="tab">Inbox<span class="bdg">1</span></span><span class="tab">Spaces</span><span class="tab on">看板</span><span class="tab cog">⚙</span></div>
+    </div>
+    <div class="cap"><b>C1 · 看板（胶囊第三格）</b>
+      <span class="n">←<i class="src m">M</i>「每个 agent 的任务、提问、上下文预算」实时看板</span>
+      <span class="n">① 汇总行 ② 一 agent 一卡：任务来自 TaskCreate/TaskUpdate、提问来自挂起确认 ③ 上下文余量环</span></div></div>
+
+    <div class="step"><div class="phone">
+      <div class="sb"><span>9:41</span><span>●●● ⌁ ▭</span></div>
+      <div class="nav"><div class="ico">‹</div>
+        <div class="col"><div class="t">改动</div><div class="s">web-app · main · 3 个文件未提交</div></div><div class="ico">⋯</div></div>
+      <div class="lens" style="margin:0 6px;border-radius:10px"><span class="ln">对话</span><span class="ln">＞_ 终端</span><span class="ln on">⎇ 改动 3</span><span class="ln">📁 文件</span></div>
+      <div class="body">
+        <div class="frow n"><b class="nm l">1</b><span class="st">M</span><span class="fn">src/auth/sign-in.ts</span><span class="plus">+4</span><span class="minus">−1</span></div>
+        <div class="frow"><span class="st">M</span><span class="fn">src/auth/sign-in-form.tsx</span><span class="plus">+6</span></div>
+        <div class="frow"><span class="st" style="color:#2f8a4a">A</span><span class="fn">tests/retry.test.ts</span><span class="plus">+2</span></div>
+        <div class="diff n" style="margin:6px 10px 0;flex:1;border-radius:9px"><b class="nm">2</b>
+          <div class="dh">@@ −39,7 +39,9 @@　sign-in.ts</div>
+          <div class="dl">40 &nbsp; &nbsp;async function signIn(input) {</div>
+          <div class="dl rm">41 − &nbsp; const res = await fetch(url, opts)</div>
+          <div class="dl ad">41 + &nbsp; const res = await fetch(url, {</div>
+          <div class="dl ad">42 + &nbsp; &nbsp; ...opts,</div>
+          <div class="dl ad">43 + &nbsp; &nbsp; signal: AbortSignal.timeout(10_000),</div>
+          <div class="dl ad">44 + &nbsp; })</div>
+          <div class="dl">45 &nbsp; &nbsp;return res.json()</div></div>
+      </div>
+    </div>
+    <div class="cap"><b>C2 · 改动透镜</b>
+      <span class="n">←<i class="src m">M</i> 工作树评审 <i class="src p">同类</i> Changes / diffs</span>
+      <span class="n">① 文件列表（+增 −删）② 点开看 diff；数据取 Mac 上的 <code>git diff</code>（真实工作树），不从对话里拼</span></div></div>
+
+    <div class="step"><div class="phone">
+      <div class="sb"><span>9:41</span><span>●●● ⌁ ▭</span></div>
+      <div class="nav"><div class="ico">‹</div><div class="col" style="text-align:center"><div class="t" style="display:inline">文件</div></div><div class="ico">⌕</div></div>
+      <div class="lens" style="margin:0 6px;border-radius:10px"><span class="ln">对话</span><span class="ln">＞_ 终端</span><span class="ln">⎇ 改动</span><span class="ln on">📁 文件</span></div>
+      <div class="body">
+        <div class="crumb n"><b class="nm l">1</b>web-app › src › auth</div>
+        <div class="tr"><span class="tw2">▾</span>auth/</div>
+        <div class="tr in sel2"><span class="tw2"></span>sign-in.ts</div>
+        <div class="tr in"><span class="tw2"></span>sign-in-form.tsx</div>
+        <div class="tr in"><span class="tw2"></span>retry.ts</div>
+        <div class="tr"><span class="tw2">▸</span>session/</div>
+        <div class="tr"><span class="tw2">▸</span>api/</div>
+        <div class="viewer n"><b class="nm">2</b>
+          <div class="vh">sign-in.ts · 只读</div>
+          <div class="vl"><span class="bar b1" style="width:22%"></span><span class="bar b2" style="width:40%"></span></div>
+          <div class="vl" style="padding-left:20px"><span class="bar b3" style="width:55%"></span></div>
+          <div class="vl" style="padding-left:20px"><span class="bar b2" style="width:30%"></span><span class="bar b1" style="width:34%"></span></div>
+          <div class="vl" style="padding-left:36px"><span class="bar b3" style="width:48%"></span></div>
+          <div class="vl" style="padding-left:20px"><span class="bar b1" style="width:26%"></span></div>
+          <div class="vl"><span class="bar b2" style="width:38%"></span></div></div>
+      </div>
+    </div>
+    <div class="cap"><b>C3 · 文件透镜</b>
+      <span class="n">←<i class="src m">M</i> 仓库树浏览 <i class="src p">同类</i> Files</span>
+      <span class="n">① 面包屑 + 目录树 ② 只读查看器（先不做「任意 commit」和语法高亮）</span></div></div>
+
+    <div class="step"><div class="phone">
+      <div class="sb"><span>9:41</span><span>●●● ⌁ ▭</span></div>
+      <div class="dim">
+        <div class="nav"><div class="h1t">Inbox</div><div class="sp"></div><div class="ico">⚙</div></div>
+        <div class="srch">🔍 跳到任意终端…</div>
+        <div class="sec">需要你</div>
+        <div class="row"><div class="av c1">L</div><div class="col"><div class="bar w85 lt"></div><div class="bar w55 lt"></div></div></div>
+        <div class="row"><div class="av c2">T</div><div class="col"><div class="bar w70 lt"></div><div class="bar w85 lt"></div></div></div>
+      </div>
+      <div class="sheet" style="height:330px">
+        <div class="grab"></div>
+        <div class="nav" style="padding:2px 2px 4px"><div class="h1t" style="font-size:14px">用量</div><div class="sp"></div><div class="ico">⟳</div></div>
+        <div class="plan"><div class="t">Max 5x · Claude Code</div><div class="s">mac-mini · 刚刚更新</div></div>
+        <div class="ubr"><span>5h</span><span class="ubar big"><i style="width:100%"></i></span><span>100% · 1h 58m 后重置</span></div>
+        <div class="ubr"><span>7d</span><span class="ubar big g"><i style="width:42%"></i></span><span>42% · 4d 19h 后重置</span></div>
+        <div class="warnl">⚠ 5h 额度已用完，1h 58m 后恢复</div>
+        <div class="sec" style="padding-left:2px"><b class="nm l">1</b>各会话上下文余量</div>
+        <div class="srow"><span class="ring">58%</span><span>Refactor the session store</span></div>
+        <div class="srow"><span class="ring" style="border-color:#d98a2b;border-left-color:#e0e0dc">83%</span><span>Deploy to production</span></div>
+        <div class="srow n" style="border-radius:7px;padding:5px 6px"><b class="nm">2</b><span>5h 额度恢复时提醒我</span><span class="tg"></span></div>
+      </div>
+    </div>
+    <div class="cap"><b>C4 · 用量（点 Inbox 标题行的小条）</b>
+      <span class="n">←<i class="src m">M</i> usage rings <i class="src p">同类</i>（Claude 5 小时 / 7 天窗口与重置时间）</span>
+      <span class="n">① 上下文余量可从 jsonl 的 usage 直接算；5h/7d 窗口的数据源要先 spike</span>
+      <span class="n">② 恢复提醒依赖通知通道</span></div></div>
+
+    <div class="step"><div class="phone">
+      <div class="sb"><span>9:41</span><span>●●● ⌁ ▭</span></div>
+      <div class="nav"><div class="ico">‹</div><div class="h1t" style="font-size:15px">设置</div></div>
+      <div class="body">
+        <div class="sec" style="padding-left:14px">连接</div>
+        <div class="rrow"><div class="col"><div class="t">当前 Mac</div><div class="s">MacBook Pro · 在线 · hc 0.1.21</div></div><span>›</span></div>
+        <div class="sec n" style="margin:0 10px 3px;border-radius:6px;padding:4px 8px"><b class="nm l">1</b>设备与机器</div>
+        <div class="rrow"><span class="dot ok"></span><div class="col"><div class="t">MacBook Pro</div><div class="s">本机 · 已连接</div></div></div>
+        <div class="rrow"><div class="col"><div class="t">＋ 添加机器</div><div class="s">扫 Mac 菜单栏的配对码</div></div></div>
+        <div class="sec n" style="margin:0 10px 3px;border-radius:6px;padding:4px 8px"><b class="nm l">2</b>通知</div>
+        <div class="srow" style="margin:0 14px"><span>需要你时</span><span class="tg"></span></div>
+        <div class="srow" style="margin:0 14px"><span>回合完成时</span><span class="tg off"></span></div>
+        <div class="rrow"><div class="col"><div class="t">通道</div><div class="s">前台服务 · 不经任何服务器</div></div><span>›</span></div>
+        <div class="sec" style="padding-left:14px">输入</div>
+        <div class="rrow"><div class="col"><div class="t">语音听写引擎</div><div class="s">系统语音</div></div><span>›</span></div>
+        <div class="rrow"><div class="col"><div class="t">按键栏自定义</div></div><span>›</span></div>
+        <div class="sec n" style="margin:0 10px 3px;border-radius:6px;padding:4px 8px"><b class="nm l">3</b>外观</div>
+        <div class="chips" style="padding:0 14px 6px"><span class="chip on">深色</span><span class="chip">浅色</span></div>
+      </div>
+    </div>
+    <div class="cap"><b>C5 · 设置（增强）</b>
+      <span class="n">① 设备与机器 ←<i class="src h">H</i><i class="src m">M</i>（我们本来就是「扫码=替换」，早该有列表）</span>
+      <span class="n">② 通知 ← 两家都有；通道见 PRD 决策点</span>
+      <span class="n">③ 浅色主题 ←<i class="src h">H</i><i class="src m">M</i>（可选）</span></div></div>
+
+    <div class="step" style="row-gap:14px">
+      <div class="widget">
+        <div class="wh"><span class="dot ok"></span> 在线 · 刚刚<span class="sp"></span>⟳</div>
+        <div class="wrow"><span class="dot warn"></span>lumen-api · 等你确认</div>
+        <div class="wrow"><span class="dot tint"></span>tidepool · 回复中</div>
+        <div class="wf">未展示 · 需要你 1 · 回复中 3 · 其他 5</div>
+        <div class="wh n" style="border-radius:7px;padding:2px 6px"><b class="nm">4</b><span class="ubar"><i style="width:42%"></i></span> 5h 58% · 7d 42%</div>
+      </div>
+      <div class="cap" style="margin-top:2px"><b>C6a · 桌面小部件</b>
+        <span class="n">现有 4×2 不动（2×1 另有票在做）</span>
+        <span class="n">④ 加一行用量 ←<i class="src m">M</i>（它的限额小部件）</span></div>
+      <div class="phone short onb">
+        <div class="sb"><span>9:41</span><span>●●● ⌁ ▭</span></div>
+        <div class="logo"></div>
+        <div class="t">连接你的 Mac</div>
+        <div class="s" style="white-space:normal;text-align:center">手机装 Tailscale，Mac 菜单栏出配对二维码</div>
+        <div class="btn pri">扫码配对</div>
+        <div class="btn">手动输入</div>
+        <div class="btn n"><b class="nm l">5</b>▶ 先逛逛演示</div>
+      </div>
+      <div class="cap"><b>C6b · 引导页</b>
+        <span class="n">⑤ 演示模式 ←<i class="src h">H</i>「Try the demo」<i class="src p">同类</i>全都有：假数据随便逛，也是截图 / 走查的靶子</span></div>
+    </div>
+
+  </div>
+</div>
+
+</body>
+</html>
