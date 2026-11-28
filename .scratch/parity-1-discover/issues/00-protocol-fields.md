@@ -10,7 +10,7 @@
 
 **Touches:** wire 契约（proto 定义与重生成产物）；bridge 的 hc 终端解码（父会话）；bridge 读会话记录末条的那次读盘（模型名）；bridge 归一化里的任务变更提取；Swift 测试夹具目录；Swift 客户端包的字段映射；Android 的字段映射与领域模型。
 
-**Status:** in-progress
+**Status:** done（2026-11-28，merge `5bf4f1c`；已部署）
 
 - [x] `Agent` 多出两个可空字段：父会话（父终端地址，没有则空）、模型（会话记录里最近一条 assistant 消息的模型名，去掉 `claude-` 前缀，取不到为空）。
       工具调用多出可选的任务变更，两种：创建（编号、标题、说明）、状态更新（编号、状态；状态原样透传）。
@@ -25,7 +25,7 @@
       与本票无关，见 Comments）；proto、重生成产物、三端映射在同一个提交。
 - [x] 模型名的取值时机核对过并在本票 Comments 里记一笔：为状态起点读会话记录末条的那次读盘，是否覆盖所有有会话记录的会话；
       覆盖不到的情况（比如从未被读过的空闲会话）写明「模型留空」还是补一次读，由实现时按成本定。
-- [ ] bridge 重部署后，用现成的 dump 命令行工具对一个真实会话能看到模型名。
+- [x] bridge 重部署后，用现成的 dump 命令行工具对一个真实会话能看到模型名。
 
 **Out of scope**
 
@@ -70,6 +70,17 @@
 
 **顺手修（与本票无关，但「Swift 全量测试绿」离不开它）**：main 的 `HerdrBridgeKitTests` 此前编译不过——222350c 补的用例断言
 内部函数 `messageGroupKey`，测试文件却是普通 `import`。`NormalizeTests` 改成 `@testable import`。
+
+**部署与线上核对**
+
+- 从 main 增量构建部署（26 秒，22:19 上线，签名校验过）。部署租约续在 main 名下、**没有释放**——真机验收完由持有者
+  执行 `zsh mac/build.sh --release`。
+- dump 对 `t1hg` / `t1g9` 显示 `model=opus-5-5`。
+- live 对拍（新增 `LiveClientTests.snapshotCarriesModelAndParent`，`APP_LIVE=1 swift test --filter LiveClientTests`，
+  经真客户端栈连已部署的 bridge）：8 个会话里 7 个带 `model=opus-5-5`，`t10m` 为空。旧 bridge 配新客户端时这条会红。
+- 非空的 `parent` 没在真机上见到（当时没有子会话在跑）：形状以 hc schema 为准（字符串地址或 `null`，与 `Agent.terminal`
+  同形），有用例覆盖；留给 04 的真机眼验。
+- 顺带的真实例子（给 01 用）：`t1g9`「完成」、`turn=15`、`seen=14`——完成了一轮还没看，正是未读规则要标的那种会话。
 
 **给在飞的 `fix/transcript-poll-perf`**：那张票的「同病第二处」正是本次改的读会话末尾函数（`deriveStateSince` →
 `deriveTranscriptTail`，`lastTimestamp` → `scanBack`）。本票没有增加读盘次数；那边合并时请在新函数上做优化。
