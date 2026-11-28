@@ -180,4 +180,15 @@ struct NormalizeTests {
     ]
     #expect(normalizeRecords(lines, terminal: "t1").map(\.id) == ["u1"])
   }
+
+  /// 后台任务完成通知以 user 身份落盘（<task-notification> 块，外面还包着一段「[SYSTEM NOTIFICATION…]」
+  /// 说明），整条是宿主注入，不是用户说的话——不开用户气泡，也不算一轮的起点（2026-11-28 pad 真机反馈）。
+  @Test func taskNotificationIsNotABubble() {
+    let lines = [
+      #"{"type":"user","uuid":"u1","timestamp":"t","message":{"role":"user","content":"真问题"}}"#,
+      #"{"type":"user","uuid":"n1","timestamp":"t","message":{"role":"user","content":"[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event.\n<task-notification>\n<task-id>exec_1</task-id>\n<status>completed</status>\n</task-notification>"}}"#,
+    ]
+    #expect(normalizeRecords(lines, terminal: "t1").map(\.id) == ["u1"])
+    #expect(messageGroupKey(lines[1]) == nil)
+  }
 }

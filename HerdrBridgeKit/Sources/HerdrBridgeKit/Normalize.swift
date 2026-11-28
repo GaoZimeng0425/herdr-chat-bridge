@@ -176,8 +176,9 @@ private func attachToolResult(
   messages[target.msg].parts[target.part] = .tool(call)
 }
 
-/// 一条记录是不是「用户输入」：type=user、非 sidechain、content 为字符串且剥掉系统标签后
-/// 非空——返回剥好的正文，否则 nil。normalize 的 user 气泡与 state_since 的轮起点共用此口径。
+/// 一条记录是不是「用户输入」：type=user、非 sidechain、非 isMeta、不是后台任务通知、content 为
+/// 字符串且剥掉系统标签后非空——返回剥好的正文，否则 nil。normalize 的 user 气泡与 state_since
+/// 的轮起点共用此口径。
 func userInputText(_ r: [String: HcJSON]) -> String? {
   guard
     r["isSidechain"]?.bool != true,
@@ -185,6 +186,9 @@ func userInputText(_ r: [String: HcJSON]) -> String? {
     r["type"]?.string == "user",
     case .string(let content)? = r["message"]?["content"]
   else { return nil }
+  // 后台任务完成通知：宿主以 user 身份写进 transcript，正文是 <task-notification> 块，外面还包着
+  // 一段「[SYSTEM NOTIFICATION…]」说明——整条都不是用户说的话（2026-11-28 pad 真机：原样成了用户气泡）
+  if content.contains("<task-notification>") { return nil }
   let text = stripSystemTags(content)
   return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
 }
@@ -192,7 +196,7 @@ func userInputText(_ r: [String: HcJSON]) -> String? {
 /// 剥离系统注入标签块，余下内容 trim。
 public func stripSystemTags(_ text: String) -> String {
   let regex = try? NSRegularExpression(
-    pattern: #"<(command-name|command-message|system-reminder|local-command-stdout)>[\s\S]*?</\1>"#
+    pattern: #"<(command-name|command-message|system-reminder|local-command-stdout|task-notification)>[\s\S]*?</\1>"#
   )
   var result = text
   if let regex {
