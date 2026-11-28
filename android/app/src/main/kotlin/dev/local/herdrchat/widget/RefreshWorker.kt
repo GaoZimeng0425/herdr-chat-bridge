@@ -64,6 +64,7 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
     companion object {
         private const val CHANNEL_ID = "widget-refresh"
         private const val NOTIFICATION_ID = 2001
+        internal const val PERIODIC = "widget-refresh-periodic"
 
         fun enqueue(context: Context) {
             val request = OneTimeWorkRequestBuilder<RefreshWorker>()
@@ -78,11 +79,11 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
         fun enqueuePeriodic(context: Context) {
             val request = PeriodicWorkRequestBuilder<RefreshWorker>(15, TimeUnit.MINUTES).build()
             WorkManager.getInstance(context)
-                .enqueueUniquePeriodicWork("widget-refresh-periodic", ExistingPeriodicWorkPolicy.KEEP, request)
+                .enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, request)
         }
 
         fun cancelPeriodic(context: Context) {
-            WorkManager.getInstance(context).cancelUniqueWork("widget-refresh-periodic")
+            WorkManager.getInstance(context).cancelUniqueWork(PERIODIC)
         }
     }
 }
