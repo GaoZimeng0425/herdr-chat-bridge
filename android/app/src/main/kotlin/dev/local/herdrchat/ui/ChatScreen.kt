@@ -192,7 +192,7 @@ fun ChatScreen(
                 // 列表状态等消息就绪后才建、初值即末块——末块不够高时测量阶段自己回补成
                 // 贴底（LazyListMeasure 的 scroll-back），不经过任何滚动调用；按会话重建
                 val listState = remember(snapshot.openTerminal) { LazyListState(firstVisibleItemIndex = lastIndex.coerceAtLeast(0)) }
-                var firstEffect by remember { mutableStateOf(true) }
+                var firstEffect by remember(snapshot.openTerminal) { mutableStateOf(true) }
                 LaunchedEffect(blocks.size, lastSig) {
                     // 进入会话的首次定位交给初值，这次不滚；之后流式追加才跟随到末块
                     if (firstEffect) {
@@ -231,7 +231,7 @@ fun ChatScreen(
                     items(blocks, key = { it.key }) { block ->
                         // turn 耗时小签（07 票）：turn 尾块右下小字；working 中不显示（末块还在变）
                         // testTag 让行为测试能按整块量位置（滚到底时末块是否完整露出渐隐之上）
-                        Column(Modifier.testTag("block:${block.key}")) {
+                        Column(Modifier.testTag(blockTestTag(block.key))) {
                             when (block) {
                                 is DisplayBlock.User -> UserBubble(
                                     block.message,
@@ -453,12 +453,15 @@ private val AiMarkdownStyle = RichTextStyle(
     ),
 )
 
+/** 消息块的测试标记：行为测试按整块量位置（滚到底时末块是否完整露出渐隐之上）。 */
+internal fun blockTestTag(key: String): String = "block:$key"
+
 /** AI = 无容器文本流，secondary 色与用户消息区分（弃 CLAUDE 小标，用户拍板）。
  *  流式态走两段式（AiStreaming，02 票），完成态/历史消息整条 SafeMarkdown；
  *  链接白名单（01 票，决策 7）收口在 SafeMarkdown 单点——两条路径全覆盖。
  *  块间外距已收编列表层（05 票），组件不自带。
- *  流式光标已撤（2026-11-28 真机反馈）：它单独占一行、贴不到文字末尾；消失时机又只能
- *  挂在会话状态上，后台任务没跑完就一直闪——协议不带「消息写完」信号，做不准就不做。 */
+ *  流式光标已撤（2026-11-28）：原先单独占一行、不贴文字末尾；消失时机只能挂在会话
+ *  状态上，后台任务没跑完就一直闪——协议不带「消息写完」信号，贴末尾后时机仍做不准。 */
 @Composable
 private fun AiRich(text: String, streaming: Boolean) {
     Column(Modifier.fillMaxWidth()) {

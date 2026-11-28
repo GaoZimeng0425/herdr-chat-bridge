@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -65,12 +66,18 @@ class ChatScreenBehaviorTest {
         )
     }
 
-    private fun snapshot(count: Int, moreHistory: Boolean = false) = Snapshot(
-        agents = listOf(Agent(terminal = "t1", title = "会话", state = "idle")),
-        openTerminal = "t1",
-        moreHistory = moreHistory,
-        messages = (1..count).map { UiMessage(id = "m$it", role = "user", ts = "", parts = listOf(Part.Text("第 $it 条消息"))) },
-    )
+    /** [tallLast]：末条消息高过视口——矮末块时下标差一位也会被列表的贴底回补掩盖，钉不住下标。 */
+    private fun snapshot(count: Int, moreHistory: Boolean = false, tallLast: Boolean = false): Snapshot {
+        val tallTail = if (tallLast) "\n" + (1..120).joinToString("\n") { "填充行 $it" } else ""
+        return Snapshot(
+            agents = listOf(Agent(terminal = "t1", title = "会话", state = "idle")),
+            openTerminal = "t1",
+            moreHistory = moreHistory,
+            messages = (1..count).map {
+                UiMessage(id = "m$it", role = "user", ts = "", parts = listOf(Part.Text("第 $it 条消息" + if (it == count) tallTail else "")))
+            },
+        )
+    }
 
     private fun show(snapshot: Snapshot) {
         compose.setContent {
@@ -103,13 +110,15 @@ class ChatScreenBehaviorTest {
     }
 
     @Test
-    fun `有加载更早入口时首帧也落在最新一条`() {
-        // 「加载更早」占列表首项：末块下标要跟着后移一位
+    fun `有加载更早入口时首帧也落在最新一块`() {
+        // 「加载更早」占列表首项：末块下标要跟着后移一位。下标对 = 视口顶就是末块（它高过
+        // 视口，上一块被顶出去）；下标差一位 = 上一块露在视口顶
         compose.mainClock.autoAdvance = false
-        show(snapshot(count = 30, moreHistory = true))
+        show(snapshot(count = 30, moreHistory = true, tallLast = true))
         compose.mainClock.advanceTimeByFrame()
 
-        compose.onNodeWithText("第 30 条消息").assertIsDisplayed()
+        compose.onNode(hasText("第 30 条消息", substring = true)).assertIsDisplayed()
+        compose.onNodeWithText("第 29 条消息").assertIsNotDisplayed()
     }
 
     @Test
@@ -123,14 +132,14 @@ class ChatScreenBehaviorTest {
         val lastBlockKey = displayBlocks(snapshot.messages).last().key
         val listBottom = compose.onNode(hasScrollAction() and hasAnyDescendant(hasText("第 30 条消息")))
             .fetchSemanticsNode().boundsInRoot.bottom
-        val blockBottom = compose.onNodeWithTag("block:$lastBlockKey").fetchSemanticsNode().boundsInRoot.bottom
+        val blockBottom = compose.onNodeWithTag(blockTestTag(lastBlockKey)).fetchSemanticsNode().boundsInRoot.bottom
         val fade = with(compose.density) { S.fadeListBottom.toPx() } // 落在这段高度里的内容会被淡出
         assertTrue("末块底距列表底 ${listBottom - blockBottom}px，不足渐隐高度 $fade px", listBottom - blockBottom >= fade)
     }
 
     @Test
     fun `消息都渲染不出块时页面照常`() {
-        // 非 assistant 以外的块都出不来（如 parts 为空）：末块下标会是 -1，列表不该因此崩
+        // 块全渲染不出来时（如 assistant 消息 parts 为空）：末块下标会是 -1，列表不该因此崩
         show(
             Snapshot(
                 openTerminal = "t1",
