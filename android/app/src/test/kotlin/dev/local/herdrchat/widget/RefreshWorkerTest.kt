@@ -8,7 +8,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.ListenableWorker
 import androidx.work.testing.TestListenableWorkerBuilder
 import dev.local.herdrchat.bridgePrefs
-import dev.local.herdrchat.bridgeTokenKey
 import dev.local.herdrchat.bridgeUrlKey
 import dev.local.herdrchat.ui.AppViewModel
 import kotlinx.coroutines.cancel
@@ -34,12 +33,9 @@ class RefreshWorkerTest {
     @Test
     fun `app 读过配置之后 刷新 Worker 仍能读配置`() = runBlocking {
         val url = "http://bridge.invalid:7790"
-        runBlocking {
-            context.bridgePrefs.edit {
-                it[bridgeUrlKey] = url
-                it.remove(bridgeTokenKey)
-            }
-        } // 只写 url 不写 token：app 起来后不会去连
+        // bridge 配置的 DataStore 是进程级单例：开头清一次（防别的测试漏进来），结束也清（别漏给别人）
+        context.bridgePrefs.edit { it.clear() }
+        context.bridgePrefs.edit { it[bridgeUrlKey] = url } // 只写 url 不写 token：app 起来后不会去连
         val vm = AppViewModel(context) // app 侧：一构造就订阅 bridge 配置
         try {
             awaitUntil("app 侧读到配置") {
@@ -52,6 +48,7 @@ class RefreshWorkerTest {
             assertEquals(ListenableWorker.Result.success(), worker.doWork()) // token 为空 = 未配对：早退成功，不该抛
         } finally {
             vm.viewModelScope.cancel()
+            context.bridgePrefs.edit { it.clear() }
         }
     }
 
