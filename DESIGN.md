@@ -8,7 +8,8 @@ source-of-truth: "android/app/src/main/kotlin/dev/local/herdrchat/ui/theme/Theme
   md-card: "#111111"            # 会话页：代码块底 / 表头底（T3 Code 暗色主题，下同）
   md-border: "#191919"          # 会话页：代码块与表格外框、引用竖线、分隔线、表格网格线
   md-user-bubble: "#161616"     # 用户气泡底
-  md-foreground-muted: "#838383" # 会话页弱化色：工具行标签、思考预览、行内代码
+  md-foreground-muted: "#838383" # 会话页弱化色：工具行标签、思考预览
+  md-foreground-secondary: "#C6C6C6" # AI 消息里的行内代码（T3 取 foreground-secondary；弱化灰真机偏暗，2026-11-28 用户反馈后提亮）
   md-link: "#3B70F1"            # markdown 链接
   md-danger: "#FF6467"          # 失败的工具（图标 40% 透明度、✕）
   md-success: "#34D399"         # 「已复制」
@@ -32,9 +33,9 @@ typography:
   md-body: "16sp / 行高 23sp（markdown 正文与 AI 文本流，primary 色）"
   md-h1-h6: "21/19/17/15/15/15sp，行高 = 字号 ×1.35，bold，primary 色"
   md-code-block: "14.4sp（正文 ×0.9）等宽，行高同正文 23sp，primary 色，md-card 底 + md-code-frame 圆角 + 发丝边框，内边距 12，上距 4 下距 12；默认横向滚动不折行"
-  md-code-inline: "14.4sp（正文 ×0.9）等宽；AI 消息里 foreground-muted 色、无底色；用户气泡里 78% 白字 + 18% 白底（md-user-code-bg）"
+  md-code-inline: "14.4sp（正文 ×0.9）等宽；AI 消息里 foreground-secondary 色、无底色；用户气泡里 primary 色 + 18% 白底（md-user-code-bg）。T3 原值是弱化灰 / 78% 白字，真机偏暗，2026-11-28 用户反馈后提亮"
   md-link: "md-link 色，无下划线"
-  md-spacing: "段落下距 8；标题上距 8；软换行：AI 消息渲染成空格、用户消息保留换行；列表符号与正文同色、符号后间距 12、紧凑列表项之间不留距 / 宽松 8；引用文字与正文同色、竖线 2dp + 间距 12；分隔线上下 8"
+  md-spacing: "段落下距 8；标题上距 8；用户气泡里最后一块不留底距（气泡内边距上下各 8.75，留了就是上 8.75 下 16.75、文字偏上）；软换行：AI 消息渲染成空格、用户消息保留换行；列表符号与正文同色、符号后间距 12、紧凑列表项之间不留距 / 宽松 8；引用文字与正文同色、竖线 2dp + 间距 12；分隔线上下 8"
   md-row: "14sp / 行高 19sp foreground-muted（工具行标签、进行中的思路预览）"
   md-caption: "12sp / 行高 16sp 等宽 foreground-muted（工具输出）"
   md-label: "13sp medium 78% 白（「展开全文 / 收起」行）"

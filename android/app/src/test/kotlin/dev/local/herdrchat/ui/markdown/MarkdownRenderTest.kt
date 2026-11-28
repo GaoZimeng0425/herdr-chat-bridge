@@ -49,7 +49,7 @@ class MarkdownRenderTest {
         val text = inline("**粗体** 与 `code` 与 ~~删除线~~ 与 *斜体*")
         assertEquals(FontWeight.Bold, styles(text, "粗体").single().fontWeight)
         assertEquals(FontFamily.Monospace, styles(text, "code").single().fontFamily)
-        assertEquals(C.FgMuted, styles(text, "code").single().color)
+        assertEquals(C.FgSecondary, styles(text, "code").single().color)
         assertEquals(TextDecoration.LineThrough, styles(text, "删除线").single().textDecoration)
         assertEquals(FontStyle.Italic, styles(text, "斜体").single().fontStyle)
     }
@@ -72,9 +72,9 @@ class MarkdownRenderTest {
             renderInline(markdownRoot("a `x` b").firstChild as Paragraph, open, tone).spanStyles.single().item
         val assistant = codeColor(MarkdownTone.Assistant)
         val user = codeColor(MarkdownTone.User)
-        assertEquals(C.FgMuted, assistant.color)
+        assertEquals(C.FgSecondary, assistant.color)
         assertEquals(Color.Unspecified, assistant.background)
-        assertEquals(C.T1.copy(alpha = 0.78f), user.color)
+        assertEquals(C.T1, user.color)
         assertEquals(C.T1.copy(alpha = 0.18f), user.background)
     }
 

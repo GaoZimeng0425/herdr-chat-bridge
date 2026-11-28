@@ -36,7 +36,8 @@ object C {
     val Card = Color(0xFF111111) // md.card：代码块底 / 表头底 / 行按下底
     val Border = Color(0xFF191919) // md.border：边框、引用竖线、分隔线
     val Bubble = Color(0xFF161616) // md.user-bubble：用户气泡底
-    val FgMuted = Color(0xFF838383) // md.foreground-muted：工具行标签、引用、行内代码
+    val FgMuted = Color(0xFF838383) // md.foreground-muted：工具行标签、思考预览
+    val FgSecondary = Color(0xFFC6C6C6) // md.foreground-secondary：AI 消息里的行内代码（T3 取 foreground-secondary；弱化灰真机偏暗，按反馈提亮）
     val Link = Color(0xFF3B70F1) // md.link
     val Danger = Color(0xFFFF6467) // md.danger：失败的工具、退出码
     val Success = Color(0xFF34D399) // md.success：「已复制」

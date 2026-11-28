@@ -88,9 +88,16 @@ internal class RenderScope(
     val tone: MarkdownTone,
     val preserveSoftBreaks: Boolean,
     val openUrl: (String) -> Unit,
+    /** 这一层是顶层且最后一块不留底距（用户气泡：底距留在气泡里，上 8.75 下 16.75，文字被顶高）。 */
+    val trimTrailing: Boolean = false,
+    /** 这一块下面留不留底距。 */
+    val keepBottom: Boolean = true,
 ) {
     /** 引用竖线与分隔线的颜色：AI 消息用边框色，用户气泡里 T3 用正文色。 */
     val accent: Color get() = if (tone == MarkdownTone.User) C.T1 else C.Border
+
+    /** 顶层最后一块的渲染上下文：不留底距，往下也不再裁。 */
+    fun asLastBlock() = RenderScope(tight, tone, preserveSoftBreaks, openUrl, keepBottom = false)
 }
 
 internal fun headingStyle(level: Int): TextStyle {
@@ -115,16 +122,17 @@ private class InlineRenderer(
     private val preserveSoftBreaks: Boolean,
     private val openUrl: (String) -> Unit,
 ) {
-    // 行内代码：AI 消息弱化色无底；用户气泡里 78% 白字 + 18% 白底（T3 md-user-code-bg）
+    // 行内代码：AI 消息次级灰无底；用户气泡里正文色 + 18% 白底。T3 原值是弱化灰 / 78% 白字，
+    // 真机偏暗（2026-11-28 用户反馈），两处都提亮
     private val codeStyle = if (tone == MarkdownTone.User) {
         SpanStyle(
             fontFamily = Mono,
             fontSize = Ty.bodySize * 0.9f,
-            color = C.T1.copy(alpha = 0.78f),
+            color = C.T1,
             background = C.T1.copy(alpha = 0.18f),
         )
     } else {
-        SpanStyle(fontFamily = Mono, fontSize = Ty.bodySize * 0.9f, color = C.FgMuted)
+        SpanStyle(fontFamily = Mono, fontSize = Ty.bodySize * 0.9f, color = C.FgSecondary)
     }
 
     fun render(node: Node): AnnotatedString = buildAnnotatedString { node.inline(this) }
@@ -181,7 +189,8 @@ internal fun RenderBlocks(parent: Node, scope: RenderScope) {
     var child = parent.firstChild
     while (child != null) {
         val node = child
-        key(node) { RenderNode(node, scope) }
+        val blockScope = if (node.next == null && scope.trimTrailing) scope.asLastBlock() else scope
+        key(node) { RenderNode(node, blockScope) }
         child = node.next
     }
 }
@@ -190,15 +199,15 @@ internal fun RenderBlocks(parent: Node, scope: RenderScope) {
 private fun RenderNode(node: Node, scope: RenderScope) {
     when (node) {
         // 标题：上距 8、下距 8
-        is Heading -> InlineText(node, headingStyle(node.level), Modifier.padding(top = 8.dp, bottom = 8.dp), scope)
-        is Paragraph -> InlineText(node, MdBody, Modifier.padding(bottom = if (scope.tight) 0.dp else 8.dp), scope)
+        is Heading -> InlineText(node, headingStyle(node.level), Modifier.padding(top = 8.dp, bottom = if (scope.keepBottom) 8.dp else 0.dp), scope)
+        is Paragraph -> InlineText(node, MdBody, Modifier.padding(bottom = if (scope.tight || !scope.keepBottom) 0.dp else 8.dp), scope)
         is BlockQuote -> MdQuote(node, scope)
         is ListBlock -> MdList(node, scope) // BulletList 与 OrderedList 的共同父类
         is ThematicBreak -> HorizontalDivider(Modifier.fillMaxWidth().padding(vertical = 8.dp), thickness = 1.dp, color = scope.accent)
-        is FencedCodeBlock -> MdCodeFrame(code = node.literal.trimEnd('\n'), language = node.info)
-        is IndentedCodeBlock -> MdCodeFrame(code = node.literal.trimEnd('\n'), language = "")
+        is FencedCodeBlock -> MdCodeFrame(code = node.literal.trimEnd('\n'), language = node.info, bottomPadding = if (scope.keepBottom) 12.dp else 0.dp)
+        is IndentedCodeBlock -> MdCodeFrame(code = node.literal.trimEnd('\n'), language = "", bottomPadding = if (scope.keepBottom) 12.dp else 0.dp)
         is TableBlock -> MdTable(node, scope)
-        is HtmlBlock -> Text(node.literal.trim(), style = MdBody, modifier = Modifier.padding(bottom = 8.dp))
+        is HtmlBlock -> Text(node.literal.trim(), style = MdBody, modifier = Modifier.padding(bottom = if (scope.keepBottom) 8.dp else 0.dp))
         is LinkReferenceDefinition -> Unit
         else -> if (node.firstChild != null) {
             Column(Modifier.fillMaxWidth()) { RenderBlocks(node, scope) }
@@ -220,7 +229,7 @@ private fun InlineText(node: Node, style: TextStyle, modifier: Modifier, scope: 
 /** 引用：左侧 2dp 竖线（边框色）+ 12 间距，里面的文字与正文同色（T3 的 mutedColor 就是正文色）；下距 8。 */
 @Composable
 private fun MdQuote(node: BlockQuote, scope: RenderScope) {
-    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).height(IntrinsicSize.Min)) {
+    Row(Modifier.fillMaxWidth().padding(bottom = if (scope.keepBottom) 8.dp else 0.dp).height(IntrinsicSize.Min)) {
         Box(Modifier.width(2.dp).fillMaxHeight().background(scope.accent))
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             RenderBlocks(node, RenderScope(tight = false, tone = scope.tone, preserveSoftBreaks = scope.preserveSoftBreaks, openUrl = scope.openUrl))
@@ -235,7 +244,7 @@ private fun MdList(node: ListBlock, scope: RenderScope) {
     val ordered = node is OrderedList
     val tight = node.isTight
     val itemScope = RenderScope(tight = tight, tone = scope.tone, preserveSoftBreaks = scope.preserveSoftBreaks, openUrl = scope.openUrl)
-    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = if (scope.keepBottom) 8.dp else 0.dp)) {
         var number = if (ordered) (node as OrderedList).startNumber else 0
         var child = node.firstChild
         while (child != null) {
@@ -259,7 +268,7 @@ private fun MdTable(node: TableBlock, scope: RenderScope) {
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 12.dp)
+            .padding(top = 4.dp, bottom = if (scope.keepBottom) 12.dp else 0.dp)
             .clip(S.codeFrame)
             .border(1.dp, C.Border, S.codeFrame),
     ) {

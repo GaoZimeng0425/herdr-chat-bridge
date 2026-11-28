@@ -38,6 +38,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.local.herdrchat.chat.isClickableLink
 import dev.local.herdrchat.chat.markdownSafe
@@ -85,7 +86,11 @@ fun MarkdownContent(
     val root = remember(text) { markdownRoot(sanitizeMarkdownLinks(text)) }
     // 不占满宽度：段落各自包住文字，用户气泡才能跟着文字收（AI 消息在外层本来就是整行宽）
     Column(modifier) {
-        RenderBlocks(root, RenderScope(tight = false, tone = tone, preserveSoftBreaks = preserveSoftBreaks, openUrl = openUrl))
+        // 用户气泡里最后一块不留底距：气泡内边距上下各 8.75，多出的底距会让文字偏上
+        RenderBlocks(
+            root,
+            RenderScope(tight = false, tone = tone, preserveSoftBreaks = preserveSoftBreaks, openUrl = openUrl, trimTrailing = tone == MarkdownTone.User),
+        )
     }
 }
 
@@ -94,7 +99,7 @@ fun MarkdownContent(
  * 折行。外框圆角 8 + 发丝边、上距 4 下距 12、内边距 12；头部栏最小高 32、底部发丝分隔线。
  */
 @Composable
-internal fun MdCodeFrame(code: String, language: String, modifier: Modifier = Modifier) {
+internal fun MdCodeFrame(code: String, language: String, modifier: Modifier = Modifier, bottomPadding: Dp = 12.dp) {
     val lang = MdSyntax.languageTag(language).ifBlank { "code" }
     var wrapped by rememberSaveable(code, lang) { mutableStateOf(false) }
     val highlighted = remember(code, lang) { highlightCode(code, lang) }
@@ -103,7 +108,7 @@ internal fun MdCodeFrame(code: String, language: String, modifier: Modifier = Mo
     Column(
         modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 12.dp)
+            .padding(top = 4.dp, bottom = bottomPadding)
             .clip(S.codeFrame)
             .background(C.Card)
             .border(1.dp, C.Border, S.codeFrame),
