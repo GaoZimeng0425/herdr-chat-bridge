@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -91,7 +92,7 @@ fun SettingsScreen(
                 Box(Modifier.weight(1f))
                 Text(visibility.hint, fontSize = 12.5.sp, color = C.T2, modifier = Modifier.padding(end = 10.dp))
                 if (visibility == toolVisibility) {
-                    Text("✓", fontSize = 14.5.sp, color = C.Tint)
+                    Icon(HerdrIcons.Check, contentDescription = "已选中", tint = C.Tint, modifier = Modifier.size(18.dp))
                 }
             }
         }

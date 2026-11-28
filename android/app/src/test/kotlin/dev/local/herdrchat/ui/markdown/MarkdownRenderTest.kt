@@ -21,7 +21,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** markdown 渲染器（同步解析 + 自己渲染）：行内样式、链接白名单、块结构与表格。 */
+/** markdown 渲染器（同步解析 + 自己渲染）：行内样式与链接白名单测的是本仓代码；块结构那几例
+ *  钉的是渲染器依赖的解析器行为（例如 OrderedList 不是 BulletList 的子类——照这个想当然写就出过 bug）。 */
 class MarkdownRenderTest {
 
     private val opened = mutableListOf<String>()
@@ -38,8 +39,9 @@ class MarkdownRenderTest {
         assertEquals("粗体 与 code 与 删除线", inline("**粗体** 与 `code` 与 ~~删除线~~").text)
     }
 
-    @Test fun softBreakBecomesNewline() {
-        assertEquals("第一行\n第二行", inline("第一行\n第二行").text)
+    @Test fun softBreakBecomesSpaceAndHardBreakStays() {
+        assertEquals("第一行 第二行", inline("第一行\n第二行").text) // T3 的原生 markdown 就这么渲染
+        assertEquals("第一行\n第二行", inline("第一行  \n第二行").text) // 行尾两个空格 = 硬换行
     }
 
     @Test fun inlineStyles() {

@@ -3,11 +3,11 @@ package dev.local.herdrchat.chat
 import dev.local.herdrchat.net.Part
 
 /**
- * 工具调用的呈现规则（对齐 T3 Code 的 classifyToolActivity / summarizeToolGroup）。
- * 纯逻辑无 Android 依赖，单测直接钉。
+ * 工具调用的呈现规则（对齐 T3 Code 的 classifyToolActivity / summarizeToolGroup /
+ * workEntryHiddenByToolCallVisibility）。纯逻辑无 Android 依赖，单测直接钉。
  */
 
-/** 工具种类：决定图标与整组汇总里的量词。按工具名归类，覆盖 Claude 内建工具与常见 MCP 工具。 */
+/** 工具种类：决定图标，也是整组汇总里的计数单位。按工具名归类，覆盖 Claude 内建工具与常见 MCP 工具。 */
 enum class ToolKind { Command, Read, Edit, Search, Web, Agent, Plan, Ask, Skill, Other }
 
 fun toolKind(name: String): ToolKind {
@@ -30,40 +30,73 @@ fun toolKind(name: String): ToolKind {
 /** 行标签最长 200 字（T3 的 WORK_LOG_LABEL_MAX_LENGTH）：Android 上过长的单行标题会拖慢布局。 */
 const val TOOL_LABEL_MAX_LENGTH = 200
 
+private val WHITESPACE = Regex("\\s+")
+
 /** 行标签：优先服务端给的摘要（Claude 为每次调用写的 description），没有就用工具名；空白折叠。 */
 fun toolLabel(tool: Part.Tool): String = compactLabel(tool.summary.ifBlank { tool.name })
 
 fun compactLabel(raw: String): String {
-    val text = raw.trim().replace(Regex("\\s+"), " ")
+    val text = raw.trim().replace(WHITESPACE, " ")
     return if (text.length <= TOOL_LABEL_MAX_LENGTH) text else text.take(TOOL_LABEL_MAX_LENGTH - 1) + "…"
 }
 
-/** 整组工具的汇总（组头收起时的一句）：按种类计数，用「 · 」连接。 */
+/**
+ * 整组工具的汇总（组头收起时的一句），取法照 T3 的 summarizeToolGroup：按种类计数，按
+ * [summaryPriority] 取前两类的描述，再按首次出现的顺序排；其余调用并成「另有 N 个操作」。
+ * 最多三段，窄屏也放得下。
+ */
 fun toolGroupSummary(tools: List<Part.Tool>): String {
     val counts = LinkedHashMap<ToolKind, Int>()
     for (tool in tools) counts[toolKind(tool.name)] = (counts[toolKind(tool.name)] ?: 0) + 1
-    return counts.entries.joinToString(" · ") { (kind, n) ->
-        when (kind) {
-            ToolKind.Command -> "执行 $n 条命令"
-            ToolKind.Read -> "读取 $n 个文件"
-            ToolKind.Edit -> "修改 $n 处文件"
-            ToolKind.Search -> "搜索 $n 次"
-            ToolKind.Web -> "联网 $n 次"
-            ToolKind.Agent -> "$n 个子任务"
-            ToolKind.Plan -> if (n == 1) "更新计划" else "更新计划 $n 次"
-            ToolKind.Ask -> "提问 $n 次"
-            ToolKind.Skill -> "调用技能 $n 次"
-            ToolKind.Other -> "工具调用 $n 次"
-        }
+    val firstSeen = counts.keys.toList()
+    val chosen = counts.entries
+        .sortedWith(compareBy({ summaryPriority(it.key) }, { firstSeen.indexOf(it.key) }))
+        .take(SUMMARY_KINDS)
+        .sortedBy { firstSeen.indexOf(it.key) }
+    val clauses = chosen.map { (kind, n) -> kindClause(kind, n) }.toMutableList()
+    val remaining = tools.size - chosen.sumOf { it.value }
+    if (remaining > 0) clauses += "另有 $remaining 个操作"
+    return when (clauses.size) {
+        0 -> ""
+        1 -> clauses[0]
+        2 -> clauses.joinToString("、")
+        else -> clauses.dropLast(1).joinToString("、") + "，" + clauses.last()
     }
 }
 
-/** 聊天里显示多少工具调用（T3 Code 的 ToolCallVisibility，默认全部显示）。 */
+private const val SUMMARY_KINDS = 2
+
+private fun kindClause(kind: ToolKind, n: Int): String = when (kind) {
+    // 动词收成单字：中文照字面译 T3 的 "Ran / Read / Changed" 在 360dp 宽下会被截断
+    ToolKind.Command -> "跑 $n 条命令"
+    ToolKind.Read -> "读 $n 个文件"
+    ToolKind.Edit -> "改 $n 处文件"
+    ToolKind.Search -> "搜 $n 次"
+    ToolKind.Web -> "联网 $n 次"
+    ToolKind.Agent -> "$n 个子任务"
+    ToolKind.Plan -> if (n == 1) "更新计划" else "更新计划 $n 次"
+    ToolKind.Ask -> "提问 $n 次"
+    ToolKind.Skill -> "调 $n 次技能"
+    ToolKind.Other -> "工具调用 $n 次"
+}
+
+/** 汇总里的取用优先级（T3 的 summaryActionPriority）：命令、修改、子任务这类「动作」在前，「其它」垫底。 */
+private fun summaryPriority(kind: ToolKind): Int = when (kind) {
+    ToolKind.Command, ToolKind.Edit, ToolKind.Agent -> 0
+    ToolKind.Other -> 2
+    else -> 1
+}
+
+/**
+ * 聊天里显示多少工具调用（T3 Code 的 ToolCallVisibility，默认全部显示）。四档都只管工具调用
+ * 之外还各有一点差别，见 [visibleBlocks]；审批、提问是独立面板、发送失败有自己的提示，
+ * 都不经过那条过滤——T3 的「审批、提问、错误始终显示」在这里天然成立。
+ */
 enum class ToolVisibility(val label: String, val hint: String) {
     ShowAll("全部显示", "每次调用都在"),
     HideSuccessful("隐藏成功的", "只留进行中的和失败的"),
-    HideAll("全部隐藏", "工具与思考都不显示"),
-    Zen("仅最终回答", "只留最后的回复"),
+    HideAll("全部隐藏", "工具调用都不显示，思考保留"),
+    Zen("仅最终回答", "每轮只留最后的回复"),
     ;
 
     companion object {
@@ -72,25 +105,42 @@ enum class ToolVisibility(val label: String, val hint: String) {
 }
 
 /**
- * 按可见性过滤要显示的块。审批 / 提问是独立面板、失败有专门的发送失败提示，
- * 都不经过这里——「审批、提问、错误始终显示」是 T3 的口径，这里天然成立。
+ * 按可见性过滤要显示的块（语义照 T3）：
+ * - 隐藏成功的：逐条隐藏——一组里只留没回结果的和失败的，全藏掉了才整组消失；
+ * - 全部隐藏：只藏工具调用，思考照常；
+ * - 仅最终回答：每一轮（两条用户消息之间的 AI 输出）只留该轮最后一次工具调用之后的文本，
+ *   思考与中间过程都不显示；没有工具调用的轮次整段保留。
  */
 fun visibleBlocks(blocks: List<DisplayBlock>, visibility: ToolVisibility): List<DisplayBlock> = when (visibility) {
     ToolVisibility.ShowAll -> blocks
-    ToolVisibility.HideSuccessful ->
-        blocks.filterNot { block ->
-            block is DisplayBlock.Tools && block.tools.isNotEmpty() && block.tools.all { it.result?.ok == true }
+    ToolVisibility.HideSuccessful -> blocks.mapNotNull { block ->
+        if (block !is DisplayBlock.Tools) {
+            block
+        } else {
+            block.tools.filterNot { it.result?.ok == true }.takeIf { it.isNotEmpty() }?.let { block.copy(tools = it) }
         }
-    ToolVisibility.HideAll -> blocks.filterNot { it is DisplayBlock.Tools || it is DisplayBlock.Reasoning }
+    }
+    ToolVisibility.HideAll -> blocks.filterNot { it is DisplayBlock.Tools }
     ToolVisibility.Zen -> {
-        // 最终回答 = 最后一次工具调用之后的 AI 文本；用户消息照常保留
-        val lastTool = blocks.indexOfLast { it is DisplayBlock.Tools }
-        blocks.filterIndexed { index, block ->
-            when {
-                block is DisplayBlock.Tools || block is DisplayBlock.Reasoning -> false
-                block is DisplayBlock.Rich -> lastTool < 0 || index > lastTool
-                else -> true
+        val kept = mutableListOf<DisplayBlock>()
+        var i = 0
+        while (i < blocks.size) {
+            if (blocks[i] is DisplayBlock.User) {
+                kept += blocks[i]
+                i++
+                continue
             }
+            var end = i
+            var lastTool = -1
+            while (end < blocks.size && blocks[end] !is DisplayBlock.User) {
+                if (blocks[end] is DisplayBlock.Tools) lastTool = end
+                end++
+            }
+            for (k in i until end) {
+                if (blocks[k] is DisplayBlock.Rich && k > lastTool) kept += blocks[k]
+            }
+            i = end
         }
+        kept
     }
 }

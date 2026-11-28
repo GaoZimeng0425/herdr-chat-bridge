@@ -34,7 +34,7 @@ private val GALLERY = """
 1. 有序列表
 2. 第二项
 
-> 引用块：左侧竖线，文字弱化色。
+> 引用块：左侧竖线，文字与正文同色。
 
 | 列一 | 列二 |
 |------|------|
@@ -116,7 +116,7 @@ internal fun ToolLogPreview() {
 internal fun ToolLogLivePreview() {
     HerdrTheme {
         Column(Modifier.background(C.Bg).padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            ToolLogGroup(tools = group, working = true)
+            ToolLogGroup(tools = group + tool("f", "Bash", "跑一遍单测"), working = true)
             ToolLogGroup(tools = listOf(tool("p", "Bash", "跑一遍单测")), working = true)
             ToolLogGroup(tools = group.dropLast(1), working = true)
         }

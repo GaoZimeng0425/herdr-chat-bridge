@@ -67,7 +67,7 @@ class ChatScreenBehaviorTest {
     }
 
     /** [tallLast]：末块高过视口——矮末块时下标差一位也会被列表的贴底回补掩盖，钉不住下标。
-     *  用 AI 消息充当：用户消息过长会折叠，撑不到一个屏幕高。 */
+     *  用 AI 消息充当：用户消息超过 12 行会折叠，当不了高末块。 */
     private fun snapshot(count: Int, moreHistory: Boolean = false, tallLast: Boolean = false): Snapshot {
         // 每行独立成段（空行分隔）：单换行在 markdown 里是软换行，会折成一段、不够高
         val tallTail = if (tallLast) "\n\n" + (1..120).joinToString("\n\n") { "填充行 $it" } else ""

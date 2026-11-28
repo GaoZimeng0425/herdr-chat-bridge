@@ -2,17 +2,16 @@ package dev.local.herdrchat.ui.markdown
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,20 +28,19 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import dev.local.herdrchat.chat.MARKDOWN_EXTENSIONS
 import dev.local.herdrchat.chat.isClickableLink
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
 import dev.local.herdrchat.ui.theme.Ty
-import org.commonmark.ext.autolink.AutolinkExtension
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
-import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.ext.gfm.tables.TableCell
-import org.commonmark.ext.gfm.tables.TablesExtension
 import org.commonmark.node.BlockQuote
 import org.commonmark.node.Code
 import org.commonmark.node.Emphasis
@@ -72,18 +70,17 @@ import org.commonmark.parser.Parser
  * 代码块头部栏、引用文字色、表格外框都接不出来。
  */
 
-// 与 markdownSafe 预检同一套扩展：预检走的就是这条渲染路径
+// 扩展清单与 markdownSafe 预检共用：预检走的就是这条渲染路径
 private val PARSER: Parser = Parser.builder()
-    .extensions(listOf(TablesExtension.create(), StrikethroughExtension.create(), AutolinkExtension.create()))
+    .extensions(MARKDOWN_EXTENSIONS)
     .build()
 
 /** 同步解析 markdown 源文。 */
 fun markdownRoot(text: String): Node = PARSER.parse(text)
 
-/** 渲染一块区域时的上下文：[tight] = 紧凑列表项里的段落（段后不留距）；[quoted] = 引用内（弱化色）。 */
+/** 渲染一块区域时的上下文：[tight] = 紧凑列表项里的段落（段后不留距）。 */
 internal class RenderScope(
     val tight: Boolean,
-    val quoted: Boolean,
     val openUrl: (String) -> Unit,
 )
 
@@ -91,8 +88,6 @@ internal fun headingStyle(level: Int): TextStyle {
     val size = headingSize(level)
     return MdBody.copy(fontSize = size, lineHeight = size * 1.35f, fontWeight = FontWeight.Bold, color = C.T1)
 }
-
-private fun bodyStyle(quoted: Boolean): TextStyle = MdBody.copy(color = if (quoted) C.FgMuted else C.T1)
 
 /** 行内渲染：粗体 / 斜体 / 删除线 / 行内代码 / 链接（白名单外的剥成纯文本）/ 图片（取 alt）。 */
 fun renderInline(node: Node, openUrl: (String) -> Unit): AnnotatedString = buildAnnotatedString { appendInline(node, openUrl) }
@@ -103,7 +98,8 @@ private fun AnnotatedString.Builder.appendInline(node: Node, openUrl: (String) -
         val part = child
         when (part) {
             is Text -> append(part.literal)
-            is SoftLineBreak, is HardLineBreak -> append("\n")
+            is SoftLineBreak -> append(" ") // T3 的原生 markdown 把软换行渲染成空格
+            is HardLineBreak -> append("\n")
             is Emphasis -> withStyle(SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) { appendInline(part, openUrl) }
             is StrongEmphasis -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { appendInline(part, openUrl) }
             is Strikethrough -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { appendInline(part, openUrl) }
@@ -157,57 +153,57 @@ private fun RenderNode(node: Node, scope: RenderScope) {
     when (node) {
         // 标题：上距 8、下距 8
         is Heading -> InlineText(node, headingStyle(node.level), Modifier.padding(top = 8.dp, bottom = 8.dp), scope)
-        is Paragraph -> InlineText(node, bodyStyle(scope.quoted), Modifier.padding(bottom = if (scope.tight) 0.dp else 8.dp), scope)
+        is Paragraph -> InlineText(node, MdBody, Modifier.padding(bottom = if (scope.tight) 0.dp else 8.dp), scope)
         is BlockQuote -> MdQuote(node, scope)
         is ListBlock -> MdList(node, scope) // BulletList 与 OrderedList 的共同父类
         is ThematicBreak -> HorizontalDivider(Modifier.fillMaxWidth().padding(vertical = 8.dp), thickness = 1.dp, color = C.Border)
         is FencedCodeBlock -> MdCodeFrame(code = node.literal.trimEnd('\n'), language = node.info)
         is IndentedCodeBlock -> MdCodeFrame(code = node.literal.trimEnd('\n'), language = "")
         is TableBlock -> MdTable(node, scope)
-        is HtmlBlock -> Text(node.literal.trim(), style = bodyStyle(scope.quoted), modifier = Modifier.padding(bottom = 8.dp))
+        is HtmlBlock -> Text(node.literal.trim(), style = MdBody, modifier = Modifier.padding(bottom = 8.dp))
         is LinkReferenceDefinition -> Unit
         else -> if (node.firstChild != null) {
             Column(Modifier.fillMaxWidth()) { RenderBlocks(node, scope) }
         } else {
-            Text(node.literalText(), style = bodyStyle(scope.quoted))
+            Text(node.literalText(), style = MdBody)
         }
     }
 }
 
+/** 一个块 / 单元格的行内文本：同步渲染成带样式的字符串；对齐随 [style] 的 textAlign（表格单元格用）。 */
 @Composable
 private fun InlineText(node: Node, style: TextStyle, modifier: Modifier, scope: RenderScope) {
     val text = remember(node, scope.openUrl) { renderInline(node, scope.openUrl) }
-    Text(text, style = style, modifier = modifier.fillMaxWidth())
+    Text(text, style = style, modifier = modifier.fillMaxWidth(), textAlign = style.textAlign)
 }
 
-/** 引用：左侧 2dp 竖线（边框色）+ 12 间距，里面文字弱化色；下距 8。 */
+/** 引用：左侧 2dp 竖线（边框色）+ 12 间距，里面的文字与正文同色（T3 的 mutedColor 就是正文色）；下距 8。 */
 @Composable
 private fun MdQuote(node: BlockQuote, scope: RenderScope) {
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).height(IntrinsicSize.Min)) {
         Box(Modifier.width(2.dp).fillMaxHeight().background(C.Border))
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            RenderBlocks(node, RenderScope(tight = false, quoted = true, openUrl = scope.openUrl))
+            RenderBlocks(node, RenderScope(tight = false, openUrl = scope.openUrl))
         }
     }
 }
 
-/** 列表：项目符号 / 序号用弱化色；紧凑列表项之间不留距，宽松列表项之间 8；下距 8。 */
+/** 列表：项目符号 / 序号与正文同色（T3 的 mutedColor），符号后间距 12；紧凑列表项之间不留距，
+ *  宽松列表靠项内段落的下距 8 隔开；下距 8。 */
 @Composable
 private fun MdList(node: ListBlock, scope: RenderScope) {
     val ordered = node is OrderedList
     val tight = node.isTight
-    val itemScope = RenderScope(tight = tight, quoted = false, openUrl = scope.openUrl)
-    Column(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(if (tight) 0.dp else 8.dp),
-    ) {
+    val itemScope = RenderScope(tight = tight, openUrl = scope.openUrl)
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         var number = if (ordered) (node as OrderedList).startNumber else 0
         var child = node.firstChild
         while (child != null) {
             val item = child
             key(item) {
                 Row(Modifier.fillMaxWidth()) {
-                    Text(if (ordered) "$number." else "•", style = MdBody.copy(color = C.FgMuted), modifier = Modifier.widthIn(min = 20.dp))
+                    Text(if (ordered) "$number." else "•", style = MdBody)
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) { RenderBlocks(item, itemScope) }
                 }
             }
@@ -227,12 +223,14 @@ private fun MdTable(node: TableBlock, scope: RenderScope) {
             .clip(S.codeFrame)
             .border(1.dp, C.Border, S.codeFrame),
     ) {
+        // 以表头的格数为准：行里缺格时补空格，后面的列才不会错位
+        val columns = generateSequence(node.firstChild?.firstChild?.firstChild) { it.next }.count()
         var section = node.firstChild
         while (section != null) {
             var row = section.firstChild
             while (row != null) {
                 val tableRow = row
-                key(tableRow) { MdTableRow(tableRow, scope) }
+                key(tableRow) { MdTableRow(tableRow, columns, scope) }
                 row = tableRow.next
             }
             section = section.next
@@ -241,31 +239,34 @@ private fun MdTable(node: TableBlock, scope: RenderScope) {
 }
 
 @Composable
-private fun MdTableRow(row: Node, scope: RenderScope) {
+private fun MdTableRow(row: Node, columns: Int, scope: RenderScope) {
     val header = (row.firstChild as? TableCell)?.isHeader == true
     Row(Modifier.fillMaxWidth().background(if (header) C.Card else Color.Transparent)) {
+        var cells = 0
         var child = row.firstChild
         while (child != null) {
             val cell = child
             key(cell) {
-                val alignment = (cell as? TableCell)?.alignment
-                Box(
-                    Modifier.weight(1f).border(1.dp, C.Border).padding(horizontal = 10.dp, vertical = 7.dp),
-                    contentAlignment = when (alignment) {
-                        TableCell.Alignment.CENTER -> Alignment.Center
-                        TableCell.Alignment.RIGHT -> Alignment.CenterEnd
-                        else -> Alignment.CenterStart
-                    },
-                ) {
+                // 单元格里的文本撑满整格，对齐靠 textAlign 而不是容器对齐
+                val textAlign = when ((cell as? TableCell)?.alignment) {
+                    TableCell.Alignment.CENTER -> TextAlign.Center
+                    TableCell.Alignment.RIGHT -> TextAlign.End
+                    else -> TextAlign.Start
+                }
+                Box(Modifier.weight(1f).border(1.dp, C.Border).padding(horizontal = 10.dp, vertical = 7.dp)) {
                     InlineText(
                         cell,
-                        MdBody.copy(fontWeight = if (header) FontWeight.Bold else FontWeight.Normal),
+                        MdBody.copy(fontWeight = if (header) FontWeight.Bold else FontWeight.Normal, textAlign = textAlign),
                         Modifier,
                         scope,
                     )
                 }
+                cells++
             }
             child = cell.next
+        }
+        repeat((columns - cells).coerceAtLeast(0)) {
+            Box(Modifier.weight(1f).border(1.dp, C.Border).padding(horizontal = 10.dp, vertical = 7.dp))
         }
     }
 }

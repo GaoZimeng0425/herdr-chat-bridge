@@ -16,9 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.rounded.WrapText
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import dev.local.herdrchat.chat.isClickableLink
 import dev.local.herdrchat.chat.markdownSafe
 import dev.local.herdrchat.chat.sanitizeMarkdownLinks
+import dev.local.herdrchat.ui.HerdrIcons
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
 import dev.local.herdrchat.ui.theme.Ty
@@ -54,7 +52,7 @@ val Mono = FontFamily.Monospace
 /** markdown 正文基准样式（16sp / 行高 23）。 */
 val MdBody = TextStyle(fontSize = Ty.bodySize, lineHeight = Ty.bodyLine, color = C.T1)
 
-/** 代码块正文样式：等宽、13sp、行高 19。 */
+/** 代码块正文样式：等宽、正文的 0.9 倍、行高同正文（T3 enrichedStyle.codeBlock）。 */
 val MdCode = TextStyle(fontFamily = Mono, fontSize = Ty.codeSize, lineHeight = Ty.codeLine, color = C.T1)
 
 internal fun headingSize(level: Int) = when (level) {
@@ -81,7 +79,7 @@ fun MarkdownContent(text: String, modifier: Modifier = Modifier) {
     val openUrl: (String) -> Unit = remember(realHandler) { { url -> if (isClickableLink(url)) realHandler.openUri(url) } }
     val root = remember(text) { markdownRoot(sanitizeMarkdownLinks(text)) }
     Column(modifier.fillMaxWidth()) {
-        RenderBlocks(root, RenderScope(tight = false, quoted = false, openUrl = openUrl))
+        RenderBlocks(root, RenderScope(tight = false, openUrl = openUrl))
     }
 }
 
@@ -91,7 +89,7 @@ fun MarkdownContent(text: String, modifier: Modifier = Modifier) {
  */
 @Composable
 internal fun MdCodeFrame(code: String, language: String, modifier: Modifier = Modifier) {
-    val lang = language.trim().substringBefore(' ').ifBlank { "code" }
+    val lang = MdSyntax.languageTag(language).ifBlank { "code" }
     var wrapped by rememberSaveable(code, lang) { mutableStateOf(false) }
     val highlighted = remember(code, lang) { highlightCode(code, lang) }
     val clipboard = LocalClipboardManager.current
@@ -123,16 +121,16 @@ internal fun MdCodeFrame(code: String, language: String, modifier: Modifier = Mo
             Text(
                 lang,
                 fontFamily = Mono,
-                fontSize = Ty.codeSize * 0.9f * 0.85f,
+                fontSize = Ty.codeLabelSize,
                 fontWeight = FontWeight.Medium,
                 color = C.T1.copy(alpha = 0.6f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            HeaderIcon(Icons.Rounded.WrapText, if (wrapped) "关掉自动换行" else "自动换行", active = wrapped) { wrapped = !wrapped }
+            HeaderIcon(HerdrIcons.WrapLines, if (wrapped) "关掉自动换行" else "自动换行", active = wrapped) { wrapped = !wrapped }
             Spacer(Modifier.width(14.dp))
-            HeaderIcon(Icons.Outlined.ContentCopy, "复制代码", active = false) {
+            HeaderIcon(HerdrIcons.Copy, "复制代码", active = false) {
                 clipboard.setText(AnnotatedString(code))
                 Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
             }

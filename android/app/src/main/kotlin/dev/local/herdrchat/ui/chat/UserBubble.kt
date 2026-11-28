@@ -1,55 +1,57 @@
 package dev.local.herdrchat.ui.chat
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MultiContentMeasurePolicy
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import dev.local.herdrchat.chat.Segment
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.chat.segmentParts
 import dev.local.herdrchat.ui.Tag
-import dev.local.herdrchat.ui.fadingEdges
+import dev.local.herdrchat.ui.markdown.MarkdownContent
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
 import dev.local.herdrchat.ui.theme.Ty
 
-/** 用户消息超过这么多行就默认折叠（T3 Code 的 CollapsibleUserMessageBody）。 */
-private const val FOLD_LINES = 12
-private val FOLD_FADE = 28.dp
-
-private val UserText = TextStyle(fontSize = Ty.rowSize, lineHeight = Ty.rowLine, color = C.T1)
-
 /**
- * 用户消息：四角 20 圆角的气泡（md.user-bubble 底），最大宽 = 可用宽的 85%，靠右。
- * 过长的消息默认只露前 [FOLD_LINES] 行、底部渐隐，下面一行「展开」。
+ * 用户消息：靠右的气泡（md-user-bubble 底、四角 20 圆角），最大宽 = 可用宽的 85%，
+ * 文字按 markdown 渲染（正文刻度）。过长的消息默认折叠，见 [FoldableBody]。
  */
 @Composable
 internal fun UserBubble(message: UiMessage, showQueued: Boolean, onRetry: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        Surface(color = C.Bubble, shape = S.userBubble, modifier = Modifier.widthIn(max = maxWidth * 0.85f)) {
+        Surface(color = C.Bubble, shape = S.userBubble, modifier = Modifier.widthIn(max = maxWidth * USER_BUBBLE_MAX_WIDTH)) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 for (segment in segmentParts(message.parts)) {
                     when (segment) {
-                        is Segment.Text -> FoldableText(segment.text)
+                        is Segment.Text -> FoldableBody(key = segment.text) { MarkdownContent(segment.text) }
                         is Segment.Reasoning -> ThinkingBlock(text = segment.text, streaming = false)
                         is Segment.Tools -> ToolLogGroup(tools = segment.tools, working = false)
                     }
@@ -72,33 +74,91 @@ internal fun UserBubble(message: UiMessage, showQueued: Boolean, onRetry: () -> 
     }
 }
 
+/** T3：用户气泡最大宽 = 可用宽的 85%。 */
+private const val USER_BUBBLE_MAX_WIDTH = 0.85f
+
+/**
+ * 可折叠的消息体（对齐 T3 的 CollapsibleUserMessageBody）：内容总高达到 [S.userFoldThreshold]
+ * 才算「可折叠」，折叠时只露 [S.userFoldHeight] 那么高、底部渐隐到气泡底色，下面给一行「展开」。
+ *
+ * 折不折在一次布局里当场定——先问内容的固有高度（它在这个宽度下会有多高），再按最终的
+ * 约束量一次：首帧就是最终形态，不会先全展开量一次、下一帧才收起。折叠时正文那层拿到
+ * 的高度约束就是折叠线，裁在布局上，所以绘制、语义树、无障碍三处看到的边界一致，
+ * 正文不会压到「展开」行上。
+ */
 @Composable
-private fun FoldableText(text: String) {
-    val foldable = remember(text) { text.lines().size > FOLD_LINES }
-    var expanded by rememberSaveable(text.hashCode()) { mutableStateOf(false) }
-    if (foldable && !expanded) {
-        Column {
-            Text(
-                text,
-                style = UserText,
-                maxLines = FOLD_LINES,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().fadingEdges(bottom = FOLD_FADE),
-            )
-            Text(
-                "展开",
-                fontSize = Ty.labelSize,
-                fontWeight = FontWeight.Medium,
-                color = C.FgMuted,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-                    .wrapContentHeight(Alignment.CenterVertically)
-                    .clickable { expanded = true },
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
+private fun FoldableBody(key: Any, content: @Composable () -> Unit) {
+    var expanded by rememberSaveable(key) { mutableStateOf(false) }
+    val bodyPolicy = remember(key) {
+        MeasurePolicy { measurables, constraints ->
+            // 这个槽里只有一项：内容不限高量出来，这一层按外层给的约束定高并裁掉溢出
+            val placeable = measurables.first().measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+            layout(placeable.width, constraints.constrainHeight(placeable.height)) { placeable.place(0, 0) }
         }
-    } else {
-        Text(text, style = UserText)
+    }
+    // 「已展开」在创建时定格成普通值：度量过程不跟踪快照状态，变了就靠下面的 key(expanded) 整个重建
+    val outerPolicy = remember(key, expanded) {
+        MultiContentMeasurePolicy { measurables, constraints ->
+            // 每个内容槽给的是一个列表（一个槽可能产出多项），这里每个槽各只有一项
+            val (body, fade, showMore) = measurables.map { it.first() }
+            val loose = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
+            val fullHeight = body.maxIntrinsicHeight(constraints.maxWidth)
+            val folded = !expanded && fullHeight >= S.userFoldThreshold.roundToPx()
+            if (!folded) {
+                val placeable = body.measure(loose)
+                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            } else {
+                val visible = minOf(fullHeight, S.userFoldHeight.roundToPx())
+                val fadeHeight = minOf(S.userFoldFade.roundToPx(), visible)
+                val bodyPlaceable = body.measure(constraints.copy(minHeight = 0, maxHeight = visible))
+                val fadePlaceable = fade.measure(constraints.copy(minHeight = fadeHeight, maxHeight = fadeHeight))
+                val showMorePlaceable = showMore.measure(loose)
+                layout(bodyPlaceable.width, visible + showMorePlaceable.height) {
+                    bodyPlaceable.place(0, 0)
+                    fadePlaceable.place(0, visible - fadeHeight)
+                    showMorePlaceable.place(0, visible)
+                }
+            }
+        }
+    }
+    key(expanded) {
+        Layout(
+            contents = listOf(
+                {
+                    Layout(
+                        content = { Box(Modifier.fillMaxWidth()) { content() } },
+                        modifier = Modifier.fillMaxWidth().clipToBounds(),
+                        measurePolicy = bodyPolicy,
+                    )
+                },
+                { Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to C.Bubble.copy(alpha = 0f), 1f to C.Bubble))) },
+                { ShowMoreRow { expanded = true } },
+            ),
+            modifier = Modifier.fillMaxWidth(),
+            measurePolicy = outerPolicy,
+        )
+    }
+}
+
+/** 「展开」行：上距 [S.userShowMoreTop]、最小高 [S.userShowMoreMin]、文字靠右；按下反馈裁进圆角（总规矩 7）。 */
+@Composable
+private fun ShowMoreRow(onExpand: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = S.userShowMoreTop)
+            .heightIn(min = S.userShowMoreMin),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Text(
+            "展开",
+            fontSize = Ty.labelSize,
+            fontWeight = FontWeight.Medium,
+            color = C.FgMuted,
+            modifier = Modifier
+                .clip(S.toolRowPress)
+                .clickable(onClick = onExpand)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+        )
     }
 }

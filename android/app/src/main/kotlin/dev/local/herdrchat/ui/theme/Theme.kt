@@ -15,8 +15,8 @@ import androidx.compose.ui.unit.sp
  */
 object C {
     val Bg = Color(0xFF000000)
-    val Surf = Color(0xFF17171B) // 行强调底 / 工具簇 / 确认面板
-    val Surf2 = Color(0xFF1F1F24) // 用户气泡 / 选项按钮
+    val Surf = Color(0xFF17171B) // 行强调底 / 确认面板 / 输入栏
+    val Surf2 = Color(0xFF1F1F24) // 选项按钮
     val Sheet = Color(0xFF131316) // 底部 sheet / composer 覆盖层
     val Tint = Color(0xFF7AB6FF)
     val Ok = Color(0xFF4ADE80)
@@ -63,32 +63,45 @@ object S {
     val codeFrame = RoundedCornerShape(8.dp) // rounded.md-code-frame：代码块 / 表格外框
     val toolRowPress = RoundedCornerShape(6.dp) // rounded.md-tool-row：工具行按下底
     val userBubble = RoundedCornerShape(20.dp) // rounded.user-bubble（四角同圆）
-    val toolIconSlot = 24.dp // md.tool-icon-slot：工具行图标格（图标本身 14dp）
-    val toolRowMin = 32.dp // md.tool-row-min：工具行最小高
+
+    // 以下几行换算自 T3 的 Tailwind 类名：T3 配置的 rem = 14（metro.config.js），不是网页默认的 16
+    val toolIconSlot = 21.dp // md.tool-icon-slot：工具行图标格（h-6；图标本身 14dp）
+    val toolIconGap = 5.25.dp // md.tool-icon-gap：图标格与标签的间距（gap-1.5）
+    val toolRowMin = 28.dp // md.tool-row-min：工具行最小高（min-h-8）
+    val toolMarkSlot = 14.dp // md.tool-mark-slot：行尾「✕ / 箭头」的占位格（h-4；图标本身 11dp）
+    val thinkingIndent = 24.5.dp // md.thinking-indent：思考文本相对行头的左缩进（ml-7）
+    val toolRowPadding = 1.75.dp // md.tool-row-padding：行的左右内边距（px-0.5）
+    val toolMarkGap = 3.5.dp // md.tool-mark-gap：行尾「✕」与箭头之间的间距（gap-px）
     val toolGap = 1.dp // md.tool-gap：工具行间距
     val toolGroupMax = 256.dp // md.tool-group-max：展开后的工具列表限高（超出内滚）
-    val toolDetailMax = 240.dp // md.tool-detail-max：单次调用详情限高
-    val thinkingMax = 384.dp // md.thinking-max：思考文本限高
-    val edgeFade = 12.dp // md.edge-fade：内滚区域上下缘渐隐
+    val toolDetailMax = 210.dp // md.tool-detail-max：单次调用详情限高（max-h-60）
+    val thinkingMax = 336.dp // md.thinking-max：思考文本限高（max-h-96）
+    val edgeFade = 12.dp // md.edge-fade：内滚区域上下缘渐隐（只在内容溢出时出现）
     val codeHeaderMin = 32.dp // md.code-header-min：代码块头部栏最小高
+    val userFoldHeight = 176.dp // md.user-fold-height：用户消息折叠后露出的高度
+    val userFoldThreshold = 352.dp // md.user-fold-threshold：用户消息总高达到它才可折叠
+    val userFoldFade = 24.5.dp // md.user-fold-fade：折叠底部的渐隐高度（h-7）
+    val userShowMoreTop = 5.25.dp // md.user-show-more-top：「展开」行上距（mt-1.5）
+    val userShowMoreMin = 38.5.dp // md.user-show-more-min：「展开」行最小高（min-h-11），上距 5.25
 }
 
 /** 会话页文字刻度（DESIGN.md typography 的 md 行；数值取自 T3 Code 手机端 MOBILE_TYPOGRAPHY）。 */
 object Ty {
-    val microSize = 11.sp // md.micro：「已复制」、代码块语言名
-    val captionSize = 12.sp // md.caption：等宽——命令、工具输出
+    val microSize = 11.sp // md.micro：「已复制」
+    val captionSize = 12.sp // md.caption：等宽——工具输出
     val captionLine = 16.sp
     val labelSize = 13.sp // md.label：次要标签（「展开」）
-    val rowSize = 14.sp // md.row：工具行标签、思考文本、用户消息
+    val rowSize = 14.sp // md.row：工具行标签、进行中的思考预览
     val rowLine = 19.sp
-    val bodySize = 16.sp // md.body：markdown 正文
+    val bodySize = 16.sp // md.body：markdown 正文（AI 与用户消息）
     val bodyLine = 23.sp
     val h1 = 21.sp // md.h1–h6：标题
     val h2 = 19.sp
     val h3 = 17.sp
     val h4 = 15.sp
-    val codeSize = 13.sp // md.code：代码块正文
-    val codeLine = 19.sp
+    val codeSize = bodySize * 0.9f // md.code：代码块正文（T3：正文的 0.9 倍）
+    val codeLine = bodyLine // 行高同正文
+    val codeLabelSize = bodySize * 0.9f * 0.85f // 代码块头部栏的语言名（T3：正文 ×0.9 ×0.85）
 }
 
 @Composable

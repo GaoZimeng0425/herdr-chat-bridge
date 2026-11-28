@@ -52,20 +52,24 @@ class ToolPresentationTest {
         assertEquals('…', label.last())
     }
 
-    // —— 整组汇总：按种类计数、首次出现序 ——
+    // —— 整组汇总：按优先级取前两类、再按首次出现序排，其余并成「另有 N 个操作」（T3 summarizeToolGroup）——
 
-    @Test fun summaryCountsByKindInFirstSeenOrder() {
+    @Test fun summaryTakesTwoKindsAndFoldsTheRest() {
+        // 命令、修改优先级最高；读取、搜索各 1 次被并进「另有」
         val summary = toolGroupSummary(
             listOf(
                 tool("a", "Bash"),
-                tool("b", "Bash"),
-                tool("c", "Read"),
-                tool("d", "Bash"),
-                tool("e", "Edit"),
-                tool("f", "Grep"),
+                tool("b", "Read"),
+                tool("c", "Bash"),
+                tool("d", "Edit"),
+                tool("e", "Grep"),
             ),
         )
-        assertEquals("执行 3 条命令 · 读取 1 个文件 · 修改 1 处文件 · 搜索 1 次", summary)
+        assertEquals("跑 2 条命令、改 1 处文件，另有 2 个操作", summary)
+    }
+
+    @Test fun summaryOfTwoKindsHasNoRemainder() {
+        assertEquals("跑 2 条命令、读 1 个文件", toolGroupSummary(listOf(tool("a", "Bash"), tool("b", "Read"), tool("c", "Bash"))))
     }
 
     @Test fun summarySinglePlanHasNoCount() {
@@ -88,20 +92,33 @@ class ToolPresentationTest {
         assertEquals(blocks, visibleBlocks(blocks, ToolVisibility.ShowAll))
     }
 
-    @Test fun hideSuccessfulDropsOnlySettledSuccessfulCalls() {
-        val names = visibleBlocks(blocks, ToolVisibility.HideSuccessful).map { it.key }
-        // 全成功的那组被隐藏；含失败、含进行中（没有结果）的组留着
-        assertEquals(listOf("u1", "a:0", "reasoning:0:a", "tools:y,z", "b:0"), names)
+    @Test fun hideSuccessfulDropsCallsOneByOne() {
+        // 全成功的组整组消失；含失败、含进行中（没有结果）的组留着
+        assertEquals(listOf("u1", "a:0", "reasoning:0:a", "tools:y,z", "b:0"), visibleBlocks(blocks, ToolVisibility.HideSuccessful).map { it.key })
+        // 混合的组只藏掉成功的那一次
+        val mixed = DisplayBlock.Tools("tools:w,v", listOf(tool("w", "Read", ok = true), tool("v", "Read")))
+        assertEquals(listOf("v"), (visibleBlocks(listOf(mixed), ToolVisibility.HideSuccessful).single() as DisplayBlock.Tools).tools.map { it.toolUseId })
     }
 
-    @Test fun hideAllDropsToolsAndReasoning() {
-        val names = visibleBlocks(blocks, ToolVisibility.HideAll).map { it.key }
-        assertEquals(listOf("u1", "a:0", "b:0"), names)
+    @Test fun hideAllDropsToolCallsButKeepsThinking() {
+        assertEquals(listOf("u1", "a:0", "reasoning:0:a", "b:0"), visibleBlocks(blocks, ToolVisibility.HideAll).map { it.key })
     }
 
-    @Test fun zenKeepsOnlyAnswerAfterLastToolCall() {
-        val names = visibleBlocks(blocks, ToolVisibility.Zen).map { it.key }
-        assertEquals(listOf("u1", "b:0"), names)
+    @Test fun zenKeepsEachTurnsFinalAnswer() {
+        assertEquals(listOf("u1", "b:0"), visibleBlocks(blocks, ToolVisibility.Zen).map { it.key })
+    }
+
+    @Test fun zenDoesNotSwallowEarlierTurns() {
+        val twoTurns = listOf(
+            blocks[0],
+            blocks[1],
+            blocks[2],
+            blocks[5],
+            DisplayBlock.User(UiMessage(id = "u2", role = "user", ts = "", parts = emptyList())),
+            DisplayBlock.Rich("c:0", "c", "第二轮直接回答"),
+        )
+        // 第一轮留「结论」，第二轮没有工具调用、整段保留
+        assertEquals(listOf("u1", "b:0", "u2", "c:0"), visibleBlocks(twoTurns, ToolVisibility.Zen).map { it.key })
     }
 
     @Test fun zenWithoutToolCallsKeepsEveryAnswer() {

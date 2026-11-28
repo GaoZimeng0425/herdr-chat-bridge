@@ -1,5 +1,6 @@
 package dev.local.herdrchat.chat
 
+import org.commonmark.Extension
 import org.commonmark.ext.autolink.AutolinkExtension
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.ext.gfm.tables.TablesExtension
@@ -59,6 +60,10 @@ fun streamingBlocks(text: String): List<StreamBlock> {
     return chunks.dropLast(1).map { StreamBlock.Closed(it) } + tail
 }
 
+/** markdown 扩展（gfm 表格 / 删除线 / 自动链接）：预检与渲染器（ui/markdown）共用同一份。 */
+internal val MARKDOWN_EXTENSIONS: List<Extension> =
+    listOf(TablesExtension.create(), StrikethroughExtension.create(), AutolinkExtension.create())
+
 /**
  * 单条 markdown 错误边界预检（02 票）：按渲染路径同款配置（gfm 表格/删除线/
  * autolink 扩展——与 ui/markdown 的渲染器同一套）预跑解析，崩 → false；解析过但
@@ -73,9 +78,7 @@ fun markdownSafe(text: String): Boolean = try {
 }
 
 private val RENDER_PARSER: ThreadLocal<Parser> = ThreadLocal.withInitial {
-    Parser.builder()
-        .extensions(listOf(TablesExtension.create(), StrikethroughExtension.create(), AutolinkExtension.create()))
-        .build()
+    Parser.builder().extensions(MARKDOWN_EXTENSIONS).build()
 }
 
 /** 渲染递归深度上限：真实 markdown 远达不到，超了就是畸形输入。 */
