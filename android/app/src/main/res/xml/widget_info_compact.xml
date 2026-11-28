@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2×1 紧凑档（04 票）：min 尺寸按 n×70−30 公式（API<31 兜底），31+ 看 targetCell。
+     竖向可缩放同 4×2：出几行由 WidgetRenderer 按实例高度定，拉高即多出行。 -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp"
+    android:minHeight="40dp"
+    android:targetCellWidth="2"
+    android:targetCellHeight="1"
+    android:resizeMode="vertical"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/widget_status"
+    android:widgetCategory="home_screen" />

@@ -61,6 +61,7 @@ widget 不是常驻进程，用不了 `BridgeClient` 的长连接 + 重连模型
 - [02 一次性 bridge 客户端](issues/02-oneshot-bridge-client.md)（测试）
 - [03 Glance widget 实装](issues/03-glance-widget.md)（真机验证）— blocked by 01, 02
 - [04 2×1 紧凑尺寸](issues/04-compact-2x1.md)（2026-11-28）
+- [05 刷新 Worker 撞 bridge DataStore](issues/05-worker-datastore-collision.md)（2026-11-28，04 真机核对时发现）
 
 ## 真机返修与重设计（2026-11-21，用户逐条拍板）
 
@@ -79,12 +80,21 @@ widget 不是常驻进程，用不了 `BridgeClient` 的长连接 + 重连模型
 4×2 之外再加一档 2×1（2026-11-21 否的是 4×1，不冲突）。独立 provider「Herdr 状态（小）」，
 竖向可缩放同 4×2；与 4×2 **同构**——顶栏 + 行卡 + 折叠计数行，点行直达/刷新/空态三态同源，
 数据通路零改动。尺寸单点登记在 `WidgetSize`（receiver + launcher 没报高度时的默认行预算：
-4×2 = 4、2×1 = 1）。
+4×2 = 4、2×1 = 1）。窄幅下年龄/计数行靠省略号收尾。
 
 **行预算跟格子高度走**（04 票实施中由「按尺寸写死行数」改掉）：两种尺寸共用一份布局；固定
 「一行 + 计数」的自然高度约 116dp，手机一格约 110dp 会裁到计数行、pad 大格又大片留白，4×2 在
 矮格里第四行同样被截（旧现象同根因）。现改为 launcher 报多高就按多高裁定——真实 inflate 量高，
-装得下几行出几行；装不下按「减行保计数 → 多一行胜过计数 → 减到一行还不够才撤计数 → 连一行
-都放不下也只出一行」让位，不截断。尺寸变化即重排，同一高度重复回报去重。
+**行数优先**：装得下几行出几行；装不下就减行，同一行数下计数行留得住就留（「多一行」胜过
+计数行）；连一行都放不下也只出一行。不截断。launcher 报的是高度范围（下限≈横屏格子、上限≈竖屏
+格子），横竖屏各渲染一份由 launcher 按当前方向取用。高度范围变了即重排，原样重复回报去重。
 
 周期任务改为「两种尺寸都不在桌面才撤」（原 onDisabled 无条件撤，共存时删一种会误停另一种）。
+推送（`WidgetRenderer.push`）内部的失败一律留痕不抛——调用方里有前台 app 的协程。
+
+## 已修的既有问题（[05 票](issues/05-worker-datastore-collision.md)，merge 5d7e33e）
+
+`AppViewModel` 与 widget 刷新 Worker 曾各持一个指向 `bridge.preferences_pb` 的 DataStore 实例；
+app 开过之后 Worker 一读配置就抛「multiple DataStores active for the same file」，
+周期兜底刷新与手点刷新在该进程存活期间全部失败。自小部件诞生起就在，2026-11-28 Pad 实锤。
+现统一用 `BridgePrefs.bridgePrefs`，回归测试 `RefreshWorkerTest` 钉住。

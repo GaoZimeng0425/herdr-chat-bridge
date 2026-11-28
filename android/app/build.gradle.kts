@@ -107,6 +107,8 @@ dependencies {
     testImplementation(libs.compose.ui.test.junit4)
     testImplementation(libs.compose.preview.scanner)
     testImplementation(libs.roborazzi.scanner.support)
+    // widget 测试：Robolectric 建小部件会走真实生命周期（onEnabled → Worker.enqueue），WorkManager 要能在测试里起
+    testImplementation(libs.androidx.work.testing)
     val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)
     implementation(libs.androidx.compose.material3)

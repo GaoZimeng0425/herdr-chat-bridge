@@ -107,12 +107,13 @@ components:
   confirm-panel: "挂起确认时的底部确认卡（盖住 Composer，会话页私有；chatv2 04 票起，stateless-bridge 11 改盖住）。工具权限（stateless-bridge 10）= ⚠ 标题「Claude 想执行 <工具>」+ 说明（text-primary，可空）+ 入参摘要（等宽 text-secondary）+ 作答失败提示（warn 行）+ 等宽两键「拒绝 | 批准」（Surf2 `confirm-choice` 圆角，批准字色 tint）；选择题见 `question-panel` 行；读屏兜底（stateless-bridge 12）= ⚠「终端在等你选择」+ 屏幕原文（等宽 10.5sp text-secondary，超 `screen-scroll-max` 内滚、默认贴底）+ 作答失败提示 + 竖排全宽选项键（Surf2 `confirm-choice` 圆角，字色 text-primary；认不出选项则只显「认不出选项 · 去 Mac 处理」）；认不出的内容只显「去 Mac 处理」（zcode 只通知变体已随 zcode 支持移除 2026-11-23）"
   question-panel: "选择题卡（stateless-bridge 11，AskUserQuestion）：确认卡同停靠位同外形（Sheet 底 + confirm-panel-top），⚠ 标题「Claude 在问你」；每题 = header 用 Tag 小签（多选加 11sp tertiary「可多选」）+ 问题（13sp text-primary）+ 选项行（Surf2 `confirm-choice` 圆角全宽，单选 ○/● 多选 ☐/☑，label 13.5sp semibold + 说明 11.5sp secondary；选中 = 记号与 label 转 tint）+ 自由文本框（Surf2 `confirm-choice`，占位「或者直接输入…」）；选项与文字互斥；分页一次一题（2026-11-24 真机验收用户拍板），多题时标题行右端「‹ 1/2 ›」翻页（12sp secondary 页码，箭头两端置灰，按压裁进 `confirm-choice`）；单题超 `question-scroll-max` 内滚；底部全宽键（Surf2 `confirm-choice`）非末题 =「下一题」（本题答了 tint 才可点），末题 =「提交」（每题都答了 tint 才可点，否则 tertiary）；作答失败提示同 confirm-panel"
   scan-frame: "扫码取景框（扫码页私有）：居中 260dp 方形区域 + text-primary 色四角描边（臂长 14%·3dp），框下 C.Err 行内提示；相机权限被拒 = 空态文案 + Surf 底手动输入次按钮"
+  widget: "Android 桌面小部件（RemoteViews，xml 镜像 token）：行卡 = RowCard（行题 text-primary、行副标题 text-secondary）；状态文案 = DotLabel、空态 = EmptyState、底部计数行一律 text-secondary——承载正文的位置不用 text-tertiary（黑底上对比度仅约 3:1；android-widget 06 票真机反馈「黑底黑字看不清」）"
 ---
 
 # herdr chat DESIGN.md
 
-视觉与交互的**单点规范**。当前只有 Android 跟随本表（2026-11-28 拍板：`ios/` 维持最小闭环、
-不跟新功能；将来 widget 同理只取基础 token）。
+视觉与交互的**单点规范**。当前只有 Android 跟随本表，桌面小部件也照它（2026-11-28 拍板：`ios/`
+维持最小闭环、不跟新功能）。
 改 token = 改本表 + `Theme.kt`（或 iOS 对应）同一个 commit。
 
 ## 总规矩（照 pulse 惯例，2026-11-20 用户连续反馈后立）

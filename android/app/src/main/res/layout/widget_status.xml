@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 4×2 状态小部件（方案 A：黑底多卡，无组头——色点+排序即分组，2026-11-21 用户拍板）。
+<!-- 状态小部件（方案 A：黑底多卡，无组头——色点+排序即分组，2026-11-21 用户拍板）。
      色值/字号镜像 DESIGN.md token（remote views 无 Compose 主题，与 Theme.kt 同 commit 纪律）。
-     4 个行槽 + 底部摘要行；空态时行槽全 GONE、empty_text VISIBLE（同一布局两态复用）。 -->
+     4 个行槽 + 底部摘要行；空态时行槽全 GONE、empty_text VISIBLE（同一布局两态复用）。
+     4×2 与 2×1 共用这一份：出几行由 WidgetRenderer 按实例的格子高度定；窄幅下年龄/计数行靠省略号收尾。
+     用色对齐 app 标准件：状态文案 = DotLabel、空态 = EmptyState、计数行都走 text-secondary——这几处承载的是正文，
+     text-tertiary 在黑底上对比度只有约 3:1（06 票）。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -31,9 +34,10 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="6dp"
-            android:textColor="#5F5F66"
+            android:textColor="#9B9BA3"
             android:textSize="11.5sp"
-            android:maxLines="1" />
+            android:maxLines="1"
+            android:ellipsize="end" />
 
         <TextView
             android:id="@+id/refresh"
@@ -84,7 +88,7 @@
         android:layout_weight="1"
         android:gravity="center"
         android:text="暂无数据 · 点「刷新」或打开 app"
-        android:textColor="#5F5F66"
+        android:textColor="#9B9BA3"
         android:textSize="12sp"
         android:visibility="gone" />
 
@@ -95,8 +99,9 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
         android:paddingHorizontal="12dp"
-        android:textColor="#5F5F66"
+        android:textColor="#9B9BA3"
         android:textSize="11.5sp"
         android:maxLines="1"
+        android:ellipsize="end"
         android:visibility="gone" />
 </LinearLayout>
