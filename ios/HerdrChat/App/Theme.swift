@@ -8,7 +8,7 @@ enum Theme {
   static let surfaceRow = Color(hex: 0x17_17_1B)  // 行卡片 / 工具簇 / 确认面板
   static let surfaceEmphasis = Color(hex: 0x1F_1F_24)  // 用户气泡 / 选项按钮
   static let surfaceSheet = Color(hex: 0x13_13_16)  // Composer 覆盖层
-  static let tint = Color(hex: 0x7A_B6_FF)  // 唯一强调色：光标/勾/spinner
+  static let tint = Color(hex: 0x7A_B6_FF)  // 唯一强调色：勾/spinner/链接
   static let stateOk = Color(hex: 0x4A_DE_80)
   static let stateWarn = Color(hex: 0xFB_BF_24)  // 待确认/连接中
   static let stateErr = Color(hex: 0xF8_71_71)  // 断开/失败
@@ -35,6 +35,7 @@ enum Theme {
   static let tagRadius: CGFloat = 7  // 描边小签（DESIGN rounded.tag）
   static let screenScrollMax: CGFloat = 160  // 读屏兜底卡的屏幕原文限高（DESIGN spacing.screen-scroll-max）
   static let questionScrollMax: CGFloat = 380  // 选择题卡内滚上限（DESIGN spacing.question-scroll-max）
+  static let chatListBottom: CGFloat = 34  // 聊天列表底部预留，末块完整露出在下缘渐隐之上（DESIGN spacing.chat-list-bottom；Android 先落地）
 
   /// agent 状态 → 状态点色，映射与 Android Common.kt 逐条对齐：
   /// done 绿 / working tint 蓝 / blocked 与 error warn 黄 / 无状态灰。

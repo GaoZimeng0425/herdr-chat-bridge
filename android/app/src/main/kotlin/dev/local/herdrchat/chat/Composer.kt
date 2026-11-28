@@ -19,11 +19,12 @@ fun composerButton(working: Boolean, draftBlank: Boolean): ComposerButton =
     if (working && draftBlank) ComposerButton.Stop else ComposerButton.Send
 
 /** 占位符：发送失败 > working（计时 + 排队提示合一，决策 2/8）> 默认。
- *  elapsed=null（锚缺失）只显排队提示。 */
+ *  elapsed=null（锚缺失）只显排队提示。默认文案带 `/` 命令入口——输入栏上方的
+ *  引导胶囊已撤（2026-11-28 真机反馈），这是入口的唯一常驻提示。 */
 fun composerPlaceholder(failed: Boolean, working: Boolean, elapsed: String?): String = when {
     failed -> "发送失败，点发送重试"
     working -> if (elapsed != null) "已工作 $elapsed · 继续输入将排队" else "继续输入将排队…"
-    else -> "发一句话…"
+    else -> "发一句话 · 输入 / 选命令"
 }
 
 /** 已工作时长文案：42s / 3m05s / 1h07m。锚缺失（stateSince=0，旧 bridge）→ null；

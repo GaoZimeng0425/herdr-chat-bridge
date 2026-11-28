@@ -50,6 +50,7 @@ spacing:
   question-scroll-max: 380dp     # 选择题卡多题内滚上限（stateless-bridge 11），提交键常驻可见
   screen-scroll-max: 160dp       # 读屏兜底卡的屏幕原文限高（stateless-bridge 12），选项键常驻可见
   block-gap: 10dp                # 会话页列表层块间距（User/AI/工具簇/思考卡两两一致，05 票收编——组件不带块间外距）
+  chat-list-bottom: 34dp         # 聊天列表底部预留（fade.list-bottom 28 + 余量 6——滚到底时末块完整露出在渐隐之上；2026-11-28 真机反馈）
 fade:
   list-top: 20dp                 # 列表上缘渐隐（android-pad 03 票；真 alpha mask 标准件）
   list-bottom: 28dp              # 列表下缘渐隐
@@ -91,7 +92,7 @@ components:
    标准件覆盖不了的形态，**先补本表再造，不私开同义新件**。
 2. **卡片底色统一 `surface-row`**——不用底色区分强调；强调只靠分组位置 + 状态点。
 3. **不用分割线**——分组靠留白 + SectionHeader。
-4. **tint 只做点缀**（光标/勾/spinner/链接），不大面积铺；大面积动作按钮一律浅底黑字。
+4. **tint 只做点缀**（勾/spinner/链接），不大面积铺；大面积动作按钮一律浅底黑字。
 5. 状态色只出现在 ≤7dp 的小点上。
 6. **身份色**（identity-palette）只用于 space 头像底——区分实体用的稳定色
    （同名同色，hash 取色），不是状态色；配白字。
@@ -120,7 +121,7 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   **跨消息合并**：连续消息里的工具段合成一簇，默认折叠一行摘要 `Bash ×3 · Read ×1`，
   running 带转圈；合并逻辑 = `chat/displayBlocks` 纯函数带测试）、ComposerBar（一体化
   输入容器，chatv2 01 行为 + 容器形）、ConfirmPanel（blocked 时盖住 Composer，
-  chatv2 04 票）、StreamingCursor、ConnState。
+  chatv2 04 票）、ConnState（流式光标 StreamingCursor 已撤，见「会话页」）。
 
 ## 组件组织（对照 Now in Android 官方范式，2026-11-21 引入）
 
@@ -149,9 +150,18 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   去重按首现序——没有的 label 不出 chip（死分类 = bug 温床）。
 - **Inbox 分组序**：需要你（blocked/error，blocked 在前）→ 置顶 → 回复中 → 空闲 → 完成
   （全部直显，不折叠）。置顶条目不重复进状态组。
-- **会话页**：AI 无气泡（secondary 色文本流）；块级流（working 末条尾随光标）；
-  工具段跨消息合成一簇、默认折叠；「↑ 加载更早」= chat.history。**头部单行**：
-  返回 + 标题（单行省略）；状态行移除（列表已有状态点）。
+- **会话页**：AI 无气泡（secondary 色文本流）；块级流（working 末条为进行中的纯文本，
+  两段式渲染）；**无流式光标**（2026-11-28 撤）：原先它单独占一行、不贴文字末尾；消失
+  时机只能挂会话状态，后台任务没跑完就一直闪——协议不带「消息写完」信号，改成贴末尾后
+  时机仍做不准。贴末尾本身不难，要恢复得先解决时机（参照的 T3 Code markdown 同样没有
+  流式光标）。工具段跨消息合成一簇、默认折叠；「↑ 加载更早」= chat.history。**头部单行**：
+  返回 + 标题（单行省略）；状态行移除（列表已有状态点）。**进入即落在最新一条**
+  （2026-11-28 真机反馈：不要从顶部动画滚下来）：列表初值就是末块，不经过滚动调用；
+  滚到底时末块完整露出在渐隐之上（`spacing.chat-list-bottom`）。末块比屏幕高时停在该块
+  开头——这是列表初值的固有行为（要停在结尾得等首帧测出块高再滚一次，会闪一下开头），
+  不是拍板结果，待定。
+- **输入栏占位符**：idle =「发一句话 · 输入 / 选命令」——`/` 命令入口的唯一常驻提示
+  （2026-11-28 真机反馈：输入栏上方的引导胶囊撤掉）；其余态见「已工作计时占位符」。
 - **输入栏范式**（2026-11-21 真机反馈三轮拍板，grokbot 对齐；chatv2 01 行为 + 容器形
   2026-11-22 结合落地）：**一体化容器**——+ / 输入 / 发送嵌在同一个 24 圆角 surface
   容器内（不是三个独立按键），多行生长时两侧按键贴底；两来源行为一致；发送键三态见
@@ -181,9 +191,9 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   打开会话拉 CommandsService.List（失败态可点重试；空态带「新装 skill 需重启会话
   生效」caveat——Claude 的 skill 发现是会话启动扫描）。
 - **快捷 chips 行**（cmdpal 02 票）：输入栏上方 LazyRow（Index chips 既有范式，
-  `S.chip` 裁形）；默认显示收藏，无收藏时一枚引导 chip 常驻；
-  面板条目长按收藏/取消（星标即时反馈）；收藏全局存 DataStore（name），
-  重启仍在。
+  `S.chip` 裁形）；只显示收藏，无收藏时整行不出现（引导胶囊已撤，2026-11-28
+  真机反馈——`/` 入口提示改放输入栏占位符）；面板条目长按收藏/取消（星标即时
+  反馈）；收藏全局存 DataStore（name），重启仍在。
 
 ## 交互纪律
 
@@ -204,6 +214,10 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 - RowCard 头像白字 `0xFFF4F4F5`（=C.T1）与 Tag 边框 `0xFF303036` 未走 token 表（同上，收编时机：下次动到时）
 - rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、chip 18dp、confirm-panel-top 26dp（cmdpal 02，ConfirmPanel 存量同引）、confirm-choice 14dp 与 tag 7dp（stateless-bridge 11）；Inbox chips 存量 18dp、avatar 12dp、CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
 - `EmptyState` 内多余的一层 Column（无害，顺手清）
+- 会话页流式输出的自动跟随仍是 `animateScrollToItem`（存量，与「无动画」纪律未对账）；
+  且点「↑ 加载更早」后列表变长会再次触发它，用户被拉回底部、看不到刚加载的内容
+  （2026-11-28 行为测试实测，改动前就有）——两件事在同一处逻辑，工单
+  `.scratch/android-chat-v2/issues/08-scroll-follow.md`
 - ConnState 可改为 DotLabel 变体（颜色映射不同，暂保留）
 - iOS 端（07 票）接入 **token 层**：ios/HerdrChat/App/Theme.swift（颜色/圆角/
   状态点映射，纯黑底 Grok 风）；**排版刻度（sp→pt 映射）与组件细节（row-card

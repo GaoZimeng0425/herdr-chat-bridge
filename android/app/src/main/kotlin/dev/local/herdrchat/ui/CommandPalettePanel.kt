@@ -192,40 +192,28 @@ private fun PanelHint(text: String, hint: String?, onTap: (() -> Unit)? = null) 
 
 /**
  * 快捷 chips 行（cmdpal 02 票）：输入栏上方 LazyRow（Index chips 既有范式；
- * S.chip 裁形）。默认显示收藏（全局列表——spec 决策 5）；无收藏时
- * 一枚引导 chip 常驻（指向面板的长按收藏）。点按 = 面板同款补全不提交。
+ * S.chip 裁形）。只显示收藏（全局列表——spec 决策 5）；无收藏时整行不出现——
+ * `/` 入口提示在输入栏占位符（2026-11-28 真机反馈：引导胶囊多余）。
+ * 点按 = 面板同款补全不提交。
  */
 @Composable
 internal fun CommandChipsRow(names: List<String>, onPick: (String) -> Unit) {
+    if (names.isEmpty()) return
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
     ) {
-        if (names.isEmpty()) {
-            item(key = "__guide__") {
-                Text(
-                    "输入 / 选命令 · 长按收藏成快捷",
-                    fontSize = 12.5.sp,
-                    color = C.T3,
-                    modifier = Modifier
-                        .clip(S.chip)
-                        .background(C.Surf, S.chip)
-                        .padding(horizontal = 15.dp, vertical = 7.dp),
-                )
-            }
-        } else {
-            items(names, key = { it }) { name ->
-                Text(
-                    name,
-                    fontSize = 12.5.sp,
-                    color = C.T2,
-                    modifier = Modifier
-                        .clip(S.chip) // 总规矩 7：clip 先于 background/clickable
-                        .background(C.Surf, S.chip)
-                        .clickable { onPick(name) }
-                        .padding(horizontal = 15.dp, vertical = 7.dp),
-                )
-            }
+        items(names, key = { it }) { name ->
+            Text(
+                name,
+                fontSize = 12.5.sp,
+                color = C.T2,
+                modifier = Modifier
+                    .clip(S.chip) // 总规矩 7：clip 先于 background/clickable
+                    .background(C.Surf, S.chip)
+                    .clickable { onPick(name) }
+                    .padding(horizontal = 15.dp, vertical = 7.dp),
+            )
         }
     }
 }
@@ -308,7 +296,7 @@ internal fun CommandPaletteStatesPreview() {
     }
 }
 
-/** chips 行三态：有收藏 / 无收藏引导 / 与输入栏组合（选中填入后）。 */
+/** chips 行：有收藏 / 无收藏（整行不出现）/ 与输入栏组合（选中填入后）。 */
 @Preview
 @Composable
 internal fun CommandChipsRowPreview() {
