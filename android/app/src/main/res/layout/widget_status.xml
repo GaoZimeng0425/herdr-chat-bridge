@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 4×2 状态小部件（方案 A：黑底多卡，无组头——色点+排序即分组，2026-11-21 用户拍板）。
+<!-- 状态小部件（方案 A：黑底多卡，无组头——色点+排序即分组，2026-11-21 用户拍板）。
      色值/字号镜像 DESIGN.md token（remote views 无 Compose 主题，与 Theme.kt 同 commit 纪律）。
-     4 个行槽 + 底部摘要行；空态时行槽全 GONE、empty_text VISIBLE（同一布局两态复用）。 -->
+     4 个行槽 + 底部摘要行；空态时行槽全 GONE、empty_text VISIBLE（同一布局两态复用）。
+     4×2 与 2×1 共用这一份：出几行由 WidgetRenderer 按实例的格子高度定；窄幅下年龄/计数行靠省略号收尾。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -33,7 +34,8 @@
             android:layout_marginStart="6dp"
             android:textColor="#5F5F66"
             android:textSize="11.5sp"
-            android:maxLines="1" />
+            android:maxLines="1"
+            android:ellipsize="end" />
 
         <TextView
             android:id="@+id/refresh"
@@ -98,5 +100,6 @@
         android:textColor="#5F5F66"
         android:textSize="11.5sp"
         android:maxLines="1"
+        android:ellipsize="end"
         android:visibility="gone" />
 </LinearLayout>

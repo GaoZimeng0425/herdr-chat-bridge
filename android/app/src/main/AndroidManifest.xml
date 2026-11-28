@@ -43,6 +43,19 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_info" />
         </receiver>
+
+        <!-- 2×1 紧凑档（04 票）：独立 provider 才能在桌面选择器里成为另一种尺寸 -->
+        <receiver
+            android:name=".widget.CompactStatusWidgetReceiver"
+            android:exported="false"
+            android:label="Herdr 状态（小）">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_compact" />
+        </receiver>
     </application>
 
 </manifest>
