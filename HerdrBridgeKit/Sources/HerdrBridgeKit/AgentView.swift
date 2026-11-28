@@ -5,7 +5,7 @@ import HerdrBridgeKitProto
 /// status 为 null 的终端不进聊天列表，由调用方过滤；这里只做字段映射）。
 /// stateSince / model：调用方（HcAgentSource）一次读会话 jsonl 末尾推导后传入（deriveTranscriptTail）。
 public func toAgent(
-  _ t: HcTerminal, hasTranscript: Bool, stateSince: Int64, model: String = ""
+  _ t: HcTerminal, hasTranscript: Bool, stateSince: Int64, model: String
 ) -> Bridge_V1_Agent {
   let labels = t.labels
   return .with {

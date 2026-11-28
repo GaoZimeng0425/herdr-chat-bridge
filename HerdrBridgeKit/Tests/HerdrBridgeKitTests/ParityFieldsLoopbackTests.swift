@@ -16,18 +16,6 @@ struct ParityFieldsLoopbackTests {
     .appendingPathComponent("Fixtures/fake_hc.py")
     .path
 
-  /// 任务工具夹具（真实形状、虚构内容；与 NormalizeTests 同一份）。
-  static let tasksFixtureLines: [String] = {
-    let path = URL(fileURLWithPath: #filePath)
-      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-      .appendingPathComponent("Tests/Fixtures/session-tasks.jsonl")
-    // 夹具在仓内随 commit 走：缺失 = 构建破损，大声死优于静默空数组
-    guard let text = try? String(contentsOf: path, encoding: .utf8) else {
-      fatalError("fixture 缺失: \(path.path)")
-    }
-    return text.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
-  }()
-
   let pid: Int32 = 109
 
   var options: CallOptions {
@@ -47,7 +35,7 @@ struct ParityFieldsLoopbackTests {
       at: dir.appendingPathComponent("projects/-Users-demo"), withIntermediateDirectories: true)
     try #"{"pid":\#(pid),"sessionId":"\#(sessionId)"}"#.write(
       to: dir.appendingPathComponent("sessions/\(pid).json"), atomically: true, encoding: .utf8)
-    try (Self.tasksFixtureLines.joined(separator: "\n") + "\n").write(
+    try (TasksFixture.lines.joined(separator: "\n") + "\n").write(
       to: dir.appendingPathComponent("projects/-Users-demo/\(sessionId).jsonl"),
       atomically: true, encoding: .utf8)
     return dir
@@ -118,14 +106,7 @@ struct ParityFieldsLoopbackTests {
           if case .tool(let call)? = $0.kind { return call }
           return nil
         }
-        #expect(tools.map(\.task) == [
-          .taskCreated(.with { $0.id = 1; $0.title = "加深色变量"; $0.description_p = "在 theme 里补一套深色 token" }),
-          .taskCreated(.with { $0.id = 4; $0.title = "换掉硬编码颜色"; $0.description_p = "把页面里的 #fff 换成 token" }),
-          .taskStatus(.with { $0.id = 1; $0.status = "in_progress" }),
-          .taskStatus(.with { $0.id = 9; $0.status = "completed" }),
-          nil,
-          nil,
-        ])
+        #expect(tools.map(\.task) == TasksFixture.expectedTasks)
       }
       server.stop()
       await agents.stop()

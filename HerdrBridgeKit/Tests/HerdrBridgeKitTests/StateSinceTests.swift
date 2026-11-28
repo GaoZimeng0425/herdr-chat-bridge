@@ -191,6 +191,40 @@ struct StateSinceTests {
     #expect(agent?.model == "opus-5-5")
   }
 
+  @Test func syntheticAssistantRecordIsNotAModel() async throws {
+    // 宿主合成的助手记录（API 出错提示、「No response requested.」）model 是 <synthetic>：不算模型，
+    // 接着往前找真正的助手消息；全是合成记录 → 留空（本机 576 个会话里有 2 个末条就是它）
+    func synthetic(_ uuid: String) -> String {
+      #"{"type":"assistant","uuid":"\#(uuid)","isApiErrorMessage":true,"timestamp":"2026-11-23T01:00:09.000Z","message":{"id":"m-\#(uuid)","role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"API Error: 500"}]}}"#
+    }
+    let dir = try makeClaudeDir(lines: [
+      userInput("你好", "2026-11-23T01:00:00.000Z"),
+      assistant("在", "2026-11-23T01:00:05.000Z", model: "claude-opus-5-5"),
+      synthetic("s1"),
+    ])
+    #expect(try await view(state: "idle", claudeDir: dir)?.model == "opus-5-5")
+    let onlySynthetic = try makeClaudeDir(lines: [synthetic("s2")])
+    #expect(try await view(state: "idle", claudeDir: onlySynthetic)?.model == "")
+  }
+
+  @Test func modelGivesUpBeyondLookbackWhileStateSinceStillScans() async throws {
+    // 末条助手消息被 ~600KB 的工具结果挡在回看上限（512KB）之外：模型留空、不再为它往回读；
+    // working 的状态起点不受上限约束，照旧走回上一条用户输入
+    let bulky = String(repeating: "y", count: 60_000)
+    var lines = [
+      userInput("长任务", "2026-11-23T06:00:00.000Z"),
+      assistant("开始", "2026-11-23T06:00:02.000Z", model: "claude-opus-5-5"),
+    ]
+    for i in 0..<10 {
+      let ts = String(format: "2026-11-23T06:00:%02d.000Z", i)
+      lines.append(#"{"type":"user","uuid":"r-\#(ts)","timestamp":"\#(ts)","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":"\#(bulky)"}]}}"#)
+    }
+    let dir = try makeClaudeDir(lines: lines)
+    let agent = try await view(state: "working", claudeDir: dir)
+    #expect(agent?.model == "")
+    #expect(agent?.stateSince == epochMs("2026-11-23T06:00:00.000Z"))
+  }
+
   @Test func modelStaysWhenBlockedUsesPendingSince() async throws {
     // blocked 且有挂起审批：状态起点改取审批产生时刻（10 票），模型名照旧来自会话记录
     let dir = try makeClaudeDir(lines: [

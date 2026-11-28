@@ -195,44 +195,54 @@ struct NormalizeTests {
   }
 
   // MARK: - 任务变更（TaskCreate / TaskUpdate → 工具调用上的结构化字段；parity-1-discover 00）
-
-  static let tasksFixturePath = URL(fileURLWithPath: #filePath)
-    .deletingLastPathComponent()  // NormalizeTests.swift
-    .deletingLastPathComponent()  // HerdrBridgeKitTests
-    .deletingLastPathComponent()  // Tests
-    .appendingPathComponent("Tests/Fixtures/session-tasks.jsonl")
-
-  static let tasksFixtureLines: [String] = {
-    // 夹具在仓内随 commit 走：缺失 = 构建破损，大声死优于静默空数组
-    guard let text = try? String(contentsOf: tasksFixturePath, encoding: .utf8) else {
-      fatalError("fixture 缺失: \(tasksFixturePath.path)")
-    }
-    return text.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
-  }()
+  // 夹具与它的线上期望形态见 TasksFixture（TestSupport.swift），与回环契约测试共用一份。
 
   /// 线上形态的工具调用（归一化 → toProto），按出现顺序——断言落在客户端看得到的字段上。
   private func wireTools(_ lines: [String]) -> [Bridge_V1_ToolCall] {
-    normalizeRecords(lines, terminal: "t1").map(toProto).flatMap(\.parts).compactMap {
+    wireTools(normalizeRecords(lines, terminal: "t1"))
+  }
+
+  private func wireTools(_ messages: [ChatMsg]) -> [Bridge_V1_ToolCall] {
+    messages.map(toProto).flatMap(\.parts).compactMap {
       if case .tool(let call)? = $0.kind { return call }
       return nil
     }
   }
 
-  @Test func taskToolsCarryStructuredChangeOnTheWire() {
-    // 夹具是真实形状：#1 后直接 #4（编号不连续，只能从结果文本读）；#9 从没创建过就被更新
-    #expect(wireTools(Self.tasksFixtureLines).map(\.task) == [
+  @Test func taskNumberArrivesWithTheResultAsAnUpdate() throws {
+    // 结果落盘后同一轮归一化重跑：工具调用被整条覆盖（update），编号这时才在线上出现
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("task-update-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let path = dir.appendingPathComponent("s.jsonl")
+    // 到两个 TaskCreate 调用为止，结果还没到
+    try (TasksFixture.lines.prefix(3).joined(separator: "\n") + "\n").write(
+      to: path, atomically: true, encoding: .utf8)
+    let reader = TranscriptReader(filePath: path.path, terminal: "t1")
+    #expect(wireTools(reader.readAll()).map(\.task) == [nil, nil])
+
+    let handle = try FileHandle(forWritingTo: path)
+    _ = try handle.seekToEnd()
+    try handle.write(contentsOf: Data((TasksFixture.lines[3] + "\n").utf8))
+    try handle.close()
+
+    let delta = reader.poll()
+    #expect(!delta.reset)
+    #expect(delta.appended.isEmpty)
+    #expect(delta.updated.map(\.id) == ["k0002-0000-0000-0000-000000000002"])  // 两个调用同属一条助手消息
+    #expect(wireTools(delta.updated).map(\.task) == [
       .taskCreated(.with { $0.id = 1; $0.title = "加深色变量"; $0.description_p = "在 theme 里补一套深色 token" }),
-      .taskCreated(.with { $0.id = 4; $0.title = "换掉硬编码颜色"; $0.description_p = "把页面里的 #fff 换成 token" }),
-      .taskStatus(.with { $0.id = 1; $0.status = "in_progress" }),
-      .taskStatus(.with { $0.id = 9; $0.status = "completed" }),
-      nil,  // 结果认不出的创建（工具报错）：不带字段
-      nil,  // 普通工具，结果文本长得像任务结果也不算
+      nil,  // 另一个创建的结果还没到
     ])
+  }
+
+  @Test func taskToolsCarryStructuredChangeOnTheWire() {
+    #expect(wireTools(TasksFixture.lines).map(\.task) == TasksFixture.expectedTasks)
   }
 
   @Test func taskCreateWaitsForItsResultNumber() {
     // 结果还没落盘：创建没有编号 → 不带字段；更新的编号与状态入参里就有，调用一出现就带
-    let beforeResults = Self.tasksFixtureLines.filter { !$0.contains(#""tool_result""#) }
+    let beforeResults = TasksFixture.lines.filter { !$0.contains(#""tool_result""#) }
     #expect(wireTools(beforeResults).map(\.task) == [
       nil, nil,
       .taskStatus(.with { $0.id = 1; $0.status = "in_progress" }),
@@ -241,11 +251,13 @@ struct NormalizeTests {
     ])
   }
 
-  @Test func unparseableTaskInputCarriesNoChange() {
-    // 入参认不出（taskId 不是数、创建没有标题）：静默跳过，不报错
+  @Test func taskIdAcceptsNumbersButNotFractionsOrWords() {
+    // taskId 实测是字符串 "3"，数字也认；小数、非数字串、创建没有标题 → 静默跳过，不报错
     let lines = [
-      #"{"type":"assistant","uuid":"a1","timestamp":"t","message":{"id":"m1","content":[{"type":"tool_use","id":"x1","name":"TaskUpdate","input":{"taskId":"abc","status":"completed"}},{"type":"tool_use","id":"x2","name":"TaskCreate","input":{"description":"没有标题"}}]}}"#,
+      #"{"type":"assistant","uuid":"a1","timestamp":"t","message":{"id":"m1","content":[{"type":"tool_use","id":"n1","name":"TaskUpdate","input":{"taskId":3,"status":"completed"}},{"type":"tool_use","id":"f1","name":"TaskUpdate","input":{"taskId":1.5,"status":"completed"}},{"type":"tool_use","id":"x1","name":"TaskUpdate","input":{"taskId":"abc","status":"completed"}},{"type":"tool_use","id":"x2","name":"TaskCreate","input":{"description":"没有标题"}}]}}"#,
     ]
-    #expect(wireTools(lines).map(\.task) == [nil, nil])
+    #expect(wireTools(lines).map(\.task) == [
+      .taskStatus(.with { $0.id = 3; $0.status = "completed" }), nil, nil, nil,
+    ])
   }
 }

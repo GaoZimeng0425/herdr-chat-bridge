@@ -23,7 +23,8 @@ public struct TranscriptTail: Equatable, Sendable {
 ///
 /// 模型名是搭状态起点那次读盘的便车：working 的扫描本来就要走回上一条用户输入（不比它更远）；
 /// 其余状态原先扫到末条即停，现在多越过末尾几条非助手记录才停（本机 600 个真实会话实测：
-/// 九成在 13 行 / 22KB 内，仍在首块 64KB 里；约 7% 多读一块）。
+/// 九成在 13 行 / 22KB 内，仍在首块 64KB 里；约 7% 多读一块）。往回找模型名有上限（见
+/// ``modelLookback``），状态起点的扫描不受它约束。
 public func deriveTranscriptTail(
   pid: Int32?, state: HcAgentState?, claudeDir: URL? = nil
 ) -> TranscriptTail {
@@ -35,8 +36,15 @@ public func deriveTranscriptTail(
     state == .working ? { $0.object.flatMap(userInputText) != nil } : { _ in true }
   var stateSince: Int64?
   var model: String?
-  scanBack(path: path) { record in
-    if model == nil { model = record.object.flatMap(assistantModel) }
+  scanBack(path: path) { record, scanned in
+    if model == nil {
+      // 回看上限之内接着找；越过了就认了（留空），不为它读穿整个文件
+      if scanned <= modelLookback {
+        model = record.object.flatMap(assistantModel)
+      } else {
+        model = ""
+      }
+    }
     if stateSince == nil, accept(record), let ms = record["timestamp"]?.string.flatMap(parseIsoMs) {
       stateSince = ms
     }
@@ -45,12 +53,19 @@ public func deriveTranscriptTail(
   return TranscriptTail(stateSince: stateSince ?? 0, model: model ?? "")
 }
 
+/// 找模型名最多回看的字节数（从文件末尾算）。末条助手消息离文件尾 p99 267KB、最大 320KB
+/// （本机 600 个真实会话实测），512KB 全覆盖。上限防的是「模型名一直认不出」（比如 Claude 改了
+/// 字段名）：没有它，每次出 Agent 视图都会把整个会话文件读穿（大文件上百 MB）。
+private let modelLookback = 512 * 1024
+
 /// 倒序扫完整行（64KB 一块；未读到文件头时块首的半行留给下一块拼接），逐行喂给 visit，
-/// visit 返回 true 即停。读失败 / 无完整行 = 空扫，不抛错。
-func scanBack(path: URL, until visit: (HcJSON) -> Bool) {
+/// visit 返回 true 即停。scanned = 这一行所在块的块首离文件末尾的字节数（已回看的量）。
+/// 读失败 / 无完整行 = 空扫，不抛错。
+func scanBack(path: URL, until visit: (HcJSON, Int) -> Bool) {
   guard let handle = FileHandle(forReadingAtPath: path.path) else { return }
   defer { try? handle.close() }
-  guard var end = try? handle.seekToEnd(), end > 0 else { return }
+  guard let fileEnd = try? handle.seekToEnd(), fileEnd > 0 else { return }
+  var end = fileEnd
   let chunkSize: UInt64 = 64 * 1024
   var carry = Data()  // 上一块开头那段不完整的行（属于更前面的块）
   while end > 0 {
@@ -71,7 +86,7 @@ func scanBack(path: URL, until visit: (HcJSON) -> Bool) {
     }
     for line in buffer.split(separator: UInt8(ascii: "\n")).reversed() {
       guard let record = HcJSON.parse(Data(line)) else { continue }
-      if visit(record) { return }
+      if visit(record, Int(fileEnd - start)) { return }
     }
   }
 }

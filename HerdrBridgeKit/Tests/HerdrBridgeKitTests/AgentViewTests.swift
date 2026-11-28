@@ -46,7 +46,7 @@ struct AgentViewTests {
       turn: 0,
       foreground: HcForeground(cwd: "/tmp", name: "claude", pid: 1)
     )
-    let agent = toAgent(t, hasTranscript: false, stateSince: 0)
+    let agent = toAgent(t, hasTranscript: false, stateSince: 0, model: "")
     #expect(agent.title == "")
     #expect(agent.where == "")
     #expect(agent.cwd == "/tmp")
@@ -54,7 +54,7 @@ struct AgentViewTests {
     #expect(agent.app == "claude-code")
     #expect(agent.state == .unspecified)
     #expect(agent.stateSince == 0)
-    // 没有父会话 / 模型取不到 → 空串（不是 nil：协议里是普通 string）
+    // 没有父会话 / 模型取不到：原样透传空串（协议里是普通 string，不是 nil）
     #expect(agent.parent == "")
     #expect(agent.model == "")
     #expect(!agent.pinned)

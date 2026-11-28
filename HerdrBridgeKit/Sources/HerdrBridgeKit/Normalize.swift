@@ -198,11 +198,14 @@ func userInputText(_ r: [String: HcJSON]) -> String? {
 
 /// 一条记录是不是「这个会话的助手消息」、用的什么模型：type=assistant、非 sidechain（子 agent 的
 /// 对话不算这个会话的模型）、message.model 去掉 claude- 前缀（`claude-opus-5-5` → `opus-5-5`）。
+/// 宿主自己合成的助手记录（API 出错提示、「No response requested.」）model 是 `<synthetic>`——
+/// 尖括号包着的都是占位符，不算模型名，调用方接着往前找。
 func assistantModel(_ r: [String: HcJSON]) -> String? {
   guard
     r["isSidechain"]?.bool != true,
     r["type"]?.string == "assistant",
-    let model = r["message"]?["model"]?.string
+    let model = r["message"]?["model"]?.string,
+    !model.isEmpty, !model.hasPrefix("<")
   else { return nil }
   return model.hasPrefix("claude-") ? String(model.dropFirst("claude-".count)) : model
 }

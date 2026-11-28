@@ -75,9 +75,7 @@ public enum HcJSON: Sendable, Equatable {
   /// 整数，数字或数字串都认（TaskUpdate 的 taskId 实测是字符串 "3"）。
   public var intValue: Int? {
     switch self {
-    case .number(let d):
-      let t = d.rounded(.towardZero)
-      return t == d ? Int(exactly: t) : nil
+    case .number: return int64.flatMap { Int(exactly: $0) }
     case .string(let s): return Int(s.trimmingCharacters(in: .whitespaces))
     default: return nil
     }

@@ -172,8 +172,56 @@ struct HistoryCursorTests {
         cursor = page.before
         #expect(page.more == !cursor.isEmpty)
       } while !cursor.isEmpty && pages.count < 10
-      #expect(pages.map(\.count) == [1, 1, 1, 1])
-      #expect(pages.flatMap { $0 } == full.messages)
+    #expect(pages.map(\.count) == [1, 1, 1, 1])
+    #expect(pages.flatMap { $0 } == full.messages)
+    }
+  }
+
+  /// parity-1-discover 00：分页切点落在 TaskCreate 调用与它的结果之间——结果行夹在两条消息之间，
+  /// 不开消息，随更早一页连同调用一起重读：加载更早后创建的编号补上（06 的任务清单靠这条）。
+  @Test func taskNumberSurvivesPageCutBetweenCallAndResult() async throws {
+    let create: HcJSON = [
+      "type": .string("assistant"), "uuid": .string("a-task"),
+      "timestamp": .string("2026-11-20T13:00:02.000Z"), "isSidechain": false,
+      "message": [
+        "id": .string("m-task"), "role": .string("assistant"),
+        "content": [[
+          "type": .string("tool_use"), "id": .string("toolu_t1"), "name": .string("TaskCreate"),
+          "input": ["subject": .string("加深色变量"), "description": .string("在 theme 里补一套深色 token")],
+        ]],
+      ],
+    ]
+    let result: HcJSON = [
+      "type": .string("user"), "uuid": .string("r-task"),
+      "timestamp": .string("2026-11-20T13:00:03.000Z"), "isSidechain": false,
+      "message": [
+        "role": .string("user"),
+        "content": [[
+          "type": .string("tool_result"), "tool_use_id": .string("toolu_t1"),
+          "content": .string("Task #1 created successfully: 加深色变量"),
+        ]],
+      ],
+    ]
+    let lines = [
+      base.userMsg("开工", "0001"),
+      String(decoding: create.encoded(), as: UTF8.self),
+      String(decoding: result.encoded(), as: UTF8.self),
+      base.userMsg("第2句", "0002"),
+      base.userMsg("第3句", "0003"),
+    ]
+    try await withChat(lines: lines) { chat, _, _ in
+      // 最新一页 2 条：切点落在 TaskCreate 调用之后、它的结果之前
+      let snap = try await openSnapshot(chat, limit: 2)
+      #expect(Self.texts(snap.messages) == ["第2句", "第3句"])
+      let older = try await history(chat, before: snap.before, limit: 10)
+      #expect(!older.more)
+      let tools = older.messages.flatMap(\.parts).compactMap {
+        if case .tool(let call)? = $0.kind { return call }
+        return nil
+      }
+      #expect(tools.map(\.task) == [
+        .taskCreated(.with { $0.id = 1; $0.title = "加深色变量"; $0.description_p = "在 theme 里补一套深色 token" })
+      ])
     }
   }
 
