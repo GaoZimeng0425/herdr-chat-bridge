@@ -5,9 +5,11 @@ import android.util.Log
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.local.herdrchat.bridgePrefs
+import dev.local.herdrchat.bridgeTokenKey
+import dev.local.herdrchat.bridgeUrlKey
 import dev.local.herdrchat.chat.ChatStore
 import dev.local.herdrchat.chat.DraftStore
 import dev.local.herdrchat.chat.FavoriteCommand
@@ -35,8 +37,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-
-private val Context.prefs by preferencesDataStore("bridge")
 
 /** 命令清单 UI 态（cmdpal 02 票）：打开会话拉取；失败可重试（不吞空清单）。 */
 sealed interface CommandCatalogUi {
@@ -86,12 +86,12 @@ class AppViewModel(private val context: Context) : ViewModel() {
     // 写盘 300ms 去抖（逐键写太密），发送成功即清。
     private val draftStore = DraftStore(object : DraftStore.Persist {
         private fun key(terminal: String) = stringPreferencesKey("draft.$terminal")
-        override suspend fun read(terminal: String): String? = context.prefs.data.first()[key(terminal)]
+        override suspend fun read(terminal: String): String? = context.bridgePrefs.data.first()[key(terminal)]
         override suspend fun write(terminal: String, draft: String) {
-            context.prefs.edit { it[key(terminal)] = draft }
+            context.bridgePrefs.edit { it[key(terminal)] = draft }
         }
         override suspend fun remove(terminal: String) {
-            context.prefs.edit { it.remove(key(terminal)) }
+            context.bridgePrefs.edit { it.remove(key(terminal)) }
         }
     })
     private var currentDraft = ""
@@ -106,10 +106,10 @@ class AppViewModel(private val context: Context) : ViewModel() {
             FavoriteCommand(name = raw.substringAfter('|', raw))
 
         override suspend fun read(): List<FavoriteCommand> =
-            context.prefs.data.first()[key].orEmpty().mapNotNull(::decode)
+            context.bridgePrefs.data.first()[key].orEmpty().mapNotNull(::decode)
 
         override suspend fun write(favorites: List<FavoriteCommand>) {
-            context.prefs.edit { it[key] = favorites.map { it.name }.toSet() }
+            context.bridgePrefs.edit { it[key] = favorites.map { it.name }.toSet() }
         }
     })
     private var favorites: List<FavoriteCommand> = emptyList()
@@ -142,9 +142,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
     init {
         viewModelScope.launch {
-            context.prefs.data.collect { prefs ->
-                val url = prefs[stringPreferencesKey("url")].orEmpty()
-                val token = prefs[stringPreferencesKey("token")].orEmpty()
+            context.bridgePrefs.data.collect { prefs ->
+                val url = prefs[bridgeUrlKey].orEmpty()
+                val token = prefs[bridgeTokenKey].orEmpty()
                 if (url.isNotBlank() && token.isNotBlank()) client.connect(url, token)
                 publish(url = url, token = token)
             }
@@ -157,9 +157,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
     fun connect(url: String, token: String) {
         viewModelScope.launch {
-            context.prefs.edit {
-                it[stringPreferencesKey("url")] = url.trim()
-                it[stringPreferencesKey("token")] = token.trim()
+            context.bridgePrefs.edit {
+                it[bridgeUrlKey] = url.trim()
+                it[bridgeTokenKey] = token.trim()
             }
         }
         client.connect(url.trim(), token.trim())
@@ -169,9 +169,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
      *  只断 channel 不清配置会死锁在「未连接」——引导页只在未配置时出现，设置页无重连入口。 */
     fun disconnect() {
         viewModelScope.launch {
-            context.prefs.edit {
-                it.remove(stringPreferencesKey("url"))
-                it.remove(stringPreferencesKey("token"))
+            context.bridgePrefs.edit {
+                it.remove(bridgeUrlKey)
+                it.remove(bridgeTokenKey)
             }
         }
         client.disconnect()
