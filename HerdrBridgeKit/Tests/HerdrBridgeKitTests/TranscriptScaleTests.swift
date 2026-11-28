@@ -273,8 +273,11 @@ struct TranscriptScaleTests {
     #expect(reader.currentMessages == normalizeRecords([lines[0]], terminal: "t"))
 
     _ = reader.consume(from: read)
-    // 回归时半行缓存没随偏移一起提交：第 2 行只剩后半，被当成坏行丢掉
-    #expect(reader.currentMessages == normalizeRecords(lines, terminal: "t"))
+    // 回归时半行缓存没随偏移一起提交：第 2 行只剩后半，被当成坏行丢掉。
+    // 偏移也必须对（假的读取器不认读取器的偏移，内容能碰巧拼对而偏移错位）：翻页游标靠它
+    let fresh = TranscriptReader(filePath: file.path, terminal: "t")
+    _ = fresh.readAll()
+    #expect(reader.currentTranscript == fresh.currentTranscript)
   }
 }
 

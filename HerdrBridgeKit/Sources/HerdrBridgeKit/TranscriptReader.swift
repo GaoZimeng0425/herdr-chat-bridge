@@ -113,34 +113,32 @@ public final class TranscriptReader {
   /// 逐块读取的核心：`read` 抛错即停，偏移与半行都停在最后一个成功的块之后，下次从这里接着读。
   func consume(from read: ChunkReader) -> Bool {
     var fed = false
-    // carry = 上一块末尾的不完整行 + 这一块；最后一个换行之后的内容留到下一块拼
-    var carry = partial
     var eof = false
     while !eof {
       // 一块一池，读取本身也在池内——read 返回的 Data 就是自动释放对象。否则 200MB 的会话
       // 读完，这些块全挂在调用线程上直到它让出（实测 212MB，是归一化结果的 40 倍）
-      let next = try? autoreleasepool { () -> (carry: Data, read: Int, eof: Bool) in
-        guard let chunk = try read(Self.chunkSize), !chunk.isEmpty else { return (carry, 0, true) }
-        let carryStart = offset - carry.count
-        let whole = carry + chunk
+      let next = try? autoreleasepool { () -> (rest: Data, read: Int, eof: Bool) in
+        guard let chunk = try read(Self.chunkSize), !chunk.isEmpty else { return (partial, 0, true) }
+        // whole = 上一块末尾的不完整行（partial）+ 这一块；最后一个换行之后的内容留到下一块拼
+        let partialStart = offset - partial.count
+        let whole = partial + chunk
         guard let nlIndex = whole.lastIndex(of: UInt8(ascii: "\n")) else { return (whole, chunk.count, false) }
         for lineBytes in whole[..<nlIndex].split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: true) {
           var bytes = lineBytes
           if bytes.last == UInt8(ascii: "\r") { bytes = bytes.dropLast() }
           // Data 切片的下标不一定从 0 起：按相对这一块起点的偏移算
-          let mark = carryStart + (lineBytes.startIndex - whole.startIndex)
+          let mark = partialStart + (lineBytes.startIndex - whole.startIndex)
           if normalizer.feed(bytes, mark: mark) { fed = true }
         }
         // 半行物化成独立存储，不再钉住这一块
         return (Data(whole[whole.index(after: nlIndex)...]), chunk.count, false)
       }
       guard let next else {
-        break  // 这一块没读成：下次从这里接着读
+        break  // 这一块没读成：偏移与半行都还停在上一块之后，下次从这里接着读
       }
       // 这一块读成功了才一起提交它的偏移与半行
       offset += next.read
-      carry = next.carry
-      partial = carry
+      partial = next.rest
       eof = next.eof
     }
     return fed
