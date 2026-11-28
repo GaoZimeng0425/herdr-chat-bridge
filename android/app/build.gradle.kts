@@ -25,6 +25,8 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.systemProperties["robolectric.pixelCopyRenderMode"] = "hardware"
+                // 1280dp 那张截图的对比图（参考 + 差异 + 新图并排）在 Gradle 默认的 512m 堆里会 OOM
+                it.maxHeapSize = "4g"
                 // 截图回归守门：默认 verify（基线不符即红）。重录基线 = 删旧 png 后跑 recordRoborazziDebug。
                 // 规则从 roborazzi.output.dir 找基线（roborazzi{} 的 outputDir 只作用于
                 // record/verify 两个 task，不注入单测 JVM——漏了这条守门会静默变假绿）
