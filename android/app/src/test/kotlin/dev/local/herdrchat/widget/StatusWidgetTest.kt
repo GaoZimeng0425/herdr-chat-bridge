@@ -208,6 +208,14 @@ class StatusWidgetTest {
         assertEquals(View.GONE, landscape.visibility(R.id.summary))
     }
 
+    @Test
+    fun `launcher 只报上限时 按上限裁定`() {
+        // 有的宿主只给上限：已知的高度不能丢，丢了这个实例就一直停在默认预算
+        val view = WidgetRenderer.render(context, WidgetSize.Compact, fiveRows(), minHeightDp = null, maxHeightDp = 240)
+            .apply(context, null)
+        assertEquals(3, shownRows(view))
+    }
+
     // —— 推送：桌面上摆了哪种就更新哪种，行预算按各实例的格子高度 ——
 
     @Test

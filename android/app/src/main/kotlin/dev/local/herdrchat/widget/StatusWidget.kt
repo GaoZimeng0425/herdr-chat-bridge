@@ -12,6 +12,7 @@ import android.view.View
 import android.widget.RemoteViews
 import dev.local.herdrchat.MainActivity
 import dev.local.herdrchat.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -119,6 +120,7 @@ object WidgetRenderer {
     suspend fun push(context: Context) {
         val state = runCatching { context.readWidgetState() }
             .getOrElse {
+                if (it is CancellationException) throw it // 取消照常外传：吞了会把被取消的协程当成正常完成
                 Log.w(TAG, "读 widget 快照失败", it)
                 return // 读不到就别动桌面上的旧内容
             }
@@ -153,10 +155,11 @@ object WidgetRenderer {
         maxHeightDp: Int? = minHeightDp,
     ): RemoteViews {
         val rows = state?.rows.orEmpty()
-        if (minHeightDp == null || minHeightDp <= 0) return bind(context, Budget(size.defaultRows, summary = true), state, rows)
-        val shortViews = bind(context, fitBudget(context, state, rows, minHeightDp), state, rows)
-        val tall = maxOf(maxHeightDp ?: minHeightDp, minHeightDp)
-        if (tall == minHeightDp) return shortViews
+        // 只报了上限的宿主也按已知的高度裁定；什么都没报才用默认行预算
+        val short = (minHeightDp ?: maxHeightDp) ?: return bind(context, Budget(size.defaultRows, summary = true), state, rows)
+        val shortViews = bind(context, fitBudget(context, state, rows, short), state, rows)
+        val tall = maxOf(maxHeightDp ?: short, short)
+        if (tall == short) return shortViews
         return RemoteViews(shortViews, bind(context, fitBudget(context, state, rows, tall), state, rows)) // (横屏, 竖屏)
     }
 
