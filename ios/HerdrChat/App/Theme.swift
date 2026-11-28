@@ -35,6 +35,7 @@ enum Theme {
   static let tagRadius: CGFloat = 7  // 描边小签（DESIGN rounded.tag）
   static let screenScrollMax: CGFloat = 160  // 读屏兜底卡的屏幕原文限高（DESIGN spacing.screen-scroll-max）
   static let questionScrollMax: CGFloat = 380  // 选择题卡内滚上限（DESIGN spacing.question-scroll-max）
+  static let chatListBottom: CGFloat = 34  // 聊天列表底部预留，末块完整露出在下缘渐隐之上（DESIGN spacing.chat-list-bottom；Android 先落地）
 
   /// agent 状态 → 状态点色，映射与 Android Common.kt 逐条对齐：
   /// done 绿 / working tint 蓝 / blocked 与 error warn 黄 / 无状态灰。

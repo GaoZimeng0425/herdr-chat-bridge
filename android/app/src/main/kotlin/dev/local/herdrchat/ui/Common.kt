@@ -32,10 +32,10 @@ import dev.local.herdrchat.ui.theme.S
 /**
  * 列表上下缘渐隐（android-pad 03 票收编标准件；spike/pad-proto 53916bd 已验证）：
  * 真 alpha mask——Offscreen 合成 + DstIn，等价 CSS mask-image 线性渐变，不依赖背景色
- * （比 chips 行的「叠背景色渐变」手法通用）。刻度=DESIGN.md token 列表渐隐
- * top 20dp / bottom 28dp；内容高度不超两段 fade 之和时不处理（短列表不整段透明）。
+ * （比 chips 行的「叠背景色渐变」手法通用）。刻度=DESIGN.md fade 表（S.fadeListTop /
+ * fadeListBottom）；内容高度不超两段 fade 之和时不处理（短列表不整段透明）。
  */
-fun Modifier.fadingEdges(top: Dp = 20.dp, bottom: Dp = 28.dp): Modifier =
+fun Modifier.fadingEdges(top: Dp = S.fadeListTop, bottom: Dp = S.fadeListBottom): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
             val t = top.toPx()

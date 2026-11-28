@@ -45,6 +45,8 @@ object S {
     val tag = RoundedCornerShape(7.dp) // rounded.tag（描边小签；stateless-bridge 11 从 Common.Tag 内联迁入）
     val screenScrollMax = 160.dp // screen-scroll-max：读屏兜底卡的屏幕原文限高（stateless-bridge 12）
     val questionScrollMax = 380.dp // question-panel 内滚上限（多题超高在卡内滚，提交键常驻可见）
+    val fadeListTop = 20.dp // fade.list-top：列表上缘渐隐
+    val fadeListBottom = 28.dp // fade.list-bottom：列表下缘渐隐（fadingEdges 的刻度；聊天列表底部预留要盖过它）
     val chatListBottom = 34.dp // spacing.chat-list-bottom：聊天列表底部预留（fade.list-bottom 28 + 余量 6，滚到底时末块完整露出渐隐之上）
 }
 

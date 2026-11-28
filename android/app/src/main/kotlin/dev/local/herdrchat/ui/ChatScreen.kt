@@ -4,10 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,12 +14,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -57,6 +51,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -149,7 +144,8 @@ fun ChatScreen(
         is DisplayBlock.Tools -> -1 to last.tools.size
         else -> 0 to 0
     }
-    // 末块下标：有「加载更早」时它占首项，整体后移一位
+    // 末块下标：有「加载更早」时它占首项，整体后移一位（块全渲染不出来时为 -1，交给列表
+    // 状态前钳到 0）
     val lastIndex = if (snapshot.moreHistory) blocks.size else blocks.size - 1
     Column(Modifier.fillMaxSize().imePadding()) {
         // 头部单行（2026-11-21 真机反馈拍板）：返回 + 标题 + 来源签；
@@ -195,14 +191,14 @@ fun ChatScreen(
                 // 进入会话首帧就落在末块（2026-11-28 真机反馈：不要从顶部动画滚下来）：
                 // 列表状态等消息就绪后才建、初值即末块——末块不够高时测量阶段自己回补成
                 // 贴底（LazyListMeasure 的 scroll-back），不经过任何滚动调用；按会话重建
-                val listState = remember(snapshot.openTerminal) { LazyListState(firstVisibleItemIndex = lastIndex) }
-                var followed by remember { mutableStateOf(false) }
+                val listState = remember(snapshot.openTerminal) { LazyListState(firstVisibleItemIndex = lastIndex.coerceAtLeast(0)) }
+                var firstEffect by remember { mutableStateOf(true) }
                 LaunchedEffect(blocks.size, lastSig) {
-                    // 进入会话的首次定位交给初值，不滚；之后流式追加才跟随到末块
-                    if (followed) {
-                        if (blocks.isNotEmpty()) listState.animateScrollToItem(lastIndex)
-                    } else {
-                        followed = true
+                    // 进入会话的首次定位交给初值，这次不滚；之后流式追加才跟随到末块
+                    if (firstEffect) {
+                        firstEffect = false
+                    } else if (blocks.isNotEmpty()) {
+                        listState.animateScrollToItem(lastIndex)
                     }
                 }
                 LazyColumn(
@@ -233,8 +229,9 @@ fun ChatScreen(
                         }
                     }
                     items(blocks, key = { it.key }) { block ->
-                        // turn 耗时小签（07 票）：turn 尾块右下小字；working 中不显示（光标已在）
-                        Column {
+                        // turn 耗时小签（07 票）：turn 尾块右下小字；working 中不显示（末块还在变）
+                        // testTag 让行为测试能按整块量位置（滚到底时末块是否完整露出渐隐之上）
+                        Column(Modifier.testTag("block:${block.key}")) {
                             when (block) {
                                 is DisplayBlock.User -> UserBubble(
                                     block.message,
@@ -459,14 +456,15 @@ private val AiMarkdownStyle = RichTextStyle(
 /** AI = 无容器文本流，secondary 色与用户消息区分（弃 CLAUDE 小标，用户拍板）。
  *  流式态走两段式（AiStreaming，02 票），完成态/历史消息整条 SafeMarkdown；
  *  链接白名单（01 票，决策 7）收口在 SafeMarkdown 单点——两条路径全覆盖。
- *  块间外距已收编列表层（05 票），组件不自带。 */
+ *  块间外距已收编列表层（05 票），组件不自带。
+ *  流式光标已撤（2026-11-28 真机反馈）：它单独占一行、贴不到文字末尾；消失时机又只能
+ *  挂在会话状态上，后台任务没跑完就一直闪——协议不带「消息写完」信号，做不准就不做。 */
 @Composable
 private fun AiRich(text: String, streaming: Boolean) {
     Column(Modifier.fillMaxWidth()) {
         ProvideTextStyle(TextStyle(fontSize = 14.5.sp, lineHeight = 23.sp, color = C.T2)) {
             if (streaming) AiStreaming(text) else SafeMarkdown(text)
         }
-        if (streaming) StreamingCursor()
     }
 }
 
@@ -859,15 +857,4 @@ internal fun LinkWhitelistPreview() {
             )
         }
     }
-}
-
-@Composable
-private fun StreamingCursor() {
-    val alpha = rememberInfiniteTransition(label = "cursor").animateFloat(
-        initialValue = 0.15f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(600)),
-        label = "alpha",
-    ).value
-    Box(Modifier.width(3.dp).height(15.dp).background(C.Tint.copy(alpha = alpha)))
 }
