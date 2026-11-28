@@ -55,13 +55,17 @@ public func normalizeRecords(_ lines: [String], terminal: String) -> [ChatMsg] {
 /// 一条记录若「开」一条消息，返回它所属消息组的键；不开消息的记录（tool_result / isMeta 的
 /// user、未知类型、坏行、sidechain）返回 nil。与 ``normalizeIndexed`` 的建消息条件同源——
 /// 倒读分页靠它计组，两边口径必须一致（stateless-bridge 05，spike 01 分组规则）。
+/// 翻页逐行调用它，所以自己排空：剥系统标签会产生延迟释放对象。
 func messageGroupKey(_ line: String) -> String? {
-  guard mayBeChatRecord(line.utf8) else { return nil }  // 非 user / assistant 的记录不开消息
-  guard let r = HcJSON.parse(Data(line.utf8))?.object else { return nil }
-  return messageGroupKey(record: r)
+  autoreleasepool {
+    guard mayBeChatRecord(line.utf8) else { return nil }  // 非 user / assistant 的记录不开消息
+    guard let r = HcJSON.parse(Data(line.utf8))?.object else { return nil }
+    return messageGroupKey(record: r)
+  }
 }
 
-private func messageGroupKey(record r: [String: HcJSON]) -> String? {
+/// 已解析记录的分组键，不经预筛——预筛的契约测试拿它当基准，所以不设 private。
+func messageGroupKey(record r: [String: HcJSON]) -> String? {
   if r["isSidechain"]?.bool == true { return nil }
   let message = r["message"]
   switch r["type"]?.string {
@@ -113,8 +117,9 @@ struct TranscriptNormalizer {
     }
   }
 
-  /// 一条记录并入现有消息（``normalizeRecords`` 列的规则全在这里）。
-  private mutating func apply(_ r: [String: HcJSON], mark: Int) {
+  /// 一条已解析的记录并入现有消息（``normalizeRecords`` 列的规则全在这里）。不经预筛——
+  /// 预筛的契约测试拿它当基准，所以不设 private。
+  mutating func apply(_ r: [String: HcJSON], mark: Int) {
     if r["isSidechain"]?.bool == true { return }
     let type = r["type"]?.string
     let message = r["message"]

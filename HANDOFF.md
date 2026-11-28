@@ -32,7 +32,7 @@ transcript/session 要点：
 
 - `resolveSession(pid)`：`sessions/<pid>.json` → sessionId → `projects/` 目录 glob `<sessionId>.jsonl`（不拼目录名）；`watchSession` 监听 pid 文件变化（sessionId 变 = /clear、/resume → 调用方推 chat.reset）。
 - `normalizeRecords`：assistant 按 `message.id` 合并多行 block，thinking 透传成 reasoning 块（截 2000 字）；user 只认字符串 content（数组里的 text 块是 skill 注入，跳过）；tool_result 按 tool_use_id 挂回；isSidechain 与未知类型（attachment/mode/ai-title/atis-latch/cost-state 等 14 种，实测普查）静默跳过；坏 JSON 行跳过。fixtures 用真实形状+虚构内容：`test/transcript/fixtures/session-sample.jsonl`。
-- `TranscriptReader`：字节偏移增量 + 半行缓存 + 截断视为重写（`poll()` 返回 appended/updated/reset）；归一化对全量行重跑再 diff，保证与首读同一套合并逻辑。
+- `TranscriptReader`：按 1MB 分块的字节偏移增量 + 半行缓存 + 截断视为重写（`poll()` 返回 appended/updated/reset）；归一化只喂新出现的完整记录（`TranscriptNormalizer`，与首读同一套合并逻辑），没有新记录时 poll 什么都不做；解析前按字节预筛行类型（`TranscriptLinePeek`）。**2026-11-29 修掉「每次 poll 对全量行重跑」**（200MB 会话一轮数秒追不上轮询 → CPU 吃满一个核、内存滚到 5.4GB），设计见 `docs/技术方案.md` §4.3。
 - `--chat`：hcClient 表查终端 → pid → resolveSession → readAll → 打印。
 
 **完成标准验证记录**：

@@ -100,22 +100,39 @@ struct TranscriptLinePeekTests {
     #expect(mayBeChatRecord(#"{"type":"api-request","type":"assistant"}"#.utf8))
   }
 
-  // MARK: - 筛掉的行不携带聊天内容
+  // MARK: - 契约：预筛说无关的行，完整解析后真的不携带聊天内容
+  //
+  // 基准必须不经预筛——`normalizeRecords(_:)` 与 `messageGroupKey(_:)` 内部都走预筛，拿它们当基准
+  // 是同义反复（预筛改坏也照样绿）。所以这里把每行完整解析，再交给 `TranscriptNormalizer.apply`
+  // 与 `messageGroupKey(record:)` 这两个不预筛的入口。
 
-  @Test func filteredOutLinesCarryNoMessages() {
+  @Test func filteredOutLinesAreNeverChatRecords() {
     let lines = SyntheticTranscript.lines(turns: 40, fillerBytesPerTurn: 4_000) + lookalikeLines
     let dropped = lines.filter { !mayBeChatRecord($0.utf8) }
     #expect(dropped.count > 100)  // 确实筛掉了东西
     for record in dropped {
-      #expect(messageGroupKey(record) == nil, "被筛掉的行开了消息组：\(record.prefix(80))")
-      #expect(normalizeRecords([record], terminal: "t").isEmpty, "被筛掉的行产出了消息：\(record.prefix(80))")
+      guard let parsed = HcJSON.parse(Data(record.utf8))?.object else {
+        Issue.record("被筛掉的行完整解析失败（合成数据都是合法 JSON）：\(record.prefix(60))")
+        continue
+      }
+      #expect(messageGroupKey(record: parsed) == nil, "被筛掉的行开了消息组：\(record.prefix(60))")
+      var normalizer = TranscriptNormalizer(terminal: "t")
+      normalizer.apply(parsed, mark: 0)
+      #expect(normalizer.messages.isEmpty, "被筛掉的行产出了消息：\(record.prefix(60))")
     }
   }
 
   @Test func filteringKeepsNormalizationIdentical() {
     let lines = SyntheticTranscript.lines(turns: 80, fillerBytesPerTurn: 8_000) + lookalikeLines
-    let kept = lines.filter { mayBeChatRecord($0.utf8) }
-    #expect(kept.count > 100 && kept.count < lines.count)
-    #expect(normalizeRecords(kept, terminal: "t") == normalizeRecords(lines, terminal: "t"))
+    let kept = lines.filter { mayBeChatRecord($0.utf8) }.count
+    #expect(kept > 100 && kept < lines.count)
+    // 基准：每行都完整解析后并入，不看 type
+    var reference = TranscriptNormalizer(terminal: "t")
+    for (index, line) in lines.enumerated() {
+      if let record = HcJSON.parse(Data(line.utf8))?.object { reference.apply(record, mark: index) }
+    }
+    let actual = normalizeIndexed(lines, terminal: "t")
+    #expect(actual.messages == reference.messages)
+    #expect(actual.firstLines == reference.marks)
   }
 }

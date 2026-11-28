@@ -95,48 +95,53 @@ public final class TranscriptReader {
   /// 每次读取的块大小：大会话逐块过，首读后内存里不留整份文件（203MB 的会话只剩最后的半行）。
   private static let chunkSize = 1 << 20
 
+  /// 读一块：从当前文件位置读至多 chunkSize 字节；到头返回 nil，读不了抛错。
+  typealias ChunkReader = (_ chunkSize: Int) throws -> Data?
+
   /// 从 offset 读到 EOF，补进行缓冲，把新出现的完整记录逐块喂给归一化。
   /// 返回有没有喂进归一化关心的记录（无关类型的行在解析前就被筛掉，见 ``TranscriptNormalizer/feed(_:mark:)``）。
   private func consume() -> Bool {
-    var fed = false
     // 句柄的创建与关闭也放进池里：首读不给调用线程留下任何延迟释放对象
-    autoreleasepool {
-      guard let handle = FileHandle(forReadingAtPath: filePath) else { return }
+    autoreleasepool { () -> Bool in
+      guard let handle = FileHandle(forReadingAtPath: filePath) else { return false }
       defer { try? handle.close() }
-      do {
-        try handle.seek(toOffset: UInt64(offset))
-        // carry = 上一块末尾的不完整行 + 这一块；最后一个换行之后的内容留到下一块拼
-        var carry = partial
-        var eof = false
-        while !eof {
-          // 一块一池，读取本身也在池内——read 返回的 Data 就是自动释放对象。否则 200MB 的会话
-          // 读完，这些块全挂在调用线程上直到它让出（实测 212MB，是归一化结果的 40 倍）
-          let next = try autoreleasepool { () -> (carry: Data, read: Int, eof: Bool) in
-            guard let chunk = try handle.read(upToCount: Self.chunkSize), !chunk.isEmpty else {
-              return (carry, 0, true)
-            }
-            let carryStart = offset - carry.count
-            let whole = carry + chunk
-            guard let nlIndex = whole.lastIndex(of: UInt8(ascii: "\n")) else { return (whole, chunk.count, false) }
-            for lineBytes in whole[..<nlIndex].split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: true) {
-              var bytes = lineBytes
-              if bytes.last == UInt8(ascii: "\r") { bytes = bytes.dropLast() }
-              // Data 切片的下标不一定从 0 起：按相对这一块起点的偏移算
-              let mark = carryStart + (lineBytes.startIndex - whole.startIndex)
-              if normalizer.feed(bytes, mark: mark) { fed = true }
-            }
-            // 半行物化成独立存储，不再钉住这一块
-            return (Data(whole[whole.index(after: nlIndex)...]), chunk.count, false)
-          }
-          // 这一块读成功了才提交它的偏移与半行：中途读失败不留错位，下次从上一块之后接着读
-          offset += next.read
-          carry = next.carry
-          eof = next.eof
+      guard (try? handle.seek(toOffset: UInt64(offset))) != nil else { return false }
+      return consume { try handle.read(upToCount: $0) }
+    }
+  }
+
+  /// 逐块读取的核心：`read` 抛错即停，偏移与半行都停在最后一个成功的块之后，下次从这里接着读。
+  func consume(from read: ChunkReader) -> Bool {
+    var fed = false
+    // carry = 上一块末尾的不完整行 + 这一块；最后一个换行之后的内容留到下一块拼
+    var carry = partial
+    var eof = false
+    while !eof {
+      // 一块一池，读取本身也在池内——read 返回的 Data 就是自动释放对象。否则 200MB 的会话
+      // 读完，这些块全挂在调用线程上直到它让出（实测 212MB，是归一化结果的 40 倍）
+      let next = try? autoreleasepool { () -> (carry: Data, read: Int, eof: Bool) in
+        guard let chunk = try read(Self.chunkSize), !chunk.isEmpty else { return (carry, 0, true) }
+        let carryStart = offset - carry.count
+        let whole = carry + chunk
+        guard let nlIndex = whole.lastIndex(of: UInt8(ascii: "\n")) else { return (whole, chunk.count, false) }
+        for lineBytes in whole[..<nlIndex].split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: true) {
+          var bytes = lineBytes
+          if bytes.last == UInt8(ascii: "\r") { bytes = bytes.dropLast() }
+          // Data 切片的下标不一定从 0 起：按相对这一块起点的偏移算
+          let mark = carryStart + (lineBytes.startIndex - whole.startIndex)
+          if normalizer.feed(bytes, mark: mark) { fed = true }
         }
-        partial = carry
-      } catch {
-        // 读失败：保持现状下次再试
+        // 半行物化成独立存储，不再钉住这一块
+        return (Data(whole[whole.index(after: nlIndex)...]), chunk.count, false)
       }
+      guard let next else {
+        break  // 这一块没读成：下次从这里接着读
+      }
+      // 这一块读成功了才一起提交它的偏移与半行
+      offset += next.read
+      carry = next.carry
+      partial = carry
+      eof = next.eof
     }
     return fed
   }
