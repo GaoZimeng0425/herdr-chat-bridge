@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.chat.filterByIndex
 import dev.local.herdrchat.chat.inboxGroups
 import dev.local.herdrchat.chat.indexFilterOptions
+import dev.local.herdrchat.chat.isUnread
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.ui.theme.C
@@ -124,13 +125,14 @@ private fun ConnState(conn: ConnIndicator) {
     }
 }
 
-/** 开放式行（无卡片框）；强调组给浅底。 */
+/** 会话行（Inbox 与空间详情共用）：RowCard 壳 + 标题 / 位置，右侧相对时间与状态点；未读会话头像角带白点。 */
 @Composable
 fun AgentRow(agent: Agent, emphasized: Boolean = false, onClick: () -> Unit) {
     RowCard(
         avatarText = agent.where.substringBefore(" /"),
         avatarColor = spaceIdentityColor(agent.where.substringBefore(" /")),
         onClick = onClick,
+        unread = isUnread(agent),
         trailing = {
             Column(horizontalAlignment = Alignment.End) {
                 Text(relTime(agent.stateSince), fontSize = 11.sp, color = C.T3)

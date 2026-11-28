@@ -15,6 +15,8 @@ import dev.local.herdrchat.chat.DraftStore
 import dev.local.herdrchat.chat.FavoriteCommand
 import dev.local.herdrchat.chat.FavoriteStore
 import dev.local.herdrchat.chat.PaletteCommand
+import dev.local.herdrchat.chat.SEEN_LABEL
+import dev.local.herdrchat.chat.SeenMarker
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.ToolVisibility
 import dev.local.herdrchat.chat.UiMessage
@@ -128,6 +130,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 event is BridgeEvent.AgentGone
             ) {
                 writeWidgetSnapshot()
+                markSeenIfDue()
             }
             publish()
         },
@@ -194,6 +197,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
         store.open(terminal)
         currentDraft = draftStore.draft(terminal)
         refreshCommands(terminal) // 命令面板清单随会话拉取（cmdpal 02 票）
+        // 写已读（parity-1-discover 01）：换了会话就忘掉上一轮发过的记录（在眼前与否不变）；打开时先问一次
+        seenMarker.reset()
+        markSeenIfDue()
         openJob?.cancel()
         openJob = viewModelScope.launch {
             val restored = draftStore.restore(terminal) // 进程重启后从 DataStore 捞回
@@ -230,6 +236,33 @@ class AppViewModel(private val context: Context) : ViewModel() {
     /** 加载失败后的「重试」：重新打开当前会话。 */
     fun reopenChat() {
         store.openTerminal?.let(::openChat)
+    }
+
+    /** 写已读的决策器：只针对正开着的会话。 */
+    private val seenMarker = SeenMarker()
+
+    /**
+     * 会话页可见性变化（ChatVisibility 如实报告：页面在组合中且 app 在前台，[terminal] 是它所示的会话）。
+     * 「开着」不等于「在眼前」——手机按返回、pad 右栏切到设置、退到后台，会话仍是 openTerminal，但用户没在看。
+     * 写已读只认真可见；重新可见时轮数若已落后，补问一次。
+     */
+    fun setChatVisible(terminal: String, visible: Boolean) {
+        seenMarker.setVisible(terminal, visible)
+        markSeenIfDue()
+    }
+
+    /**
+     * 写已读（parity-1-discover 01）：把正开着的会话的 herdr.seen 写成当前 turn，与 Mac 桌面共用
+     * 同一份游标。发不发由 [SeenMarker] 定（页面所示的会话就是它、轮数落后、同一轮没发过）；失败只记
+     * 日志、不打扰用户。界面不做乐观修改——白点等 hc 把新值经 Watch 流推回来才消失。
+     */
+    private fun markSeenIfDue() {
+        val terminal = store.openTerminal ?: return
+        val agent = store.agents.firstOrNull { it.terminal == terminal } ?: return
+        if (!seenMarker.shouldMark(terminal, agent)) return
+        launchUnary("markSeen", onFail = { seenMarker.onWriteFailed() }) {
+            client.setLabel(terminal, SEEN_LABEL, agent.turn.toString())
+        }
     }
 
     fun sendText(text: String) {

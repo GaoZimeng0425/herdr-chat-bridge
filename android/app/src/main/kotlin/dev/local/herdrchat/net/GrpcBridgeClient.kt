@@ -156,6 +156,24 @@ class GrpcBridgeClient(
         )
     }
 
+    /**
+     * 设置 / 删除自定义 label（unary，快败；值空串 = 删除该键）。写已读（`herdr.seen`）走这里：
+     * 回执只代表 hc 收下，新值经 Watch 流的 updated 推回来，界面以推回的为准。
+     */
+    suspend fun setLabel(terminal: String, key: String, value: String) {
+        val ch = requireChannel()
+        AgentsServiceGrpcKt.AgentsServiceCoroutineStub(
+            ch,
+            CallOptions.DEFAULT.withDeadlineAfter(UNARY_DEADLINE_SECONDS, TimeUnit.SECONDS),
+        ).label(
+            Bridge.LabelRequest.newBuilder()
+                .setTerminal(terminal)
+                .putLabels(key, value)
+                .build(),
+            authMetadata(),
+        )
+    }
+
     /** 回答工具权限确认（按 requestId；先答者生效，晚到的抛 ABORTED）。 */
     suspend fun answerPermission(terminal: String, requestId: String, allow: Boolean) {
         val ch = requireChannel()

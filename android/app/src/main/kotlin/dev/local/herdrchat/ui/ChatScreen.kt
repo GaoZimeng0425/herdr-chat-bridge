@@ -32,6 +32,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import dev.local.herdrchat.chat.ComposerButton
 import dev.local.herdrchat.chat.DisplayBlock
 import dev.local.herdrchat.chat.SendState
@@ -433,6 +435,23 @@ internal fun ComposerBar(
                 Icon(HerdrIcons.Send, "发送", tint = C.OnLight, modifier = Modifier.size(19.dp))
             }
         }
+    }
+}
+
+/**
+ * 会话页可见性报告（parity-1-discover 01）：「开着」不等于「在眼前」——手机按返回、pad 右栏切到设置、
+ * 退到后台，会话在进程里仍是打开的，但用户没在看。与 [ChatScreen] 放在同一个组合分支里：
+ * 页面在组合中且 app 在前台 → `(terminal, true)`；退到后台或离开组合 → `(terminal, false)`。
+ *
+ * [terminal] 取路由 / 选中态给出的目标会话，**不取 snapshot**：可见性报告先于 openChat 到达，
+ * 那时 `snapshot.openTerminal` 还是上一个会话——上层靠它核对「页面所示会话 == 打开的会话」。
+ */
+@Composable
+fun ChatVisibility(terminal: String, onVisibleChange: (terminal: String, visible: Boolean) -> Unit) {
+    val currentOnVisibleChange by rememberUpdatedState(onVisibleChange)
+    LifecycleStartEffect(terminal) {
+        currentOnVisibleChange(terminal, true)
+        onStopOrDispose { currentOnVisibleChange(terminal, false) }
     }
 }
 
