@@ -27,6 +27,7 @@ object C {
     val T3 = Color(0xFF5F5F66)
     val Light = Color(0xFFF4F4F5) // 主按钮/发送键（浅色底黑字）
     val OnLight = Color(0xFF000000)
+    val Unread = Color(0xFFF4F4F5) // unread-dot：未读白点（头像右上角；与正文同白，刻意不占状态色）
 
     // 悬浮玻璃件（DESIGN.md glass token，pad 05 票：Haze 接入后 veil 降至「微微看到背后」）
     val GlassVeil = Color(0xE6000000) // 悬浮胶囊底 ≈90% 黑（用户拍板：透明度 10%=遮蔽 90%，微见背后）
@@ -59,6 +60,8 @@ object S {
     val fadeListTop = 20.dp // fade.list-top：列表上缘渐隐
     val fadeListBottom = 28.dp // fade.list-bottom：列表下缘渐隐（fadingEdges 的刻度；聊天列表底部预留要盖过它）
     val chatListBottom = fadeListBottom + 6.dp // spacing.chat-list-bottom：聊天列表底部预留（渐隐高度 + 余量 6，滚到底时末块完整露出渐隐之上）
+    val unreadDot = 6.dp // spacing.unread-dot：未读白点（RowCard 头像右上角）
+    val unreadDotOverhang = 2.dp // 未读白点探出头像角的量
 
     // 会话页消息样式尺寸（DESIGN.md md 尺寸表；数值取自 T3 Code 手机端）
     val codeFrame = RoundedCornerShape(8.dp) // rounded.md-code-frame：代码块 / 表格外框

@@ -15,6 +15,8 @@ import dev.local.herdrchat.chat.DraftStore
 import dev.local.herdrchat.chat.FavoriteCommand
 import dev.local.herdrchat.chat.FavoriteStore
 import dev.local.herdrchat.chat.PaletteCommand
+import dev.local.herdrchat.chat.SEEN_LABEL
+import dev.local.herdrchat.chat.SeenMarker
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.ToolVisibility
 import dev.local.herdrchat.chat.UiMessage
@@ -128,6 +130,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 event is BridgeEvent.AgentGone
             ) {
                 writeWidgetSnapshot()
+                markSeenIfDue(openAgentIn(event))
             }
             publish()
         },
@@ -194,6 +197,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
         store.open(terminal)
         currentDraft = draftStore.draft(terminal)
         refreshCommands(terminal) // 命令面板清单随会话拉取（cmdpal 02 票）
+        // 写已读（parity-1-discover 01）：换了会话就换一个决策器；打开时先问一次
+        seenMarker = SeenMarker()
+        markSeenIfDue(store.agents.firstOrNull { it.terminal == terminal })
         openJob?.cancel()
         openJob = viewModelScope.launch {
             val restored = draftStore.restore(terminal) // 进程重启后从 DataStore 捞回
@@ -230,6 +236,32 @@ class AppViewModel(private val context: Context) : ViewModel() {
     /** 加载失败后的「重试」：重新打开当前会话。 */
     fun reopenChat() {
         store.openTerminal?.let(::openChat)
+    }
+
+    /** 写已读的决策器：只属于正开着的会话（openChat 换会话时换新）。 */
+    private var seenMarker = SeenMarker()
+
+    /** 这条事件里「正开着的那个会话」的最新形态；事件不涉及它就是 null。 */
+    private fun openAgentIn(event: BridgeEvent): Agent? {
+        val terminal = store.openTerminal ?: return null
+        return when (event) {
+            is BridgeEvent.AgentUpdated -> event.agent.takeIf { it.terminal == terminal }
+            is BridgeEvent.AgentsSnapshot -> event.agents.firstOrNull { it.terminal == terminal }
+            else -> null
+        }
+    }
+
+    /**
+     * 写已读（parity-1-discover 01）：把 herdr.seen 写成当前 turn，与 Mac 桌面共用同一份游标。
+     * 发不发由 [SeenMarker] 定；失败只记日志、不打扰用户。界面不做乐观修改——白点等 hc 把
+     * 新值经 Watch 流推回来才消失。
+     */
+    private fun markSeenIfDue(agent: Agent?) {
+        val terminal = store.openTerminal ?: return
+        if (agent == null || agent.terminal != terminal || !seenMarker.shouldMark(agent)) return
+        launchUnary("markSeen", onFail = { seenMarker.onWriteFailed() }) {
+            client.setLabel(terminal, SEEN_LABEL, agent.turn.toString())
+        }
     }
 
     fun sendText(text: String) {

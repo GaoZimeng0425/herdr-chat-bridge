@@ -16,7 +16,28 @@ class WidgetStateTest {
         where: String = "MEETING / 1",
         title: String = t,
         stateSince: Long = 0,
-    ) = Agent(terminal = t, title = title, where = where, state = state, pinned = pinned, stateSince = stateSince)
+        turn: Long = 0,
+        seen: Long = 0,
+    ) = Agent(
+        terminal = t,
+        title = title,
+        where = where,
+        state = state,
+        pinned = pinned,
+        stateSince = stateSince,
+        turn = turn,
+        seen = seen,
+    )
+
+    @Test
+    fun `widgetRows 同样未读在前 排序出自分组函数`() {
+        // 小部件不单独改代码（parity-1-discover 01）：与 Inbox / 空间详情同一口径
+        val agents = listOf(
+            a("d1", state = "done", turn = 3, seen = 3),
+            a("d2", state = "done", turn = 2, seen = 1),
+        )
+        assertEquals(listOf("d2", "d1"), widgetRows(agents).map { it.terminal })
+    }
 
     @Test
     fun `widgetRows 复用 Inbox 序 需要你置顶 title 空回退 where`() {

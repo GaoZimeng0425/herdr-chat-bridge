@@ -2,6 +2,7 @@ package dev.local.herdrchat.chat
 
 import dev.local.herdrchat.net.Agent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -15,7 +16,12 @@ class GroupingTest {
         where: String = "MEETING / 1",
         index: String? = null,
         helpers: Long = 0,
-    ) = Agent(terminal = t, title = t, where = where, state = state, pinned = pinned, index = index, helpers = helpers)
+        turn: Long = 0,
+        seen: Long = 0,
+    ) = Agent(
+        terminal = t, title = t, where = where, state = state, pinned = pinned, index = index, helpers = helpers,
+        turn = turn, seen = seen,
+    )
 
     @Test
     fun `Inbox 分组序：需要你 到 置顶 到 回复中 到 空闲 到 完成 空组不出现`() {
@@ -111,5 +117,51 @@ class GroupingTest {
     fun `space 名取 where 前缀 缺省归未分组`() {
         assertEquals("M", spaceName(a("t", where = "M / 2")))
         assertEquals("—", spaceName(a("t", where = "")))
+    }
+
+    // 未读（parity-1-discover 01）：独立于会话状态的一层标记（头像角白点），不参与分组
+
+    @Test
+    fun `未读 = 完成且 turn 大于 seen 其它状态一律不算`() {
+        fun agent(state: String?, turn: Long, seen: Long) = a("t", state = state, turn = turn, seen = seen)
+        assertTrue(isUnread(agent("done", 5, 4))) // 完成了一轮、还没看
+        assertFalse(isUnread(agent("done", 5, 5))) // 看过了
+        assertFalse(isUnread(agent("done", 5, 6))) // 游标追过头也不算（/clear 后以 hc 推来的值为准）
+        // 需要你 / 出错 / 回复中 / 空闲：turn 大于 seen 也不算未读
+        for (state in listOf("blocked", "error", "working", "idle")) {
+            assertFalse("state=$state 不算未读", isUnread(agent(state, 5, 0)))
+        }
+        assertFalse(isUnread(agent(null, 5, 0)))
+    }
+
+    @Test
+    fun `组内未读在前 其余保持原序 分组与组的顺序不变 置顶组同样带标记`() {
+        val seenDone = a("d1", state = "done", turn = 3, seen = 3) // 看过
+        val unreadA = a("d2", state = "done", turn = 2, seen = 1) // 未读
+        val plainDone = a("d3", state = "done", turn = 1, seen = 1)
+        val unreadB = a("d4", state = "done", turn = 9, seen = 8) // 未读
+        val pinnedSeen = a("p1", state = "done", pinned = true, turn = 2, seen = 2) // 置顶、看过
+        val pinnedUnread = a("p2", state = "done", pinned = true, turn = 4, seen = 3) // 置顶、未读
+        // 回复中：turn 大于 seen 也不算未读、不排前
+        val workingBehind = a("w1", state = "working", turn = 7, seen = 0)
+        val workingSeen = a("w2", state = "working", turn = 1, seen = 1)
+        val agents = listOf(seenDone, unreadA, plainDone, unreadB, pinnedSeen, pinnedUnread, workingBehind, workingSeen)
+
+        val groups = inboxGroups(agents)
+        assertEquals(listOf("置顶", "回复中", "完成"), groups.map { it.title })
+        assertEquals(listOf("p2", "p1"), groups[0].agents.map { it.terminal })
+        assertEquals(listOf("w1", "w2"), groups[1].agents.map { it.terminal })
+        assertEquals(listOf("d2", "d4", "d1", "d3"), groups[2].agents.map { it.terminal })
+    }
+
+    @Test
+    fun `空间内列表同样未读在前 排序出自分组函数`() {
+        // 空间详情页不单独改代码：它复用 inboxGroups，口径自动一致
+        val agents = listOf(
+            a("t1", where = "M / 1", state = "done", turn = 3, seen = 3),
+            a("t2", where = "M / 2", state = "done", turn = 2, seen = 1),
+            a("t3", where = "M / 3", state = "done", turn = 5, seen = 4),
+        )
+        assertEquals(listOf("t2", "t3", "t1"), spaceInnerGroups(agents, "M").single().agents.map { it.terminal })
     }
 }

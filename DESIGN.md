@@ -58,6 +58,7 @@ spacing:
   row-inner: "12dp 水平 / 10dp 垂直"
   section-indent: 34dp           # 分组标题左缩进（对齐卡片内文字）
   avatar: 36dp                   # 方圆角头像
+  unread-dot: "6dp 白点（#F4F4F5，与正文同白）探出头像右上角 2dp"  # 未读标记（parity-1-discover 01）：独立于「会话状态」的一层，不占状态色；右侧状态点照旧
   gap-inline: 13dp               # 头像与内容列
   question-scroll-max: 380dp     # 选择题卡多题内滚上限（stateless-bridge 11），提交键常驻可见
   screen-scroll-max: 160dp       # 读屏兜底卡的屏幕原文限高（stateless-bridge 12），选项键常驻可见
@@ -93,7 +94,7 @@ large-screen:                   # 大屏形态（android-pad 02 票）：单断�
   selection: "选中会话 = shell 内部状态而非路由 push（saveable，旋转/跨 840 断点不丢）；双栏下系统返回键语义不被污染；ChatScreen 双栏不显返回箭头（列表常显），compact push 流保留"
   phone-unchanged: "<840 与现状一致：三 Tab pager + 悬浮胶囊 + push 聊天/返回栈零改动（600 回归有 Roborazzi 基线钉住）"
 components:
-  row-card: "会话行/空间行共用卡壳，见 §Components"
+  row-card: "会话行/空间行共用卡壳，见 §Components；unread=true 时头像右上角带未读白点（spacing unread-dot）"
   screen-header: "三屏大标题"
   section-header: "分组小标题（间距单点 18dp）"
   dot-label: "状态点+文案"
@@ -151,6 +152,11 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   统一内外距。会话行与空间行共用，中间内容与 trailing 各自定义。`dim=true` 置灰
   （空空间）。**加新列表行先想它。**设置页「断开连接」行同壳消费（`S.rowCard`）；
   按压反馈裁形已修（总规矩 7 存量清理，ui-press-state 01 票）。
+  **未读变体**（`unread=true`，parity-1-discover 01）：头像右上角一枚 6dp 白点（`C.Unread` /
+  `S.unreadDot`，探出头像角 `S.unreadDotOverhang`），无障碍描述「未读」。未读 = 会话为「完成」且
+  `turn > seen`（与 Mac 桌面共用 `herdr.seen` 游标），只是行上的一层标记——**不另设组、不改分组序**，
+  只在同组内排到前面；白色不占状态色（总规矩 5），右侧状态点不动。Inbox 与空间详情共用 `AgentRow`，
+  两处一致。
 - **ScreenHeader / SectionHeader / DotLabel / Tag / EmptyState**（`ui/Common.kt`）：
   见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）。
   （SourceBadge 已随 zcode 支持移除，2026-11-23。）

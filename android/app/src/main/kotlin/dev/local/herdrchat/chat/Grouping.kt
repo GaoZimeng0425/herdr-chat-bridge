@@ -16,13 +16,23 @@ private val GROUP_ORDER = listOf(
 )
 
 /**
+ * 未读（parity-1-discover 01）：完成了一轮、还没看过。seen 与 Mac 桌面共用 herdr.seen 游标
+ * （手机打开会话时经 Label 写回）。它只是会话身上的一层标记（头像角白点），**不参与分组**：
+ * 需要你 / 出错 / 回复中 / 空闲一律不算——它们已经在各自的组里有提示。
+ */
+fun isUnread(a: Agent): Boolean = a.state == "done" && a.turn > a.seen
+
+/** 组内未读在前、其余保持原序（稳定排序）。分组与组的顺序不受未读影响。 */
+private fun unreadFirst(list: List<Agent>): List<Agent> = list.sortedBy { if (isUnread(it)) 0 else 1 }
+
+/**
  * Inbox 分组（定稿 B）：需要你（blocked/error，blocked 在前）→ 置顶 → 回复中 → 空闲 → 完成。
- * 置顶条目只出现在置顶区；空组不出现。
+ * 置顶条目只出现在置顶区；空组不出现。组内未读在前（见 [isUnread]）。
  */
 fun inboxGroups(agents: List<Agent>): List<AgentGroup> {
     val groups = mutableListOf<AgentGroup>()
     val pinned = agents.filter { it.pinned }
-    if (pinned.isNotEmpty()) groups += AgentGroup("置顶", pinned)
+    if (pinned.isNotEmpty()) groups += AgentGroup("置顶", unreadFirst(pinned))
     for ((title, states) in GROUP_ORDER) {
         if (states == listOf("__pinned__")) continue
         val inGroup = agents.filter { it.state in states && !it.pinned }
@@ -30,7 +40,7 @@ fun inboxGroups(agents: List<Agent>): List<AgentGroup> {
         val sorted = if (states.first() == "blocked") {
             inGroup.sortedBy { if (it.state == "blocked") 0 else 1 } // blocked 在 error 前
         } else {
-            inGroup
+            unreadFirst(inGroup)
         }
         groups += AgentGroup(title, sorted)
     }
