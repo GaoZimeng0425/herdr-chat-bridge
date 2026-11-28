@@ -75,7 +75,12 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   main 重部署，部署租约在 main 名下未释放）：`Agent.parent` / `Agent.model` / `ToolCall` 的任务变更已上线，`LiveClientTests`
   （`APP_LIVE=1`）对部署后的 bridge 对拍过；实现取舍与验证记在票面 Comments。`feature/t3-style` 已合入，01–06 都可以开。
   整条票线共用一个 worktree `herdr-parity-1-discover`（分支 `feature/parity-1-discover`，省每票 15 分钟首编；整条线收官后删）。
-  下一步 = 01 未读标记，其中一项人工实测（手机写的 `herdr.seen`，Mac 桌面端认不认）见票面。只做 Android（AGENTS.md）。
+  **票 01（未读标记）已收官**（2026-11-29，merge `03f8d5f`）：`isUnread`（完成且 `turn > seen`）+ 组内未读在前；`RowCard`
+  未读白点；写已读走现成的 Label RPC，`SeenMarker` 只认「可见的会话页所示的会话 == 打开的会话」（`ChatVisibility` 报告）。
+  `herdr.seen` 实测过：hc 写得出读得到、不被改回，`herdr-app` 读的是 hc 上这个标签（二进制证据）。同批把 main 上 5 条
+  Roborazzi 红基线重录了（3acceaa 两处）。**待用户**：装 `android/app/build/outputs/apk/debug/app-debug.apk`（从 main 出）
+  按票面清单眼验——白点出现 / 排前 / 点开消失、答完退回列表后重新亮、Mac 上看过的手机不亮、手机点开后 Mac 桌面端
+  未读提示同步消失、pad 竖屏转横屏接管后再完成一轮不亮。下一步 = 02 演示模式薄切片 ∥ 03 会话头副标题。只做 Android（AGENTS.md）。
 - **架构债待改造（2026-11-24 全仓审核落库）**：spec 与 9 张分票在 `.scratch/architecture-debt/`
   （全部 `Status: needs-triage`）。核心结论：proto 类型直接当领域模型（P1-1）、数据源泄漏 gRPC 错误码
   （P1-2）、两端连接恢复语义分叉（P1-3）、配对格式三份实现（P1-4）。推荐先做独立的 04（配对共享）
@@ -100,8 +105,9 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   文字、≥352 才折叠、最后一块不留底距）；设置页「聊天里的工具调用」四档（默认全部显示）；DESIGN.md 入表
   md-* token 与组件条目。**验证分两段**：合到 `fc90f87` 时全仓 240 条单测全绿、截图比对（verify）过、
   spotlessCheck 过；之后按 pad 真机反馈改的两处（`3acceaa`：气泡留白、行内代码色）**按用户指示没跑测试**
-  （只 assembleDebug），基线未重录——下次动会话页先跑 `verifyRoborazziDebug`，UserBubbles / QueuedBubble
-  等基线预期要重录。**真机眼验留用户**（pad 11-28 21:29 已装合并后的包；装后的留白没实测到，pad 灭屏）。
+  （只 assembleDebug），基线当时未重录——**已于 2026-11-29 重录**（`86a48bc`，随票 01 合入 main；逐张看过对比图，差的
+  正是这两处有意改动；同批把 Roborazzi 测试 JVM 堆提到 4g，1280dp 那张的对比图此前 OOM），全仓回到全绿。
+  **真机眼验留用户**（pad 11-28 21:29 已装合并后的包；装后的留白没实测到，pad 灭屏）。
   未做：任务列表勾选框（现显示字面 `[ ]`）、数学公式、mermaid、语法高亮只 5 类（T3 10 类）——等用户点名；
   与 T3 的偏差（行内代码提亮、气泡不留底距、AI 软换行）记在 DESIGN.md。
 - **后台任务通知不再当用户发言（2026-11-28，merge `ab8a2a2`）**：宿主以 user 身份落盘的 `<task-notification>`
