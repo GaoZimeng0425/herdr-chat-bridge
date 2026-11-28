@@ -27,7 +27,6 @@ object C {
     val T3 = Color(0xFF5F5F66)
     val Light = Color(0xFFF4F4F5) // 主按钮/发送键（浅色底黑字）
     val OnLight = Color(0xFF000000)
-    val Unread = Color(0xFFF4F4F5) // unread-dot：未读白点（头像右上角；与正文同白，刻意不占状态色）
 
     // 悬浮玻璃件（DESIGN.md glass token，pad 05 票：Haze 接入后 veil 降至「微微看到背后」）
     val GlassVeil = Color(0xE6000000) // 悬浮胶囊底 ≈90% 黑（用户拍板：透明度 10%=遮蔽 90%，微见背后）

@@ -206,6 +206,8 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
                     showBack = !twoPane,
                     onToggleFavorite = vm::toggleFavorite,
                     onRetryCommands = vm::retryCommands,
+                    // 会话页在返回栈顶且 app 在前台才算「在眼前」：写已读只认真可见
+                    onVisibleChange = vm::setChatVisible,
                 )
             }
         }

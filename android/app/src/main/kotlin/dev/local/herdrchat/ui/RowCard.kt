@@ -58,7 +58,7 @@ fun RowCard(
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (avatarColor != null) {
-                    Color(0xFFF4F4F5)
+                    C.T1 // 身份色上的白字 = text-primary（DESIGN.md 总规矩 6）
                 } else if (dim) {
                     C.T3
                 } else {
@@ -66,13 +66,13 @@ fun RowCard(
                 },
             )
             if (unread) {
-                // 未读白点：挂在头像右上角、探出 2dp。白色不占状态色（总规矩 5），右侧状态点照旧
+                // 未读白点：挂在头像右上角、探出 2dp，text-primary 白——不占状态色（总规矩 5），右侧状态点照旧
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
                         .offset(x = S.unreadDotOverhang, y = -S.unreadDotOverhang)
                         .size(S.unreadDot)
-                        .background(C.Unread, CircleShape)
+                        .background(C.T1, CircleShape)
                         .semantics { contentDescription = "未读" },
                 )
             }

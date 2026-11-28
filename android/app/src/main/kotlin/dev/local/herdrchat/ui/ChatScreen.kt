@@ -32,6 +32,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import dev.local.herdrchat.chat.ComposerButton
 import dev.local.herdrchat.chat.DisplayBlock
 import dev.local.herdrchat.chat.SendState
@@ -105,7 +107,16 @@ fun ChatScreen(
     showBack: Boolean = true,
     onToggleFavorite: (String) -> Unit = {},
     onRetryCommands: () -> Unit = {},
+    /** 会话页可见性变化：本页在组合中且 app 在前台 → true；返回、切走、退到后台 → false。 */
+    onVisibleChange: (Boolean) -> Unit = {},
 ) {
+    // 「开着」不等于「在眼前」：手机按返回、pad 右栏切到设置、退到后台，会话在进程里仍是打开的，
+    // 但用户没在看。这里只如实报告可见性，怎么用由上层定（写已读只认真可见，parity-1-discover 01）。
+    val currentOnVisibleChange by rememberUpdatedState(onVisibleChange)
+    LifecycleStartEffect(Unit) {
+        currentOnVisibleChange(true)
+        onStopOrDispose { currentOnVisibleChange(false) }
+    }
     val agent = snapshot.agents.firstOrNull { it.terminal == snapshot.openTerminal }
     val context = LocalContext.current
     val blocks = remember(snapshot.messages, snapshot.toolVisibility) {

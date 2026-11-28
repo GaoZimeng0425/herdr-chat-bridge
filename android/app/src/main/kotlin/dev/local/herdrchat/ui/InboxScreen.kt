@@ -125,7 +125,7 @@ private fun ConnState(conn: ConnIndicator) {
     }
 }
 
-/** 开放式行（无卡片框）；强调组给浅底；未读会话头像角带白点（Inbox 与空间详情共用这一份）。 */
+/** 会话行（Inbox 与空间详情共用）：RowCard 壳 + 标题 / 位置，右侧相对时间与状态点；未读会话头像角带白点。 */
 @Composable
 fun AgentRow(agent: Agent, emphasized: Boolean = false, onClick: () -> Unit) {
     RowCard(

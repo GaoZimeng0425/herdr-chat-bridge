@@ -1,9 +1,5 @@
 package dev.local.herdrchat.ui
 
-import android.content.ComponentName
-import android.content.Intent
-import android.content.IntentFilter
-import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasAnyDescendant
@@ -24,10 +20,7 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
 import org.junit.runner.RunWith
-import org.junit.runners.model.Statement
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 /** 会话页进入与滚动行为（2026-11-28 pad 真机反馈）：只读语义树，不比像素。 */
@@ -40,31 +33,8 @@ class ChatScreenBehaviorTest {
     @get:Rule
     val rules: TestRule = RuleChain
         // 宿主注册必须先于 compose rule 起 Activity（@Before 晚于 @Rule，不行）
-        .outerRule(
-            TestRule { base, _ ->
-                object : Statement() {
-                    override fun evaluate() {
-                        registerHostActivity()
-                        base.evaluate()
-                    }
-                }
-            },
-        )
+        .outerRule(hostActivityRule())
         .around(compose)
-
-    private fun registerHostActivity() {
-        // createComposeRule() 启动 ComponentActivity 需要清单里有它，而单测读的是 debug
-        // 合并清单（不含测试依赖）——照 Roborazzi 预览测试的手法（RegisterActivityToRobolectric）
-        // 补注册；它用的 MAIN+LAUNCHER intent 还要配一个 intent-filter
-        val app = RuntimeEnvironment.getApplication()
-        val host = ComponentName(app, ComponentActivity::class.java)
-        val pm = Shadows.shadowOf(app.packageManager)
-        pm.addActivityIfNotPresent(host)
-        pm.addIntentFilterForActivity(
-            host,
-            IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) },
-        )
-    }
 
     /** [tallLast]：末块高过视口——矮末块时下标差一位也会被列表的贴底回补掩盖，钉不住下标。
      *  用 AI 消息充当：用户消息超过 12 行会折叠，当不了高末块。 */

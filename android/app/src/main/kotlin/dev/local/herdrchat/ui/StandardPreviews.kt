@@ -164,10 +164,11 @@ private fun unreadRows() {
     }
 }
 
-@Preview
+// 未读变体的截图回归按 spec 走 600 与 840 两档；高度留足两行（行高随文字刻度约 66dp，140 会裁掉第二行）
+@Preview(widthDp = 600, heightDp = 180)
 @Composable
-internal fun RowCardUnreadPreview() = unreadRows()
+internal fun RowCardUnread600Preview() = unreadRows()
 
-@Preview(widthDp = 840, heightDp = 140)
+@Preview(widthDp = 840, heightDp = 180)
 @Composable
 internal fun RowCardUnread840Preview() = unreadRows()

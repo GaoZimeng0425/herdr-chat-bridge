@@ -130,7 +130,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 event is BridgeEvent.AgentGone
             ) {
                 writeWidgetSnapshot()
-                markSeenIfDue(openAgentIn(event))
+                markSeenIfDue()
             }
             publish()
         },
@@ -197,9 +197,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
         store.open(terminal)
         currentDraft = draftStore.draft(terminal)
         refreshCommands(terminal) // 命令面板清单随会话拉取（cmdpal 02 票）
-        // 写已读（parity-1-discover 01）：换了会话就换一个决策器；打开时先问一次
-        seenMarker = SeenMarker()
-        markSeenIfDue(store.agents.firstOrNull { it.terminal == terminal })
+        // 写已读（parity-1-discover 01）：换了会话就忘掉上一轮发过的记录（在眼前与否不变）；打开时先问一次
+        seenMarker.reset()
+        markSeenIfDue()
         openJob?.cancel()
         openJob = viewModelScope.launch {
             val restored = draftStore.restore(terminal) // 进程重启后从 DataStore 捞回
@@ -238,27 +238,28 @@ class AppViewModel(private val context: Context) : ViewModel() {
         store.openTerminal?.let(::openChat)
     }
 
-    /** 写已读的决策器：只属于正开着的会话（openChat 换会话时换新）。 */
-    private var seenMarker = SeenMarker()
+    /** 写已读的决策器：只针对正开着的会话。 */
+    private val seenMarker = SeenMarker()
 
-    /** 这条事件里「正开着的那个会话」的最新形态；事件不涉及它就是 null。 */
-    private fun openAgentIn(event: BridgeEvent): Agent? {
-        val terminal = store.openTerminal ?: return null
-        return when (event) {
-            is BridgeEvent.AgentUpdated -> event.agent.takeIf { it.terminal == terminal }
-            is BridgeEvent.AgentsSnapshot -> event.agents.firstOrNull { it.terminal == terminal }
-            else -> null
-        }
+    /**
+     * 会话页可见性变化（ChatScreen 如实报告：页面在组合中且 app 在前台）。「开着」不等于「在眼前」——
+     * 手机按返回、pad 右栏切到设置、退到后台，会话仍是 openTerminal，但用户没在看。写已读只认真可见；
+     * 重新可见时轮数若已落后，补问一次。
+     */
+    fun setChatVisible(visible: Boolean) {
+        seenMarker.setVisible(visible)
+        markSeenIfDue()
     }
 
     /**
-     * 写已读（parity-1-discover 01）：把 herdr.seen 写成当前 turn，与 Mac 桌面共用同一份游标。
-     * 发不发由 [SeenMarker] 定；失败只记日志、不打扰用户。界面不做乐观修改——白点等 hc 把
-     * 新值经 Watch 流推回来才消失。
+     * 写已读（parity-1-discover 01）：把正开着的会话的 herdr.seen 写成当前 turn，与 Mac 桌面共用
+     * 同一份游标。发不发由 [SeenMarker] 定（在眼前、轮数落后、同一轮没发过）；失败只记日志、
+     * 不打扰用户。界面不做乐观修改——白点等 hc 把新值经 Watch 流推回来才消失。
      */
-    private fun markSeenIfDue(agent: Agent?) {
+    private fun markSeenIfDue() {
         val terminal = store.openTerminal ?: return
-        if (agent == null || agent.terminal != terminal || !seenMarker.shouldMark(agent)) return
+        val agent = store.agents.firstOrNull { it.terminal == terminal } ?: return
+        if (!seenMarker.shouldMark(agent)) return
         launchUnary("markSeen", onFail = { seenMarker.onWriteFailed() }) {
             client.setLabel(terminal, SEEN_LABEL, agent.turn.toString())
         }

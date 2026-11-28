@@ -103,6 +103,8 @@ internal fun MainShell(
                         showBack = false,
                         onToggleFavorite = vm::toggleFavorite,
                         onRetryCommands = vm::retryCommands,
+                        // 右栏显示这个会话时才算「在眼前」（切到设置就不算）：写已读只认真可见
+                        onVisibleChange = vm::setChatVisible,
                     )
                 }
             },

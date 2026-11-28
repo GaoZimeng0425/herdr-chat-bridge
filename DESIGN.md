@@ -152,7 +152,7 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   统一内外距。会话行与空间行共用，中间内容与 trailing 各自定义。`dim=true` 置灰
   （空空间）。**加新列表行先想它。**设置页「断开连接」行同壳消费（`S.rowCard`）；
   按压反馈裁形已修（总规矩 7 存量清理，ui-press-state 01 票）。
-  **未读变体**（`unread=true`，parity-1-discover 01）：头像右上角一枚 6dp 白点（`C.Unread` /
+  **未读变体**（`unread=true`，parity-1-discover 01）：头像右上角一枚 6dp 白点（text-primary 白 `C.T1` /
   `S.unreadDot`，探出头像角 `S.unreadDotOverhang`），无障碍描述「未读」。未读 = 会话为「完成」且
   `turn > seen`（与 Mac 桌面共用 `herdr.seen` 游标），只是行上的一层标记——**不另设组、不改分组序**，
   只在同组内排到前面；白色不占状态色（总规矩 5），右侧状态点不动。Inbox 与空间详情共用 `AgentRow`，
@@ -261,7 +261,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 
 - `AgentRow(emphasized)` 参数已无视觉作用（底色统一后），待删
 - BridgeClient.State→色 的 when 映射在 InboxScreen 与 SettingsScreen 各一份（2026-11-21 review 发现，重构时收 Common.kt）
-- RowCard 头像白字 `0xFFF4F4F5`（=C.T1）与 Tag 边框 `0xFF303036` 未走 token 表（同上，收编时机：下次动到时）
+- Tag 边框 `0xFF303036` 未走 token 表（2026-11-21 review 发现，收编时机：下次动到时；RowCard 头像白字已于 parity-1-discover 01 收编为 `C.T1`）
 - rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、chip 18dp、confirm-panel-top 26dp（cmdpal 02，ConfirmPanel 存量同引）、confirm-choice 14dp 与 tag 7dp（stateless-bridge 11）；Inbox chips 存量 18dp、avatar 12dp、CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
 - `EmptyState` 内多余的一层 Column（无害，顺手清）
 - 会话页流式输出的自动跟随仍是 `animateScrollToItem`（存量，与「无动画」纪律未对账）；
