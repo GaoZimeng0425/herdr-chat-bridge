@@ -216,6 +216,19 @@ class StatusWidgetTest {
         assertEquals(3, shownRows(view))
     }
 
+    // —— 用色：承载正文的文字用 secondary（对齐 app 的 DotLabel / EmptyState）——
+    // tertiary 在黑底上对比度只有约 3:1，06 票真机反馈「黑底 + 黑字什么都看不清」
+
+    @Test
+    fun `状态文案 空态文案 计数行用 secondary 色`() {
+        val secondary = 0xFF9B9BA3.toInt()
+        val filled = render(WidgetSize.Regular, fiveRows())
+        assertEquals(secondary, filled.findViewById<TextView>(R.id.age).currentTextColor)
+        assertEquals(secondary, filled.findViewById<TextView>(R.id.summary).currentTextColor)
+        val empty = render(WidgetSize.Compact, state = null)
+        assertEquals(secondary, empty.findViewById<TextView>(R.id.empty_text).currentTextColor)
+    }
+
     // —— 推送：桌面上摆了哪种就更新哪种，行预算按各实例的格子高度 ——
 
     @Test
