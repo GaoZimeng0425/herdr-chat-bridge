@@ -33,19 +33,22 @@ open class StatusWidgetReceiver : AppWidgetProvider() {
     }
 
     /** launcher 报了格子尺寸（首摆/旋转/缩放）：行预算跟高度走，得重排。
-     *  launcher 应用新视图后可能原样再报一次同样的尺寸——高度没变就不重排，免得自己跟自己转圈。 */
+     *  launcher 应用新视图后可能原样再报一次同样的尺寸——尺寸没变就不重排，免得自己跟自己转圈。 */
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
-        val height = newOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
-        if (heightRenderedFor.put(appWidgetId, height) == height) return
+        val seen = GridSize.of(context, newOptions)
+        if (gridsSeenFor.put(appWidgetId, seen) == seen) return
         renderSoon(context)
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        gridsSeenFor.keys.removeAll(appWidgetIds.toSet()) // id 可能回收复用，别让旧实例的尺寸挡住新实例首摆
     }
 
     private fun renderSoon(context: Context) {
         val pending = goAsync() // DataStore 读是挂起调用；goAsync 窗口（~10s）内完成绰绰有余
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                runCatching { WidgetRenderer.push(context) }
-                    .onFailure { Log.w(TAG, "widget 重排失败", it) } // DataStore IOException 等不崩进程，但要留痕
+                WidgetRenderer.push(context) // 读快照 / 渲染的失败都在里面留痕，不往调用方抛
             } finally {
                 pending?.finish() // 不在系统广播派发里时（如 Robolectric 建部件）goAsync 给 null
             }
@@ -58,7 +61,7 @@ open class StatusWidgetReceiver : AppWidgetProvider() {
 
     override fun onDisabled(context: Context) {
         // 周期任务跟着最后一个 widget 走，别常驻跑网络——两种尺寸共用一个，另一种还在桌面就不能撤
-        if (installedSizes(context).isEmpty()) RefreshWorker.cancelPeriodic(context)
+        if (installedWidgets(context).isEmpty()) RefreshWorker.cancelPeriodic(context)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -70,13 +73,12 @@ open class StatusWidgetReceiver : AppWidgetProvider() {
     }
 
     companion object {
-        private const val TAG = "StatusWidget"
         const val ACTION_REFRESH = "dev.local.herdrchat.widget.ACTION_REFRESH"
 
-        /** 各实例最近一次因尺寸变化重排时依据的高度（dp）。receiver 实例即用即弃，这份记忆只能挂在类上。 */
-        private val heightRenderedFor = HashMap<Int, Int>()
+        /** 各实例最近一次见过的格子尺寸。receiver 实例即用即弃，这份记忆只能挂在类上（回调都在主线程）。 */
+        private val gridsSeenFor = HashMap<Int, GridSize>()
 
-        internal fun forgetRenderedHeights() = heightRenderedFor.clear()
+        internal fun forgetGridsSeen() = gridsSeenFor.clear()
     }
 }
 
@@ -89,62 +91,92 @@ enum class WidgetSize(val receiver: Class<out AppWidgetProvider>, val defaultRow
     Compact(CompactStatusWidgetReceiver::class.java, defaultRows = 1),
 }
 
-/** 桌面上还摆着的尺寸（推送扇出与周期任务的存亡都看它）。 */
-fun installedSizes(
+/** 桌面上摆着的实例，按尺寸分组（推送扇出与周期任务的存亡都看它）。 */
+fun installedWidgets(
     context: Context,
     manager: AppWidgetManager = AppWidgetManager.getInstance(context),
-): List<WidgetSize> = WidgetSize.entries.filter { manager.getAppWidgetIds(ComponentName(context, it.receiver)).isNotEmpty() }
+): Map<WidgetSize, IntArray> = WidgetSize.entries
+    .associateWith { manager.getAppWidgetIds(ComponentName(context, it.receiver)) }
+    .filterValues { it.isNotEmpty() }
+
+/** launcher 报给一个实例的格子高度范围（dp）加上当时的字体缩放——行预算只由这几样决定。 */
+private data class GridSize(val minHeightDp: Int, val maxHeightDp: Int, val fontScalePercent: Int) {
+    companion object {
+        fun of(context: Context, options: Bundle) = GridSize(
+            minHeightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT),
+            maxHeightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT),
+            fontScalePercent = (context.resources.configuration.fontScale * 100).toInt(),
+        )
+    }
+}
 
 /** RemoteViews 组装：onUpdate / Worker / app 前台写快照后共用一处。 */
 object WidgetRenderer {
 
-    suspend fun push(context: Context) = push(context, context.readWidgetState())
+    private const val TAG = "WidgetRenderer"
 
-    /** 对桌面上摆着的每个实例各渲染一份并更新（行预算按各自的格子高度定）。 */
-    fun push(context: Context, state: WidgetState?) {
-        val manager = AppWidgetManager.getInstance(context)
-        for (size in installedSizes(context, manager)) {
-            for (id in manager.getAppWidgetIds(ComponentName(context, size.receiver))) {
-                val height = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT).takeIf { it > 0 }
-                manager.updateAppWidget(id, render(context, size, state, height))
+    /** 读快照 → 推送。失败一律留痕不抛：调用方里有前台 app 的协程，不能让 widget 把它带崩。 */
+    suspend fun push(context: Context) {
+        val state = runCatching { context.readWidgetState() }
+            .getOrElse {
+                Log.w(TAG, "读 widget 快照失败", it)
+                return // 读不到就别动桌面上的旧内容
             }
-        }
+        push(context, state)
+    }
+
+    /** 对桌面上摆着的每个实例各渲染一份并更新；出几行按 launcher 报的格子高度裁定。 */
+    fun push(context: Context, state: WidgetState?) {
+        runCatching {
+            val manager = AppWidgetManager.getInstance(context)
+            for ((size, ids) in installedWidgets(context, manager)) {
+                for (id in ids) {
+                    val options = manager.getAppWidgetOptions(id)
+                    val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT).takeIf { it > 0 }
+                    val maxHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 }
+                    manager.updateAppWidget(id, render(context, size, state, minHeight, maxHeight))
+                }
+            }
+        }.onFailure { Log.w(TAG, "widget 重排失败", it) }
     }
 
     /**
-     * [heightDp] = launcher 给这个实例的高度下限（dp）：行预算 = 装得下的最多行数，不截断。
-     * null = launcher 还没报（首次 onUpdate 常见，随后 onAppWidgetOptionsChanged 会补一拍）→ 用尺寸默认值。
+     * 出几行按高度裁定，不截断。[minHeightDp] / [maxHeightDp] = launcher 给这个实例的格子高度下限 / 上限
+     * （一般是横屏格子 / 竖屏格子）：横竖屏各渲染一份交给 launcher 按当前方向取用，两边都不截断也不浪费。
+     * 没报高度（首次 onUpdate 常见，随后 onAppWidgetOptionsChanged 会补一拍）→ 用尺寸的默认行预算。
      */
-    fun render(context: Context, size: WidgetSize, state: WidgetState?, heightDp: Int? = null): RemoteViews {
+    fun render(
+        context: Context,
+        size: WidgetSize,
+        state: WidgetState?,
+        minHeightDp: Int? = null,
+        maxHeightDp: Int? = minHeightDp,
+    ): RemoteViews {
         val rows = state?.rows.orEmpty()
-        val budget = if (heightDp == null) Budget(size.defaultRows, summary = true) else fitBudget(context, state, rows, heightDp)
-        return bind(context, budget, state, rows)
+        if (minHeightDp == null || minHeightDp <= 0) return bind(context, Budget(size.defaultRows, summary = true), state, rows)
+        val shortViews = bind(context, fitBudget(context, state, rows, minHeightDp), state, rows)
+        val tall = maxOf(maxHeightDp ?: minHeightDp, minHeightDp)
+        if (tall == minHeightDp) return shortViews
+        return RemoteViews(shortViews, bind(context, fitBudget(context, state, rows, tall), state, rows)) // (横屏, 竖屏)
     }
 
     /** 行预算裁定：出几行 + 计数行留不留（两者一起定，定了就照这个渲染）。 */
     private class Budget(val rows: Int, val summary: Boolean)
 
-    /** 装得下的最多行数：从满预算往下试，带计数行优先、其次同预算不带计数行（多一行胜过计数）；至少一行。 */
+    /** 行数优先：从满预算往下取装得下的最多行数，同一行数下带计数行优先、其次不带（多一行胜过计数）；至少一行。 */
     private fun fitBudget(context: Context, state: WidgetState?, rows: List<WidgetRow>, heightDp: Int): Budget {
         val heightPx = (heightDp * context.resources.displayMetrics.density).roundToInt()
-        val fullest = minOf(rows.size, rowIds.size)
-        return (fullest downTo 1).firstNotNullOfOrNull { rowsShown ->
-            listOf(true, false).firstOrNull { fits(context, rowsShown, state, rows, summary = it, heightPx) }
-                ?.let { Budget(rowsShown, summary = it) }
-        } ?: Budget(minOf(fullest, 1), summary = false) // 连一行都放不下：也只出一行（宁可裁底边，不铺满槽）
+        val candidates = (minOf(rows.size, rowIds.size) downTo 1).flatMap { shown ->
+            if (rows.size > shown) listOf(Budget(shown, summary = true), Budget(shown, summary = false)) else listOf(Budget(shown, summary = true))
+        }
+        return candidates.firstOrNull { fits(context, it, state, rows, heightPx) }
+            ?: Budget(1, summary = false) // 连一行都放不下：也只出一行（宁可裁底边，不铺满槽）
     }
 
     /** 这个预算的自然高度装不装得下——真实 inflate 后量（随字体缩放与字体度量自适应，不写死 dp）。 */
-    private fun fits(
-        context: Context,
-        budget: Int,
-        state: WidgetState?,
-        rows: List<WidgetRow>,
-        summary: Boolean,
-        heightPx: Int,
-    ): Boolean {
+    private fun fits(context: Context, candidate: Budget, state: WidgetState?, rows: List<WidgetRow>, heightPx: Int): Boolean {
         val width = View.MeasureSpec.makeMeasureSpec(context.resources.displayMetrics.widthPixels, View.MeasureSpec.EXACTLY)
-        val probe = bind(context, Budget(budget, summary), state, rows).apply(context, null)
+        val probe = bind(context, candidate, state, rows).apply(context, null)
         probe.measure(width, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         return probe.measuredHeight <= heightPx
     }

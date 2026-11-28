@@ -22,6 +22,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -48,7 +49,7 @@ class StatusWidgetTest {
         WorkManagerTestInitHelper.initializeTestWorkManager(context)
         // 下面两样都是进程级的，测试间要清：DataStore 单例里残留的快照、「哪个高度重排过」的记忆
         runBlocking { context.widgetStore.edit { it.clear() } }
-        StatusWidgetReceiver.forgetRenderedHeights()
+        StatusWidgetReceiver.forgetGridsSeen()
     }
 
     private fun row(t: String, state: String) =
@@ -79,7 +80,15 @@ class StatusWidgetTest {
         }
     }
 
-    private fun minHeightOption(dp: Int) = Bundle().apply { putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, dp) }
+    private fun minHeightOption(dp: Int) = sizeOption(minHeightDp = dp)
+
+    private fun sizeOption(minHeightDp: Int, maxHeightDp: Int = minHeightDp) = Bundle().apply {
+        putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, minHeightDp)
+        putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, maxHeightDp)
+    }
+
+    private fun shownRows(view: View): Int =
+        listOf(R.id.row0, R.id.row1, R.id.row2, R.id.row3).count { view.findViewById<View>(it).visibility == View.VISIBLE }
 
     private fun View.text(id: Int): String = findViewById<TextView>(id).text.toString()
 
@@ -139,8 +148,8 @@ class StatusWidgetTest {
         assertEquals("t1 标题", view.text(R.id.row0_title))
     }
 
-    // —— 行预算跟格子高度走：装得下几行出几行；装不下按「减行保计数 → 多一行胜过计数 →
-    //    减到一行还不够才撤计数 → 连一行都放不下也只出一行」让位，不截断 ——
+    // —— 行预算跟格子高度走（行数优先）：装得下几行出几行；装不下就减行，同一行数下计数行
+    //    留得住就留（多一行胜过计数）；连一行都放不下也只出一行。不截断 ——
     // （Robolectric NATIVE 字体下的自然高度：顶栏+内距 29dp、每行 65dp、计数行 22dp——
     //   一行 94 / 一行+计数 116 / 两行 159 / 两行+计数 181 / 三行 224 / 四行+计数 310）
 
@@ -169,18 +178,34 @@ class StatusWidgetTest {
     }
 
     @Test
-    fun `减到一行还不够 才撤计数行`() {
+    fun `一行加计数都放不下 就只出一行不带计数`() {
         val view = render(WidgetSize.Compact, fiveRows(), heightDp = 100) // 一行+计数 116dp 装不下；一行不带计数 94dp
+        assertEquals(View.VISIBLE, view.visibility(R.id.row0))
         assertEquals(View.GONE, view.visibility(R.id.row1))
-        assertEquals("t1 标题", view.text(R.id.row0_title))
         assertEquals(View.GONE, view.visibility(R.id.summary))
     }
 
     @Test
     fun `格子连一行都放不下 也只出一行 不把槽铺满`() {
         val view = render(WidgetSize.Compact, fiveRows(), heightDp = 80) // 一行不带计数也要 94dp
+        assertEquals(View.VISIBLE, view.visibility(R.id.row0))
+        assertEquals("t1 标题", view.text(R.id.row0_title))
         assertEquals(View.GONE, view.visibility(R.id.row1))
         assertEquals(View.GONE, view.visibility(R.id.summary))
+    }
+
+    @Test
+    fun `横竖屏各按各的格子高度定行预算`() {
+        // launcher 报的是高度范围：下限 = 横屏格子，上限 = 竖屏格子。两行 159dp / 三行 224dp
+        val views = WidgetRenderer.render(context, WidgetSize.Regular, fiveRows(), minHeightDp = 170, maxHeightDp = 240)
+
+        val portrait = views.apply(context, null) // 本类默认竖屏：launcher 也是按当前方向挑那一份来 apply
+        assertEquals(3, shownRows(portrait))
+        assertEquals(View.GONE, portrait.visibility(R.id.row3))
+        RuntimeEnvironment.setQualifiers("w915dp-h411dp-land-xxhdpi")
+        val landscape = views.apply(context, null)
+        assertEquals(2, shownRows(landscape))
+        assertEquals(View.GONE, landscape.visibility(R.id.summary))
     }
 
     // —— 推送：桌面上摆了哪种就更新哪种，行预算按各实例的格子高度 ——
@@ -229,6 +254,19 @@ class StatusWidgetTest {
     }
 
     @Test
+    fun `launcher 报的高度范围变了就重排 上限也算`() {
+        val compact = placeWidget(WidgetSize.Compact)
+        runBlocking { context.writeWidgetState(fiveRows()) }
+        val manager = AppWidgetManager.getInstance(context)
+        manager.updateAppWidgetOptions(compact, sizeOption(minHeightDp = 100, maxHeightDp = 100))
+        awaitUntil("矮格重排") { shownRows(shadow.getViewFor(compact)) == 1 }
+
+        manager.updateAppWidgetOptions(compact, sizeOption(minHeightDp = 100, maxHeightDp = 240)) // 竖屏格子变高
+
+        awaitUntil("按新上限重排") { shownRows(shadow.getViewFor(compact)) == 3 } // Robolectric 默认竖屏，取用的是竖屏那份
+    }
+
+    @Test
     fun `launcher 原样重复报同一个尺寸 不重复重排`() {
         val compact = placeWidget(WidgetSize.Compact)
         runBlocking { context.writeWidgetState(fiveRows()) }
@@ -252,6 +290,9 @@ class StatusWidgetTest {
     fun `只删一种尺寸 周期刷新不撤`() {
         RefreshWorker.enqueuePeriodic(context)
         placeWidget(WidgetSize.Regular) // 4×2 还在桌面
+        // 真机 onDisabled 触发时该 provider 的实例已经清空；Robolectric 没有删部件的入口，2×1 从没摆过就是这个状态
+        val compactProvider = ComponentName(context, CompactStatusWidgetReceiver::class.java)
+        assertTrue(AppWidgetManager.getInstance(context).getAppWidgetIds(compactProvider).isEmpty())
         CompactStatusWidgetReceiver().onDisabled(context) // 2×1 删光
         assertEquals(listOf(WorkInfo.State.ENQUEUED), periodicRefreshStates())
     }
