@@ -25,8 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -101,6 +101,7 @@ import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.ToolResult
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
+import dev.local.herdrchat.ui.theme.S
 import kotlinx.coroutines.delay
 
 /**
@@ -112,6 +113,7 @@ import kotlinx.coroutines.delay
  * 手工看板分类（⋯ 菜单）已删——idea/waiting 是固定语义分类，不手机手设（2026-11-21 用户拍板）。
  * pad 双栏（android-pad 02 票）：showBack=false——左列列表常显，返回箭头无意义；
  * compact（push 流）保留。
+ * 进入即落在最新一条（2026-11-28 真机反馈）：列表初值就是末块，不从顶部动画滚下来。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -136,7 +138,6 @@ fun ChatScreen(
     onRetryCommands: () -> Unit = {},
 ) {
     val agent = snapshot.agents.firstOrNull { it.terminal == snapshot.openTerminal }
-    val listState = rememberLazyListState()
     val context = LocalContext.current
     val blocks = remember(snapshot.messages) { displayBlocks(snapshot.messages) }
     val turnLabelsMap = remember(blocks) { turnLabels(snapshot.messages) }
@@ -148,10 +149,8 @@ fun ChatScreen(
         is DisplayBlock.Tools -> -1 to last.tools.size
         else -> 0 to 0
     }
-    LaunchedEffect(blocks.size, lastSig) {
-        // 末块下标：有「加载更早」时它占首项，整体后移一位
-        if (blocks.isNotEmpty()) listState.animateScrollToItem(if (snapshot.moreHistory) blocks.size else blocks.size - 1)
-    }
+    // 末块下标：有「加载更早」时它占首项，整体后移一位
+    val lastIndex = if (snapshot.moreHistory) blocks.size else blocks.size - 1
     Column(Modifier.fillMaxSize().imePadding()) {
         // 头部单行（2026-11-21 真机反馈拍板）：返回 + 标题 + 来源签；
         // 打断挪进输入栏（回复中发送键变停止键），状态行移除（列表已有状态点）；
@@ -192,66 +191,87 @@ fun ChatScreen(
             }
             // 05 票：块间距收编列表层统一 10dp（此前各组件自带外距拼出 0/6/12/18/24
             // 五档且 User↔AI 不对称）；组件不再自带块间外距
-            else -> LazyColumn(
-                // 消息列表渐隐（pad 05 票用户拍板：最新在底也淡出融入输入区；上缘对头部行）
-                Modifier.weight(1f).fadingEdges(),
-                state = listState,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-            ) {
-                // 服务端说还有更早的才给入口（首个快照即知，翻到文件头自动消失）
-                if (snapshot.moreHistory) {
-                    item(key = "earlier") {
-                        Text(
-                            "↑ 加载更早",
-                            fontSize = 12.5.sp,
-                            color = C.T3,
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                onLoadEarlier { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
-                            }.padding(vertical = 6.dp),
-                            textAlign = TextAlign.Center,
-                        )
+            else -> {
+                // 进入会话首帧就落在末块（2026-11-28 真机反馈：不要从顶部动画滚下来）：
+                // 列表状态等消息就绪后才建、初值即末块——末块不够高时测量阶段自己回补成
+                // 贴底（LazyListMeasure 的 scroll-back），不经过任何滚动调用；按会话重建
+                val listState = remember(snapshot.openTerminal) { LazyListState(firstVisibleItemIndex = lastIndex) }
+                var followed by remember { mutableStateOf(false) }
+                LaunchedEffect(blocks.size, lastSig) {
+                    // 进入会话的首次定位交给初值，不滚；之后流式追加才跟随到末块
+                    if (followed) {
+                        if (blocks.isNotEmpty()) listState.animateScrollToItem(lastIndex)
+                    } else {
+                        followed = true
                     }
                 }
-                items(blocks, key = { it.key }) { block ->
-                    // turn 耗时小签（07 票）：turn 尾块右下小字；working 中不显示（光标已在）
-                    Column {
-                        when (block) {
-                            is DisplayBlock.User -> UserBubble(
-                                block.message,
-                                // 排队小标（01 票）：queued 消息 + 会话 working 才显示，idle 自然消失
-                                showQueued = block.message.queued && agent?.state == "working",
-                                onRetry = onRetry,
-                            )
-                            is DisplayBlock.Rich -> AiRich(
-                                text = block.text,
-                                streaming = block.messageId == lastAssistantId && agent?.state == "working",
-                            )
-                            is DisplayBlock.Reasoning -> ThinkingCard(
-                                text = block.text,
-                                // 「思考中」只标流式末块：同消息被正文隔开的较早思考卡仍显「已思考」
-                                streaming = block.key == blocks.lastOrNull()?.key &&
-                                    block.messageId == lastAssistantId && agent?.state == "working",
-                            )
-                            is DisplayBlock.Tools -> ToolCluster(block.tools)
-                        }
-                        // working 抑制锚「正在流式的 turn」（尾块消息=最后一条 assistant）而非
-                        // 位置末块——working 中排队发消息（新 user 块垫后）不会让半程值露出
-                        val blockMsgId = when (block) {
-                            is DisplayBlock.Rich -> block.messageId
-                            is DisplayBlock.Reasoning -> block.lastMessageId.ifBlank { block.messageId }
-                            is DisplayBlock.Tools -> block.lastMessageId
-                            is DisplayBlock.User -> block.message.id
-                        }
-                        val streamingTurn = agent?.state == "working" && blockMsgId == lastAssistantId
-                        turnLabelsMap[block.key]?.takeIf { !streamingTurn }?.let {
+                LazyColumn(
+                    // 消息列表渐隐（pad 05 票用户拍板：最新在底也淡出融入输入区；上缘对头部行）
+                    Modifier.weight(1f).fadingEdges(),
+                    state = listState,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    // 底部留出渐隐高度：滚到底时末块完整露出，不被淡出（spacing.chat-list-bottom）
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        start = 18.dp,
+                        top = 6.dp,
+                        end = 18.dp,
+                        bottom = S.chatListBottom,
+                    ),
+                ) {
+                    // 服务端说还有更早的才给入口（首个快照即知，翻到文件头自动消失）
+                    if (snapshot.moreHistory) {
+                        item(key = "earlier") {
                             Text(
-                                it,
-                                fontSize = 11.sp,
+                                "↑ 加载更早",
+                                fontSize = 12.5.sp,
                                 color = C.T3,
-                                textAlign = TextAlign.End,
-                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    onLoadEarlier { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
+                                }.padding(vertical = 6.dp),
+                                textAlign = TextAlign.Center,
                             )
+                        }
+                    }
+                    items(blocks, key = { it.key }) { block ->
+                        // turn 耗时小签（07 票）：turn 尾块右下小字；working 中不显示（光标已在）
+                        Column {
+                            when (block) {
+                                is DisplayBlock.User -> UserBubble(
+                                    block.message,
+                                    // 排队小标（01 票）：queued 消息 + 会话 working 才显示，idle 自然消失
+                                    showQueued = block.message.queued && agent?.state == "working",
+                                    onRetry = onRetry,
+                                )
+                                is DisplayBlock.Rich -> AiRich(
+                                    text = block.text,
+                                    streaming = block.messageId == lastAssistantId && agent?.state == "working",
+                                )
+                                is DisplayBlock.Reasoning -> ThinkingCard(
+                                    text = block.text,
+                                    // 「思考中」只标流式末块：同消息被正文隔开的较早思考卡仍显「已思考」
+                                    streaming = block.key == blocks.lastOrNull()?.key &&
+                                        block.messageId == lastAssistantId && agent?.state == "working",
+                                )
+                                is DisplayBlock.Tools -> ToolCluster(block.tools)
+                            }
+                            // working 抑制锚「正在流式的 turn」（尾块消息=最后一条 assistant）而非
+                            // 位置末块——working 中排队发消息（新 user 块垫后）不会让半程值露出
+                            val blockMsgId = when (block) {
+                                is DisplayBlock.Rich -> block.messageId
+                                is DisplayBlock.Reasoning -> block.lastMessageId.ifBlank { block.messageId }
+                                is DisplayBlock.Tools -> block.lastMessageId
+                                is DisplayBlock.User -> block.message.id
+                            }
+                            val streamingTurn = agent?.state == "working" && blockMsgId == lastAssistantId
+                            turnLabelsMap[block.key]?.takeIf { !streamingTurn }?.let {
+                                Text(
+                                    it,
+                                    fontSize = 11.sp,
+                                    color = C.T3,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                )
+                            }
                         }
                     }
                 }
