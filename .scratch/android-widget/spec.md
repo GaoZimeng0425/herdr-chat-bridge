@@ -60,6 +60,7 @@ widget 不是常驻进程，用不了 `BridgeClient` 的长连接 + 重连模型
 - [01 WidgetState 快照模块](issues/01-widget-state-snapshot.md)（纯逻辑 + 测试）
 - [02 一次性 bridge 客户端](issues/02-oneshot-bridge-client.md)（测试）
 - [03 Glance widget 实装](issues/03-glance-widget.md)（真机验证）— blocked by 01, 02
+- [04 2×1 紧凑尺寸](issues/04-compact-2x1.md)（2026-11-28）
 
 ## 真机返修与重设计（2026-11-21，用户逐条拍板）
 
@@ -72,3 +73,11 @@ widget 不是常驻进程，用不了 `BridgeClient` 的长连接 + 重连模型
 5. 遗留验证：blocked 黄点置顶未真机过（断网），映射一行事风险低；4×1 不做。
 
 6. 评审二轮修复（2026-11-21 晚）：行卡按压=bounded ripple+圆角 mask（总规矩 7，弃主题方案——remote views 由 launcher 按宿主主题 inflate，receiver 主题管不到）；root 补 45% 黑 16dp 容器（方案 A 原型 .wg.wash）；onDisabled 取消周期；dotOf 未知态→灰对齐 stateColor；where/summary 字号对齐 typography 表（12sp secondary / 11.5sp tertiary）；RowIds 收编四 when；goAsync 协程 runCatching；红测试断言随天分支更新。
+
+## 2×1 紧凑档（2026-11-28 用户拍板，[04 票](issues/04-compact-2x1.md)）
+
+4×2 之外再加一档 2×1（2026-11-21 否的是 4×1，不冲突）。独立 provider「Herdr 状态（小）」，
+固定尺寸不可缩放；与 4×2 **同构**——顶栏 + 最急一行（Inbox 序第一条）+ 折叠计数行，
+点行直达/刷新/空态三态同源，数据通路零改动。尺寸单点登记在 `WidgetSize`
+（receiver + 布局 + 行预算），渲染一套 bind 按预算截行、推送对在桌的每种尺寸各更新；
+周期任务改为「两种尺寸都不在桌面才撤」（原 onDisabled 无条件撤，共存时删一种会误停另一种）。
