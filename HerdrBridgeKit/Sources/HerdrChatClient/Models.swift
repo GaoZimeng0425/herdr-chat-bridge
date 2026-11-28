@@ -26,6 +26,10 @@ public struct Agent: Identifiable, Equatable, Hashable, Sendable {
   public let seen: Int32
   /// 自定义看板分类（labels.index）；nil = 未分类
   public let index: String?
+  /// 父会话的终端地址（这个会话是哪个会话起的）；空串 = 没有（parity-1-discover 00）
+  public let parent: String
+  /// 会话记录里最近一条助手消息的模型短名（去掉 claude- 前缀）；空串 = 取不到
+  public let model: String
 
   public init(
     terminal: String,
@@ -41,7 +45,9 @@ public struct Agent: Identifiable, Equatable, Hashable, Sendable {
     pinned: Bool = false,
     helpers: Int32 = 0,
     seen: Int32 = 0,
-    index: String? = nil
+    index: String? = nil,
+    parent: String = "",
+    model: String = ""
   ) {
     self.terminal = terminal
     self.title = title
@@ -57,6 +63,8 @@ public struct Agent: Identifiable, Equatable, Hashable, Sendable {
     self.helpers = helpers
     self.seen = seen
     self.index = index
+    self.parent = parent
+    self.model = model
   }
 }
 
@@ -122,13 +130,28 @@ public struct ToolCall: Equatable, Sendable {
   public let name: String
   public let summary: String
   public let result: ToolResult?
+  /// 任务变更：只有 TaskCreate / TaskUpdate 的调用带，其余 nil（parity-1-discover 00）
+  public let task: TaskChange?
 
-  public init(toolUseID: String, name: String, summary: String, result: ToolResult? = nil) {
+  public init(
+    toolUseID: String, name: String, summary: String, result: ToolResult? = nil,
+    task: TaskChange? = nil
+  ) {
     self.toolUseID = toolUseID
     self.name = name
     self.summary = summary
     self.result = result
+    self.task = task
   }
+}
+
+/// 任务变更（parity-1-discover 00）：TaskCreate / TaskUpdate 两个工具调用的结构化形态，
+/// 客户端据此重建任务清单。
+public enum TaskChange: Equatable, Sendable {
+  /// TaskCreate：编号从工具结果文本解析（不连续）；标题与说明取入参。
+  case created(id: Int32, title: String, description: String)
+  /// TaskUpdate：状态原样透传（pending / in_progress / completed）。
+  case status(id: Int32, status: String)
 }
 
 public struct ToolResult: Equatable, Sendable {

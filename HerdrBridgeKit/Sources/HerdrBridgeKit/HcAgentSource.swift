@@ -124,29 +124,34 @@ public actor HcAgentSource: AgentSource {
     )
     // 回执即成功；index 的新值由 hc 的 labels 事件异步推（updated）
     guard let after = await hc.get(terminal) else { return nil }
-    return toAgent(after, hasTranscript: transcriptOf(after), stateSince: await stateSince(after))
+    return await agentView(after)
   }
 
   /// 重推单个终端（挂起审批增删后 blocked 的 state_since 变了；10 票）。非 agent 不推。
   public func refresh(terminal: String) async {
     guard let row = await hc.get(terminal), row.isAgent else { return }
-    broadcast(.updated(toAgent(row, hasTranscript: transcriptOf(row), stateSince: await stateSince(row))))
+    broadcast(.updated(await agentView(row)))
   }
 
   // MARK: - 内部
 
-  /// 状态起点：blocked 取最早一条挂起审批的产生时刻（10 票），否则从会话 jsonl 推导
-  /// （stateless-bridge 06，服务端不存锚）。
-  private func stateSince(_ t: HcTerminal) async -> Int64 {
-    if t.status?.state == .blocked, let since = await pendingSince(t.address) { return since }
-    return deriveStateSince(pid: t.foreground?.pid, state: t.status?.state, claudeDir: claudeDir)
+  /// 终端 → 协议 Agent。状态起点与模型名一次读会话 jsonl 末尾同时取（deriveTranscriptTail，
+  /// stateless-bridge 06 服务端不存锚）；blocked 有挂起审批时状态起点改取最早那条的产生时刻
+  /// （10 票），模型名照旧来自会话记录。
+  private func agentView(_ t: HcTerminal) async -> Bridge_V1_Agent {
+    let tail = deriveTranscriptTail(pid: t.foreground?.pid, state: t.status?.state, claudeDir: claudeDir)
+    var stateSince = tail.stateSince
+    if t.status?.state == .blocked, let since = await pendingSince(t.address) {
+      stateSince = since
+    }
+    return toAgent(t, hasTranscript: transcriptOf(t), stateSince: stateSince, model: tail.model)
   }
 
   /// 快照里的 agents：HcTerminal.isAgent。
   private func agentsList(_ terminals: [HcTerminal]) async -> [Bridge_V1_Agent] {
     var agents: [Bridge_V1_Agent] = []
     for t in terminals where t.isAgent {
-      agents.append(toAgent(t, hasTranscript: transcriptOf(t), stateSince: await stateSince(t)))
+      agents.append(await agentView(t))
     }
     return agents
   }
@@ -175,7 +180,7 @@ public actor HcAgentSource: AgentSource {
       }
       for addr in addrs {
         if let row = await hc.get(addr), row.isAgent {
-          broadcast(.updated(toAgent(row, hasTranscript: transcriptOf(row), stateSince: await stateSince(row))))
+          broadcast(.updated(await agentView(row)))
         } else {
           // finished / removed / 不再是 agent → 手机端移出列表
           broadcast(.gone(addr))

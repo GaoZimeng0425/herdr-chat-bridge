@@ -18,11 +18,14 @@ struct AgentViewTests {
         "herdr.seen": "4", "index": "看板A",
       ],
       cwd: "/Users/aa00930/Documents/x",
-      foreground: HcForeground(pid: 605)
+      foreground: HcForeground(pid: 605),
+      parent: "t3"
     )
-    let agent = toAgent(t, hasTranscript: true, stateSince: 1_795_143_900_000)
+    let agent = toAgent(t, hasTranscript: true, stateSince: 1_795_143_900_000, model: "opus-5-5")
     #expect(agent.terminal == "t16y")
     #expect(agent.title == "herdr-app 通过 Tailscale 连接手机")
+    #expect(agent.parent == "t3")
+    #expect(agent.model == "opus-5-5")
     #expect(agent.where == "MEETING / 2")
     #expect(agent.space == "sp45")
     #expect(agent.cwd == "/Users/aa00930/Documents/x")
@@ -51,6 +54,9 @@ struct AgentViewTests {
     #expect(agent.app == "claude-code")
     #expect(agent.state == .unspecified)
     #expect(agent.stateSince == 0)
+    // 没有父会话 / 模型取不到 → 空串（不是 nil：协议里是普通 string）
+    #expect(agent.parent == "")
+    #expect(agent.model == "")
     #expect(!agent.pinned)
     #expect(agent.seen == 0)
     #expect(!agent.hasIndex)

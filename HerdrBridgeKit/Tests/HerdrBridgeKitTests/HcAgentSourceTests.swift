@@ -17,6 +17,7 @@ struct HcAgentSourceTests {
     env: [String: String] = [:],
     hasTranscript: @escaping @Sendable (Int32) -> Bool = { _ in false },
     claudeDir: URL? = nil,
+    pendingSince: @escaping @Sendable (String) async -> Int64? = { _ in nil },
     _ body: (HcAgentSource) async throws -> R
   ) async throws -> R {
     let client = HcClient(options: .init(
@@ -28,7 +29,7 @@ struct HcAgentSourceTests {
       requestTimeout: .seconds(2)
     ))
     let source = HcAgentSource(
-      hc: client, hasTranscript: hasTranscript, claudeDir: claudeDir
+      hc: client, hasTranscript: hasTranscript, claudeDir: claudeDir, pendingSince: pendingSince
     )
     do {
       try await source.start()

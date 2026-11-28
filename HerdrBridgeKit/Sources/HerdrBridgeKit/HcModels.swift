@@ -72,6 +72,17 @@ public enum HcJSON: Sendable, Equatable {
     return nil
   }
 
+  /// 整数，数字或数字串都认（TaskUpdate 的 taskId 实测是字符串 "3"）。
+  public var intValue: Int? {
+    switch self {
+    case .number(let d):
+      let t = d.rounded(.towardZero)
+      return t == d ? Int(exactly: t) : nil
+    case .string(let s): return Int(s.trimmingCharacters(in: .whitespaces))
+    default: return nil
+    }
+  }
+
   public subscript(key: String) -> HcJSON? {
     object?[key]
   }
@@ -269,6 +280,9 @@ public struct HcTerminal: Sendable, Equatable, Codable {
   public var foreground: HcForeground?
   /// 子 agent 数（status 事件 records 的键数）。
   public var helpers: Int?
+  /// 父终端地址（这个终端是哪个终端起的；hc 的 parent，启动时定一次，之后不变）。
+  /// 空串 = 没有父终端（顶层终端，或 hc 没给）。
+  public var parent: String
   // finished 事件带上
   public var exitCode: Int?
   public var finishedMs: Int64?
@@ -287,6 +301,7 @@ public struct HcTerminal: Sendable, Equatable, Codable {
     name: String? = nil,
     foreground: HcForeground? = nil,
     helpers: Int? = nil,
+    parent: String = "",
     exitCode: Int? = nil,
     finishedMs: Int64? = nil,
     reason: String? = nil,
@@ -303,6 +318,7 @@ public struct HcTerminal: Sendable, Equatable, Codable {
     self.name = name
     self.foreground = foreground
     self.helpers = helpers
+    self.parent = parent
     self.exitCode = exitCode
     self.finishedMs = finishedMs
     self.reason = reason
@@ -310,7 +326,7 @@ public struct HcTerminal: Sendable, Equatable, Codable {
   }
 
   enum CodingKeys: String, CodingKey {
-    case address, state, status, turn, title, labels, cwd, name, foreground, helpers
+    case address, state, status, turn, title, labels, cwd, name, foreground, helpers, parent
     case statusMs = "status_ms"
     case exitCode = "exit_code"
     case finishedMs = "finished_ms"
@@ -330,7 +346,9 @@ public struct HcTerminal: Sendable, Equatable, Codable {
       labels: json["labels"]?.object?.compactMapValues(\.string) ?? [:],
       cwd: json["cwd"]?.string,
       name: json["name"]?.string,
-      foreground: json["foreground"].map(HcForeground.init(json:))
+      foreground: json["foreground"].map(HcForeground.init(json:)),
+      // parent 实测是字符串或 null（hc schema: set once at start）；缺失 / null 都归空串
+      parent: json["parent"]?.string ?? ""
     )
   }
 }

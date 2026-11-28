@@ -27,6 +27,11 @@ Task {
 
   let pid = await pidOf(hcClient, terminal) ?? 0
   trace("dump: pid=\(pid)")
+  // 会话视图里的父会话与模型短名（parity-1-discover 00 铺的两个字段）；空 = 取不到
+  if let agent = await agents.snapshot().agents.first(where: { $0.terminal == terminal }) {
+    print("agent | model=\(agent.model.isEmpty ? "(空)" : agent.model) parent=\(agent.parent.isEmpty ? "(无)" : agent.parent)")
+    fflush(stdout)
+  }
   guard let path = resolveSession(pid: pid)?.transcriptPath else {
     FileHandle.standardError.write(Data("无会话（终端不是 agent 或 jsonl 未落盘）: \(terminal)\n".utf8))
     await agents.stop()

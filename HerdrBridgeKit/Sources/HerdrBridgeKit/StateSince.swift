@@ -1,31 +1,62 @@
 import Foundation
 
-/// 状态起点从会话 jsonl 推导（stateless-bridge 06：服务端不存锚，bridge 重启不归零）。
+/// 会话文件末尾要取的两件事：parity-1-discover 00 起由同一次倒序扫描取齐，不新增读盘。
+public struct TranscriptTail: Equatable, Sendable {
+  /// 当前状态的起点（epoch 毫秒）；取不到为 0（客户端不显示计时）。
+  public var stateSince: Int64
+  /// 最近一条 assistant 消息的模型短名（去掉 claude- 前缀）；取不到为空串。
+  public var model: String
+
+  public init(stateSince: Int64 = 0, model: String = "") {
+    self.stateSince = stateSince
+    self.model = model
+  }
+}
+
+/// 状态起点 + 模型名，一次倒序扫描取齐：从文件尾按块倒读，两样都命中即停；
+/// 坏行、半行、未知格式一律跳过，永不抛错。
+///
+/// 状态起点（stateless-bridge 06：服务端不存锚，bridge 重启不归零）：
 /// - working → 当前轮最后一条用户输入的时间戳
 /// - 其余状态 → 最后一条记录的时间戳（blocked 有挂起审批时由调用方改取其产生时刻，10 票）
 /// - 会话文件不存在 / 无带时间戳的记录 → 0（客户端不显示计时）
-/// 从文件尾倒序按块读，命中即停；坏行、半行、未知格式一律跳过，永不抛错。
-public func deriveStateSince(pid: Int32?, state: HcAgentState?, claudeDir: URL? = nil) -> Int64 {
+///
+/// 模型名是搭状态起点那次读盘的便车：working 的扫描本来就要走回上一条用户输入（不比它更远）；
+/// 其余状态原先扫到末条即停，现在多越过末尾几条非助手记录才停（本机 600 个真实会话实测：
+/// 九成在 13 行 / 22KB 内，仍在首块 64KB 里；约 7% 多读一块）。
+public func deriveTranscriptTail(
+  pid: Int32?, state: HcAgentState?, claudeDir: URL? = nil
+) -> TranscriptTail {
   guard
     let pid,
     let path = resolveSession(pid: pid, claudeDir: claudeDir)?.transcriptPath
-  else { return 0 }
+  else { return TranscriptTail() }
   let accept: (HcJSON) -> Bool =
     state == .working ? { $0.object.flatMap(userInputText) != nil } : { _ in true }
-  return lastTimestamp(path: path, accept: accept) ?? 0
+  var stateSince: Int64?
+  var model: String?
+  scanBack(path: path) { record in
+    if model == nil { model = record.object.flatMap(assistantModel) }
+    if stateSince == nil, accept(record), let ms = record["timestamp"]?.string.flatMap(parseIsoMs) {
+      stateSince = ms
+    }
+    return stateSince != nil && model != nil
+  }
+  return TranscriptTail(stateSince: stateSince ?? 0, model: model ?? "")
 }
 
-/// 倒序扫完整行，返回首个满足 accept 且带可解析 timestamp 的记录时间（epoch ms）。
-func lastTimestamp(path: URL, accept: (HcJSON) -> Bool) -> Int64? {
-  guard let handle = FileHandle(forReadingAtPath: path.path) else { return nil }
+/// 倒序扫完整行（64KB 一块；未读到文件头时块首的半行留给下一块拼接），逐行喂给 visit，
+/// visit 返回 true 即停。读失败 / 无完整行 = 空扫，不抛错。
+func scanBack(path: URL, until visit: (HcJSON) -> Bool) {
+  guard let handle = FileHandle(forReadingAtPath: path.path) else { return }
   defer { try? handle.close() }
-  guard var end = try? handle.seekToEnd(), end > 0 else { return nil }
+  guard var end = try? handle.seekToEnd(), end > 0 else { return }
   let chunkSize: UInt64 = 64 * 1024
   var carry = Data()  // 上一块开头那段不完整的行（属于更前面的块）
   while end > 0 {
     let start = end > chunkSize ? end - chunkSize : 0
     try? handle.seek(toOffset: start)
-    guard let chunk = try? handle.read(upToCount: Int(end - start)) else { return nil }
+    guard let chunk = try? handle.read(upToCount: Int(end - start)) else { return }
     var buffer = chunk + carry
     end = start
     // 未读到文件头时，首段可能是半行：留给下一块拼接
@@ -39,15 +70,10 @@ func lastTimestamp(path: URL, accept: (HcJSON) -> Bool) -> Int64? {
       carry = Data()
     }
     for line in buffer.split(separator: UInt8(ascii: "\n")).reversed() {
-      guard
-        let record = HcJSON.parse(Data(line)),
-        accept(record),
-        let ms = record["timestamp"]?.string.flatMap(parseIsoMs)
-      else { continue }
-      return ms
+      guard let record = HcJSON.parse(Data(line)) else { continue }
+      if visit(record) { return }
     }
   }
-  return nil
 }
 
 private func parseIsoMs(_ text: String) -> Int64? {
