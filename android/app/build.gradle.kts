@@ -117,10 +117,7 @@ dependencies {
     implementation(libs.androidx.compose.material3.adaptive)
     implementation(libs.androidx.compose.material3.adaptive.navigation)
     implementation(libs.haze)
-    implementation(libs.compose.richtext.commonmark)
-    implementation(libs.compose.richtext.material3)
-    // 显式引 commonmark（richtext 传递同版）：markdownSafe 预检直接用 Parser（02 票）；
-    // 三个 ext 与 richtext 渲染路径同款（同 AST 形状，预检才不偏）
+    // markdown：commonmark 同步解析 + 自己渲染（ui/markdown）；markdownSafe 预检走同一条解析路径
     implementation(libs.commonmark)
     implementation(libs.commonmark.ext.gfm.tables)
     implementation(libs.commonmark.ext.gfm.strikethrough)

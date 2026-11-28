@@ -15,6 +15,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import dev.local.herdrchat.chat.ToolVisibility
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 
@@ -81,6 +82,8 @@ internal fun MainShell(
                         onConnect = vm::connect,
                         onDisconnect = vm::disconnect,
                         onScanPair = onScanPair,
+                        toolVisibility = snapshot.toolVisibility,
+                        onToolVisibilityChange = vm::setToolVisibility,
                     )
                     sel == null -> EmptyState("从左侧选择一个会话")
                     else -> ChatScreen(
@@ -118,6 +121,7 @@ internal fun MainShell(
                 }
             },
             onOpen = onOpen,
+            onToolVisibilityChange = vm::setToolVisibility,
             onOpenSpace = onOpenSpace,
             onScanPair = onScanPair,
             onConnect = vm::connect,
@@ -141,6 +145,7 @@ private fun PhoneTabs(
     onScanPair: () -> Unit,
     onConnect: (String, String) -> Unit,
     onDisconnect: () -> Unit,
+    onToolVisibilityChange: (ToolVisibility) -> Unit = {},
 ) {
     val pagerState = rememberPagerState { MainTab.entries.size }
     LaunchedEffect(tab) { pagerState.scrollToPage(tab) } // 受控：状态只从 hoisted tab 来（瞬切无动画）
@@ -159,6 +164,8 @@ private fun PhoneTabs(
                     onConnect = onConnect,
                     onDisconnect = onDisconnect,
                     onScanPair = onScanPair,
+                    toolVisibility = snapshot.toolVisibility,
+                    onToolVisibilityChange = onToolVisibilityChange,
                 )
             }
         }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -18,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.local.herdrchat.chat.ToolVisibility
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
 
@@ -28,6 +30,8 @@ fun SettingsScreen(
     onConnect: (String, String) -> Unit,
     onDisconnect: () -> Unit,
     onScanPair: () -> Unit,
+    toolVisibility: ToolVisibility = ToolVisibility.ShowAll,
+    onToolVisibilityChange: (ToolVisibility) -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("设置")
@@ -80,6 +84,22 @@ fun SettingsScreen(
             Text("断开连接", fontSize = 14.5.sp, color = C.Err)
         }
 
+        // 聊天里的工具调用（对齐 T3 Code）：四档单选；审批、提问、错误始终显示
+        SectionHeader("聊天里的工具调用")
+        ToolVisibility.entries.forEach { visibility ->
+            SetRow(onClick = { onToolVisibilityChange(visibility) }) {
+                Text(visibility.label, fontSize = 14.5.sp, color = C.T1)
+                Box(Modifier.weight(1f))
+                Text(visibility.hint, fontSize = 12.5.sp, color = C.T2, modifier = Modifier.padding(end = 10.dp))
+                if (visibility == toolVisibility) {
+                    Icon(HerdrIcons.Check, contentDescription = "已选中", tint = C.Tint, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 30.dp)) {
+            Text("隐藏 agent 执行的命令、修改与搜索；审批、提问与失败提示始终显示。", fontSize = 12.5.sp, color = C.T3)
+        }
+
         SectionHeader("关于")
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Text("herdr chat · 协议 bridge.v1（gRPC）", fontSize = 12.5.sp, color = C.T2)
@@ -88,9 +108,14 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SetRow(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+private fun SetRow(onClick: (() -> Unit)? = null, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 30.dp, vertical = 14.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            // 可点的行（单选项）：反馈裁进行卡圆角（总规矩 7）
+            .then(if (onClick != null) Modifier.clip(S.rowCard).clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
