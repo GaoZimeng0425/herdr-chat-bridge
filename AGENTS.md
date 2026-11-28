@@ -6,6 +6,9 @@ HerdrBridgeKitProto 契约 / HerdrChatClient 客户端，mac app 与 iOS app 共
 可执行 target `HerdrChatBridge`，源码留在 `mac/HerdrChatBridge/` 经符号链接进包；内嵌服务端）、`android/`（Compose）、`ios/`（SwiftUI）。平台门槛 **macOS 15+ / iOS 18+**
 （grpc-swift 依赖配平，见记忆 grpc-swift-toolchain）。
 
+**当前范围：只做 Android，iOS / iPad 以后再支持**（2026-11-28 用户拍板）。新功能、新 UI 一律只落 `android/`；
+`ios/` 维持既有最小闭环（Inbox / 聊天 / 设置 / 扫码配对），不跟新功能，只要求协议改动后仍能编译。
+
 ## 会话入口
 
 - 新会话先读 `HANDOFF.md`（现状、下一步、当期环境），按它指的路走。
@@ -13,7 +16,7 @@ HerdrBridgeKitProto 契约 / HerdrChatClient 客户端，mac app 与 iOS app 共
 - 改协议：先改 `HerdrBridgeKit/Protos/bridge/v1/bridge.proto`（package `bridge.v1`）→ 跑
   `zsh HerdrBridgeKit/scripts/gen-proto.sh swift` 重生成 Swift 产物并提交（Android 构建期经
   `android/app/src/main/proto` 符号链接自动重生成；iOS 直接吃 kit 生成码）→ 三端代码同步，
-  三者同一个 commit。`docs/protocol.md` 是 WS 时代归档，不再是契约源。
+  三者同一个 commit（iOS 侧不跟功能，只保证仍能编译——见「当前范围」）。`docs/protocol.md` 是 WS 时代归档，不再是契约源。
 
 ## 硬规则
 
