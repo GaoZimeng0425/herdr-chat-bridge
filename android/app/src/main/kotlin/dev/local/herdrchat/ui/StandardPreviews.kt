@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 
@@ -132,3 +133,42 @@ internal fun RowCardLongTextPreview() {
         }
     }
 }
+
+/** 未读变体（parity-1-discover 01）：上行未读（头像右上角白点）、下行看过；右侧状态点照旧。 */
+@Composable
+private fun unreadRows() {
+    val now = System.currentTimeMillis()
+    val unread = Agent(
+        terminal = "u1",
+        title = "把登录页改成深色",
+        where = "Vela / 1",
+        state = "done",
+        stateSince = now - 7 * 60_000,
+        turn = 15,
+        seen = 14,
+    )
+    val read = Agent(
+        terminal = "u2",
+        title = "修扫码配对的旋转",
+        where = "Vela / 2",
+        state = "done",
+        stateSince = now - 3_600_000,
+        turn = 5,
+        seen = 5,
+    )
+    HerdrTheme {
+        Column(Modifier.background(C.Bg)) {
+            AgentRow(unread, onClick = {})
+            AgentRow(read, onClick = {})
+        }
+    }
+}
+
+// 未读变体的截图回归按 spec 走 600 与 840 两档；高度留足两行（行高随文字刻度约 66dp，140 会裁掉第二行）
+@Preview(widthDp = 600, heightDp = 180)
+@Composable
+internal fun RowCardUnread600Preview() = unreadRows()
+
+@Preview(widthDp = 840, heightDp = 180)
+@Composable
+internal fun RowCardUnread840Preview() = unreadRows()
