@@ -92,8 +92,9 @@ widget 不是常驻进程，用不了 `BridgeClient` 的长连接 + 重连模型
 周期任务改为「两种尺寸都不在桌面才撤」（原 onDisabled 无条件撤，共存时删一种会误停另一种）。
 推送（`WidgetRenderer.push`）内部的失败一律留痕不抛——调用方里有前台 app 的协程。
 
-## 已知问题（[05 票](issues/05-worker-datastore-collision.md)）
+## 已修的既有问题（[05 票](issues/05-worker-datastore-collision.md)，merge 5d7e33e）
 
-`AppViewModel` 与 widget 刷新 Worker 各持一个指向 `bridge.preferences_pb` 的 DataStore 实例；
+`AppViewModel` 与 widget 刷新 Worker 曾各持一个指向 `bridge.preferences_pb` 的 DataStore 实例；
 app 开过之后 Worker 一读配置就抛「multiple DataStores active for the same file」，
 周期兜底刷新与手点刷新在该进程存活期间全部失败。自小部件诞生起就在，2026-11-28 Pad 实锤。
+现统一用 `BridgePrefs.bridgePrefs`，回归测试 `RefreshWorkerTest` 钉住。
