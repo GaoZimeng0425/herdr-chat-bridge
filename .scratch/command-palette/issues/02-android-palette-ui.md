@@ -38,3 +38,9 @@
   （2 张 Selected=chips 引导行引入；3 张 Settings 系=既有环境渲染漂移，main 干净
   verify 本红，两端重录字节一致 AE<0.1% AA 噪声，顺手修复）；spotlessCheck +
   cleanTestDebugUnitTest 强制重跑全绿
+
+## Comments
+
+- 2026-11-28：What to build 第 2 条「无收藏时空态引导」被 pad 真机反馈推翻——引导胶囊
+  撤掉，无收藏时 chips 行整行不出现，`/` 入口提示改放输入栏占位符（「发一句话 ·
+  输入 / 选命令」）。merge `2607b21`；DESIGN.md「快捷 chips 行」已同步。

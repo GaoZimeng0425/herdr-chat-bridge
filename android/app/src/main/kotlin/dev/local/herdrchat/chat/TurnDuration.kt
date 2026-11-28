@@ -7,7 +7,7 @@ import java.time.format.DateTimeParseException
  * turn 耗时小签（07 票）：按 user 消息切 turn，turn 内末条 assistant ts − user ts，
  * 挂在 turn 最后一个渲染块（key 与 [displayBlocks] 同源）。「⏱ Ns / ⏱ Xm Ys」，
  * <1s 不标。纯客户端计算，协议零改动；ts 解析失败/缺失（本地占位气泡）安全跳过。
- * working 中的 turn 由渲染层过滤（光标已在，不叠加）。
+ * working 中的 turn 由渲染层过滤（流式态末块还在变，不叠加）。
  */
 fun turnLabels(messages: List<UiMessage>): Map<String, String> {
     val blocks = displayBlocks(messages)

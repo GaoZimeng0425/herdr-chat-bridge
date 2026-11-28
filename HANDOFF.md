@@ -80,6 +80,12 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   收编。E2E：生产 bridge 直打 List 双源真拉（claude 107 / zcode 137 对上磁盘）。**真机验收留用户**：装新
   APK（`android/app/build/outputs/apk/debug/app-debug.apk`）后按票 02 四条眼验；已知顺手修复：3 张 Settings
   系 Roborazzi 基线在 main 上本就漂移红（环境渲染 AA 微差），已随票重录。
+- **会话页 pad 真机反馈四条已修（2026-11-28，merge `2607b21`）**：进入即落在最新一条（列表初值即
+  末块，不再从顶部动画滚下来）；聊天列表底部预留 34dp（末块完整露出渐隐之上）；输入栏上方引导胶囊撤、
+  `/` 入口提示进占位符；流式光标撤。两轮两轴评审返修毕，**真机眼验留用户**。**待用户定夺三件**：
+  ①超长回复进入时停在其开头（现状）还是结尾；②「加载更早」后被拉回底部——工单
+  `.scratch/android-chat-v2/issues/08-scroll-follow.md`；③是否恢复流式光标（贴末尾不难，卡在消失时机：
+  协议不带「消息写完」信号）。
 
 - **新 feature（2026-11-20 晚拍板，用户选「技术最优解」）：Swift 原生 bridge + gRPC 迁移**——spec 与 8 张 tracer-bullet 工单在 `.scratch/swift-grpc-bridge/`（01 契约骨架 → 02 hc/鉴权 → 03 读路径 → 04 写路径 → 05 mac app 收编 → 06 Android / 07 iOS 可并行 → 08 删旧层）。工具链事实在记忆 `grpc-swift-toolchain`（grpc-swift-2 新仓库、依赖配平组合、macOS 15+/iOS 18+、首编 ~15min）。实施：逐票 `/implement`、票间 `/clear`。⑥ promptParser 与 widget 排在迁移之后（08 前不动 WS 协议）。
 - **zcode 第二来源已整体移除（2026-11-23 用户拍板，merge 见 git log）**：无法手机审批（05 票 mini-spike 终审代答三路全死）= 围观无价值。三端代码/proto（Source 枚举 ZCODE 值、Agent/ChatMsg source 字段 reserved）/文档全清；工单目录 `.scratch/zcode-agent/` 保留作历史（spec 顶部有移除标注）。将来官方开放本地应答面，git 历史全套可捞。

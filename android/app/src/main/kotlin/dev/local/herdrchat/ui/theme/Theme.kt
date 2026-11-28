@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.dp
 /**
  * Grok 风深色主题（prototype/hifi-grok.html 定稿落地）：
  * 纯黑底；不画分割线（留白分组）；圆角 16-22；AI 回复无气泡底；
- * tint 只用于光标/勾/选中；状态色只做小点。
+ * tint 只用于勾/选中/链接；状态色只做小点。
  */
 object C {
     val Bg = Color(0xFF000000)
@@ -45,6 +45,9 @@ object S {
     val tag = RoundedCornerShape(7.dp) // rounded.tag（描边小签；stateless-bridge 11 从 Common.Tag 内联迁入）
     val screenScrollMax = 160.dp // screen-scroll-max：读屏兜底卡的屏幕原文限高（stateless-bridge 12）
     val questionScrollMax = 380.dp // question-panel 内滚上限（多题超高在卡内滚，提交键常驻可见）
+    val fadeListTop = 20.dp // fade.list-top：列表上缘渐隐
+    val fadeListBottom = 28.dp // fade.list-bottom：列表下缘渐隐（fadingEdges 的刻度；聊天列表底部预留要盖过它）
+    val chatListBottom = fadeListBottom + 6.dp // spacing.chat-list-bottom：聊天列表底部预留（渐隐高度 + 余量 6，滚到底时末块完整露出渐隐之上）
 }
 
 @Composable

@@ -42,8 +42,9 @@ class ComposerTest {
         assertEquals("继续输入将排队…", composerPlaceholder(failed = false, working = true, elapsed = null))
     }
 
-    @Test fun placeholderIdleDefault() {
-        assertEquals("发一句话…", composerPlaceholder(failed = false, working = false, elapsed = null))
+    @Test fun placeholderIdleHintsSlashCommands() {
+        // 入口提示进占位符（2026-11-28 真机反馈：输入栏上方不再摆引导胶囊）
+        assertEquals("发一句话 · 输入 / 选命令", composerPlaceholder(failed = false, working = false, elapsed = null))
     }
 
     // —— 已工作计时文案：s / m:ss / h:mm；锚缺失 → null；未来时刻夹到 0 ——
