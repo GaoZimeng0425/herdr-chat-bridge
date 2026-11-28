@@ -86,26 +86,28 @@ internal fun MainShell(
                         onToolVisibilityChange = vm::setToolVisibility,
                     )
                     sel == null -> EmptyState("从左侧选择一个会话")
-                    else -> ChatScreen(
-                        snapshot = snapshot,
-                        draft = snapshot.draft,
-                        onDraftChange = vm::updateDraft,
-                        onBack = {},
-                        onSend = vm::sendText,
-                        onRetry = vm::retrySend,
-                        onReopen = vm::reopenChat,
-                        onInterrupt = { report -> vm.interrupt(onFail = report) },
-                        onAnswer = vm::answerPermission,
-                        onAnswerQuestion = vm::answerQuestion,
-                        onAnswerScreen = vm::answerScreen,
-                        onLoadEarlier = { report -> vm.loadEarlier(onExpired = report) },
-                        // 双栏：左列列表常显，返回箭头无意义
-                        showBack = false,
-                        onToggleFavorite = vm::toggleFavorite,
-                        onRetryCommands = vm::retryCommands,
+                    else -> {
+                        ChatScreen(
+                            snapshot = snapshot,
+                            draft = snapshot.draft,
+                            onDraftChange = vm::updateDraft,
+                            onBack = {},
+                            onSend = vm::sendText,
+                            onRetry = vm::retrySend,
+                            onReopen = vm::reopenChat,
+                            onInterrupt = { report -> vm.interrupt(onFail = report) },
+                            onAnswer = vm::answerPermission,
+                            onAnswerQuestion = vm::answerQuestion,
+                            onAnswerScreen = vm::answerScreen,
+                            onLoadEarlier = { report -> vm.loadEarlier(onExpired = report) },
+                            // 双栏：左列列表常显，返回箭头无意义
+                            showBack = false,
+                            onToggleFavorite = vm::toggleFavorite,
+                            onRetryCommands = vm::retryCommands,
+                        )
                         // 右栏显示这个会话时才算「在眼前」（切到设置就不算）：写已读只认真可见
-                        onVisibleChange = vm::setChatVisible,
-                    )
+                        ChatVisibility(sel, onVisibleChange = vm::setChatVisible)
+                    }
                 }
             },
         )

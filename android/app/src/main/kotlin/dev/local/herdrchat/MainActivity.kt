@@ -28,6 +28,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import dev.local.herdrchat.ui.AppViewModel
 import dev.local.herdrchat.ui.ChatScreen
+import dev.local.herdrchat.ui.ChatVisibility
 import dev.local.herdrchat.ui.MainShell
 import dev.local.herdrchat.ui.OnboardingScreen
 import dev.local.herdrchat.ui.PadLayoutMode
@@ -206,9 +207,9 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
                     showBack = !twoPane,
                     onToggleFavorite = vm::toggleFavorite,
                     onRetryCommands = vm::retryCommands,
-                    // 会话页在返回栈顶且 app 在前台才算「在眼前」：写已读只认真可见
-                    onVisibleChange = vm::setChatVisible,
                 )
+                // 会话页在返回栈顶且 app 在前台才算「在眼前」：写已读只认真可见
+                ChatVisibility(chat.terminal, onVisibleChange = vm::setChatVisible)
             }
         }
     }

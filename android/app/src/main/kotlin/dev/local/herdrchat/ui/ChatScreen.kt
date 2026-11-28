@@ -107,16 +107,7 @@ fun ChatScreen(
     showBack: Boolean = true,
     onToggleFavorite: (String) -> Unit = {},
     onRetryCommands: () -> Unit = {},
-    /** 会话页可见性变化：本页在组合中且 app 在前台 → true；返回、切走、退到后台 → false。 */
-    onVisibleChange: (Boolean) -> Unit = {},
 ) {
-    // 「开着」不等于「在眼前」：手机按返回、pad 右栏切到设置、退到后台，会话在进程里仍是打开的，
-    // 但用户没在看。这里只如实报告可见性，怎么用由上层定（写已读只认真可见，parity-1-discover 01）。
-    val currentOnVisibleChange by rememberUpdatedState(onVisibleChange)
-    LifecycleStartEffect(Unit) {
-        currentOnVisibleChange(true)
-        onStopOrDispose { currentOnVisibleChange(false) }
-    }
     val agent = snapshot.agents.firstOrNull { it.terminal == snapshot.openTerminal }
     val context = LocalContext.current
     val blocks = remember(snapshot.messages, snapshot.toolVisibility) {
@@ -444,6 +435,23 @@ internal fun ComposerBar(
                 Icon(HerdrIcons.Send, "发送", tint = C.OnLight, modifier = Modifier.size(19.dp))
             }
         }
+    }
+}
+
+/**
+ * 会话页可见性报告（parity-1-discover 01）：「开着」不等于「在眼前」——手机按返回、pad 右栏切到设置、
+ * 退到后台，会话在进程里仍是打开的，但用户没在看。与 [ChatScreen] 放在同一个组合分支里：
+ * 页面在组合中且 app 在前台 → `(terminal, true)`；退到后台或离开组合 → `(terminal, false)`。
+ *
+ * [terminal] 取路由 / 选中态给出的目标会话，**不取 snapshot**：可见性报告先于 openChat 到达，
+ * 那时 `snapshot.openTerminal` 还是上一个会话——上层靠它核对「页面所示会话 == 打开的会话」。
+ */
+@Composable
+fun ChatVisibility(terminal: String, onVisibleChange: (terminal: String, visible: Boolean) -> Unit) {
+    val currentOnVisibleChange by rememberUpdatedState(onVisibleChange)
+    LifecycleStartEffect(terminal) {
+        currentOnVisibleChange(terminal, true)
+        onStopOrDispose { currentOnVisibleChange(terminal, false) }
     }
 }
 

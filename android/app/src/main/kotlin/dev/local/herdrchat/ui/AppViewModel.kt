@@ -242,24 +242,24 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private val seenMarker = SeenMarker()
 
     /**
-     * 会话页可见性变化（ChatScreen 如实报告：页面在组合中且 app 在前台）。「开着」不等于「在眼前」——
-     * 手机按返回、pad 右栏切到设置、退到后台，会话仍是 openTerminal，但用户没在看。写已读只认真可见；
-     * 重新可见时轮数若已落后，补问一次。
+     * 会话页可见性变化（ChatVisibility 如实报告：页面在组合中且 app 在前台，[terminal] 是它所示的会话）。
+     * 「开着」不等于「在眼前」——手机按返回、pad 右栏切到设置、退到后台，会话仍是 openTerminal，但用户没在看。
+     * 写已读只认真可见；重新可见时轮数若已落后，补问一次。
      */
-    fun setChatVisible(visible: Boolean) {
-        seenMarker.setVisible(visible)
+    fun setChatVisible(terminal: String, visible: Boolean) {
+        seenMarker.setVisible(terminal, visible)
         markSeenIfDue()
     }
 
     /**
      * 写已读（parity-1-discover 01）：把正开着的会话的 herdr.seen 写成当前 turn，与 Mac 桌面共用
-     * 同一份游标。发不发由 [SeenMarker] 定（在眼前、轮数落后、同一轮没发过）；失败只记日志、
-     * 不打扰用户。界面不做乐观修改——白点等 hc 把新值经 Watch 流推回来才消失。
+     * 同一份游标。发不发由 [SeenMarker] 定（页面所示的会话就是它、轮数落后、同一轮没发过）；失败只记
+     * 日志、不打扰用户。界面不做乐观修改——白点等 hc 把新值经 Watch 流推回来才消失。
      */
     private fun markSeenIfDue() {
         val terminal = store.openTerminal ?: return
         val agent = store.agents.firstOrNull { it.terminal == terminal } ?: return
-        if (!seenMarker.shouldMark(agent)) return
+        if (!seenMarker.shouldMark(terminal, agent)) return
         launchUnary("markSeen", onFail = { seenMarker.onWriteFailed() }) {
             client.setLabel(terminal, SEEN_LABEL, agent.turn.toString())
         }
