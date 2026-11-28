@@ -208,8 +208,10 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
                     onToggleFavorite = vm::toggleFavorite,
                     onRetryCommands = vm::retryCommands,
                 )
-                // 会话页在返回栈顶且 app 在前台才算「在眼前」：写已读只认真可见
-                ChatVisibility(chat.terminal, onVisibleChange = vm::setChatVisible)
+                // 会话页在返回栈顶且 app 在前台才算「在眼前」：写已读只认真可见。
+                // 双栏下这个路由马上会被弹掉、由右栏接管（上面的 LaunchedEffect）——可见性只由右栏那份报告，
+                // 否则同一会话两份报告，路由的「不可见」可能晚到一步，把右栏的「可见」清掉
+                if (!twoPane) ChatVisibility(chat.terminal, onVisibleChange = vm::setChatVisible)
             }
         }
     }
