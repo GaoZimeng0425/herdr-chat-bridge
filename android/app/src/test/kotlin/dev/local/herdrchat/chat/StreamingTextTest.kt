@@ -122,7 +122,7 @@ class StreamingTextTest {
 
     @Test
     fun `深层嵌套爆栈降级 false 不外抛`() {
-        // 引用嵌套 2 万层：Parser 建 AST 循环式不爆，richtext convert 递归转换爆栈
+        // 引用嵌套 2 万层：Parser 建 AST 循环式不爆，渲染器递归遍历爆栈
         // → catch Throwable → false（Error 不是 Exception，必须捕 Throwable）
         assertTrue(!markdownSafe("> ".repeat(20000) + "x"))
     }

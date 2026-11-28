@@ -303,6 +303,10 @@ message Agent {
   int32 seen = 13;              // labels["herdr.seen"] 计数（已读游标）
   optional string index = 14;   // 自定义看板分类（labels.index）；缺省 = 未分类（WS 的 null）
   reserved 15; reserved "source";  // 会话来源字段已删（zcode 移除，2026-11-23）
+  string parent = 16;  // 父会话的终端地址（这个会话是哪个会话起的；hc 终端的 parent，启动时定一次）；
+                       // 空串 = 没有父会话
+  string model = 17;   // 会话记录里最近一条 assistant 消息的模型短名（去掉 claude- 前缀，如 "opus-5-5"）；
+                       // 取不到（会话文件不存在、还没有助手消息）为空串
 }
 
 enum AgentState {
@@ -350,9 +354,30 @@ message ToolCall {
   string summary = 3;              // 工具行摘要（description）
   optional ToolResult result = 4;  // 未回填时缺省
   reserved 5; reserved "provider_executed";  // MCP 执行标识：仅 zcode 赋值，随其移除
+  // 任务变更（parity-1-discover 00）：只认 TaskCreate / TaskUpdate 两个工具，客户端据此重建
+  // 任务清单。缺省 = 不是这两个工具，或入参认不出（TaskCreate 还要结果文本认得出编号）。
+  oneof task {
+    TaskCreated task_created = 6;
+    TaskStatusUpdated task_status = 7;
+  }
 }
 
 message ToolResult {
   bool ok = 1;
   string preview = 2;
+}
+
+// TaskCreate 的结构化形态。编号从工具结果文本解析（"Task #4 created successfully: …"）：
+// 编号不连续（见过 #1 后直接 #4），不能数第几个；结果未到或文本认不出 → 整个任务变更字段缺省，
+// 结果到达后经 update 事件补上。
+message TaskCreated {
+  int32 id = 1;
+  string title = 2;        // 入参 subject
+  string description = 3;  // 入参 description
+}
+
+// TaskUpdate 的结构化形态。
+message TaskStatusUpdated {
+  int32 id = 1;      // 入参 taskId
+  string status = 2; // pending / in_progress / completed，原样透传
 }

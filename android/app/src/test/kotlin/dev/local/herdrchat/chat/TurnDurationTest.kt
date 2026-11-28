@@ -35,7 +35,7 @@ class TurnDurationTest {
     }
 
     @Test
-    fun `尾块是工具簇也标注`() {
+    fun `尾块是工具日志也标注`() {
         val messages = listOf(
             user("u1", t0),
             ai("a1", ts(10), Part.Tool(toolUseId = "t1", name = "Bash", summary = "跑")),

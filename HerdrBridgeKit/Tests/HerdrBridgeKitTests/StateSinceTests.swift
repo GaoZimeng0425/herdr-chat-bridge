@@ -36,8 +36,9 @@ struct StateSinceTests {
     #"{"type":"user","uuid":"r-\#(ts)","timestamp":"\#(ts)","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":"ok"}]}}"#
   }
 
-  func assistant(_ text: String, _ ts: String) -> String {
-    #"{"type":"assistant","uuid":"a-\#(ts)","timestamp":"\#(ts)","message":{"id":"m-\#(ts)","role":"assistant","content":[{"type":"text","text":"\#(text)"}]}}"#
+  func assistant(_ text: String, _ ts: String, model: String? = nil) -> String {
+    let modelField = model.map { "\"model\":\"\($0)\"," } ?? ""
+    return #"{"type":"assistant","uuid":"a-\#(ts)","timestamp":"\#(ts)","message":{\#(modelField)"id":"m-\#(ts)","role":"assistant","content":[{"type":"text","text":"\#(text)"}]}}"#
   }
 
   func epochMs(_ iso: String) -> Int64 {
@@ -46,11 +47,16 @@ struct StateSinceTests {
     return Int64(f.date(from: iso)!.timeIntervalSince1970 * 1000)
   }
 
-  func stateSince(state: String, claudeDir: URL) async throws -> Int64? {
+  /// 该状态下的 Agent 视图（状态起点 + 模型名都从它读：两样出自同一次读会话末尾）。
+  func view(state: String, claudeDir: URL) async throws -> Bridge_V1_Agent? {
     let env = base.snapshotEnv([base.agentTerm("t1", whereLabel: "MEETING / 1", state: state)])
     return try await base.withSource(env: env, claudeDir: claudeDir) { source in
-      await source.snapshot().agents.first?.stateSince
+      await source.snapshot().agents.first
     }
+  }
+
+  func stateSince(state: String, claudeDir: URL) async throws -> Int64? {
+    try await view(state: state, claudeDir: claudeDir)?.stateSince
   }
 
   @Test func idleTakesLastRecordTimestamp() async throws {
@@ -139,6 +145,97 @@ struct StateSinceTests {
         }
       }
       updates.cancel()
+    }
+  }
+
+  // MARK: - 模型名（parity-1-discover 00：与状态起点出自同一次倒序扫描，不新增读盘）
+
+  @Test func modelIsShortNameOfLastAssistantRecord() async throws {
+    let dir = try makeClaudeDir(lines: [
+      userInput("你好", "2026-11-23T01:00:00.000Z"),
+      assistant("在", "2026-11-23T01:00:05.000Z", model: "claude-opus-5-5"),
+      assistant("好了", "2026-11-23T01:00:06.000Z", model: "claude-sonnet-5"),
+    ])
+    let agent = try await view(state: "idle", claudeDir: dir)
+    #expect(agent?.model == "sonnet-5")  // 最近一条助手消息的；去掉 claude- 前缀
+    // 状态起点不受影响：仍是末条记录的时间
+    #expect(agent?.stateSince == epochMs("2026-11-23T01:00:06.000Z"))
+  }
+
+  @Test func modelStaysWhenSidechainIsLast() async throws {
+    // 末尾是子 agent 的对话（sidechain）：不算这个会话的模型
+    let dir = try makeClaudeDir(lines: [
+      assistant("在", "2026-11-23T01:00:05.000Z", model: "claude-opus-5-5"),
+      #"{"type":"assistant","uuid":"a-side","isSidechain":true,"timestamp":"2026-11-23T01:00:09.000Z","message":{"id":"m-side","role":"assistant","model":"claude-haiku-5-5","content":[{"type":"text","text":"子 agent"}]}}"#,
+    ])
+    #expect(try await view(state: "idle", claudeDir: dir)?.model == "opus-5-5")
+  }
+
+  @Test func modelEmptyWithoutAssistantRecordOrSessionFile() async throws {
+    let onlyUser = try makeClaudeDir(lines: [userInput("你好", "2026-11-23T01:00:00.000Z")])
+    #expect(try await view(state: "idle", claudeDir: onlyUser)?.model == "")
+    // pid 文件在、jsonl 未落盘
+    let unwritten = try makeClaudeDir(lines: nil)
+    #expect(try await view(state: "idle", claudeDir: unwritten)?.model == "")
+  }
+
+  @Test func workingScanCarriesModelWithoutGoingFurther() async throws {
+    // working 的扫描本来就要走回上一条用户输入：模型半路取到，状态起点照旧是那条输入
+    let dir = try makeClaudeDir(lines: [
+      userInput("跑测试", "2026-11-23T02:00:00.500Z"),
+      assistant("开始", "2026-11-23T02:00:02.000Z", model: "claude-opus-5-5"),
+      toolResult("2026-11-23T02:00:09.000Z"),
+    ])
+    let agent = try await view(state: "working", claudeDir: dir)
+    #expect(agent?.stateSince == epochMs("2026-11-23T02:00:00.500Z"))
+    #expect(agent?.model == "opus-5-5")
+  }
+
+  @Test func syntheticAssistantRecordIsNotAModel() async throws {
+    // 宿主合成的助手记录（API 出错提示、「No response requested.」）model 是 <synthetic>：不算模型，
+    // 接着往前找真正的助手消息；全是合成记录 → 留空（本机 576 个会话里有 2 个末条就是它）
+    func synthetic(_ uuid: String) -> String {
+      #"{"type":"assistant","uuid":"\#(uuid)","isApiErrorMessage":true,"timestamp":"2026-11-23T01:00:09.000Z","message":{"id":"m-\#(uuid)","role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"API Error: 500"}]}}"#
+    }
+    let dir = try makeClaudeDir(lines: [
+      userInput("你好", "2026-11-23T01:00:00.000Z"),
+      assistant("在", "2026-11-23T01:00:05.000Z", model: "claude-opus-5-5"),
+      synthetic("s1"),
+    ])
+    #expect(try await view(state: "idle", claudeDir: dir)?.model == "opus-5-5")
+    let onlySynthetic = try makeClaudeDir(lines: [synthetic("s2")])
+    #expect(try await view(state: "idle", claudeDir: onlySynthetic)?.model == "")
+  }
+
+  @Test func modelGivesUpBeyondLookbackWhileStateSinceStillScans() async throws {
+    // 末条助手消息被 ~600KB 的工具结果挡在回看上限（512KB）之外：模型留空、不再为它往回读；
+    // working 的状态起点不受上限约束，照旧走回上一条用户输入
+    let bulky = String(repeating: "y", count: 60_000)
+    var lines = [
+      userInput("长任务", "2026-11-23T06:00:00.000Z"),
+      assistant("开始", "2026-11-23T06:00:02.000Z", model: "claude-opus-5-5"),
+    ]
+    for i in 0..<10 {
+      let ts = String(format: "2026-11-23T06:00:%02d.000Z", i)
+      lines.append(#"{"type":"user","uuid":"r-\#(ts)","timestamp":"\#(ts)","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":"\#(bulky)"}]}}"#)
+    }
+    let dir = try makeClaudeDir(lines: lines)
+    let agent = try await view(state: "working", claudeDir: dir)
+    #expect(agent?.model == "")
+    #expect(agent?.stateSince == epochMs("2026-11-23T06:00:00.000Z"))
+  }
+
+  @Test func modelStaysWhenBlockedUsesPendingSince() async throws {
+    // blocked 且有挂起审批：状态起点改取审批产生时刻（10 票），模型名照旧来自会话记录
+    let dir = try makeClaudeDir(lines: [
+      userInput("删文件", "2026-11-23T03:00:00.000Z"),
+      assistant("好的", "2026-11-23T03:00:03.000Z", model: "claude-opus-5-5"),
+    ])
+    let env = base.snapshotEnv([base.agentTerm("t1", whereLabel: "MEETING / 1", state: "blocked")])
+    try await base.withSource(env: env, claudeDir: dir, pendingSince: { _ in 1_795_000_000_000 }) { source in
+      let agent = await source.snapshot().agents.first
+      #expect(agent?.stateSince == 1_795_000_000_000)
+      #expect(agent?.model == "opus-5-5")
     }
   }
 }

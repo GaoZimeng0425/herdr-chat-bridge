@@ -22,18 +22,17 @@ private func truncateThinking(_ s: String) -> String {
   s.count > 2_000 ? String(s.prefix(2_000)) + "…" : s
 }
 
-/// tool_result.content（字符串或 [{type:"text",text}] 数组）→ 前 500 字符预览。
-func resultPreview(content: HcJSON?) -> String {
-  let text: String
+/// tool_result.content（字符串或 [{type:"text",text}] 数组）→ 正文全文
+/// （预览截 500 字；任务编号要从全文开头读）。
+func resultText(content: HcJSON?) -> String {
   switch content {
-  case .string(let s): text = s
+  case .string(let s): s
   case .array(let blocks):
-    text = blocks.map { block in
+    blocks.map { block in
       block["type"]?.string == "text" ? (block["text"]?.string ?? "") : ""
     }.joined(separator: "\n")
-  default: text = ""
+  default: ""
   }
-  return truncate(text, limit: previewLimit)
 }
 
 private func truncate(_ s: String, limit: Int) -> String {
@@ -165,10 +164,12 @@ struct TranscriptNormalizer {
             messages[index!].parts.append(.reasoning(ChatThinking(text: truncateThinking(text))))
           }
         } else if blockType == "tool_use" {
+          let name = block["name"]?.string ?? "?"
           let call = ChatToolCall(
             toolUseId: block["id"]?.string ?? UUID().uuidString,
-            name: block["name"]?.string ?? "?",
-            summary: toolSummary(name: block["name"]?.string ?? "?", input: block["input"])
+            name: name,
+            summary: toolSummary(name: name, input: block["input"]),
+            task: taskChange(name: name, input: block["input"])
           )
           messages[index!].parts.append(.tool(call))
           partIndexByToolUseId[call.toolUseId] = (index!, messages[index!].parts.count - 1)
@@ -192,15 +193,18 @@ private func attachToolResult(
     return  // 非 tool_result / 结果先于调用（或来自被过滤的 sidechain）：跳过
   }
   guard case .tool(var call) = messages[target.msg].parts[target.part] else { return }
-  call.result = ChatToolResult(
-    ok: block["is_error"]?.bool != true,
-    preview: resultPreview(content: block["content"])
-  )
+  let text = resultText(content: block["content"])
+  call.result = ChatToolResult(ok: block["is_error"]?.bool != true, preview: truncate(text, limit: previewLimit))
+  // TaskCreate 的编号只在结果文本里，到这里才凑齐；认不出就保持没有编号（不上线）
+  if case .created(nil, let title, let description)? = call.task, let id = createdTaskId(text) {
+    call.task = .created(id: id, title: title, description: description)
+  }
   messages[target.msg].parts[target.part] = .tool(call)
 }
 
-/// 一条记录是不是「用户输入」：type=user、非 sidechain、content 为字符串且剥掉系统标签后
-/// 非空——返回剥好的正文，否则 nil。normalize 的 user 气泡与 state_since 的轮起点共用此口径。
+/// 一条记录是不是「用户输入」：type=user、非 sidechain、非 isMeta、不是后台任务通知、content 为
+/// 字符串且剥掉系统标签后非空——返回剥好的正文，否则 nil。normalize 的 user 气泡与 state_since
+/// 的轮起点共用此口径。
 func userInputText(_ r: [String: HcJSON]) -> String? {
   guard
     r["isSidechain"]?.bool != true,
@@ -208,14 +212,31 @@ func userInputText(_ r: [String: HcJSON]) -> String? {
     r["type"]?.string == "user",
     case .string(let content)? = r["message"]?["content"]
   else { return nil }
+  // 后台任务完成通知：宿主以 user 身份写进 transcript，正文是 <task-notification> 块，外面还包着
+  // 一段「[SYSTEM NOTIFICATION…]」说明——整条都不是用户说的话（2026-11-28 pad 真机：原样成了用户气泡）
+  if content.contains("<task-notification>") { return nil }
   let text = stripSystemTags(content)
   return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+}
+
+/// 一条记录是不是「这个会话的助手消息」、用的什么模型：type=assistant、非 sidechain（子 agent 的
+/// 对话不算这个会话的模型）、message.model 去掉 claude- 前缀（`claude-opus-5-5` → `opus-5-5`）。
+/// 宿主自己合成的助手记录（API 出错提示、「No response requested.」）model 是 `<synthetic>`——
+/// 尖括号包着的都是占位符，不算模型名，调用方接着往前找。
+func assistantModel(_ r: [String: HcJSON]) -> String? {
+  guard
+    r["isSidechain"]?.bool != true,
+    r["type"]?.string == "assistant",
+    let model = r["message"]?["model"]?.string,
+    !model.isEmpty, !model.hasPrefix("<")
+  else { return nil }
+  return model.hasPrefix("claude-") ? String(model.dropFirst("claude-".count)) : model
 }
 
 /// 剥离系统注入标签块，余下内容 trim。
 public func stripSystemTags(_ text: String) -> String {
   let regex = try? NSRegularExpression(
-    pattern: #"<(command-name|command-message|system-reminder|local-command-stdout)>[\s\S]*?</\1>"#
+    pattern: #"<(command-name|command-message|system-reminder|local-command-stdout|task-notification)>[\s\S]*?</\1>"#
   )
   var result = text
   if let regex {

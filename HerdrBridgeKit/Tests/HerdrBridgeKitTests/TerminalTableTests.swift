@@ -179,4 +179,27 @@ struct TerminalTableTests {
     )
     #expect(table.get("t47")?.helpers == 0)
   }
+
+  // MARK: - parent（父会话；parity-1-discover 00）
+
+  /// hc schema：parent 是「启动它的那个终端」，字符串或 null，启动时定一次。快照行与 created 事件
+  /// 的 data 都是完整终端对象，同一个宽松解码；缺失与 null 都归空串。
+  @Test func snapshotAndCreatedEventDecodeParent() {
+    let snapshot = HcSnapshot(json: [
+      "seq": 300,
+      "terminals": [
+        ["address": "t9", "state": "live", "parent": "t3", "status": ["app": "claude-code", "state": "working"]],
+        ["address": "t8", "state": "live", "parent": nil],
+        ["address": "t7", "state": "live"],
+      ],
+    ])
+    #expect(snapshot.terminals.map(\.parent) == ["t3", "", ""])
+
+    var table = TerminalTable()
+    table.applySnapshot(seq: 300, terminals: [])
+    _ = table.applyEvent(.init(seq: 301, terminal: "t9", type: "created", data: [
+      "address": "t9", "state": "live", "parent": "t3",
+    ]))
+    #expect(table.get("t9")?.parent == "t3")
+  }
 }

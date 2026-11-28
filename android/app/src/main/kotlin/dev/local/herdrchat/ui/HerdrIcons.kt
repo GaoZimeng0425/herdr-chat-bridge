@@ -9,6 +9,23 @@ import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Construction
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.WrapText
 
 /**
  * 图标收口（DESIGN.md 组件组织 3）：组合代码不散落 glyph 字符串；
@@ -31,4 +48,36 @@ object HerdrIcons {
     val Inbox = Icons.Filled.Inbox
     val Spaces = Icons.Filled.GridView
     val Settings = Icons.Filled.Settings
+
+    // —— 会话页消息件（2026-11-28 对齐 T3 Code）：工作日志行 / 代码块 / 设置页单选 ——
+    /** 工具种类图标：命令=终端 / 读取=眼睛 / 修改=铅笔 / 搜索=放大镜 / 联网=地球 /
+     *  子任务=机器人 / 计划=对勾 / 提问=对话 / 技能=闪电 / 其它=扳手。 */
+    val ToolCommand = Icons.Rounded.Terminal
+    val ToolRead = Icons.Rounded.Visibility
+    val ToolEdit = Icons.Rounded.Edit
+    val ToolSearch = Icons.Rounded.Search
+    val ToolWeb = Icons.Rounded.Public
+    val ToolAgent = Icons.Rounded.SmartToy
+    val ToolPlan = Icons.Rounded.Check
+    val ToolAsk = Icons.Rounded.ChatBubble
+    val ToolSkill = Icons.Rounded.Bolt
+    val ToolOther = Icons.Rounded.Build
+
+    /** 多种工具混成的组收起后的组头图标（T3：mixed → hammer）。 */
+    val ToolMixed = Icons.Rounded.Construction
+
+    /** 思考块的行头。 */
+    val Thinking = Icons.Rounded.Psychology
+
+    /** 工作日志行尾：失败标记与展开箭头（11dp，占 16dp 格）。 */
+    val FailureMark = Icons.Rounded.Close
+    val ExpandLess = Icons.Rounded.KeyboardArrowUp
+    val ExpandMore = Icons.Rounded.KeyboardArrowDown
+
+    /** 代码块头部栏的两个动作。 */
+    val WrapLines = Icons.Rounded.WrapText
+    val Copy = Icons.Outlined.ContentCopy
+
+    /** 选中标记（设置页单选项、计划工具图标）。 */
+    val Check = Icons.Rounded.Check
 }

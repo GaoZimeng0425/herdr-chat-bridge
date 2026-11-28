@@ -66,15 +66,23 @@ class ChatScreenBehaviorTest {
         )
     }
 
-    /** [tallLast]：末条消息高过视口——矮末块时下标差一位也会被列表的贴底回补掩盖，钉不住下标。 */
+    /** [tallLast]：末块高过视口——矮末块时下标差一位也会被列表的贴底回补掩盖，钉不住下标。
+     *  用 AI 消息充当：用户消息超过 12 行会折叠，当不了高末块。 */
     private fun snapshot(count: Int, moreHistory: Boolean = false, tallLast: Boolean = false): Snapshot {
-        val tallTail = if (tallLast) "\n" + (1..120).joinToString("\n") { "填充行 $it" } else ""
+        // 每行独立成段（空行分隔）：单换行在 markdown 里是软换行，会折成一段、不够高
+        val tallTail = if (tallLast) "\n\n" + (1..120).joinToString("\n\n") { "填充行 $it" } else ""
         return Snapshot(
             agents = listOf(Agent(terminal = "t1", title = "会话", state = "idle")),
             openTerminal = "t1",
             moreHistory = moreHistory,
-            messages = (1..count).map {
-                UiMessage(id = "m$it", role = "user", ts = "", parts = listOf(Part.Text("第 $it 条消息" + if (it == count) tallTail else "")))
+            messages = (1..count).map { i ->
+                val tall = tallLast && i == count
+                UiMessage(
+                    id = "m$i",
+                    role = if (tall) "assistant" else "user",
+                    ts = "",
+                    parts = listOf(Part.Text("第 $i 条消息" + if (tall) tallTail else "")),
+                )
             },
         )
     }

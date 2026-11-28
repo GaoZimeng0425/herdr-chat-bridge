@@ -89,6 +89,30 @@ struct LiveClientTests {
     print("LIVE-CLIENT 120s 稳定窗：\(agents.count) agents / \(allStates.count) 次状态迁移")
   }
 
+  /// parity-1-discover 00：部署后的 bridge 在线上带出父会话与模型名。旧 bridge 配新客户端时这条会红——
+  /// 正是要抓的「bridge 没重部署」。依赖本机当下有带助手消息的会话（live 测试本就只在本机验）。
+  @Test func snapshotCarriesModelAndParent() async throws {
+    let parsed = try #require(parseTarget(Self.target))
+    let rec = Recorder()
+    let service = BridgeClientService(
+      onEvent: { e in await rec.apply(e) },
+      onState: { s in await rec.addState(s) }
+    )
+    await service.connect(host: parsed.host, port: parsed.port, token: Self.token)
+    defer { Task { await service.disconnect() } }
+    try await until("Watch 快照") { await !rec.agents.isEmpty }
+    let agents = await rec.agents
+    for agent in agents {
+      print(
+        "LIVE-CLIENT \(agent.terminal) model='\(agent.model)' parent='\(agent.parent)' "
+          + "state=\(agent.state?.label ?? "无") turn=\(agent.turn) seen=\(agent.seen)"
+      )
+    }
+    #expect(
+      agents.contains { !$0.model.isEmpty },
+      "部署的 bridge 应带出模型名：\(agents.map { "\($0.terminal)='\($0.model)'" })")
+  }
+
   @Test func wrongTokenStaysUnauthenticated() async throws {
     let parsed = try #require(parseTarget(Self.target))
     let rec = Recorder()

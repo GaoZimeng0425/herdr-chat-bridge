@@ -160,6 +160,48 @@ import Testing
       ProtoMapping.part(decoded) == .tool(ToolCall(toolUseID: "tu9", name: "Read", summary: "读文件", result: nil)))
   }
 
+  /// parity-1-discover 00：父会话与模型（协议里是普通 string，空串 = 没有）。
+  @Test func parentAndModelMapAndEmptyMeansNone() throws {
+    let proto = Bridge_V1_AgentSnapshot.with {
+      $0.agents = [
+        Bridge_V1_Agent.with { $0.terminal = "t9"; $0.parent = "t3"; $0.model = "opus-5-5" },
+        Bridge_V1_Agent.with { $0.terminal = "t3" },  // 两个字段都缺省
+      ]
+    }
+    let decoded = try Bridge_V1_AgentSnapshot(serializedData: proto.serializedData())
+    guard case .agentsSnapshot(let agents, _) = ProtoMapping.watchEvent(.with { $0.snapshot = decoded }) else {
+      Issue.record("应为 agentsSnapshot")
+      return
+    }
+    #expect(agents[0].parent == "t3")
+    #expect(agents[0].model == "opus-5-5")
+    #expect(agents[1].parent == "")
+    #expect(agents[1].model == "")
+  }
+
+  /// parity-1-discover 00：工具调用上的任务变更，两种各一条 + 没有。
+  @Test func taskChangeMapsBothKindsAndAbsence() throws {
+    func wireTool(_ configure: (inout Bridge_V1_ToolCall) -> Void) throws -> ToolCall? {
+      let part = Bridge_V1_Part.with { $0.tool = .with { $0.toolUseID = "tu1"; configure(&$0) } }
+      let decoded = try Bridge_V1_Part(serializedData: part.serializedData())
+      guard case .tool(let call)? = ProtoMapping.part(decoded) else { return nil }
+      return call
+    }
+    let created = try wireTool {
+      $0.name = "TaskCreate"
+      $0.taskCreated = .with { $0.id = 4; $0.title = "换掉硬编码颜色"; $0.description_p = "把 #fff 换成 token" }
+    }
+    #expect(created?.task == .created(id: 4, title: "换掉硬编码颜色", description: "把 #fff 换成 token"))
+    let status = try wireTool {
+      $0.name = "TaskUpdate"
+      $0.taskStatus = .with { $0.id = 1; $0.status = "in_progress" }
+    }
+    #expect(status?.task == .status(id: 1, status: "in_progress"))
+    let plain = try wireTool { $0.name = "Bash"; $0.summary = "ls" }
+    #expect(plain?.task == nil)
+    #expect(plain?.toolUseID == "tu1")  // 没带任务变更的工具调用照常映射
+  }
+
   @Test func historyPageMapsMessages() {
     let reply = Bridge_V1_HistoryReply.with {
       $0.messages = [
