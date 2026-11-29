@@ -106,14 +106,12 @@ struct TranscriptNormalizer {
     self.terminal = terminal
   }
 
-  /// 喂一条完整记录（一行的 UTF-8 字节）。返回它是不是归一化关心的记录：无关类型的行
-  /// （请求体、文件快照…）在解析前就筛掉，坏行解析失败同样算不关心——两者都不会动到消息。
-  @discardableResult
-  mutating func feed(_ bytes: some Collection<UInt8>, mark: Int) -> Bool {
+  /// 喂一条完整记录（一行的 UTF-8 字节）。无关类型的行（请求体、文件快照…）在解析前就筛掉，
+  /// 坏行解析失败同样跳过——两者都不会动到消息。
+  mutating func feed(_ bytes: some Collection<UInt8>, mark: Int) {
     autoreleasepool {
-      guard mayBeChatRecord(bytes), let record = HcJSON.parse(Data(bytes))?.object else { return false }
+      guard mayBeChatRecord(bytes), let record = HcJSON.parse(Data(bytes))?.object else { return }
       apply(record, mark: mark)
-      return true
     }
   }
 

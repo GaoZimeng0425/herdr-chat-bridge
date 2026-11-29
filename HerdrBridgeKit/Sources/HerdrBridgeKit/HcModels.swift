@@ -21,8 +21,9 @@ public enum HcJSON: Sendable, Equatable {
 
   public static func parse(_ data: Data) -> HcJSON? {
     // JSONSerialization 返回的是自动释放对象：整棵解析树挂在当前线程的延迟释放队列里，直到线程
-    // 让出才放。跟随循环追不上时从不让出（2026-11-28 真机：203MB 会话每轮留 180MB、两分半 5.4GB），
-    // 所以返回前就地放掉——留下的 HcJSON 自己持有字符串，不靠这棵树活着。
+    // 让出才放。整读一个大文件的循环不让出线程（2026-11-28 真机：203MB 会话读一轮留 180MB、
+    // 两分半 5.4GB——那时是跟随器在循环），所以返回前就地放掉——留下的 HcJSON 自己持有字符串，
+    // 不靠这棵树活着。
     autoreleasepool {
       guard let obj = try? JSONSerialization.jsonObject(with: data) else { return nil }
       return HcJSON(any: obj)

@@ -230,6 +230,32 @@ struct HcChatSourceTests {
     }
   }
 
+  /// 会话文件在、却读不了（这里是没有读权限）：不把它当空会话，Open 报 UNAVAILABLE。
+  @Test func unreadableTranscriptFailsTheOpen() async throws {
+    try await withServer(lines: []) { server, claudeDir, sessionId in
+      let jsonl = claudeDir.appendingPathComponent("projects/-Users-demo/\(sessionId).jsonl")
+      try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: jsonl.path)
+      try await withGRPCClient(
+        transport: .http2NIOPosix(
+          target: .ipv4(host: server.host, port: server.port), transportSecurity: .plaintext
+        )
+      ) { grpc in
+        let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
+        do {
+          _ = try await chat.open(
+            request: .init(message: .with { $0.terminal = "t1" }), options: options
+          ) { stream in
+            for try await _ in stream.messages {}
+          }
+          Issue.record("读不了的会话文件应让 Open 返回 UNAVAILABLE")
+        } catch let error as RPCError {
+          #expect(error.code == .unavailable)
+          #expect(error.message.hasPrefix("read_transcript_failed"), "实际 message：\(error.message)")
+        }
+      }
+    }
+  }
+
   @Test func openSnapshotLimitMoreAndHistory() async throws {
     try await withServer(
       lines: [userMsg("第1句", "0001"), userMsg("第2句", "0002"), userMsg("第3句", "0003")]

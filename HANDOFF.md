@@ -72,8 +72,8 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
-- **新方向（2026-11-29 用户拍板）：会话的实时内容改走 Claude Code Mods，会话文件只做历史。** 现在 bridge
-  靠每 2 秒读会话文件跟进内容（整块出现、没有「说完了」信号）；改为 Mods 把用户输入、流式片段、
+- **新方向（2026-11-29 用户拍板）：会话的实时内容改走 Claude Code Mods，会话文件只做历史。** bridge 原先
+  靠每 2 秒读会话文件跟进内容（整块出现、没有「说完了」信号）——这套已随票 08 删除；改为 Mods 把用户输入、流式片段、
   工具调用与结果、「说完了」上报到 bridge 的本机端口，下行仍走 hc `terminal.send`，历史与翻页仍读文件。
   只做 Android。用词统一叫 Mods（`GLOSSARY.md`）。调研结论与实测事实在记忆 `claude-integration-landscape`、`claude-code-mods-facts`（官方文档
   `code.claude.com/docs/en/plugins/mods`）。**现状：规格与十一张票在 `.scratch/mods-live-channel/`（spec + `issues/00–10`，用户 2026-11-29
@@ -99,7 +99,8 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   bridge 退出再拉起后，手机的会话流以 `UNAVAILABLE` 被切断，channel 重新 READY 后自己重开，会话页无报错。
   部署租约已释放；worktree 与分支已删。顺带查明：Android 退回列表页后不关最后一条会话的连接
   （`AppViewModel.openChat` 只在打开下一条时取消旧的），所以手机停在列表页时 Mac 上仍有一个约 0.7% CPU 的
-  监听——既有行为，不是这次的 bug。曾建议「返回列表即关流」，用户否了（2026-11-29），不改。
+  监听（跟随器；已随 mods-live-channel 票 08 删除，开着流不再占 CPU，待票 10 重测）——既有行为，不是这次的
+  bug。曾建议「返回列表即关流」，用户否了（2026-11-29），不改。
 - **未排查**：bridge 日志自 11-27 起偶发「hc 事件解析失败已跳过」（`HcClient.processNotification` 收到的
   `event` 缺 `seq` / `terminal` / `type` 之一；原始事件没落日志，所以还不知道 hc 发来的是什么形状）。
 - **新 feature 线（2026-11-28 拍板）：对标 Moshi × Herdr 官方手机 app 的功能补齐**——PRD `.scratch/mobile-parity/prd.md`

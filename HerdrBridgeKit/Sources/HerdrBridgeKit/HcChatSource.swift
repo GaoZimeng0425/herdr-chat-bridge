@@ -44,11 +44,15 @@ public actor HcChatSource: ChatSource {
     guard let row = await hc.get(terminal) else { return nil }
     guard row.isAgent else { throw ChatSourceError.notAnAgent(terminal) }
     // 快照当场算：整读一次会话文件取最后 limit 条（会话或文件还没落盘 = 空快照）。大会话要读
-    // 两秒，挪出这个 actor：读的时候发送、打断、别的流不被挡住
+    // 两秒，挪出这个 actor：读的时候发送、打断、别的流不被挡住。读不下去就报错，
+    // 不把半截会话当完整快照给出去
     let session = resolveSession(pid: row.foreground?.pid ?? 0, claudeDir: options.claudeDir)
-    let all = await Task.detached(priority: .userInitiated) {
-      session?.transcriptPath.map { readWholeTranscript(path: $0.path, terminal: terminal) } ?? .empty
-    }.value
+    let all: IndexedTranscript
+    do {
+      all = try await Self.readSnapshot(session: session, terminal: terminal)
+    } catch {
+      throw RPCError(code: .unavailable, message: "read_transcript_failed: \(error)")
+    }
     let (stream, continuation) = AsyncStream.makeStream(of: Bridge_V1_ChatEvent.OneOf_Kind.self)
     // 首个快照之后补推仍挂起的 prompt.shown（订阅时同步入队，快照由服务层先写）
     let dropPrompts = await approvals.subscribe(terminal: terminal) { continuation.yield($0) }
@@ -59,6 +63,13 @@ public actor HcChatSource: ChatSource {
       snapshot: Self.snapshot(all, session: session?.sessionId ?? "", limit: limit),
       events: CancellableEventStream(stream: stream) { continuation.finish() }
     )
+  }
+
+  /// nonisolated async：在并发执行器上跑而不是在这个 actor 上，调用方等它的时候这个 actor 照常处理别的请求。
+  nonisolated private static func readSnapshot(
+    session: ResolvedSession?, terminal: String
+  ) async throws -> IndexedTranscript {
+    try session?.transcriptPath.map { try readWholeTranscript(path: $0.path, terminal: terminal) } ?? .empty
   }
 
   /// 往上翻页：从游标（空 = 文件末尾）往前按块读一页，算完即弃，不碰打开时那次整读。

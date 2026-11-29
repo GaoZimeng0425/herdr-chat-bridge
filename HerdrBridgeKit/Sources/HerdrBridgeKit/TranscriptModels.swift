@@ -101,7 +101,7 @@ public func toProto(_ m: ChatMsg) -> Bridge_V1_ChatMessage {
             }
             switch call.task {
             case .created(let id, let title, let description):
-              // 没编号的创建不上线：结果到达后归一化重跑，经 update 事件补上
+              // 没编号的创建不上线：要读到结果那一行才有（定时看文件删掉后，重新打开会话才看得到）
               if let id, let number = Int32(exactly: id) {
                 $0.taskCreated = .with {
                   $0.id = number

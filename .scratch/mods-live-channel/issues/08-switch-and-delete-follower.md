@@ -27,14 +27,17 @@
 - `SessionResolver.watchSession`：定时重新定位会话（`/clear`、`/resume`、Claude 重启时同流推 `reset`）。
 - `TranscriptReader` 的增量读取：记偏移、只读新增、半行缓存、截断重写、增量 diff。只剩一个一次性整读函数
   `readWholeTranscript`（按 1MB 分块、一块一池，结果带每条消息首行记录的字节偏移）。
-- `HcChatSource` 里跟随器的启停与计数、私有游标事件到协议事件的翻译；`TranscriptOptions` 只剩 `claudeDir`。
+- `HcChatSource` 里跟随器的启停与计数、私有游标事件到协议事件的翻译；`TranscriptOptions` 只剩 `claudeDir`
+  （mac app 与 `PermissionApprovalTests` 的构造跟着去掉 `log` / 轮询参数）。
+- 顺手补的一条（评审指出）：会话文件在却读不了（没有读权限、或读到一半失败）时，`readWholeTranscript`
+  抛错、`Open` 报 `UNAVAILABLE`。原先默默返回读到的部分，会把半截会话当完整快照。
 - 会话路径上没有任何定时器或文件监听了（`HcChatSource`、`TranscriptReader`、`TranscriptPager`、
   `SessionResolver`、`ChatService` 里搜过 `Task.sleep` / `DispatchSource` / `Timer`，都没有）。
 
 **现在 Open 流是什么样**
 
-- 打开：当场整读一次会话文件，取最后 `limit` 条作快照。大会话的整读放在独立任务里，不挡住这个 actor 上的
-  发送、打断和别的流。
+- 打开：当场整读一次会话文件，取最后 `limit` 条作快照。整读在并发执行器上跑（`nonisolated async`），
+  不挡住这个 actor 上的发送、打断和别的流。
 - 之后这条流上只有确认卡事件（`prompt` / `resolved`）；流结束时退掉确认卡订阅。
 - 会话文件之后变长、`/clear`、`/resume`：这条流不再有反应，重新打开才看到新内容 / 新会话。
   **手机上从这版起只有历史**，直到 Mods 通道接上（票 02–07）——用户要求并接受。
@@ -42,12 +45,13 @@
 
 **测试的去留**
 
-新增，都做过变异验证（改动前后各见过一次红）：
+新增，都做过变异验证（改动前后各见过一次红；两位评审员各复现过一处）：
 
 - `HcChatSourceTests.fileGrowthAfterOpenIsNotPushed`：打开后往文件追加一句，流上只有一条快照；重开才看到新的一句。
 - `HcChatSourceTests.sessionSwitchIsOnlySeenOnReopen`：`/clear` 后开着的流不 `reset`，重开是新会话。
 - `StreamCleanupTests.cancellingTheOpenStreamDropsItsPromptSubscription`（替代原来的「取消后跟随器停下」）：
   断言对象换成 `HcChatSource.promptSubscriberCount`（新加的 internal 计数，业务逻辑不读）。
+- `HcChatSourceTests.unreadableTranscriptFailsTheOpen`：读不了的会话文件让 `Open` 报 `UNAVAILABLE`。
 
 改写到新接口：
 
@@ -56,6 +60,8 @@
   整次读取包进外层池后转绿（每块的小池保留，否则 200MB 的块会堆到函数返回）。
 - `HistoryCursorTests.reopenedSnapshotCarriesCursorOfNewSession`：原来等「同一条流上 `reset` 之后的新快照」，
   改为「切换后重新打开的快照」，断言不变（快照的游标能翻新会话的历史）。
+- `TranscriptNormalizer.feed` 不再返回「这条记录归一化关不关心」——那是增量路径用来决定要不要 diff 的，
+  现在没有调用方用。
 - Live 测试（`HC_LIVE=1` 才跑，**本次没有跑**）：`liveOpenReadsTheRealSession`、`liveSendReplyShowsUpOnReopen`
   重写成「重新打开才看到」；`liveInterruptStopsWorkingSession` 只换了读取接口。
 
@@ -74,7 +80,7 @@
 
 **验证**
 
-- 全量：Swift 两个测试目标 235 + 65 条全绿。删除后跑了两遍——第一遍只有
+- 全量：Swift 两个测试目标 236 + 65 条全绿。删除后跑了两遍——第一遍只有
   `resetSnapshotCarriesCursorOfNewSession` 红，它等的正是被删掉的「同一条流上的 reset」，改成重开后转绿。
 - 没碰协议（proto 未改），没碰 Android / iOS 的客户端代码；iOS 共用的客户端库随包一起编译通过。
 - 没做：对着已部署的 bridge 实测空闲 CPU（在票 10）；真机眼验（部署之后留用户）。

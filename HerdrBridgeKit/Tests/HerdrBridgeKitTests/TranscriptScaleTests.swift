@@ -25,7 +25,7 @@ struct TranscriptScaleTests {
     let lines = SyntheticTranscript.lines(turns: 8, fillerBytesPerTurn: 2_400_000)  // 单行最大 1.2MB，跨块
     let file = try writeTemporary(lines)
     defer { try? FileManager.default.removeItem(at: file) }
-    let transcript = readWholeTranscript(path: file.path, terminal: "t")
+    let transcript = try readWholeTranscript(path: file.path, terminal: "t")
 
     let expected = normalizeIndexed(lines, terminal: "t")
     var lineStarts: [Int] = []
@@ -48,26 +48,27 @@ struct TranscriptScaleTests {
   /// 位置之差就是期间塞进来的对象数（两次 push 各占一格，减掉）。只看当前线程，并行跑的邻座
   /// 测试影响不到它；恰好跨页的罕见情况由调用方「多次取众数」压掉。依赖 ObjC 运行时的这一
   /// 实现行为——它若变了，这里会稳定变红，不会悄悄放过。
-  private func autoreleasedObjects(during body: () -> Void) -> Int {
+  /// `body` 抛错时原样抛出（计数只做了一半，不作数）。
+  private func autoreleasedObjects(during body: () throws -> Void) throws -> Int {
     typealias Push = @convention(c) () -> UnsafeMutableRawPointer
     typealias Pop = @convention(c) (UnsafeMutableRawPointer) -> Void
     let handle = dlopen(nil, RTLD_NOW)
     let push = unsafeBitCast(dlsym(handle, "objc_autoreleasePoolPush")!, to: Push.self)
     let pop = unsafeBitCast(dlsym(handle, "objc_autoreleasePoolPop")!, to: Pop.self)
     let before = push()
-    body()
+    defer { pop(before) }  // body 抛错也要把池收掉
+    try body()
     let after = push()
     pop(after)
-    pop(before)
     return (after - before) / MemoryLayout<AnyObject>.stride - 1
   }
 
-  @Test func parseLeavesNothingInTheThreadsReleaseQueue() {
+  @Test func parseLeavesNothingInTheThreadsReleaseQueue() throws {
     let data = Data(#"{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"你好"}]}}"#.utf8)
     var counts: [Int] = []
-    for _ in 0..<5 { counts.append(autoreleasedObjects { _ = HcJSON.parse(data) }) }
+    for _ in 0..<5 { counts.append(try autoreleasedObjects { _ = HcJSON.parse(data) }) }
     // 回归时每次都把整棵解析树留在线程的延迟释放池里（2 个对象，活到线程让出；203MB 的会话
-    // 一轮就是 180MB，追不上时线程从不让出）
+    // 读一轮就是 180MB，读大文件的循环不让出线程）
     #expect(counts.filter { $0 == 0 }.count >= 4, "每次解析留在当前线程延迟释放池里的对象数 \(counts)")
   }
 
@@ -109,11 +110,11 @@ struct TranscriptScaleTests {
     defer { try? FileManager.default.removeItem(at: file) }
     var counts: [Int] = []
     for _ in 0..<5 {
-      counts.append(autoreleasedObjects { _ = readWholeTranscript(path: file.path, terminal: "t") })
+      counts.append(try autoreleasedObjects { try readWholeTranscript(path: file.path, terminal: "t") })
     }
-    // 回归时每读一块留一个对象（read 返回的 Data 是自动释放对象）：206MB 的会话读完后挂了 212MB，
+    // 回归时每读一块留一个对象（read 返回的 Data 是自动释放对象）：206MB 的会话整读后挂了 212MB，
     // 是归一化结果（5MB）的 40 倍
-    #expect(counts.filter { $0 == 0 }.count >= 4, "每次首读留在当前线程延迟释放池里的对象数 \(counts)")
+    #expect(counts.filter { $0 == 0 }.count >= 4, "每次整读留在当前线程延迟释放池里的对象数 \(counts)")
   }
 
   @Test func pagingLeavesNothingInTheThreadsReleaseQueue() throws {
@@ -126,7 +127,7 @@ struct TranscriptScaleTests {
     for _ in 0..<5 {
       var page = TranscriptPage(messages: [], olderOffset: nil)
       counts.append(
-        autoreleasedObjects {
+        try autoreleasedObjects {
           page = readPageBackward(path: file, terminal: "t", end: cursor ?? size, limit: 20)
         })
       #expect(!page.messages.isEmpty)
@@ -135,7 +136,6 @@ struct TranscriptScaleTests {
     // 回归时逐行剥系统标签、每块读取都会留下延迟释放对象
     #expect(counts.filter { $0 == 0 }.count >= 4, "每次翻页留在当前线程延迟释放池里的对象数 \(counts)")
   }
-
 }
 
 /// 按真实大会话形状合成的会话记录（内容虚构）：每轮 = 用户输入 + 助手（思考/文本 → 工具调用 →

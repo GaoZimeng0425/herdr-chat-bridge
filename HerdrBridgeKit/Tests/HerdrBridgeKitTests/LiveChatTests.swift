@@ -131,6 +131,37 @@ struct LiveChatTests {
     }
   }
 
+  /// 开一条流只取首条快照（服务契约：首条必为快照），拿到就取消它。
+  /// 终端表是事件归约（最终一致）：created 事件与 core 侧可见性有毫秒级窗口，open 撞上 NOT_FOUND
+  /// 就退避重试（手机端同语义）。
+  func firstSnapshot(
+    _ chat: Bridge_V1_ChatService.Client<HTTP2ClientTransport.Posix>, terminal: String
+  ) async throws -> Bridge_V1_ChatSnapshot? {
+    let opened = OpenedStream()
+    let watching = Task {
+      for _ in 0..<30 {
+        do {
+          try await chat.open(
+            request: .init(message: .with { $0.terminal = terminal }), options: options
+          ) { stream in
+            for try await event in stream.messages { await opened.append(event) }
+          }
+          return
+        } catch is CancellationError {
+          return
+        } catch {
+          await opened.recordError(String(describing: error))
+          try? await Task.sleep(for: .seconds(1))
+        }
+      }
+    }
+    defer { watching.cancel() }
+    #expect(try await waitUntil(.seconds(30)) { await opened.isEmpty == false }, "30 秒内没等到首条快照")
+    let events = await opened.events
+    guard case .snapshot(let snap)? = events.first?.kind else { return nil }
+    return snap
+  }
+
   @Test func liveOpenReadsTheRealSession() async throws {
     // 真链路：HcClient（真 hc）→ HcChatSource（真 ~/.claude，打开时整读一次）→ BridgeServer
     let hcClient = HcClient(options: .init(command: [Self.hcBin, "connect"]))
@@ -177,45 +208,21 @@ struct LiveChatTests {
       func session() async -> ResolvedSession? {
         await resolveSession(pid: await hcClient.get(terminalId)?.foreground?.pid ?? 0)
       }
-      // 开一条流，只取首条快照（服务契约：首条必为快照），然后取消它
-      func openSnapshot() async throws -> [String] {
-        let opened = OpenedStream()
-        let watching = Task {
-          // 终端表是事件归约（最终一致）：created 事件与 core 侧可见性有毫秒级窗口，
-          // open 撞上 NOT_FOUND 就退避重试（手机端同语义）
-          for _ in 0..<30 {
-            do {
-              try await chat.open(
-                request: .init(message: .with { $0.terminal = terminalId }), options: options
-              ) { stream in
-                for try await event in stream.messages { await opened.append(event) }
-              }
-              return
-            } catch is CancellationError {
-              return
-            } catch {
-              await opened.recordError(String(describing: error))
-              try? await Task.sleep(for: .seconds(1))
-            }
-          }
-        }
-        defer { watching.cancel() }
-        #expect(try await waitUntil(.seconds(30)) { await opened.isEmpty == false })
-        let events = await opened.events
-        guard case .snapshot(let snap)? = events.first?.kind else { return [] }
-        return snap.messages.map { self.describe($0) }
+      /// 重新打开一次，快照里的消息（人读摘要，供对拍）。
+      func reopenedSummary() async throws -> [String] {
+        try await firstSnapshot(chat, terminal: terminalId)?.messages.map { self.describe($0) } ?? []
       }
 
       // ① 空会话也是一条快照
-      #expect(try await openSnapshot().isEmpty)
+      #expect(try await reopenedSummary().isEmpty)
       // ② 说一句话，等这一轮落盘（user + assistant 都在文件里）
       try await hc("send", terminalId, "你好，请只回一个字：好")
       #expect(try await waitUntil(.seconds(120)) {
         guard let path = await session()?.transcriptPath else { return false }
-        return readWholeTranscriptMessages(path: path.path, terminal: terminalId).count >= 2
+        return (try? readWholeTranscriptMessages(path: path.path, terminal: terminalId).count) ?? 0 >= 2
       })
       // ③ 重新打开：快照里是这一轮（对拍证据，与 herdr-chat-dump --chat 人读输出人工核对）
-      let firstRound = try await openSnapshot()
+      let firstRound = try await reopenedSummary()
       for line in firstRound { print("LIVE 对拍 \(line)") }
       #expect(firstRound.count >= 2, "重开快照应含第一轮 user+assistant，实际 \(firstRound)")
 
@@ -226,7 +233,7 @@ struct LiveChatTests {
         let sid = await session()?.sessionId
         return sid != nil && sid != oldSessionId
       })
-      #expect(try await openSnapshot().isEmpty, "/clear 之后重新打开应是空会话")
+      #expect(try await reopenedSummary().isEmpty, "/clear 之后重新打开应是空会话")
     }
     // 成功路径：显式杀干净
     _ = try? await hc("kill", claude ?? "")
@@ -320,38 +327,19 @@ struct LiveChatTests {
           )
         ) { grpc in
           let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
-          // 开一条流，等首条快照到手就取消，返回快照里的消息条数
-          func openSnapshotCount() async throws -> Int {
-            let opened = OpenedStream()
-            let watching = Task {
-              for _ in 0..<30 {
-                do {
-                  try await chat.open(
-                    request: .init(message: .with { $0.terminal = terminal }), options: options
-                  ) { stream in
-                    for try await event in stream.messages { await opened.append(event) }
-                  }
-                  return
-                } catch is CancellationError {
-                  return
-                } catch {
-                  await opened.recordError(String(describing: error))
-                  try? await Task.sleep(for: .seconds(1))
-                }
-              }
-            }
-            defer { watching.cancel() }
-            #expect(try await waitUntil { await opened.isEmpty == false })
-            return await opened.firstSnapshotMessages
+          /// 重新打开一次，快照里的消息条数。
+          func reopenedCount() async throws -> Int {
+            try await firstSnapshot(chat, terminal: terminal)?.messages.count ?? 0
           }
+          /// 现在这个会话文件里的消息条数（没落盘 = 0）。
           func messageCount() async -> Int {
             guard let path = await resolveSession(
               pid: await hcClient.get(terminal)?.foreground?.pid ?? 0
             )?.transcriptPath else { return 0 }
-            return readWholeTranscriptMessages(path: path.path, terminal: terminal).count
+            return (try? readWholeTranscriptMessages(path: path.path, terminal: terminal).count) ?? 0
           }
 
-          #expect(try await openSnapshotCount() == 0)  // 空会话快照
+          #expect(try await reopenedCount() == 0)  // 空会话快照
 
           // ① 第一句经 gRPC Send 发出（jsonl 落盘的触发者是 bridge 的写路径）
           _ = try await chat.send(
@@ -361,14 +349,14 @@ struct LiveChatTests {
           //    状态闸门不可用：回合完成后 hc 上报 done 而非 idle，初态 idle 只在开机时出现）
           #expect(try await waitUntil(.seconds(120)) { await messageCount() >= 2 })
           // ③ 重新打开：快照里有第一轮（流上不再实时出现，重开才看到）
-          #expect(try await openSnapshotCount() >= 2, "重开快照应含第一轮 user+assistant")
+          #expect(try await reopenedCount() >= 2, "重开快照应含第一轮 user+assistant")
 
           // ④ 写路径主体：再发一句，回复落盘后重开能看到
           _ = try await chat.send(
             .with { $0.terminal = terminal; $0.text = "只回复两个字：透传" }, options: options
           )
           #expect(try await waitUntil(.seconds(120)) { await messageCount() >= 4 })
-          #expect(try await openSnapshotCount() >= 4, "重开快照应含两轮")
+          #expect(try await reopenedCount() >= 4, "重开快照应含两轮")
         }
       }
     }
@@ -413,7 +401,7 @@ struct LiveChatTests {
           let transcript = resolveSession(pid: pid)?.transcriptPath
           #expect(transcript != nil, "长任务会话应有 transcript")
           if let transcript {
-            let messages = readWholeTranscriptMessages(path: transcript.path, terminal: terminal)
+            let messages = try readWholeTranscriptMessages(path: transcript.path, terminal: terminal)
             let lastAssistant = messages.last { $0.role == .assistant }
             let text = lastAssistant?.parts.compactMap {
               if case .text(let t) = $0 { return t } else { return nil }
