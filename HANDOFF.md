@@ -33,6 +33,10 @@ transcript/session 要点：
 - `resolveSession(pid)`：`sessions/<pid>.json` → sessionId → `projects/` 目录 glob `<sessionId>.jsonl`（不拼目录名）；`watchSession` 监听 pid 文件变化（sessionId 变 = /clear、/resume → 调用方推 chat.reset）。
 - `normalizeRecords`：assistant 按 `message.id` 合并多行 block，thinking 透传成 reasoning 块（截 2000 字）；user 只认字符串 content（数组里的 text 块是 skill 注入，跳过）；tool_result 按 tool_use_id 挂回；isSidechain 与未知类型（attachment/mode/ai-title/atis-latch/cost-state 等 14 种，实测普查）静默跳过；坏 JSON 行跳过。fixtures 用真实形状+虚构内容：`test/transcript/fixtures/session-sample.jsonl`。
 - `TranscriptReader`：按 1MB 分块的字节偏移增量 + 半行缓存 + 截断视为重写（`poll()` 返回 appended/updated/reset）；归一化只喂新出现的完整记录（`TranscriptNormalizer`，与首读同一套合并逻辑），没有新记录时 poll 什么都不做；解析前按字节预筛行类型（`TranscriptLinePeek`）。**2026-11-29 修掉「每次 poll 对全量行重跑」**（200MB 会话一轮数秒追不上轮询 → CPU 吃满一个核、内存滚到 5.4GB），设计见 `docs/技术方案.md` §4.3。
+- **2026-11-29 修掉「客户端取消流后服务端不清理」**（merge `bca0b30`）：Open / Watch 流被取消（手机断开、
+  或 bridge 停机）即停跟随器、退订，并以 `UNAVAILABLE`（`stream_cancelled`）收尾——两端客户端都把会话流的
+  「正常结束」当终态，按 OK 收尾会让 bridge 停机后会话流不再重开。转发与收尾在 `CancellableEventStream.relay`，
+  契约见 proto 头部状态码表与 `docs/技术方案.md` §5。
 - `--chat`：hcClient 表查终端 → pid → resolveSession → readAll → 打印。
 
 **完成标准验证记录**：
@@ -68,6 +72,24 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **新方向（2026-11-29 用户拍板）：会话的实时内容改走 Claude Code Mods，会话文件只做历史。** 现在 bridge
+  靠每 2 秒读会话文件跟进内容（整块出现、没有「说完了」信号）；改为 Claude Code 里的 mod 把用户输入、流式片段、
+  工具调用与结果、「说完了」上报到 bridge 的本机端口，下行仍走 hc `terminal.send`，历史与翻页仍读文件。
+  只做 Android。调研结论与实测事实在记忆 `claude-integration-landscape`、`claude-code-mods-facts`（官方文档
+  `code.claude.com/docs/en/plugins/mods`）。**现状：设计拷问进行中，未出 spec。** 已对齐的架构：mod 常开、对
+  自己所在的会话全量上报，bridge 按会话号只转发手机正开着的那条；每次快照之后重放「快照里没有的已完成消息 +
+  进行中的内容」；已完成的消息按记录 uuid 合并，进行中的内容不进列表的合并。**待用户定 5 问**：没装 mod 的
+  会话是否自动退回看文件并在菜单栏加总开关；是否由 bridge 自动往运行中的会话敲 `/reload-plugins`；思考是否
+  逐段显示；是否恢复「正在输入」光标；是否接受本机回环端口 + 本地口令。定完走 `/to-spec` → `/to-tickets`，
+  新开 worktree。**动工前先实测**：mod 的 `session.append.uuid` 与文件行的 `uuid` 是不是同一个、
+  `session.append` 相对 `turn.step` 的触发时机、Claude 内部子代理（Task）的事件会不会混进来、mod 的长期安装方式。
+- **Mac bridge 性能事故的两处 bug 都已修并部署（2026-11-29）**：① poll 全量重跑（merge `7682e71`）；
+  ② 客户端取消流后服务端不清理（merge `bca0b30`，两轴评审均过）。部署后对着真实 bridge 实测：空闲 CPU 0；对
+  218MB 会话反复开/断流三轮，每轮断开后 CPU 回基线、内存不逐轮上涨。**待用户真机眼验**：手机进出、切换会话
+  数次后，Mac 上 bridge 的 CPU 与内存不逐次上涨；bridge 重启（菜单「停止→启动」）后手机会话页自己恢复。
+  验收完 `zsh mac/build.sh --release` 释放部署租约（现归 main）。worktree 与分支已删。
+- **未排查**：bridge 日志自 11-27 起偶发「hc 事件解析失败已跳过」（`HcClient.processNotification` 收到的
+  `event` 缺 `seq` / `terminal` / `type` 之一；原始事件没落日志，所以还不知道 hc 发来的是什么形状）。
 - **新 feature 线（2026-11-28 拍板）：对标 Moshi × Herdr 官方手机 app 的功能补齐**——PRD `.scratch/mobile-parity/prd.md`
   （五步路线图：发现 → 发送 → 通知 → 洞察 → 多机；功能差集与编排借鉴），线稿 `prototype/parity-wireframe.png`，竞品画廊
   `prototype/refs-gallery-v2.html`。**步 1「看得见、找得到」已 grill 三轮定稿并拆票**：spec 与七张票在
@@ -84,7 +106,8 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 - **架构债待改造（2026-11-24 全仓审核落库）**：spec 与 9 张分票在 `.scratch/architecture-debt/`
   （全部 `Status: needs-triage`）。核心结论：proto 类型直接当领域模型（P1-1）、数据源泄漏 gRPC 错误码
   （P1-2）、两端连接恢复语义分叉（P1-3）、配对格式三份实现（P1-4）。推荐先做独立的 04（配对共享）
-  / 07（iOS 命令面板），再 01→02→03 主线；动工前照主流程先 grill，代码实施在 worktree 隔离。
+  / 07（iOS 命令面板），再 01→02→03 主线；动工前照主流程先 grill，代码实施在 worktree 隔离。候补（2026-11-29，未立票）：
+  两端客户端把会话流的「正常结束」当终态（由来见 `bca0b30`），是否改成一律重开。
 - **feature 收官（2026-11-23）：command-palette 命令面板**——spec 与工单在 `.scratch/command-palette/`（两票
   全 done）。01（merge 23ecd61）：proto `CommandsService.List`（additive）+ Claude 六根扫描器（frontmatter
   宽松子集、同名项目级优先）+ TTL 60s 缓存（失败不缓存）；已随 build.sh 部署。02（merge 70d2b36）：Android
