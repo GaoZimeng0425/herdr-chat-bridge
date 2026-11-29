@@ -10,6 +10,7 @@ import Testing
 /// 任务级的取消回调永远等不到它。真机上 iOS 客户端库每 45s 例行重发一次 Open 流，旧的各留下一个
 /// 跟随器（每个约 1% CPU、几 MB，直到 bridge 重启：实测稳态 0.7% → 1.7% → 2.4%，客户端断开也不
 /// 回落）；Watch 流同理，旧订阅者留在广播名单里，每个 hc 事件都往没人读的流里再塞一份。
+/// 跟随器已随票 08（2026-11-29）删除；Open 流现在唯一的服务端资源是它的确认卡订阅，同样要在取消后退掉。
 @Suite
 struct StreamCleanupTests {
 
@@ -32,7 +33,7 @@ struct StreamCleanupTests {
     }
   }
 
-  @Test func cancellingTheOpenStreamStopsItsFollower() async throws {
+  @Test func cancellingTheOpenStreamDropsItsPromptSubscription() async throws {
     try await base.withSources(lines: [base.userMsg("在", "0001")]) { server, _, _, chat, _ in
       try await client(server) { chatClient, _ in
         let (arrived, sink) = AsyncStream.makeStream(of: Void.self)
@@ -46,12 +47,12 @@ struct StreamCleanupTests {
         }
         // 首事件 5 秒内必须到：等不到要变红，不能永远挂着
         #expect(await firstEventArrived(arrived), "5 秒内没等到首事件（快照）")
-        #expect(await chat.followerCount == 1)
+        #expect(await chat.promptSubscriberCount == 1)
         open.cancel()
-        // 回归时跟随器永远停不下来：继续 2 秒一拍轮询、500ms 一次定位会话
+        // 回归时这条流的订阅永远退不掉：之后每个确认卡事件都往没人读的流里再塞一份
         #expect(
-          await awaitUntil { await chat.followerCount == 0 },
-          "客户端取消 Open 流后，服务端的跟随器应停下")
+          await awaitUntil { await chat.promptSubscriberCount == 0 },
+          "客户端取消 Open 流后，服务端应退掉它的确认卡订阅")
         sink.finish()
       }
     }

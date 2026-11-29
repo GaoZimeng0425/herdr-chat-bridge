@@ -33,8 +33,8 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
     }
     // 首条必为快照；open() 已原子取快照+订阅，此处事件已在缓冲中排队
     try await response.write(.with { $0.snapshot = subscription.snapshot })
-    // 客户端关流、断线、bridge 停机都会取消 RPC：事件流随之结束，这条流的跟随器才会停
-    // （否则一直轮询到 bridge 重启，每条旧流各遗留一个）
+    // 客户端关流、断线、bridge 停机都会取消 RPC：事件流随之结束，这条流的确认卡订阅才会退
+    // （否则每个旧订阅都留在广播名单里，之后每张确认卡都往没人读的流里再塞一份）
     try await subscription.events.relay(to: response, context: context) { event in
       .with { $0.kind = event }
     }

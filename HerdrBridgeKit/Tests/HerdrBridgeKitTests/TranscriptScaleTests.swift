@@ -3,11 +3,13 @@ import Foundation
 import Testing
 
 /// 2026-11-28 真机回归：手机一连上，mac bridge 吃满一个核、两分半涨到 5.4GB。
-/// 根因 = 每次 poll 都把会话文件从头解析一遍（203MB / 3 万行一轮约 4 秒，追不上 2 秒一拍），
+/// 根因 = 跟随器每次 poll 都把会话文件从头解析一遍（203MB / 3 万行一轮约 4 秒，追不上 2 秒一拍），
 /// 叠加 JSONSerialization 的解析树是自动释放对象、追不上时循环从不让出线程 → 无人回收。
-/// 前两个测试钉 CPU、最后一个钉内存；数据按真实大会话的形状合成（体积大头是与聊天无关的大行）。
-/// 同组串行：计时与内存读数不该被同组的其他测试搅到。别的组仍并行，所以这里的断言只用
-/// 同进程的相对比较、线程局部的计数，或「释放前后之差」这种两次读数之间只隔一次释放的窗口。
+/// 跟随器本身已随 mods-live-channel 票 08（2026-11-29）删除；这里留下的是整读、倒读分页和归一化
+/// 在大会话上仍然成立的保证：结果与一次性归一化相同、延迟释放对象就地排空、预览不钉着来源。
+/// 数据按真实大会话的形状合成（体积大头是与聊天无关的大行）。
+/// 同组串行：内存读数不该被同组的其他测试搅到。别的组仍并行，所以这里的断言只用
+/// 线程局部的计数，或「释放前后之差」这种两次读数之间只隔一次释放的窗口。
 @Suite(.serialized)
 struct TranscriptScaleTests {
 
@@ -17,105 +19,13 @@ struct TranscriptScaleTests {
     return url
   }
 
-  private func append(_ text: String, to url: URL) throws {
-    try append(Data(text.utf8), to: url)
-  }
+  // MARK: - 行为：整读一份超过读取块大小的文件（含横跨多块的单行），结果与一次性归一化相同
 
-  private func append(_ data: Data, to url: URL) throws {
-    let handle = try FileHandle(forWritingTo: url)
-    defer { try? handle.close() }
-    _ = try handle.seekToEnd()
-    try handle.write(contentsOf: data)
-  }
-
-  // MARK: - CPU：文件没变时 poll 只该看一眼文件大小
-
-  @Test func idlePollsDoNotRereadTheFile() throws {
-    let file = try writeTemporary(SyntheticTranscript.lines(turns: 200, fillerBytesPerTurn: 16_000))
-    defer { try? FileManager.default.removeItem(at: file) }
-    let reader = TranscriptReader(filePath: file.path, terminal: "t")
-    let started = ContinuousClock.now
-    #expect(reader.readAll().count == 400)
-    let firstRead = started.duration(to: .now)
-
-    var polls = Duration.zero
-    for _ in 0..<20 {
-      let t = ContinuousClock.now
-      let delta = reader.poll()
-      polls += t.duration(to: .now)
-      #expect(delta.appended.isEmpty && delta.updated.isEmpty && !delta.reset)
-    }
-    // 回归时每次 poll ≈ 一整次首读（共 20 倍）；修后只剩一次 stat，20 次合计远不到一次首读
-    #expect(polls < firstRead, "20 次空 poll 共 \(polls)，首读 \(firstRead)")
-  }
-
-  // MARK: - CPU：追加一行只花一行的钱
-
-  @Test func appendingCostsOnlyTheNewLines() throws {
-    let file = try writeTemporary(SyntheticTranscript.lines(turns: 400, fillerBytesPerTurn: 16_000))
-    defer { try? FileManager.default.removeItem(at: file) }
-    let reader = TranscriptReader(filePath: file.path, terminal: "t")
-    let started = ContinuousClock.now
-    _ = reader.readAll()
-    let firstRead = started.duration(to: .now)
-
-    var cheapest = firstRead  // 取最小值：调度抖动只会让单次变慢
-    for i in 0..<8 {
-      try append(SyntheticTranscript.userLine(index: 10_000 + i) + "\n", to: file)
-      let t = ContinuousClock.now
-      let delta = reader.poll()
-      cheapest = min(cheapest, t.duration(to: .now))
-      #expect(delta.appended.last?.parts == [.text("第 \(10_000 + i) 句")], "第 \(i) 次追加的事件")
-    }
-    // 回归时每追加一行都把整份文件重新归一化（单次 ≈ 首读的大半）；修后只处理这一行
-    #expect(cheapest < firstRead / 5, "最便宜的一次 poll \(cheapest)，首读 \(firstRead)")
-  }
-
-  // MARK: - 行为：不管怎么分块写入，增量读出来的始终等于重新从头读一遍
-
-  @Test func incrementalReadAlwaysMatchesAFreshFullRead() throws {
-    let lines = SyntheticTranscript.lines(turns: 80, fillerBytesPerTurn: 40_000)
-    let file = try writeTemporary([])
-    defer { try? FileManager.default.removeItem(at: file) }
-    let reader = TranscriptReader(filePath: file.path, terminal: "t")
-    #expect(reader.readAll().isEmpty)
-
-    // 确定性的伪随机块长：小的会切在行中间、一次带上好几行、或者正好落在换行符上；
-    // 平均每 8 步来一块 1.5MB 的，让这一次 poll 也要分好几块读
-    let text = Data((lines.joined(separator: "\n") + "\n").utf8)
-    var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
-    var position = 0
-    var steps = 0
-    var bigSteps = 0
-    while position < text.count {
-      seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-      let small = Int(seed >> 33) % 9_000 + 1
-      let big = small.isMultiple(of: 8)
-      let end = min(position + (big ? 1_500_000 : small), text.count)
-      try append(text[position..<end], to: file)
-      position = end
-      let delta = reader.poll()
-      #expect(!delta.reset)
-      steps += 1
-      if big { bigSteps += 1 }
-      if steps.isMultiple(of: 3) || position == text.count {
-        #expect(
-          reader.currentMessages == TranscriptReader(filePath: file.path, terminal: "t").readAll(),
-          "写到第 \(position) 字节后")
-      }
-    }
-    #expect(bigSteps >= 2)  // 「一次 poll 要读多块」确实被走到
-    #expect(reader.currentMessages.count == 160)
-  }
-
-  // MARK: - 行为：首读一份超过读取块大小的文件（含横跨多块的单行），结果与一次性归一化相同
-
-  @Test func firstReadOfAMultiChunkFileMatchesOneShotNormalization() throws {
+  @Test func wholeReadOfAMultiChunkFileMatchesOneShotNormalization() throws {
     let lines = SyntheticTranscript.lines(turns: 8, fillerBytesPerTurn: 2_400_000)  // 单行最大 1.2MB，跨块
     let file = try writeTemporary(lines)
     defer { try? FileManager.default.removeItem(at: file) }
-    let reader = TranscriptReader(filePath: file.path, terminal: "t")
-    reader.readAll()
+    let transcript = readWholeTranscript(path: file.path, terminal: "t")
 
     let expected = normalizeIndexed(lines, terminal: "t")
     var lineStarts: [Int] = []
@@ -124,10 +34,10 @@ struct TranscriptScaleTests {
       lineStarts.append(offset)
       offset += line.utf8.count + 1
     }
-    #expect(reader.currentMessages.count == 16)
-    #expect(reader.currentMessages == expected.messages)
+    #expect(transcript.messages.count == 16)
+    #expect(transcript.messages == expected.messages)
     // 每条消息首条记录的字节偏移 = 它那一行的行首（快照与翻页的切点靠它）
-    #expect(reader.currentTranscript.offsets == expected.firstLines.map { lineStarts[$0] })
+    #expect(transcript.offsets == expected.firstLines.map { lineStarts[$0] })
   }
 
   // MARK: - 内存：解析树不滞留在当前线程的延迟释放池里
@@ -194,15 +104,14 @@ struct TranscriptScaleTests {
   }
 
   @Test func readingLeavesNothingInTheThreadsReleaseQueue() throws {
-    // 比一个读取块大得多：首读要分十几块
+    // 比一个读取块大得多：一次整读要分十几块
     let file = try writeTemporary(SyntheticTranscript.lines(turns: 3, fillerBytesPerTurn: 2_400_000))
     defer { try? FileManager.default.removeItem(at: file) }
     var counts: [Int] = []
     for _ in 0..<5 {
-      let reader = TranscriptReader(filePath: file.path, terminal: "t")
-      counts.append(autoreleasedObjects { _ = reader.readAll() })
+      counts.append(autoreleasedObjects { _ = readWholeTranscript(path: file.path, terminal: "t") })
     }
-    // 回归时每读一块留一个对象（read 返回的 Data 是自动释放对象）：206MB 的会话首读后挂了 212MB，
+    // 回归时每读一块留一个对象（read 返回的 Data 是自动释放对象）：206MB 的会话读完后挂了 212MB，
     // 是归一化结果（5MB）的 40 倍
     #expect(counts.filter { $0 == 0 }.count >= 4, "每次首读留在当前线程延迟释放池里的对象数 \(counts)")
   }
@@ -227,58 +136,6 @@ struct TranscriptScaleTests {
     #expect(counts.filter { $0 == 0 }.count >= 4, "每次翻页留在当前线程延迟释放池里的对象数 \(counts)")
   }
 
-  // MARK: - 内存：首读后只留消息，不留整份文件
-
-  @Test func firstReadKeepsMessagesNotTheWholeFile() throws {
-    // 45MB 的文件只开出 20 条消息
-    let file = try writeTemporary(SyntheticTranscript.lines(turns: 10, fillerBytesPerTurn: 3_000_000))
-    defer { try? FileManager.default.removeItem(at: file) }
-    var reader: TranscriptReader? = TranscriptReader(filePath: file.path, terminal: "t")
-    #expect(reader?.readAll().count == 20)
-    // 读取器自己还占着多少（释放前后之差）：回归时它留着全量行，这里就是整个文件
-    let before = bytesInUseMB()
-    reader = nil
-    let retained = before - bytesInUseMB()
-    #expect(retained < 16, "首读后读取器仍占着 \(retained)MB（消息本身不到 1MB）")
-  }
-
-  // MARK: - 行为：读到一半失败，状态停在最后一个成功的块之后
-
-  private struct InjectedReadError: Error {}
-
-  @Test func aFailedReadLeavesTheCursorAfterTheLastGoodChunk() throws {
-    let lines = (1...3).map { SyntheticTranscript.userLine(index: $0) }
-    let file = try writeTemporary(lines)
-    defer { try? FileManager.default.removeItem(at: file) }
-    let reader = TranscriptReader(filePath: file.path, terminal: "t")
-
-    // 假的读取器：每次给 50 字节，读完前 6 块（落在第 2 行中间）后抛错一次，之后照常
-    let text = Data((lines.joined(separator: "\n") + "\n").utf8)
-    var position = 0
-    var readsBeforeFailure = 6
-    let read: TranscriptReader.ChunkReader = { size in
-      if readsBeforeFailure == 0 {
-        readsBeforeFailure = -1
-        throw InjectedReadError()
-      }
-      if readsBeforeFailure > 0 { readsBeforeFailure -= 1 }
-      let end = min(position + min(size, 50), text.count)
-      guard position < end else { return nil }
-      let chunk = text[position..<end]
-      position = end
-      return chunk
-    }
-    _ = reader.consume(from: read)
-    // 第 1 行已开消息；第 2 行的前半在半行缓存里等着
-    #expect(reader.currentMessages == normalizeRecords([lines[0]], terminal: "t"))
-
-    _ = reader.consume(from: read)
-    // 回归时半行缓存没随偏移一起提交：第 2 行只剩后半，被当成坏行丢掉。
-    // 偏移也必须对（假的读取器不认读取器的偏移，内容能碰巧拼对而偏移错位）：翻页游标靠它
-    let fresh = TranscriptReader(filePath: file.path, terminal: "t")
-    _ = fresh.readAll()
-    #expect(reader.currentTranscript == fresh.currentTranscript)
-  }
 }
 
 /// 按真实大会话形状合成的会话记录（内容虚构）：每轮 = 用户输入 + 助手（思考/文本 → 工具调用 →

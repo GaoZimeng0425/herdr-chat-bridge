@@ -73,47 +73,5 @@ struct SessionResolverTests {
     #expect(resolveSession(pid: 321, claudeDir: dir)?.sessionId == "resid-0001")
   }
 
-  @Test func watchSessionFiresNullWhenPidFileDisappears() async throws {
-    // pid 文件消失（claude 退了）→ 回调 null（Open 流的跟随收到后保留已有内容）
-    let dir = try tempClaude()
-    try makeSession(claudeDir: dir, sessionId: "gone-session-0001")
-    let seen = ResolverLog()
-    let watcher = watchSession(
-      interval: .milliseconds(40), locate: { [pid] in resolveSession(pid: pid, claudeDir: dir) }
-    ) { resolved in
-      await seen.append(resolved?.sessionId ?? "null")
-    }
-    defer { watcher.stop() }
-    _ = await awaitUntil { await !seen.all.isEmpty }  // 初值已回调（09 票：固定睡改等条件）
-    try FileManager.default.removeItem(at: dir.appendingPathComponent("sessions/\(pid).json"))
-    _ = await awaitUntil { await seen.all.last == "null" }
-    let all = await seen.all
-    #expect(all.first == "gone-session-0001")
-    #expect(all.last == "null")
-  }
 
-  @Test func watchSessionFiresInitialThenOnChange() async throws {
-    let dir = try tempClaude()
-    try makeSession(claudeDir: dir, sessionId: "old-session-0001")
-    let seen = ResolverLog()
-    let watcher = watchSession(
-      interval: .milliseconds(40), locate: { [pid] in resolveSession(pid: pid, claudeDir: dir) }
-    ) { resolved in
-      await seen.append(resolved?.sessionId ?? "null")
-    }
-    defer { watcher.stop() }
-    _ = await awaitUntil { await !seen.all.isEmpty }  // watcher 就位，初值已回调（09 票）
-    try makeSession(claudeDir: dir, sessionId: "new-session-0002")
-    _ = await awaitUntil { await seen.all.last == "new-session-0002" }
-    let all = await seen.all
-    #expect(all.first == "old-session-0001")
-    #expect(all.last == "new-session-0002")
-  }
-}
-
-actor ResolverLog {
-  private(set) var all: [String] = []
-  func append(_ s: String) {
-    all.append(s)
-  }
 }

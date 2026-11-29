@@ -37,7 +37,7 @@ Task {
     await agents.stop()
       exit(1)
   }
-  let messages = TranscriptReader(filePath: path.path, terminal: terminal).readAll()
+  let messages = readWholeTranscriptMessages(path: path.path, terminal: terminal)
   trace("dump: \(messages.count) 条消息")
   fflush(stdout)
   for m in messages {

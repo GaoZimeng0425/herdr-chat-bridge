@@ -91,7 +91,7 @@ struct PermissionApprovalTests {
     let approvals = PendingApprovals(options: approvalOptions)
     let chat = HcChatSource(
       hc: hc,
-      options: .init(claudeDir: claudeDir, pollInterval: .milliseconds(40), watchInterval: .milliseconds(60)),
+      options: .init(claudeDir: claudeDir),
       approvals: approvals
     )
     let agents = HcAgentSource(

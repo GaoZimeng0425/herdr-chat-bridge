@@ -209,33 +209,6 @@ struct NormalizeTests {
     }
   }
 
-  @Test func taskNumberArrivesWithTheResultAsAnUpdate() throws {
-    // 结果落盘后同一轮归一化重跑：工具调用被整条覆盖（update），编号这时才在线上出现
-    let dir = FileManager.default.temporaryDirectory
-      .appendingPathComponent("task-update-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    let path = dir.appendingPathComponent("s.jsonl")
-    // 到两个 TaskCreate 调用为止，结果还没到
-    try (TasksFixture.lines.prefix(3).joined(separator: "\n") + "\n").write(
-      to: path, atomically: true, encoding: .utf8)
-    let reader = TranscriptReader(filePath: path.path, terminal: "t1")
-    #expect(wireTools(reader.readAll()).map(\.task) == [nil, nil])
-
-    let handle = try FileHandle(forWritingTo: path)
-    _ = try handle.seekToEnd()
-    try handle.write(contentsOf: Data((TasksFixture.lines[3] + "\n").utf8))
-    try handle.close()
-
-    let delta = reader.poll()
-    #expect(!delta.reset)
-    #expect(delta.appended.isEmpty)
-    #expect(delta.updated.map(\.id) == ["k0002-0000-0000-0000-000000000002"])  // 两个调用同属一条助手消息
-    #expect(wireTools(delta.updated).map(\.task) == [
-      .taskCreated(.with { $0.id = 1; $0.title = "加深色变量"; $0.description_p = "在 theme 里补一套深色 token" }),
-      nil,  // 另一个创建的结果还没到
-    ])
-  }
-
   @Test func taskToolsCarryStructuredChangeOnTheWire() {
     #expect(wireTools(TasksFixture.lines).map(\.task) == TasksFixture.expectedTasks)
   }

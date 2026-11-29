@@ -241,37 +241,26 @@ struct HistoryCursorTests {
     }
   }
 
-  /// 会话切换（/clear）后同一条流上的新快照带新会话的游标：拿它翻历史有效，翻的是新会话。
-  @Test func resetSnapshotCarriesCursorOfNewSession() async throws {
+  /// 会话切换（/clear）后重新打开的快照带新会话的游标：拿它翻历史有效，翻的是新会话。
+  /// （定时看文件删掉之后，开着的流不再自己收到新快照，见 HcChatSourceTests.sessionSwitchIsOnlySeenOnReopen。）
+  @Test func reopenedSnapshotCarriesCursorOfNewSession() async throws {
     try await withChat(lines: users(3)) { chat, claudeDir, _ in
+      _ = try await openSnapshot(chat, limit: 2)  // 切换前先打开过一次
       let newSession = "sess-new-\(UUID().uuidString.prefix(6))"
       let fresh = (1...4).map { base.userMsg("新\($0)", String(format: "%04d", 10 + $0)) }
-      let resetSnap: Bridge_V1_ChatSnapshot? = try await chat.open(
-        request: .init(message: .with { $0.terminal = "t1"; $0.limit = 2 }), options: base.options
-      ) { stream in
-        var snapshots = 0
-        for try await event in stream.messages {
-          guard case .snapshot(let snap) = event.kind else { continue }
-          snapshots += 1
-          if snapshots == 2 { return snap }
-          try (fresh.joined(separator: "\n") + "\n").write(
-            to: claudeDir.appendingPathComponent("projects/-Users-demo/\(newSession).jsonl"),
-            atomically: true, encoding: .utf8
-          )
-          let pidJson: HcJSON = ["pid": .number(Double(base.pid)), "sessionId": .string(newSession)]
-          try String(decoding: pidJson.encoded(), as: UTF8.self).write(
-            to: claudeDir.appendingPathComponent("sessions/\(base.pid).json"), atomically: true, encoding: .utf8
-          )
-        }
-        return nil
-      }
-      guard let resetSnap else {
-        Issue.record("切换后应在同一条流上收到新快照")
-        return
-      }
-      #expect(Self.texts(resetSnap.messages) == ["新3", "新4"])
-      #expect(resetSnap.more)
-      let page = try await history(chat, before: resetSnap.before, limit: 5)
+      try (fresh.joined(separator: "\n") + "\n").write(
+        to: claudeDir.appendingPathComponent("projects/-Users-demo/\(newSession).jsonl"),
+        atomically: true, encoding: .utf8
+      )
+      let pidJson: HcJSON = ["pid": .number(Double(base.pid)), "sessionId": .string(newSession)]
+      try String(decoding: pidJson.encoded(), as: UTF8.self).write(
+        to: claudeDir.appendingPathComponent("sessions/\(base.pid).json"), atomically: true, encoding: .utf8
+      )
+
+      let snap = try await openSnapshot(chat, limit: 2)
+      #expect(Self.texts(snap.messages) == ["新3", "新4"])
+      #expect(snap.more)
+      let page = try await history(chat, before: snap.before, limit: 5)
       #expect(Self.texts(page.messages) == ["新1", "新2"])
       #expect(!page.more)
     }

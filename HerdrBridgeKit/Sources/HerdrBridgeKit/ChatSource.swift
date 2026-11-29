@@ -4,10 +4,10 @@ import HerdrBridgeKitProto
 
 /// 会话数据后端 seam。
 /// 内存假实现 ``InMemoryChatSource``（契约测试）；真实现 ``HcChatSource``
-/// （查询当场读文件，每条 Open 流私有推送游标）。
+/// （查询当场读文件；Open 流 = 一次快照 + 之后的确认卡事件）。
 public protocol ChatSource: Sendable {
-  /// 打开会话：原子地取快照（已按 limit 截断，带 more）并订阅增量。
-  /// 消费方释放流或调用 cancel() = 退订（真实现里这条流的私有游标随之销毁）。
+  /// 打开会话：原子地取快照（已按 limit 截断，带 more）并订阅之后的事件。
+  /// 消费方释放流或调用 cancel() = 退订（真实现里退掉这条流的确认卡订阅）。
   /// 返回 nil = 无此终端；终端在但非 agent 抛 ``ChatSourceError/notAnAgent``（04 票
   /// 对齐 bun requireAgent 的两档错误；服务层映射 NOT_FOUND / FAILED_PRECONDITION）。
   func open(terminal: String, limit: Int) async throws -> ChatSubscription?
@@ -57,7 +57,7 @@ public enum ChatSourceError: Error, Equatable, Sendable {
 }
 
 /// 内存假会话源：loopback 测试用。append/update/reset/prompt 是测试驱动口，
-/// 对应真实现里 TranscriptReader 的增量产出与挂起审批表的 prompt 生命周期。
+/// 对应协议里的内容事件（真实现的内容事件要等 Mods 通道）与挂起审批表的 prompt 生命周期。
 public actor InMemoryChatSource: ChatSource {
   /// 一个订阅：续流句柄 + 该订阅的快照窗口（reset 后的新快照按同参截断）。
   private struct Subscriber {

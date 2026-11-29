@@ -2,20 +2,33 @@ import Foundation
 import GRPCCore
 import HerdrBridgeKitProto
 
+/// 会话读取参数（Open 的快照与 History 的当场查询共用）。
+public struct TranscriptOptions: Sendable {
+  /// Claude 的配置目录（默认 `~/.claude`）；测试用临时目录。
+  public var claudeDir: URL?
+
+  public init(claudeDir: URL? = nil) {
+    self.claudeDir = claudeDir
+  }
+}
+
 /// ChatSource 的真 hc 实现：hc 终端表查 pid → Claude 会话文件。
 ///
-/// 查询即算、推送各管各（stateless-bridge 03）：Open 的首页与 History 都是当场读文件、
-/// 算完即弃；每条 Open 流自带私有推送游标（``TranscriptFollower``），流结束即销毁。
-/// 本类型不持有任何每终端、每订阅的共享状态，只有一个在跑跟随器的计数
-/// （``followerCount``，internal，业务逻辑不读）。写路径 send/interrupt 透传 hc；确认卡的
+/// 查询即算（stateless-bridge 03）：Open 的快照与 History 都是当场读文件、算完即弃。2026-11-29
+/// （mods-live-channel 票 08）起不再跟随会话文件——打开时整读一次出快照，之后这条流上只有确认卡
+/// 事件；实时内容等 Mods 通道接上。
+/// 本类型不持有任何每终端、每订阅的共享状态，只有一个开着的确认卡订阅的计数
+/// （``promptSubscriberCount``，internal，业务逻辑不读）。写路径 send/interrupt 透传 hc；确认卡的
 /// 生命周期与作答归挂起审批表（``PendingApprovals``，stateless-bridge 10）。
 public actor HcChatSource: ChatSource {
 
   private let hc: HcClient
   private let options: TranscriptOptions
   private let approvals: PendingApprovals
-  /// 还在跑的跟随器数。internal，只为让测试断言「客户端取消流后跟随器确实停了」；业务逻辑不读。
-  private(set) var followerCount = 0
+  /// 还开着的确认卡订阅数。internal，只为让测试断言「客户端取消流后这条流的订阅确实退了」；业务逻辑不读。
+  var promptSubscriberCount: Int {
+    get async { await approvals.subscriberCount }
+  }
 
   public init(
     hc: HcClient, options: TranscriptOptions = TranscriptOptions(),
@@ -30,35 +43,25 @@ public actor HcChatSource: ChatSource {
     // 不在表 → nil（NOT_FOUND）；在表但非 agent（HcTerminal.isAgent）→ notAnAgent
     guard let row = await hc.get(terminal) else { return nil }
     guard row.isAgent else { throw ChatSourceError.notAnAgent(terminal) }
+    // 快照当场算：整读一次会话文件取最后 limit 条（会话或文件还没落盘 = 空快照）。大会话要读
+    // 两秒，挪出这个 actor：读的时候发送、打断、别的流不被挡住
+    let session = resolveSession(pid: row.foreground?.pid ?? 0, claudeDir: options.claudeDir)
+    let all = await Task.detached(priority: .userInitiated) {
+      session?.transcriptPath.map { readWholeTranscript(path: $0.path, terminal: terminal) } ?? .empty
+    }.value
     let (stream, continuation) = AsyncStream.makeStream(of: Bridge_V1_ChatEvent.OneOf_Kind.self)
-    let claudeDir = options.claudeDir
-    let initial = resolveSession(pid: row.foreground?.pid ?? 0, claudeDir: claudeDir)
-    let started = await TranscriptFollower.start(
-      terminal: terminal,
-      initial: initial,
-      locate: { [hc] in
-        resolveSession(pid: await hc.get(terminal)?.foreground?.pid ?? 0, claudeDir: claudeDir)
-      },
-      options: options,
-      emit: { event in Self.push(event, limit: limit, to: continuation) }
-    )
     // 首个快照之后补推仍挂起的 prompt.shown（订阅时同步入队，快照由服务层先写）
     let dropPrompts = await approvals.subscribe(terminal: terminal) { continuation.yield($0) }
-    followerCount += 1
-    continuation.onTermination = { [weak self] _ in
-      started.follower.stop()
-      Task {
-        await dropPrompts()
-        await self?.followerStopped()
-      }
+    continuation.onTermination = { _ in
+      Task { await dropPrompts() }
     }
     return ChatSubscription(
-      snapshot: Self.snapshot(started.transcript, session: initial?.sessionId ?? "", limit: limit),
+      snapshot: Self.snapshot(all, session: session?.sessionId ?? "", limit: limit),
       events: CancellableEventStream(stream: stream) { continuation.finish() }
     )
   }
 
-  /// 往上翻页：从游标（空 = 文件末尾）往前按块读一页，算完即弃，不碰任何推送游标。
+  /// 往上翻页：从游标（空 = 文件末尾）往前按块读一页，算完即弃，不碰打开时那次整读。
   /// 游标属于某个会话：sessionId 不符、偏移越界或不在行首（文件被截断重写）→ 游标失效。
   public func history(
     terminal: String, before: String, limit: Int
@@ -136,26 +139,6 @@ public actor HcChatSource: ChatSource {
   }
 
   // MARK: - 内部
-
-  private func followerStopped() {
-    followerCount -= 1
-  }
-
-  /// 私有游标事件 → 这一条流的协议事件；reset 后紧跟按这条流 limit 截断的新快照。
-  private static func push(
-    _ event: FollowEvent, limit: Int,
-    to continuation: AsyncStream<Bridge_V1_ChatEvent.OneOf_Kind>.Continuation
-  ) {
-    switch event {
-    case .append(let m):
-      continuation.yield(.append(toProto(m)))
-    case .update(let m):
-      continuation.yield(.update(toProto(m)))
-    case .reset(let fresh, let sessionId):
-      continuation.yield(.reset(Bridge_V1_ChatReset()))
-      continuation.yield(.snapshot(snapshot(fresh, session: sessionId, limit: limit)))
-    }
-  }
 
   /// 更早一页的不透明游标；没有更早（nil）= 空串。
   static func cursor(session: String, offset: Int?) -> String {

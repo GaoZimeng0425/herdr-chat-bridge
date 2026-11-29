@@ -92,8 +92,8 @@ func normalizeIndexed(_ lines: [String], terminal: String) -> (messages: [ChatMs
   return (normalizer.messages, normalizer.marks)
 }
 
-/// 归一化的可恢复状态：逐条喂入完整记录，随时可取当前消息。一次性归一化
-/// （``normalizeIndexed``）与 ``TranscriptReader`` 的增量跟随共用它——合并规则只有这一份。
+/// 归一化的可恢复状态：逐条喂入完整记录，随时可取当前消息。整读
+/// （``readWholeTranscript``）与倒读分页（``normalizeIndexed``）共用它——合并规则只有这一份。
 struct TranscriptNormalizer {
   private let terminal: String
   private var messageIndexById: [String: Int] = [:]  // message.id → messages 下标

@@ -78,18 +78,121 @@ struct HcChatSourceTests {
     try handle.write(contentsOf: Data(text.utf8))
   }
 
+  func texts(_ snap: Bridge_V1_ChatSnapshot) -> [String] {
+    snap.messages.map { $0.parts.first?.text ?? "" }
+  }
+
+  /// 开一条 Open 流，把事件收进序列直到流结束（这里由客户端超时收尾）；首条快照到达后执行 afterSnapshot。
+  /// 流怎么结束不重要，所以超时不算错，已收到的事件照常交回。
+  func openAndCollect(
+    _ chat: Bridge_V1_ChatService.Client<HTTP2ClientTransport.Posix>,
+    timeout: Duration,
+    afterSnapshot: @escaping @Sendable () async throws -> Void
+  ) async -> [Bridge_V1_ChatEvent] {
+    let (events, sink) = AsyncStream.makeStream(of: Bridge_V1_ChatEvent.self)
+    let reading = Task {
+      var options = CallOptions.defaults
+      options.timeout = timeout
+      do {
+        try await chat.open(request: .init(message: .with { $0.terminal = "t1" }), options: options) { stream in
+          for try await event in stream.messages {
+            sink.yield(event)
+            if case .snapshot = event.kind { try await afterSnapshot() }
+          }
+        }
+      } catch {
+        // 超时、取消都走这里：流到此为止
+      }
+      sink.finish()
+    }
+    var collected: [Bridge_V1_ChatEvent] = []
+    for await event in events { collected.append(event) }
+    _ = await reading.result
+    return collected
+  }
+
+  /// 票 08：定时看文件删掉之后，打开会话只出一次快照——之后会话文件再长，这条流上也不再有内容事件。
+  @Test func fileGrowthAfterOpenIsNotPushed() async throws {
+    try await withServer(lines: [userMsg("第1句", "0001"), userMsg("第2句", "0002")]) { server, claudeDir, sessionId in
+      try await withGRPCClient(
+        transport: .http2NIOPosix(
+          target: .ipv4(host: server.host, port: server.port), transportSecurity: .plaintext
+        )
+      ) { grpc in
+        let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
+        let jsonl = claudeDir.appendingPathComponent("projects/-Users-demo/\(sessionId).jsonl")
+        let events = await self.openAndCollect(chat, timeout: .seconds(2)) {
+          try self.append(self.userMsg("第3句", "0003") + "\n", to: jsonl)
+        }
+        // 留足时间：原先每 40ms 看一次文件，2 秒内早该推上来了
+        #expect(events.count == 1, "流上的事件：\(events.map(\.kind))")
+        guard case .snapshot(let snap) = events.first?.kind else {
+          Issue.record("首条应为快照，实际：\(String(describing: events.first))")
+          return
+        }
+        #expect(self.texts(snap) == ["第1句", "第2句"])
+        // 重新打开才看得到新的一句
+        let reopened = await self.openAndCollect(chat, timeout: .seconds(2)) {}
+        guard case .snapshot(let fresh) = reopened.first?.kind else {
+          Issue.record("重开的首条应为快照，实际：\(String(describing: reopened.first))")
+          return
+        }
+        #expect(self.texts(fresh) == ["第1句", "第2句", "第3句"])
+      }
+    }
+  }
+
+  /// 票 08：`/clear`、`/resume` 之后，已经开着的这条流不会自己清空重来——会话切换要靠 Mods 的上报
+  /// （票 10）；没装 Mods 的会话重新打开才看到新会话。
+  @Test func sessionSwitchIsOnlySeenOnReopen() async throws {
+    try await withServer(
+      lines: [userMsg("旧1", "0001"), userMsg("旧2", "0002")]
+    ) { server, claudeDir, oldSessionId in
+      try await withGRPCClient(
+        transport: .http2NIOPosix(
+          target: .ipv4(host: server.host, port: server.port), transportSecurity: .plaintext
+        )
+      ) { grpc in
+        let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
+        let newSessionId = "sess-\(UUID().uuidString.prefix(8))"
+        let events = await self.openAndCollect(chat, timeout: .seconds(2)) {
+          // 新会话文件 + pid 文件指到它（/clear 语义）
+          try (self.userMsg("新1", "0003") + "\n").write(
+            to: claudeDir.appendingPathComponent("projects/-Users-demo/\(newSessionId).jsonl"),
+            atomically: true, encoding: .utf8
+          )
+          let pidJson: HcJSON = ["pid": .number(Double(self.pid)), "sessionId": .string(newSessionId)]
+          try String(decoding: pidJson.encoded(), as: UTF8.self).write(
+            to: claudeDir.appendingPathComponent("sessions/\(self.pid).json"),
+            atomically: true, encoding: .utf8
+          )
+        }
+        // 留足时间：原先每 60ms 看一次会话位置，2 秒内早该 reset 了
+        #expect(events.count == 1, "流上的事件：\(events.map(\.kind))")
+        guard case .snapshot(let snap) = events.first?.kind else {
+          Issue.record("首条应为快照，实际：\(String(describing: events.first))")
+          return
+        }
+        #expect(self.texts(snap) == ["旧1", "旧2"])
+        let reopened = await self.openAndCollect(chat, timeout: .seconds(2)) {}
+        guard case .snapshot(let fresh) = reopened.first?.kind else {
+          Issue.record("重开的首条应为快照，实际：\(String(describing: reopened.first))")
+          return
+        }
+        #expect(self.texts(fresh) == ["新1"])
+      }
+    }
+  }
+
   /// 起全套：fake hc + HcChatSource(临时 claudeDir) + BridgeServer。
   /// hcEnv 额外编排 fake hc 行为（FAKE_REQ_LOG / FAKE_FAIL_METHODS 等）。
   func withServer<R: Sendable>(
     extraTerminals: [HcJSON] = [],
     lines: [String],
     hcEnv: [String: String] = [:],
-    pollInterval: Duration = .milliseconds(40),
     _ body: (BridgeServer, URL, String) async throws -> R
   ) async throws -> R {
-    try await withSources(
-      extraTerminals: extraTerminals, lines: lines, hcEnv: hcEnv, pollInterval: pollInterval
-    ) { server, claudeDir, sessionId, _, _ in
+    try await withSources(extraTerminals: extraTerminals, lines: lines, hcEnv: hcEnv) { server, claudeDir, sessionId, _, _ in
       try await body(server, claudeDir, sessionId)
     }
   }
@@ -99,7 +202,6 @@ struct HcChatSourceTests {
     extraTerminals: [HcJSON] = [],
     lines: [String],
     hcEnv: [String: String] = [:],
-    pollInterval: Duration = .milliseconds(40),
     _ body: (BridgeServer, URL, String, HcChatSource, HcAgentSource) async throws -> R
   ) async throws -> R {
     let (claudeDir, sessionId) = try makeWorld(lines: lines)
@@ -112,11 +214,7 @@ struct HcChatSourceTests {
       heartbeatTimeout: .seconds(10),
       requestTimeout: .seconds(2)
     ))
-    let source = HcChatSource(hc: hcClient, options: .init(
-      claudeDir: claudeDir,
-      pollInterval: pollInterval,
-      watchInterval: .milliseconds(60)
-    ))
+    let source = HcChatSource(hc: hcClient, options: .init(claudeDir: claudeDir))
     let agents = HcAgentSource(hc: hcClient)
     await agents.start()
     let server = try await BridgeServer.start(agents: agents, chat: source)
@@ -132,10 +230,10 @@ struct HcChatSourceTests {
     }
   }
 
-  @Test func openSnapshotLimitMoreAndLiveAppendAndHistory() async throws {
+  @Test func openSnapshotLimitMoreAndHistory() async throws {
     try await withServer(
       lines: [userMsg("第1句", "0001"), userMsg("第2句", "0002"), userMsg("第3句", "0003")]
-    ) { server, claudeDir, sessionId in
+    ) { server, _, _ in
       try await withGRPCClient(
         transport: .http2NIOPosix(
           target: .ipv4(host: server.host, port: server.port),
@@ -143,39 +241,19 @@ struct HcChatSourceTests {
         )
       ) { grpc in
         let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
-        let jsonl = claudeDir.appendingPathComponent("projects/-Users-demo/\(sessionId).jsonl")
-
-        let events: [Bridge_V1_ChatEvent] = try await chat.open(
+        let first: Bridge_V1_ChatEvent? = try await chat.open(
           request: .init(message: .with { $0.terminal = "t1"; $0.limit = 2 }), options: options
         ) { stream in
-          var collected: [Bridge_V1_ChatEvent] = []
-          for try await event in stream.messages {
-            collected.append(event)
-            if collected.count == 1 {
-              // 快照已到；往 jsonl 追加一条 → 等流上 append
-              try self.append(self.userMsg("第4句", "0004") + "\n", to: jsonl)
-            }
-            if case .append = event.kind {
-              return collected
-            }
-          }
-          return collected
+          for try await event in stream.messages { return event }
+          return nil
         }
-        let sawAppend: Bool
-        if case .append = events.last?.kind { sawAppend = true } else { sawAppend = false }
         // 首条 = 快照：limit=2 截断 + more
-        guard case .snapshot(let snap) = events.first?.kind else {
-          Issue.record("首条应为快照，实际：\(String(describing: events.first))")
+        guard case .snapshot(let snap) = first?.kind else {
+          Issue.record("首条应为快照，实际：\(String(describing: first))")
           return
         }
         #expect(snap.messages.map { $0.parts.first?.text } == ["第2句", "第3句"])
         #expect(snap.more)
-        #expect(sawAppend)
-        if case .append(let m) = events.last?.kind {
-          #expect(m.parts.first?.text == "第4句")
-        } else {
-          Issue.record("末条应为 append，实际：\(String(describing: events.last))")
-        }
 
         // History 分页：before = 快照给的游标，limit=1 → 第1句
         let page = try await chat.history(
@@ -187,62 +265,6 @@ struct HcChatSourceTests {
         )
         #expect(page.messages.map { $0.parts.first?.text } == ["第1句"])
         #expect(!page.more)
-      }
-    }
-  }
-
-  @Test func sessionSwitchPushesResetThenFreshSnapshotOnSameStream() async throws {
-    try await withServer(
-      lines: [userMsg("旧1", "0001"), userMsg("旧2", "0002"), userMsg("旧3", "0003")]
-    ) { server, claudeDir, oldSessionId in
-      try await withGRPCClient(
-        transport: .http2NIOPosix(
-          target: .ipv4(host: server.host, port: server.port),
-          transportSecurity: .plaintext
-        )
-      ) { grpc in
-        let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
-        // 新会话文件 + pid 指到它（/clear 语义）
-        let newSessionId = "sess-\(UUID().uuidString.prefix(8))"
-        try (self.userMsg("新1", "0004") + "\n" + self.userMsg("新2", "0005") + "\n").write(
-          to: claudeDir.appendingPathComponent("projects/-Users-demo/\(newSessionId).jsonl"),
-          atomically: true, encoding: .utf8
-        )
-        let pidJson: HcJSON = ["pid": .number(Double(pid)), "sessionId": .string(newSessionId)]
-
-        let events: [Bridge_V1_ChatEvent] = try await chat.open(
-          request: .init(message: .with { $0.terminal = "t1"; $0.limit = 1 }), options: options
-        ) { stream in
-          var collected: [Bridge_V1_ChatEvent] = []
-          for try await event in stream.messages {
-            collected.append(event)
-            if collected.count == 1 {
-              // 快照已到，切换会话 → 同流 reset + 新快照（按 limit=1 截断）
-              try String(decoding: pidJson.encoded(), as: UTF8.self).write(
-                to: claudeDir.appendingPathComponent("sessions/\(self.pid).json"),
-                atomically: true, encoding: .utf8
-              )
-            }
-            if collected.count == 3 { return collected }
-          }
-          return collected
-        }
-        func describe(_ e: Bridge_V1_ChatEvent) -> String {
-          switch e.kind {
-          case .snapshot(let s): "snapshot[\(s.messages.map { $0.parts.first?.text ?? "" }.joined(separator: ","))] more=\(s.more)"
-          case .reset: "reset"
-          case .append(let m): "append:\(m.parts.first?.text ?? "")"
-          case .update: "update"
-          case .prompt: "prompt"
-          case .resolved: "resolved"
-          case nil: "nil"
-          }
-        }
-        #expect(events.map(describe) == [
-          "snapshot[旧3] more=true",
-          "reset",
-          "snapshot[新2] more=true",  // 按原 limit 同参截断
-        ])
       }
     }
   }

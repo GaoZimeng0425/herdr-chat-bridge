@@ -30,14 +30,14 @@ hcClient 要点：两条 `hc connect` 子进程（事件订阅 / 普通请求）
 
 transcript/session 要点：
 
-- `resolveSession(pid)`：`sessions/<pid>.json` → sessionId → `projects/` 目录 glob `<sessionId>.jsonl`（不拼目录名）；`watchSession` 监听 pid 文件变化（sessionId 变 = /clear、/resume → 调用方推 chat.reset）。
+- `resolveSession(pid)`：`sessions/<pid>.json` → sessionId → `projects/` 目录 glob `<sessionId>.jsonl`（不拼目录名）。每次打开会话、每次翻页现查一遍；**2026-11-29 起不再盯 pid 文件**（`watchSession` 随 mods-live-channel 票 08 删除）：`/clear`、`/resume` 之后开着的流不会自己发现，重新打开才看到新会话；「靠 Mods 上报发现」在票 10。
 - `normalizeRecords`：assistant 按 `message.id` 合并多行 block，thinking 透传成 reasoning 块（截 2000 字）；user 只认字符串 content（数组里的 text 块是 skill 注入，跳过）；tool_result 按 tool_use_id 挂回；isSidechain 与未知类型（attachment/mode/ai-title/atis-latch/cost-state 等 14 种，实测普查）静默跳过；坏 JSON 行跳过。fixtures 用真实形状+虚构内容：`test/transcript/fixtures/session-sample.jsonl`。
-- `TranscriptReader`：按 1MB 分块的字节偏移增量 + 半行缓存 + 截断视为重写（`poll()` 返回 appended/updated/reset）；归一化只喂新出现的完整记录（`TranscriptNormalizer`，与首读同一套合并逻辑），没有新记录时 poll 什么都不做；解析前按字节预筛行类型（`TranscriptLinePeek`）。**2026-11-29 修掉「每次 poll 对全量行重跑」**（200MB 会话一轮数秒追不上轮询 → CPU 吃满一个核、内存滚到 5.4GB），设计见 `docs/技术方案.md` §4.3。
+- **会话文件只在打开和翻页时读**（mods-live-channel 票 08，2026-11-29，用户要求提前删）：打开 = `readWholeTranscript` 一次性整读（按 1MB 分块、一块一池，带每条消息首行的字节偏移）→ 取最后 50 条；翻页 = `TranscriptPager` 从文件末尾倒读。**「定时看文件」整套已删**（跟随器 `TranscriptFollower`、2 秒一拍的轮询、500ms 一次的会话监视、文件写事件监听、增量读取）：会话路径上没有任何定时器，Open 流上只有快照和确认卡事件。手机上实时内容要等 Mods 通道（票 01–07）。解析前按字节预筛行类型（`TranscriptLinePeek`）。设计见 `docs/技术方案.md` §4.3。
 - **2026-11-29 修掉「客户端取消流后服务端不清理」**（merge `bca0b30`）：Open / Watch 流被取消（手机断开、
-  或 bridge 停机）即停跟随器、退订，并以 `UNAVAILABLE`（`stream_cancelled`）收尾——两端客户端都把会话流的
+  或 bridge 停机）即退订，并以 `UNAVAILABLE`（`stream_cancelled`）收尾——两端客户端都把会话流的
   「正常结束」当终态，按 OK 收尾会让 bridge 停机后会话流不再重开。转发与收尾在 `CancellableEventStream.relay`，
   契约见 proto 头部状态码表与 `docs/技术方案.md` §5。
-- `--chat`：hcClient 表查终端 → pid → resolveSession → readAll → 打印。
+- `--chat`：hcClient 表查终端 → pid → resolveSession → `readWholeTranscriptMessages` → 打印。
 
 **完成标准验证记录**：
 
@@ -76,12 +76,15 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   靠每 2 秒读会话文件跟进内容（整块出现、没有「说完了」信号）；改为 Mods 把用户输入、流式片段、
   工具调用与结果、「说完了」上报到 bridge 的本机端口，下行仍走 hc `terminal.send`，历史与翻页仍读文件。
   只做 Android。用词统一叫 Mods（`GLOSSARY.md`）。调研结论与实测事实在记忆 `claude-integration-landscape`、`claude-code-mods-facts`（官方文档
-  `code.claude.com/docs/en/plugins/mods`）。**现状：规格与十张票在 `.scratch/mods-live-channel/`（spec + `issues/00–09`，用户 2026-11-29
+  `code.claude.com/docs/en/plugins/mods`）。**现状：规格与十一张票在 `.scratch/mods-live-channel/`（spec + `issues/00–10`，用户 2026-11-29
   逐项确认）。**下一步 = 票 01（协议铺路），在共用的 worktree `herdr-mods-live-channel` / 分支
   `feature/mods-live-channel` 里逐票 `/implement`（合并后 ff 续用）。** 票 00「实验与前提核实」已收官（2026-11-29）：
   结论、证据与给后面几张票的输入都在该票的 Comments（`.scratch/mods-live-channel/issues/00-spike-premises.md`），
   证据报告在 `.scratch/mods-live-channel/evidence/`，实验台在 `scripts/mods-spike/`（每改一次 Mods 至少重跑
   `p12` 和 `p5`）；规格已按实测修订，改动处都标着「票 00 实测」或「票 00 定」，动手前读规格即可。
+  **票 08「删掉定时看文件」已按用户要求提前做完（2026-11-29，原话「现在就删除，不要让老逻辑影响代码逻辑」）**：
+  跟随器、轮询、会话监视、增量读取整套删除，Open 流只剩「一次快照 + 确认卡事件」；手机上从这版起只有历史，
+  直到 Mods 通道接上。原 08 里「会话切换靠 Mods 发现、没装 Mods 的提示行」拆到了票 10。记录见该票 Comments。
   **用户已定（2026-11-29）**：① **不做兼容**——不保留「定时看文件」的老路，切换时整套删掉（`TranscriptFollower`
   及其轮询、重新定位会话、文件变化监听）；没装 Mods 的会话只有历史、没有实时；也不做总开关（原话「这是我一个
   人的项目」）；② bridge 不自动往运行中的会话敲 `/reload-plugins`，由用户手动；③ 思考过程逐段显示；

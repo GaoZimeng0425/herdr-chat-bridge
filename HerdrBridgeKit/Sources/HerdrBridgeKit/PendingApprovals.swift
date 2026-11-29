@@ -311,6 +311,11 @@ public actor PendingApprovals {
     RPCError(code: .aborted, message: "prompt_resolved: 该确认已被处理（\(requestId)）")
   }
 
+  /// 还开着的确认卡订阅数。internal，只为让测试断言「客户端取消流后这条流的订阅确实退了」；业务逻辑不读。
+  var subscriberCount: Int {
+    subscribers.values.reduce(0) { $0 + $1.count }
+  }
+
   /// 订阅某终端的 prompt 生命周期事件：先同步补推仍挂起的 shown（按产生先后），再推增量。
   /// 返回退订闭包。
   public func subscribe(terminal: String, sink: @escaping Sink) -> @Sendable () async -> Void {

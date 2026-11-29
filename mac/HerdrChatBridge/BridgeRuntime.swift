@@ -96,9 +96,8 @@ final class BridgeRuntime: ObservableObject {
         },
         pendingSince: { await approvals.pendingSince(terminal: $0) }
       )
-      let chat = HcChatSource(
-        hc: hc, options: .init(log: { LogSink.shared.write($0) }), approvals: approvals
-      )
+      // 会话读取不再跟随文件（票 08）：打开只出快照，这里没有要记日志的事件，不接 log
+      let chat = HcChatSource(hc: hc, approvals: approvals)
 
       // 状态回流：hc up/down + 终端计数（回调在 HcClient 的执行上下文，跳回主演员）
       dropHcState = await hc.onHcState { [weak self] state in
