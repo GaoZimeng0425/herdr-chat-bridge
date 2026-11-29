@@ -87,6 +87,21 @@ struct HcChatSourceTests {
     pollInterval: Duration = .milliseconds(40),
     _ body: (BridgeServer, URL, String) async throws -> R
   ) async throws -> R {
+    try await withSources(
+      extraTerminals: extraTerminals, lines: lines, hcEnv: hcEnv, pollInterval: pollInterval
+    ) { server, claudeDir, sessionId, _, _ in
+      try await body(server, claudeDir, sessionId)
+    }
+  }
+
+  /// 同 withServer，并把两个数据源也交给 body——要断言「客户端取消流后服务端资源被清理」的测试用。
+  func withSources<R: Sendable>(
+    extraTerminals: [HcJSON] = [],
+    lines: [String],
+    hcEnv: [String: String] = [:],
+    pollInterval: Duration = .milliseconds(40),
+    _ body: (BridgeServer, URL, String, HcChatSource, HcAgentSource) async throws -> R
+  ) async throws -> R {
     let (claudeDir, sessionId) = try makeWorld(lines: lines)
     let snapshot: HcJSON = ["seq": .number(100), "terminals": .array([agentTerm("t1")] + extraTerminals)]
     let hcClient = HcClient(options: .init(
@@ -106,7 +121,7 @@ struct HcChatSourceTests {
     await agents.start()
     let server = try await BridgeServer.start(agents: agents, chat: source)
     do {
-      let result = try await body(server, claudeDir, sessionId)
+      let result = try await body(server, claudeDir, sessionId, source, agents)
       server.stop()
       await agents.stop()
       return result

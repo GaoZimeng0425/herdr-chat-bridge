@@ -14,8 +14,11 @@ public struct OpenSessionTimeout: Error, Equatable {
 /// loading/failed/reopen 由 VM 层的 ChatStore 承担。
 ///
 /// **流恢复纪律（06 票真机踩坑的 iOS 复刻，实证见 ZombieFactsTests）**：
-/// 服务端优雅停机发 GOAWAY 后不杀已在流——在流僵尸挂死（FACT-1）；但与
-/// grpc-java 不同，**同一 client 上的新 RPC 会自发换新连接**（FACT-2）。因此
+/// 早期 bridge 优雅停机后，在飞的流会僵尸挂死、不自行终止（FACT-1 记下的当时
+/// 事实）；现在 bridge 停机时服务端以 UNAVAILABLE（`stream_cancelled`）结束在飞
+/// 的流。本类的重开逻辑不依赖哪一种，仍按「出错和正常结束都能恢复」设计：出错走
+/// 退避重开，正常结束交给上层（VM 判 loading，或 watch 恢复后 onReady 重开）。
+/// 与 grpc-java 不同，**同一 client 上的新 RPC 会自发换新连接**（FACT-2）。因此
 /// 无需 Android 的「channel 状态机驱动重启」与传输层重建，纪律拍板为：
 /// ① Watch 流租约 [Config.watchLease] 到期即取消重发（僵尸场景新流落新连接，
 ///    agent 列表恢复；健康链路上重发只是同连接上换流，无 TCP churn）；
@@ -23,7 +26,7 @@ public struct OpenSessionTimeout: Error, Equatable {
 ///    幂等）；③ 流自身终止/出错走退避重开；④ watch 从死亡中恢复（首事件
 ///    到达且上一轮失败过）→ onReady → VM 重开当前会话。
 /// grpc-swift-2 的 connectivityState 是 package-internal（无公开状态 API），
-/// 此为等价实现，勿改回「只等流自身终止」——那会永久卡死（FACT-1）。
+/// 此为等价实现，勿改回「只等流自身终止」——链路黑洞时流不会自行终止，会永久卡死。
 public actor BridgeClientService {
 
   public struct Config: Sendable {

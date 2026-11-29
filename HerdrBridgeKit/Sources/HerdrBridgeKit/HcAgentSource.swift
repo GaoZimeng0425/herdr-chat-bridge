@@ -20,6 +20,8 @@ public actor HcAgentSource: AgentSource {
   /// 该终端最早一条挂起审批的产生时刻（blocked 的 state_since；stateless-bridge 10）。
   private let pendingSince: @Sendable (String) async -> Int64?
   private var subscribers: [UUID: AsyncStream<Bridge_V1_AgentEvent.OneOf_Kind>.Continuation] = [:]
+  /// 还挂着的 Watch 订阅数。internal，只为让测试断言「客户端取消流后确实退订了」；业务逻辑不读。
+  var subscriberCount: Int { subscribers.count }
   private var lastSpacesKey: String?
   private var dropHcChange: (@Sendable () async -> Void)?
   private var dropHcState: (@Sendable () async -> Void)?

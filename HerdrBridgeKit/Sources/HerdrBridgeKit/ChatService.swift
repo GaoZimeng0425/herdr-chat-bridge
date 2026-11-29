@@ -33,13 +33,10 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
     }
     // 首条必为快照；open() 已原子取快照+订阅，此处事件已在缓冲中排队
     try await response.write(.with { $0.snapshot = subscription.snapshot })
-    // 客户端关流/断开 → RPC 任务取消 → finish() 事件流，for-await 才能退出（退订）
-    try await withTaskCancellationHandler {
-      for await event in subscription.events.stream {
-        try await response.write(.with { $0.kind = event })
-      }
-    } onCancel: {
-      subscription.events.cancel()
+    // 客户端关流、断线、bridge 停机都会取消 RPC：事件流随之结束，这条流的跟随器才会停
+    // （否则一直轮询到 bridge 重启，每条旧流各遗留一个）
+    try await subscription.events.relay(to: response, context: context) { event in
+      .with { $0.kind = event }
     }
   }
 

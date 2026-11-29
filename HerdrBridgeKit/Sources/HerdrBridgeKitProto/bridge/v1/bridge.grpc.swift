@@ -16,6 +16,8 @@
 ///   bad_request       → INVALID_ARGUMENT（03 票：会话未打开等）
 ///   screen.read       → 同 Send 的 NOT_FOUND / FAILED_PRECONDITION / UNAVAILABLE（12 票实装）
 ///   prompt_resolved   → ABORTED（stateless-bridge 10：确认已被处理或 request_id 未知）
+///   stream_cancelled  → UNAVAILABLE（Open/Watch 流因 RPC 被取消而收尾：客户端断开，或 bridge
+///                                  优雅停机；只有停机时客户端收得到，应退避重开）
 
 // DO NOT EDIT.
 // swift-format-ignore-file
