@@ -73,16 +73,19 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 ## 下一步
 
 - **新方向（2026-11-29 用户拍板）：会话的实时内容改走 Claude Code Mods，会话文件只做历史。** 现在 bridge
-  靠每 2 秒读会话文件跟进内容（整块出现、没有「说完了」信号）；改为 Claude Code 里的 mod 把用户输入、流式片段、
+  靠每 2 秒读会话文件跟进内容（整块出现、没有「说完了」信号）；改为 Mods 把用户输入、流式片段、
   工具调用与结果、「说完了」上报到 bridge 的本机端口，下行仍走 hc `terminal.send`，历史与翻页仍读文件。
-  只做 Android。调研结论与实测事实在记忆 `claude-integration-landscape`、`claude-code-mods-facts`（官方文档
-  `code.claude.com/docs/en/plugins/mods`）。**现状：设计拷问进行中，未出 spec。** 已对齐的架构：mod 常开、对
-  自己所在的会话全量上报，bridge 按会话号只转发手机正开着的那条；每次快照之后重放「快照里没有的已完成消息 +
-  进行中的内容」；已完成的消息按记录 uuid 合并，进行中的内容不进列表的合并。**待用户定 5 问**：没装 mod 的
-  会话是否自动退回看文件并在菜单栏加总开关；是否由 bridge 自动往运行中的会话敲 `/reload-plugins`；思考是否
-  逐段显示；是否恢复「正在输入」光标；是否接受本机回环端口 + 本地口令。定完走 `/to-spec` → `/to-tickets`，
-  新开 worktree。**动工前先实测**：mod 的 `session.append.uuid` 与文件行的 `uuid` 是不是同一个、
-  `session.append` 相对 `turn.step` 的触发时机、Claude 内部子代理（Task）的事件会不会混进来、mod 的长期安装方式。
+  只做 Android。用词统一叫 Mods（`GLOSSARY.md`）。调研结论与实测事实在记忆 `claude-integration-landscape`、`claude-code-mods-facts`（官方文档
+  `code.claude.com/docs/en/plugins/mods`）。**现状：五个设计问题用户已答，待确认理解一致后出 spec**（`/to-spec` → `/to-tickets`，新开 worktree）。
+  **用户已定（2026-11-29）**：① **不做兼容**——不保留「定时看文件」的老路，切换时整套删掉（`TranscriptFollower`
+  及其轮询、重新定位会话、文件变化监听）；没装 Mods 的会话只有历史、没有实时；也不做总开关（原话「这是我一个
+  人的项目」）；② bridge 不自动往运行中的会话敲 `/reload-plugins`，由用户手动；③ 思考过程逐段显示；
+  ④ 加回「正在输入」光标，放第二步；⑤ 接受本机回环端口 + 本地口令。**已对齐的架构**：Mods 常开、对自己
+  所在的会话全量上报，bridge 按会话号只转发手机正开着的那条；每次快照之后重放「快照里没有的已完成消息 +
+  进行中的内容」；已完成的消息按记录 uuid 合并，进行中的内容不进列表的合并。**动工前先实测**：Mods 的
+  `session.append.uuid` 与文件行的 `uuid` 是不是同一个、`session.append` 相对 `turn.step` 的触发时机、
+  Claude 内部子代理（Task）的事件会不会混进来、Mods 的长期安装方式、bridge 重启后 Mods 怎样重新报到
+  （不解决的话，重启后空闲的会话会被当成「没装 Mods」）。
 - **Mac bridge 性能事故的两处 bug 都已修并部署（2026-11-29）**：① poll 全量重跑（merge `7682e71`）；
   ② 客户端取消流后服务端不清理（merge `bca0b30`，两轴评审均过）。部署后对着真实 bridge 实测：空闲 CPU 0；对
   218MB 会话反复开/断流三轮，每轮断开后 CPU 回基线、内存不逐轮上涨。**待用户真机眼验**：手机进出、切换会话
