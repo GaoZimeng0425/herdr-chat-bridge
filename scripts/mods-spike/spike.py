@@ -1494,10 +1494,10 @@ def cmd_cleanup(args):
             for hit in glob.glob(os.path.join(root, "**", f"*{sid}*"), recursive=True):
                 targets.append(hit)
     swept = []
-    # 没装 Mods、没来得及记下会话号的会话，会在 claude-501 下留一个空草稿目录。只有 --cwd 是专门给实验用的
-    # 目录时才认领：那下面「实验开始之后才出现、里面没有任何文件」的目录都算它的。默认的仓库目录不扫。
+    # 没装 Mods、没来得及记下会话号的会话，会在 claude-501 下留一个空草稿目录。只有 --cwd 不是任何一份代码仓库
+    # （目录下没有 .git）时才认领：那下面「实验开始之后才出现、里面没有任何文件」的目录都算它的。
     scratch_root = os.path.join("/private/tmp/claude-501", info["cwd"].strip("/").replace("/", "-").replace(".", "-"))
-    dedicated = os.path.realpath(info["cwd"]) != os.path.realpath(REPO)
+    dedicated = not os.path.exists(os.path.join(info["cwd"], ".git"))
     if dedicated and info.get("started_ms") and os.path.isdir(scratch_root):
         for entry in os.listdir(scratch_root):
             path = os.path.join(scratch_root, entry)

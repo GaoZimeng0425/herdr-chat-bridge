@@ -257,7 +257,7 @@ def premise2(recs, raw):
     out.append("")
     out.append("| 块 | 最后片段 | append | 落定 | 请求结束 | 文件出现 | 整轮结束 | 行自己的 timestamp |")
     out.append("|---|---|---|---|---|---|---|---|")
-    gaps_last, gaps_file, gaps_turn = [], [], []
+    gaps_last, gaps_file, gaps_turn, early = [], [], [], 0
     unknown = 0
     for r in appends:
         t = r["t"]
@@ -270,6 +270,8 @@ def premise2(recs, raw):
                   and not any(s["t"] for s in steps if c["t"] < s["t"] <= t)]
         last = before[-1]["t"] if before else None
         done = next((s["t"] for s in steps if s["t"] >= t), None)
+        if done is not None and done - t > 200:
+            early += 1  # 这一块报上来之后，所属的模型请求还接着跑了 200 毫秒以上
         complete = next((c["t"] for c in completes if c["t"] >= t), None)
         uuid = r["e"].get("uuid")
         seen = file_seen.get(uuid)
@@ -286,10 +288,10 @@ def premise2(recs, raw):
     out.append("")
     out.append(f"- 最后一个片段到 `session.append`：{stat(gaps_last)} 毫秒")
     out.append(f"- `session.append` 到文件里出现这一行（接收端 20ms 一看）：{stat(gaps_file)} 毫秒")
-    early = len([g for g in gaps_turn if g > 200])
-    out.append(f"- `session.append` 到整轮 `turn.complete`：{stat(gaps_turn)} 毫秒——"
-               + (f"**有 {early} 块在整轮结束 200 毫秒之前就报了：每个块一写完就报，不是等一轮结束**"
-                  if early else "所有块都贴着整轮结束才报，这次运行里看不出「写完一块就报」"))
+    out.append(f"- `session.append` 到整轮 `turn.complete`：{stat(gaps_turn)} 毫秒")
+    out.append("- 「写完一块就报」的判据：一块报上来之后它所属的模型请求还接着跑了 200 毫秒以上的，"
+               + (f"**有 {early} 块——每个块一写完就报，不是等请求结束、也不是等一轮结束**" if early else
+                  "一块都没有——这次运行里分不出「写完一块就报」还是「请求结束才一并报」"))
     if unknown:
         out.append(f"- 另有 {unknown} 条助手行认不出是哪种块（空的 content 等），没进上表")
     checks = drv(recs, "file-check")

@@ -70,7 +70,8 @@
 
 - 最后一个片段到 `session.append`：最小 3 / 中位 6 / p90 11 / 最大 23 毫秒
 - `session.append` 到文件里出现这一行（接收端 20ms 一看）：最小 101 / 中位 347 / p90 2717 / 最大 3879 毫秒
-- `session.append` 到整轮 `turn.complete`：最小 28 / 中位 377 / p90 3914 / 最大 5784 毫秒——**有 6 块在整轮结束 200 毫秒之前就报了：每个块一写完就报，不是等一轮结束**
+- `session.append` 到整轮 `turn.complete`：最小 28 / 中位 377 / p90 3914 / 最大 5784 毫秒
+- 「写完一块就报」的判据：一块报上来之后它所属的模型请求还接着跑了 200 毫秒以上的，**有 4 块——每个块一写完就报，不是等请求结束、也不是等一轮结束**
 
 被打断的回合：
 - `session.stop` 到 `turn.complete`：40 毫秒；`turn.complete`：isAborted=True、reason=`aborted`、answer 长 196 字
