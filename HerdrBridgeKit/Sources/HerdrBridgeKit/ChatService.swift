@@ -45,6 +45,13 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
     } onCancelRPC: {
       subscription.events.cancel()
     }
+    // 事件流因 RPC 被取消而结束：这里照常返回会被 gRPC 按 OK 收尾，而客户端把「流正常结束」当终态
+    // （iOS 库 openLoop、Android openSession 都是），会话流从此不再重开。bridge 优雅停机触发的也是
+    // 这个取消回调、连接还通着——以 UNAVAILABLE（可重试）收尾，客户端才会退避重开。客户端自己取消时
+    // 这个状态没人收，无副作用；事件流自己走完（RPC 没被取消）不受影响。
+    if context.cancellation.isCancelled {
+      throw RPCError(code: .unavailable, message: "stream_cancelled: bridge 正在停机，请重连")
+    }
   }
 
   func history(

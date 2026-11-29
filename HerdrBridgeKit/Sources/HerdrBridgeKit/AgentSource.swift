@@ -1,9 +1,10 @@
 import Foundation
 import HerdrBridgeKitProto
 
-/// 可取消的事件流包装：AsyncStream 的 for-await **不响应任务取消**，
-/// 服务端 handler 挂在没有后续事件的流上会永久泄漏（客户端断开 → RPC 任务被取消，
-/// 但 for-await 醒不来）。消费端在 `withTaskCancellationHandler` 的 onCancel 里调
+/// 可取消的事件流包装：AsyncStream 的 for-await **不响应任务取消**，服务端 handler
+/// 挂在没有后续事件的流上会永久泄漏。注意 gRPC **不取消** handler 的任务：客户端断开、
+/// bridge 优雅停机只经 `ServerContext.cancellation` 报告取消，任务级的取消回调等不到它。
+/// 消费端在 `withRPCCancellationHandler(operation:onCancelRPC:)` 的取消回调里调
 /// `cancel()`（即 `finish()`）让迭代自然结束。
 public struct CancellableEventStream<Element: Sendable>: Sendable {
   public let stream: AsyncStream<Element>
