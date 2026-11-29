@@ -37,7 +37,15 @@ Task {
     await agents.stop()
       exit(1)
   }
-  let messages = try readWholeTranscriptMessages(path: path.path, terminal: terminal)
+  let messages: [ChatMsg]
+  do {
+    messages = try readWholeTranscriptMessages(path: path.path, terminal: terminal)
+  } catch {
+    // 这个 Task 没人接错：让 readWholeTranscriptMessages 抛出去，进程会无声挂住
+    FileHandle.standardError.write(Data("\(error)\n".utf8))
+    await agents.stop()
+    exit(1)
+  }
   trace("dump: \(messages.count) 条消息")
   fflush(stdout)
   for m in messages {

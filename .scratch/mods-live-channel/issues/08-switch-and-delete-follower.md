@@ -84,3 +84,8 @@
   `resetSnapshotCarriesCursorOfNewSession` 红，它等的正是被删掉的「同一条流上的 reset」，改成重开后转绿。
 - 没碰协议（proto 未改），没碰 Android / iOS 的客户端代码；iOS 共用的客户端库随包一起编译通过。
 - 没做：对着已部署的 bridge 实测空闲 CPU（在票 10）；真机眼验（部署之后留用户）。
+- 留给后面的票：proto 头部的状态码表还没加 `read_transcript_failed`（加注释要重生成、三端同一个 commit，
+  并进票 01 的协议改动）；翻页（`TranscriptPager`）里同类的静默 `try?` 这次没动（「翻页行为不变」），评审建议另开票。
+- 评审记录：两轴各两轮。规范轴第一轮指出旧行为的注释没清干净、整读把读失败当文件结束（已改成报错）；
+  规格轴第二轮指出排障工具 `herdr-chat-dump --chat` 里新加的 `try` 落在没人接错的任务里、读不了时会
+  无声挂住（已改成报错退出）。
