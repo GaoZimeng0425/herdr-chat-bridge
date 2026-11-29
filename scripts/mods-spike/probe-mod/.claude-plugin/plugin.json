@@ -1,0 +1,6 @@
+{
+  "name": "herdr-spike-probe",
+  "version": "0.0.0",
+  "description": "herdr-chat-bridge 票 00 实验用探测 Mods：只订阅事件、只往本机接收端上报，不改任何事件。实验后由实验台卸载。",
+  "author": { "name": "herdr-chat-bridge" }
+}

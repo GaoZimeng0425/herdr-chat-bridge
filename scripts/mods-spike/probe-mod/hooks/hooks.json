@@ -1,0 +1,4 @@
+{
+  "description": "herdr-spike-probe 的 hooks 模块",
+  "modules": ["./register.js"]
+}
