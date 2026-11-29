@@ -5,14 +5,16 @@
 > 的设计见 `docs/技术方案.md` §4（本线落地后要改写）。范围：只做 Android（AGENTS.md）；iOS 只要求仍能编译。
 
 Status: ready-for-agent（2026-11-29；测试缝全用现成的，见 Testing Decisions；同日拆成十张票，用户逐项确认）
+**2026-11-29 票 00 实验后修订**：五个前提实测完毕，修订了七处（都标着「票 00 实测」或「票 00 定」），依据见
+`issues/00-spike-premises.md` 的 Comments 与 `evidence/`。
 
 ## 工单
 
-`.scratch/mods-live-channel/issues/`，全部 ready-for-agent：
+`.scratch/mods-live-channel/issues/`，01–09 都是 ready-for-agent：
 
 | 票 | 内容 | 压谁 |
 |---|---|---|
-| 00 | 实验与前提核实（五个前提 + 片段频率，实验脚本留仓） | 无 |
+| 00 | **done**（2026-11-29）实验与前提核实（五个前提 + 片段频率，实验脚本在 `scripts/mods-spike/`） | 无 |
 | 01 | 协议铺路：`live` 事件与 `mods_connected`（三端同一个 commit） | 00 |
 | 02 | bridge 端到端：Mods 上报 → 上报入口 → 实时会话台 → 会话流（只做正文） | 01 |
 | 03 | Android：进行中的正文逐段出现（最小可用版上手机） | 02 |
@@ -83,7 +85,7 @@ Status: ready-for-agent（2026-11-29；测试缝全用现成的，见 Testing De
 27. 作为 bridge，我要把 Mods 的上报按会话号归到对应的 Herdr 终端上，这样才能只转发手机正开着的那条。
 28. 作为 bridge，我要在每条快照之后重放「快照里没有的已完成消息 + 进行中的内容」，这样重新打开或重连后不重复、不缺口。
 29. 作为 bridge，我要把已经落盘的消息按与文件一致的编号发给手机，这样历史和实时能按编号合并。
-30. 作为 bridge，我要忽略对不上任何终端的上报（例如 Claude 在会话内部派出的子代理），这样不混入无关内容。
+30. 作为 bridge，我要忽略带 `agentId` 的上报（Claude 在会话内部派出的子代理——它们带着主会话号报上来，票 00 实测）和对不上任何终端的上报，这样不混入无关内容。
 31. 作为 bridge，我要拒绝没带正确口令的上报并记一行日志，这样既防冒充又便于排查。
 32. 作为 bridge，我要在上报的内容认不出时跳过这一条、并把它的大致形状记进日志，这样既不影响后续事件，也不会像「hc 事件解析失败已跳过」那样无从排查。
 33. 作为 bridge，我要在一轮结束后丢掉这一轮的进行中内容，这样内存不随时间增长。
@@ -125,9 +127,19 @@ Claude Code ──Mods 上报（HTTP，仅本机）──► bridge ──Open �
 - Mods 的上报只带会话号。bridge 用现成的反查（扫 `sessions/` 目录，会话号 → 进程号）拿到进程号，再用 hc
   终端表里的前台进程号对到终端。一个会话被多个进程 resume 时按终端表挑。
 - 对不上的上报先放进一个有上限的暂存区，等 hc 表刷新或下一条上报到达时再试；超过保留时间仍对不上就丢弃
-  并记日志。Claude 在会话内部用 Task 派出的子代理，其会话号没有自己的进程文件，自然落在「对不上」里。
-- 会话切换（`/clear`、`/resume`）：Mods 报来的会话号对到了终端、却与该终端当前的会话号不同 → bridge 给
-  这个终端开着的流推 `reset`、新快照和重放。不再靠定时重读进程文件来发现。
+  并记日志。
+- **子代理的上报按 `agentId` 挡掉，不是靠「对不上」**（票 00 实测修正）。Claude 在会话内部用 Task 派出的子代理，
+  它的事件由同一个进程、带着**主会话号**报上来（`$.session.id()` 不变），只是多一个 `agentId`：`turn.start`、
+  `turn.step`、`turn.complete`、`tool.call`、`session.append` 都有；`turn.step` 的片段本身不带，Mods 要从所属
+  请求上抄。这些行写进 `<会话号>/subagents/agent-<id>.jsonl`，不进主会话文件。所以**带 `agentId` 的上报一律
+  不进实时会话台**：Mods 侧丢掉，bridge 侧再挡一道。
+- **Mods 的报到和每条上报里都带 `HC_TERMINAL_ID`**（它所在 hc 终端的环境变量，票 00 实测能读到）：bridge 用
+  它和反查结果互相印证，不一致时记日志；反查仍是主路径。同一会话被两个进程打开时（`claude --resume`，实测
+  不弹框）反查会给出两个终端，这时以每条上报自带的终端号为准。
+- 会话切换（`/clear`、`/resume`）：Mods 会报 `session.end`（`reason` 是 `clear` 或 `resume`，带旧会话号和
+  `resume.id`），**没有新的 `session.start`**；约 40–160 毫秒后进程文件改写成新会话号，Mods 的下一次上报带新
+  会话号。bridge 看到「Mods 报来的会话号对到了终端、却与该终端当前的会话号不同」→ 给这个终端开着的流推
+  `reset`、新快照和重放。不再靠定时重读进程文件来发现。
 
 **Open 流的行为（替换掉跟随器之后）**
 
@@ -146,7 +158,18 @@ Claude Code ──Mods 上报（HTTP，仅本机）──► bridge ──Open �
   挂在列表末尾，不参与按编号的合并。落盘后被正式消息取代。
 - Claude 写完一个内容块写一行（实测：208MB 文件末尾 3MB 里 243 行 assistant 记录、每行 1 块、85 个
   消息跨了多行），所以文件里最多缺正在生成的那一块。
-- 被打断时已经显示出来的文字留在屏幕上，直到下一轮开始。Claude 会不会把被打断的半截写进文件，第二步实测后定。
+- **被打断的半截会写进文件**（票 00 实测）：打断时 Mods 依次报 `session.stop`、`session.append`（助手正文，
+  内容就是打断前流出来的全部文字，带 uuid）、`session.append`（引擎的一行提示 `[Request interrupted by user]`）、
+  `turn.complete`（`isAborted: true`）。所以它被正式消息取代，屏幕上的文字不会变；那行提示不显示成用户发言。
+- **`session.append` 每个内容块一完成就报，但会话文件要晚 0.1–8.7 秒才真写出这一行**（票 00 实测：最后一个
+  流式片段之后中位 8 毫秒就报，远早于 `turn.complete`；文件晚写通常是 0.15–0.35 秒，一个思考块等整段正文
+  输出完才写时最长 8.7 秒。`next(e)` 落定的那一刻去读文件，123 次里只有 8 次已经有了这一行）。所以 `commit`
+  一律用上报里的内容生成，不等文件；「先快照、后重放」的顺序正好盖住文件晚写的窗口。
+- `session.append` 里的内容是「请求携带的形态」：用户输入的 `content` 是块数组，文件里是字符串；思考、工具
+  调用、工具结果逐块相同。归一化要认这两种形态。
+- **有几种行 Mods 永远看不到**：Claude Code 内置的 `cc-plugin-sec-default` 排在所有用户装的 Mods 前面，
+  `attachment`、`hook-context`、`compaction`、`tool-message`（Skill 工具的结果）这几种门的 `session.append`
+  被它越过。对聊天内容的影响只有一条：**Skill 工具调用的结果预览在实时里缺**，重开或重连后由历史补上。
 
 **协议增量（改 proto → 重新生成 → 三端同一个 commit；编号为拟用，以实施票为准）**
 
@@ -186,16 +209,34 @@ message ChatLive {
 - 进行中的块：`turn.step` 的思考与正文片段 → `started` + 若干 `delta`；工具调用在 `tool.call` 到达时开一块，
   摘要来自流式入参，结果随 `session.append` 的 tool_result 以 `commit` 回填。
 - 这一轮结束（`turn.complete`，含被打断）→ `turn_done`。
+- **Mods 侧的上报不能卡在流式路径上**（票 00 实测）：`$.http.fetch` 没有超时选项（只有内置 30 秒上限），
+  片段上报如果「发完才放下一段过去」，接收端每条慢 1.5 秒时每段正文就都晚 1.5 秒才到终端；不等待则流式
+  不受影响，排队中的上报在钩子返回后仍能发完。所以片段上报一律不等待（排队上限 + 超限丢弃），只有块完成、
+  一轮结束这类少量上报可以等。用户按 Esc 打断时，在途的上报会立刻以 `user-cancel` 失败，必须接住。
+- 给 Android 的性能预期（票 00 实测）：正文片段间隔中位 50 毫秒（约每秒 13–20 段），每段中位 2–3 个字符，
+  没有同一毫秒内的并发；一轮 607 字的回复是 198 段 / 12 秒。bridge 按固定节流（比如每 100 毫秒合并一次）
+  转发即可，手机端每秒不超过十条左右。
 - 体积策略：Mods 侧上报前就截断——工具结果与工具入参每块最多带几 KB（显示只用得到预览），完整内容走文件
   这条历史通道。MB 级的工具结果永远不经过 Mods。
 
-**安装与运行**
+**安装与运行**（票 00 实测后定下）
 
-- Mac app 启动时确保 Mods 已安装且是最新版本，可重复执行。安装方式（本地 marketplace + 插件安装，或写
-  Claude Code 设置里的插件键）在第一张票的实验里定；选定的方式要能对称卸载，写设置文件时沿用权限确认
-  那一路的纪律（先整份备份、原子写）。Mods 目录放在 bridge 的配置目录下，位置固定。
-- bridge 重启后 Mods 要自己重新报到：对已开着的会话，一分钟内要让 bridge 重新认出来，不需要用户操作。
-  具体机制（Mods 侧的定时器、或失败后重报）在第一张票的实验里定。
+- Mac app 启动时确保 Mods 已安装且是最新版本，可重复执行。**安装方式：本地 marketplace + 插件安装**——Mods 目录
+  放在 bridge 的配置目录下、位置固定，同时充当 marketplace（`.claude-plugin/marketplace.json` + `plugins/<名字>/`）；
+  `claude plugin marketplace add <目录>` + `claude plugin install <名字>@<marketplace>`（用户范围，非交互、不弹确认）。
+  它动四处：`~/.claude/settings.json`（`enabledPlugins`、`extraKnownMarketplaces` 各一条）、`plugins/known_marketplaces.json`、
+  `plugins/installed_plugins.json`、`plugins/cache/` 下的一份副本。写设置文件时沿用权限确认那一路的纪律
+  （先整份备份、原子写）。实测 **Mods 是原地加载的**：改了源文件，新开的会话立刻生效，不用重装，所以「确保是
+  最新版本」就是把文件写对。卸载 = `claude plugin uninstall` + `claude plugin marketplace remove`，三个文件逐字节
+  复原（只跑 remove 会在 cache 里留一份打了 `.orphaned_at` 标记的副本）。
+- Mods 写法上的硬要求（都来自票 00 实测）：`session.append` 按「门」匹配着订阅（否则会话里会多出一行「某某 mod 的
+  session.append hook was skipped」）；读配置要懒加载（启动期有几条 `session.append` 早于 `session.start`），并且
+  每次心跳重读（端口不必固定）；片段上报不等待；每个片段的上报带上所属请求的 `agentId`。
+- **bridge 重启后 Mods 靠心跳重新报到**（票 00 定）：Mods 在 `session.start` 里起一个 `$.clock.every` 定时器，
+  定期报一声「我在，会话号是 X」；另外任何一次上报失败之后的第一次成功也立刻补报一声。重新报到时把当前进行中
+  各块的「到目前为止全文」一起报上来，bridge 整块替换——停机期间的上报会全部丢失、不重发，不这样做屏幕上会留
+  缺口。对已开着的会话**最迟一个心跳间隔**让 bridge 重新认出来（实测 5 秒间隔、停机 8 秒：空闲会话 1.96 秒
+  认出；正在输出的会话 46 毫秒；换端口重启 3.96 秒）。间隔建议 15 秒以内。
 - bridge 不自动往任何会话里敲 `/reload-plugins`。已经在运行的会话由用户自己决定。
 
 **删除清单（第二步）**
@@ -224,7 +265,7 @@ message ChatLive {
 - 重连与重新打开：每次快照后都有重放，列表不重复、不缺口（按编号）。
 - 落盘取代：一个或多个临时块被一条正式消息取代；同一条消息分几行落盘时先追加后覆盖。
 - 被打断、会话切换（`reset` + 新快照 + 重放）、没装 Mods 的会话（`mods_connected=false`、无实时事件）。
-- 对不上终端的上报被暂存/丢弃；子代理的上报不混入；同一会话两条连接各收各的。
+- 对不上终端的上报被暂存/丢弃；带 `agentId` 的上报（子代理）被丢弃、不混入；同一会话两条连接各收各的。
 - 一轮结束后进行中内容被丢掉（内存不增长——用计数断言，不用全进程内存）。
 
 **薄缝（现成风格的延伸）：上报入口本身。** 对进程内的监听端口发真实 HTTP POST：口令、体积上限、坏 JSON、
@@ -264,14 +305,22 @@ message ChatLive {
   真正的工具名以 `tool.call` 和 `session.append` 为准。
 - 安装：`--plugin-dir` 只管一个会话；长期安装靠 marketplace（`claude plugin install`）；会话开着时装或更新
   后要 `/reload-plugins` 才加载；终端版要求 2.1.287 以上。接口很新，官方没有承诺不变。
+- 票 00 补充实测（证据 `issues/00-spike-premises.md` 与 `evidence/`）：`session.append` 在存储之前触发，`uuid`
+  与文件行相同；会话文件晚 0.1–8.7 秒才写出该行；`session.end` 在 `/clear`、`/resume` 时触发而
+  `session.start` 不会；`$.http.fetch` 无超时选项、失败是 `ECONNREFUSED`、被 Esc 打断时是 `user-cancel`；
+  `$.env.get('HC_TERMINAL_ID')`、`$.session.info()`（给出 `transcriptPath`）可用；内置的
+  `cc-plugin-sec-default` 会越过用户 Mods 处理几种门的 `session.append`；Opus 5.5 下思考片段正文为空；
+  用户本机是 vim 编辑模式，一轮回复从 INSERT 开始时按一次 Esc 不打断（bridge 的 `Interrupt` 因此第一次
+  可能无效，另见票 00 的顺带发现）。
 
-**第一张票要先实测的前提**（任何一条不成立，回来改本规格）
+**第一张票实测过的前提**（2026-11-29 票 00；结论与对规格的改动）
 
-1. Mods 报来的 `session.append.uuid` 与会话文件里对应那一行的 `uuid` 是同一个。
-2. `session.append` 相对 `turn.step` 的触发时机（每块写完就报，还是一轮结束才报）。
-3. 会话号 → 进程 → 终端的反查在真实环境里够不够稳（含 `/clear`、`/resume` 之后）。
-4. bridge 重启后 Mods 重新报到的可行机制。
-5. 长期安装的具体做法与对称卸载。
+1. `session.append.uuid` 与文件行的 `uuid` 是同一个——**成立**。
+2. `session.append` 的触发时机——**每块写完就报**；另知会话文件晚写、被打断的半截会写进文件。
+3. 反查在真实环境成立——**成立**（含 `/clear`、`/resume`、同目录多会话）；「子代理对不上终端」**不成立**，
+   改为按 `agentId` 挡。
+4. bridge 重启后重新报到——**靠心跳成立**，只靠失败后重报不成立。
+5. 长期安装与对称卸载——**成立**，定为本地 marketplace + 插件安装。
 
 **分三步**（每步做完都能在手机上看到、都能部署）
 
