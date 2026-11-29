@@ -13,6 +13,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -77,6 +78,7 @@ class Rig:
         self.token = secrets.token_hex(16)
         self.lock = threading.Lock()
         self.cv = threading.Condition(self.lock)
+        self.started_ms = now_ms()
         self.records: list[dict] = []
         self.claimed_sids: set[str] = set()
         self.watched_sids: set[str] = set()
@@ -309,41 +311,41 @@ class Rig:
         self.threads.append(th)
 
     def sampler(self):
-        """每 50ms 看一眼 ~/.claude/sessions：本实验的进程文件出现/内容变化/消失都记下原文。"""
+        """每 50ms 看一眼 ~/.claude/sessions：本实验的进程文件出现 / 内容变化 / 消失都记下来。"""
         last = {}
 
         def interesting(pid, raw):
             if pid in self.watch_pids:
                 return True
             try:
-                return json.loads(raw).get("cwd") == os.path.realpath(self.cwd) or json.loads(raw).get("cwd") == self.cwd
+                return json.loads(raw).get("cwd") in (os.path.realpath(self.cwd), self.cwd)
             except ValueError:
                 return True
 
         while not self.stop_evt.is_set():
-            snap = {}
             try:
-                names = [n for n in os.listdir(SESSIONS_DIR) if n.endswith(".json")]
-            except OSError:
-                names = []
-            for name in names:
-                try:
-                    with open(os.path.join(SESSIONS_DIR, name), "rb") as f:
-                        snap[name[:-5]] = f.read().decode("utf8", "replace")
-                except OSError as err:
-                    snap[name[:-5]] = f"<读失败 {err}>"
-            for pid, raw in snap.items():
-                if pid not in last:
-                    if interesting(pid, raw):
-                        self.log("pidfile", event="appear", pid=pid, sid=read_session_id(int(pid)), raw=raw)
-                elif last[pid] != raw:
-                    if interesting(pid, raw) or interesting(pid, last[pid]):
-                        self.log("pidfile", event="change", pid=pid, sid=read_session_id(int(pid)),
-                                 prev_sid=sid_in(last[pid]), prev_len=len(last[pid]))
-            for pid in last:
-                if pid not in snap and (pid in self.watch_pids or interesting(pid, last[pid])):
-                    self.log("pidfile", event="vanish", pid=pid, prev=last[pid])
-            last = snap
+                snap = {}
+                for name in os.listdir(SESSIONS_DIR):
+                    if not (name.endswith(".json") and name[:-5].isdigit()):
+                        continue
+                    try:
+                        with open(os.path.join(SESSIONS_DIR, name), "rb") as f:
+                            snap[name[:-5]] = f.read().decode("utf8", "replace")
+                    except OSError as err:
+                        snap[name[:-5]] = f"<读失败 {err}>"
+                for pid, raw in snap.items():
+                    if pid not in last:
+                        if interesting(pid, raw):
+                            self.log("pidfile", event="appear", pid=pid, sid=sid_in(raw), raw=raw)
+                    elif last[pid] != raw and (interesting(pid, raw) or interesting(pid, last[pid])):
+                        self.log("pidfile", event="change", pid=pid, sid=sid_in(raw), prev_sid=sid_in(last[pid]),
+                                 raw=raw, prev_len=len(last[pid]))
+                for pid in last:
+                    if pid not in snap and (pid in self.watch_pids or interesting(pid, last[pid])):
+                        self.log("pidfile", event="vanish", pid=pid, sid=sid_in(last[pid]))
+                last = snap
+            except Exception as err:  # 这一线程死了后面就全瞎了：记一笔，接着看
+                self.log("drv", msg="sampler-error", error=repr(err))
             self.stop_evt.wait(0.05)
 
     # ------------------------------------------------------------ 会话文件
@@ -428,10 +430,12 @@ class Rig:
     def build_pids_cli(self):
         """把产品里的 `pids(forSession:)` 连同一个 main.swift 编成 pids 命令，供 lookup() 对照。"""
         self.pids_cli = os.path.join(self.run_dir, "pids-cli")
-        subprocess.run(["swiftc", "-O", os.path.join(REPO, "HerdrBridgeKit/Sources/HerdrBridgeKit/SessionResolver.swift"),
-                        os.path.join(HERE, "swift/pids/main.swift"), "-o", self.pids_cli],
-                       capture_output=True, text=True, timeout=300)
-        self.log("drv", msg="build-pids-cli", ok=os.path.exists(self.pids_cli))
+        proc = subprocess.run(["swiftc", "-O", os.path.join(REPO, "HerdrBridgeKit/Sources/HerdrBridgeKit/SessionResolver.swift"),
+                               os.path.join(HERE, "swift/pids/main.swift"), "-o", self.pids_cli],
+                              capture_output=True, text=True, timeout=300)
+        self.log("drv", msg="build-pids-cli", exit=proc.returncode, err=proc.stderr[-1500:])
+        if proc.returncode != 0:
+            raise SpikeError(f"pids 命令没编出来：{proc.stderr[-800:]}")
 
     def swift_pids(self, sid: str):
         if not getattr(self, "pids_cli", None) or not os.path.exists(self.pids_cli):
@@ -498,7 +502,7 @@ class Rig:
             self.tfile.close()
             self.rawfile.close()
         with open(os.path.join(self.run_dir, "sids.json"), "w", encoding="utf8") as f:
-            json.dump({"cwd": self.cwd, "sids": sorted(self.all_sids)}, f, indent=1)
+            json.dump({"cwd": self.cwd, "sids": sorted(self.all_sids), "started_ms": self.started_ms}, f, indent=1)
 
 
 def summarize_terminal(t: dict) -> dict:
@@ -718,7 +722,10 @@ class Session:
             pass
         state = self.wait_finished(timeout)
         if state != "finished":
-            self.kill()
+            try:
+                self.rig.hc("kill", "--json", self.address, check=False, timeout=15)
+            except (subprocess.TimeoutExpired, HcError):
+                pass
             state = self.wait_finished(10) or "unknown"
         try:
             self.rig.hc("rm", "--json", self.address, check=False, timeout=15)
@@ -935,8 +942,15 @@ def scene_p3(rig: Rig, args):
     time.sleep(1.0)
     lookup(rig, "全部退出之后", sids)
     for sid in sids:
-        entries = [hit.replace(PROJECTS_DIR + os.sep, "")
-                   for hit in sorted(glob.glob(os.path.join(PROJECTS_DIR, "*", sid + "*")))]
+        hits = sorted(glob.glob(os.path.join(PROJECTS_DIR, "*", sid + "*")))
+        entries = []
+        for hit in hits:
+            rel = hit.replace(PROJECTS_DIR + os.sep, "")
+            if os.path.isdir(hit):
+                entries += [f"{os.path.relpath(f, PROJECTS_DIR)}（{os.path.getsize(f)} 字节）"
+                            for f in sorted(glob.glob(os.path.join(hit, "**", "*"), recursive=True)) if os.path.isfile(f)]
+            else:
+                entries.append(f"{rel}（{os.path.getsize(hit)} 字节）")
         rig.log("drv", msg="session-files", sid=sid, entries=entries)
 
 
@@ -1079,15 +1093,24 @@ def settings_plugin_keys():
 
 
 def installed_entry(plugin_id):
-    path = os.path.join(CLAUDE_DIR, "plugins", "installed_plugins.json")
-    with open(path, encoding="utf8") as f:
-        return json.load(f).get("plugins", {}).get(plugin_id)
+    try:
+        with open(os.path.join(CLAUDE_DIR, "plugins", "installed_plugins.json"), encoding="utf8") as f:
+            return json.load(f).get("plugins", {}).get(plugin_id)
+    except (OSError, ValueError):
+        return None
 
 
 def known_marketplace(name):
-    path = os.path.join(CLAUDE_DIR, "plugins", "known_marketplaces.json")
-    with open(path, encoding="utf8") as f:
-        return json.load(f).get(name)
+    try:
+        with open(os.path.join(CLAUDE_DIR, "plugins", "known_marketplaces.json"), encoding="utf8") as f:
+            return json.load(f).get(name)
+    except (OSError, ValueError):
+        return None
+
+
+def read_file(path):
+    with open(path, "rb") as f:
+        return f.read()
 
 
 def claude_plugin(rig, *args, timeout=180):
@@ -1100,6 +1123,13 @@ def claude_plugin(rig, *args, timeout=180):
         out_json = None
     rig.log("drv", msg="claude-plugin", args=list(args), exit=proc.returncode, out=out_json or out[:2000], err=err[:2000])
     return proc.returncode, out_json or out, err
+
+
+def claude_plugin_ok(rig, *args):
+    """`claude plugin …` 必须成功的那几步（校验、加 marketplace、装）：失败就抛，让场景的收尾去复原。"""
+    code, out, err = claude_plugin(rig, *args)
+    if code != 0:
+        raise SpikeError(f"claude plugin {' '.join(args)} 失败（退出码 {code}）：{err or out}")
 
 
 def write_bytes_atomic(path, data, permissions):
@@ -1163,9 +1193,19 @@ async function appendHook($, e, next) {
 
 
 def matcher_variant(text):
-    start = text.index("  on('session.append', async ($, e, next) => {")
+    """把订阅全部 session.append 的那个钩子换成按门匹配的七个；原文对不上就报错，不静默放过。"""
+    head = "  on('session.append', async ($, e, next) => {"
+    if text.count(head) != 1:
+        raise SpikeError(f"register.js 里 session.append 钩子的开头应当恰好出现一次，实际 {text.count(head)} 次")
+    start = text.index(head)
     end = text.index("  });\n", start) + len("  });\n")
     return text[:start] + APPEND_MATCHERS + text[end:] + APPEND_HOOK
+
+
+def replace_once(text, old, new):
+    if text.count(old) != 1:
+        raise SpikeError(f"要替换的原文应当恰好出现一次，实际 {text.count(old)} 次：{old[:60]}")
+    return text.replace(old, new)
 
 
 def skipped_notices(rig, mark):
@@ -1173,9 +1213,9 @@ def skipped_notices(rig, mark):
                           and f"{PLUGIN}: its" in json.dumps(r.get("e"), ensure_ascii=False))
 
 
-def scene_p5(rig, args):
+def scene_p5(rig: Rig, args):
     """前提 5：长期安装与对称卸载；运行中的会话要 /reload-plugins 才加载。
-    会动 ~/.claude/settings.json 和插件登记文件：每一步前后拍快照对照，结束时复原并核对。"""
+    会动 ~/.claude/settings.json 和插件登记文件：原设置先落盘备份，每一步前后拍快照对照，结束时任凭中间错在哪都复原。"""
     market = os.path.join(rig.run_dir, "marketplace")
     plugin_src = os.path.join(market, "plugins", PLUGIN)
     shutil.copytree(rig.mod_dir, plugin_src)
@@ -1184,30 +1224,59 @@ def scene_p5(rig, args):
         json.dump({"name": MKT, "owner": {"name": "herdr-chat-bridge"},
                    "plugins": [{"name": PLUGIN, "source": f"./plugins/{PLUGIN}",
                                 "description": "herdr-chat-bridge 票 00 实验用探测 Mods"}]}, f, indent=2)
-    with open(SETTINGS, "rb") as f:
-        original_settings = f.read()
+    cache_dir = os.path.join(CLAUDE_DIR, "plugins", "cache", MKT)  # 安装时 Claude Code 在这里放一份副本
+    original_settings = read_file(SETTINGS)
+    backup = os.path.join(rig.run_dir, "settings.before.json")  # 收尾代码自己出错时，原设置还有据可依
+    write_bytes_atomic(backup, original_settings, 0o600)
     before = claude_state()
     rig.log("drv", msg="state", label="实验前", keys=settings_plugin_keys(), files=before["files"],
-            dirs={k: len(v) for k, v in before["dirs"].items()})
+            dirs={k: len(v) for k, v in before["dirs"].items()}, backup=backup)
     sessions = []
+
+    def watch_cache(label):
+        """卸载之后盯 10 秒：cache 里那份副本什么时候没的；一直没没就看有没有打孤儿标记，然后由本实验删掉。"""
+        deadline = time.monotonic() + 10
+        while os.path.isdir(cache_dir) and time.monotonic() < deadline:
+            time.sleep(0.25)
+        left = os.path.isdir(cache_dir)
+        markers = sorted(os.path.relpath(os.path.join(root, name), cache_dir)
+                         for root, _dirs, files in os.walk(cache_dir) for name in files if name == ".orphaned_at") if left else []
+        rig.log("drv", msg="cache-after-uninstall", step=label, gone_within_10s=not left, orphan_markers=markers)
+        if left:
+            shutil.rmtree(cache_dir)  # 本实验留下的；卸掉登记之后没人认领它
+            rig.log("drv", msg="cache-after-uninstall", step=label, note="副本 10 秒后还在，本实验已手动删除")
+
+    def unwind():
+        """不管中间错在哪都走到这里：终端、插件、marketplace、设置各自复原，一步出错不盖住后面的。"""
+        for s in sessions:
+            s.kill_rm()
+        for step, todo in (("uninstall", lambda: claude_plugin(rig, "uninstall", f"{PLUGIN}@{MKT}")
+                            if installed_entry(f"{PLUGIN}@{MKT}") is not None else None),
+                           ("marketplace remove", lambda: claude_plugin(rig, "marketplace", "remove", MKT)
+                            if known_marketplace(MKT) is not None else None),
+                           ("restore settings", lambda: restore_settings(rig, original_settings, "收尾"))):
+            try:
+                todo()
+            except Exception as err:  # noqa: BLE001 —— 收尾里什么错都要接住
+                rig.log("drv", msg="unwind-error", step=step, error=repr(err), backup=backup)
+
     try:
         rig.receiver_start()
         # S1：还没装 Mods 时就开着的会话
         s1 = rig.launch_claude("spike00-p5-s1", mod_dir=None)
-        s1.wait_ready_nomod()
-        s1.sid = read_session_id(s1.pid)
         sessions.append(s1)
+        s1.wait_ready_nomod()
 
-        claude_plugin(rig, "validate", market)
-        claude_plugin(rig, "marketplace", "add", market)
-        claude_plugin(rig, "install", f"{PLUGIN}@{MKT}")
+        claude_plugin_ok(rig, "validate", market)
+        claude_plugin_ok(rig, "marketplace", "add", market)
+        claude_plugin_ok(rig, "install", f"{PLUGIN}@{MKT}")
         claude_plugin(rig, "list")
         rig.log("drv", msg="state", label="安装之后", diff=state_diff(before, claude_state()), keys=settings_plugin_keys(),
                 installed=installed_entry(f"{PLUGIN}@{MKT}"), marketplace=known_marketplace(MKT))
 
         # 运行中的 S1：装完先跑一轮，Mods 不该有动静；/reload-plugins 之后才报到
         mark = now_ms() - 1
-        s1.send("只回复一个词：好")
+        s1.send(SHORT)
         rig.hc("wait", "--json", s1.address, "--timeout", "90")
         rig.log("drv", msg="reload-check", step="装好了、还没 reload", session="s1",
                 reports=len(rig.seen_since(mark, lambda r: r["src"] == "mod" and r.get("sid") == s1.sid)))
@@ -1221,7 +1290,6 @@ def scene_p5(rig, args):
             raise
         rig.log("drv", msg="reload-check", step="敲了 /reload-plugins", session="s1", hello_after_ms=hello["t_rx"] - t0,
                 reason=hello.get("reason"), ver=hello.get("ver"), pluginRoot=hello.get("pluginRoot"))
-        rig.log("drv", msg="screen", session="s1", step="/reload-plugins 之后", screen=str(s1.screen())[:2500])
 
         # S2：装好之后新开的会话，不带任何参数就该加载
         s2 = rig.launch_claude("spike00-p5-s2", mod_dir=None)
@@ -1233,16 +1301,17 @@ def scene_p5(rig, args):
         # S2 跑一轮：内置的 cc-plugin-sec-default 越过 attachment 等门的行时，会话里会多出「hook was skipped」的通知
         mark = now_ms() - 1
         s2.turn(SHORT, "S2-装好后第一轮")
-        rig.log("drv", msg="skipped-notice", step="订阅全部 session.append（0.0.0）", session="s2", notices=len(skipped_notices(rig, mark)))
+        rig.log("drv", msg="skipped-notice", step="订阅全部 session.append（0.0.0）", session="s2",
+                notices=len(skipped_notices(rig, mark)))
 
         # 改源文件：版本号 + 改成按门匹配；新会话吃不吃得到、运行中的会话要不要 reload
         target = os.path.join(plugin_src, "hooks", "register.js")
         with open(target, encoding="utf8") as f:
             text = f.read()
         with open(target, "w", encoding="utf8") as f:
-            f.write(matcher_variant(text).replace("const PROBE_VERSION = '0.0.0';", "const PROBE_VERSION = '0.0.1';"))
-        claude_plugin(rig, "validate", plugin_src)
-        rig.log("drv", msg="edit-source", note="marketplace/plugins/herdr-spike-probe/hooks/register.js：版本改成 0.0.1，session.append 改成按 door 匹配的七个钩子")
+            f.write(replace_once(matcher_variant(text), "const PROBE_VERSION = '0.0.0';", "const PROBE_VERSION = '0.0.1';"))
+        claude_plugin_ok(rig, "validate", plugin_src)
+        rig.log("drv", msg="edit-source", note=f"{PLUGIN}/hooks/register.js：版本改成 0.0.1，session.append 改成按 door 匹配的七个钩子")
         s3 = rig.launch_claude("spike00-p5-s3", mod_dir=None)
         sessions.append(s3)
         h3 = s3.wait_hello()
@@ -1257,38 +1326,42 @@ def scene_p5(rig, args):
                            and r["t_rx"] >= t0, 60, "S2 敲 /reload-plugins 后的报到")
         rig.log("drv", msg="reload-check", step="改了源文件、S2 敲 /reload-plugins", session="s2", ver=h2b.get("ver"))
 
-        # 卸载
-        claude_plugin(rig, "uninstall", f"{PLUGIN}@{MKT}")
-        claude_plugin(rig, "marketplace", "remove", MKT)
-        after = claude_state()
-        with open(SETTINGS, "rb") as f:
-            same_bytes = f.read() == original_settings
-        rig.log("drv", msg="state", label="卸载之后", diff=state_diff(before, after), keys=settings_plugin_keys(),
-                settings_bytes_equal=same_bytes, installed=installed_entry(f"{PLUGIN}@{MKT}"), marketplace=known_marketplace(MKT))
+        # 卸载：先卸插件、再移 marketplace
+        claude_plugin_ok(rig, "uninstall", f"{PLUGIN}@{MKT}")
+        claude_plugin_ok(rig, "marketplace", "remove", MKT)
+        rig.log("drv", msg="state", label="卸载之后", diff=state_diff(before, claude_state()), keys=settings_plugin_keys(),
+                settings_bytes_equal=read_file(SETTINGS) == original_settings,
+                installed=installed_entry(f"{PLUGIN}@{MKT}"), marketplace=known_marketplace(MKT))
+        watch_cache("uninstall + marketplace remove")
         for s in (s3, s2, s1):
             print(f"{s.name} 退出：", s.exit())
         sessions.clear()
         s4 = rig.launch_claude("spike00-p5-s4", mod_dir=None)
         sessions.append(s4)
         s4.wait_ready_nomod()
-        s4.sid = read_session_id(s4.pid)
         mark = now_ms() - 1
-        s4.send("只回复一个词：好")
+        s4.send(SHORT)
         rig.hc("wait", "--json", s4.address, "--timeout", "90")
         rig.log("drv", msg="uninstall-check", step="卸载之后新开的会话",
                 reports=len(rig.seen_since(mark, lambda r: r["src"] == "mod" and r.get("sid") == s4.sid)))
-        print(f"{s4.name} 退出：", s4.exit())
+        print(f"{s4.name} 退出：", s.exit())
         sessions.clear()
     finally:
-        for s in sessions:
-            s.kill_rm()
-        if known_marketplace(MKT) is not None or installed_entry(f"{PLUGIN}@{MKT}") is not None:
-            claude_plugin(rig, "marketplace", "remove", MKT)
-        restore_settings(rig, original_settings, "方式一收尾")
+        unwind()
+
+    # 对照：只跑 marketplace remove、不先 uninstall，cache 里的副本会怎样
+    try:
+        claude_plugin_ok(rig, "marketplace", "add", market)
+        claude_plugin_ok(rig, "install", f"{PLUGIN}@{MKT}")
+        claude_plugin_ok(rig, "marketplace", "remove", MKT)
+        rig.log("drv", msg="remove-only", settings_bytes_equal=read_file(SETTINGS) == original_settings,
+                state_diff=state_diff(before, claude_state()))
+    finally:
+        unwind()
+        watch_cache("只跑 marketplace remove")
 
     # 方式二：只写设置里的 env.CLAUDE_CODE_PLUGIN_DIRS（按 --plugin-dir 的方式加载）
-    with open(SETTINGS, "rb") as f:
-        before_c = f.read()
+    before_c = read_file(SETTINGS)
     data = json.loads(before_c)
     data.setdefault("env", {})["CLAUDE_CODE_PLUGIN_DIRS"] = rig.mod_dir
     mode = os.stat(SETTINGS).st_mode & 0o777
@@ -1298,29 +1371,90 @@ def scene_p5(rig, args):
     s5 = None
     try:
         s5 = rig.launch_claude("spike00-p5-s5", mod_dir=None)
+        sessions.append(s5)
         try:
             h5 = s5.wait_hello(timeout=60)
             rig.log("drv", msg="install-check", step="只写 env.CLAUDE_CODE_PLUGIN_DIRS", loaded=True, ver=h5.get("ver"),
-                    pluginRoot=h5.get("pluginRoot"), pluginName=h5.get("pluginName"), reason=h5.get("reason"),
-                    sessionInfo=h5.get("sessionInfo"))
+                    pluginRoot=h5.get("pluginRoot"), pluginName=h5.get("pluginName"), reason=h5.get("reason"))
         except Timeout as err:
             rig.log("drv", msg="install-check", step="只写 env.CLAUDE_CODE_PLUGIN_DIRS", loaded=False, error=str(err)[:1500])
     finally:
-        if s5:
-            print(f"{s5.name} 退出：", s5.exit())
-        with open(SETTINGS, "rb") as f:
-            if f.read() == written_c:
+        try:
+            if s5:
+                print(f"{s5.name} 退出：", s5.exit())
+        finally:
+            if read_file(SETTINGS) == written_c:
                 write_bytes_atomic(SETTINGS, before_c, mode)
             else:
                 restore_settings(rig, before_c, "方式二收尾")
-    final = claude_state()
-    with open(SETTINGS, "rb") as f:
-        same_bytes = f.read() == original_settings
-    rig.log("drv", msg="state", label="全部结束、复原之后", diff=state_diff(before, final), settings_bytes_equal=same_bytes)
+    rig.log("drv", msg="state", label="全部结束、复原之后", diff=state_diff(before, claude_state()),
+            settings_bytes_equal=read_file(SETTINGS) == original_settings)
     time.sleep(1.0)
 
 
-SCENES = {"plumbing": scene_plumbing, "p12": scene_p12, "p3": scene_p3, "p4": scene_p4, "p5": scene_p5}
+def scene_esc(rig: Rig, args):
+    """附带发现的复现：vim 编辑模式下，从 INSERT 里开始的一轮按一次 esc 不打断，第二次才停。"""
+    rig.receiver_start()
+    s = rig.launch_claude("spike00-esc")
+    s.wait_hello()
+    long = PREAMBLE + "写一篇 800 字的短文，介绍潮汐是怎么形成的。"
+
+    def box_mode():
+        text = rig.hc("read", "--json", s.address, check=False)
+        found = re.search(r"-- (INSERT|NORMAL) --", str(text.get("text") if isinstance(text, dict) else text))
+        return found.group(1) if found else "没有指示（NORMAL）"
+
+    def start_from_insert(label):
+        if box_mode() != "INSERT":
+            s.keys("i")
+            time.sleep(0.6)
+        mode = box_mode()
+        mark = now_ms() - 1
+        s.turn(long, label, wait_done=False)
+        rig.wait_for(lambda r: r["src"] == "mod" and r.get("ev") == "turn.step" and r.get("phase") == "chunk"
+                     and (r.get("e") or {}).get("kind") == "text" and r["t_rx"] >= mark, 120, "正文片段")
+        time.sleep(1.0)
+        return mode, mark
+
+    def stopped_since(t):
+        return rig.seen_since(t, lambda r: r["src"] == "mod" and r.get("ev") == "session.stop")
+
+    # 1) 从 INSERT 里开始的一轮，bridge 现在的做法：hc interrupt（单次 esc）
+    mode, mark = start_from_insert("E1-单次-hc-interrupt")
+    t = now_ms()
+    out = rig.hc("interrupt", "--json", "--timeout", "3", s.address, check=False)  # 默认会盯 10 秒，这里只看 3 秒
+    time.sleep(1.0)
+    single = stopped_since(t)
+    rig.log("drv", msg="esc-once", how="hc interrupt", box_mode_at_start=mode, hc=out, stopped_by_single_esc=bool(single),
+            box_mode_after=box_mode())
+    if not single:
+        s.keys("esc")
+    s.wait_turn_done("E1-单次-hc-interrupt", mark, 240)
+
+    # 2) 同样从 INSERT 里开始，单次 hc keys esc；没停就再按一次
+    mode, mark = start_from_insert("E2-单次-keys-esc")
+    t = now_ms()
+    s.keys("esc")
+    time.sleep(1.0)
+    single = stopped_since(t)
+    rig.log("drv", msg="esc-once", how="hc keys esc", box_mode_at_start=mode, stopped_by_single_esc=bool(single),
+            box_mode_after=box_mode())
+    if not single:
+        s.keys("esc")
+    s.wait_turn_done("E2-单次-keys-esc", mark, 240)
+
+    # 3) 从 INSERT 里开始，连按两次
+    mode, mark = start_from_insert("E3-连按两次")
+    t = now_ms()
+    s.keys("esc", "esc")
+    done = s.wait_turn_done("E3-连按两次", mark, 240)
+    rig.log("drv", msg="esc-twice", box_mode_at_start=mode, stopped=bool(stopped_since(t)),
+            turn_complete=done.get("e", {}).get("isAborted"))
+    print("退出：", s.exit())
+    time.sleep(1.0)
+
+
+SCENES = {"plumbing": scene_plumbing, "p12": scene_p12, "p3": scene_p3, "p4": scene_p4, "p5": scene_p5, "esc": scene_esc}
 
 
 def free_port() -> int:
@@ -1348,6 +1482,9 @@ def cmd_cleanup(args):
     with open(os.path.join(args.run_dir, "sids.json"), encoding="utf8") as f:
         info = json.load(f)
     sids = info["sids"]
+    bad = [sid for sid in sids if not re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", sid)]
+    if bad:  # 下面按 *<会话号>* 通配删整棵 ~/.claude，一个空串就能匹配全部
+        raise SystemExit(f"sids.json 里有不像会话号的条目 {bad!r}，拒绝清理")
     print(f"实验工作目录：{info['cwd']}\n会话号 {len(sids)} 个：{sids}")
     targets = []
     # 会话文件在 ~/.claude 下按会话号找；Claude 给每个会话的草稿目录在 /private/tmp/claude-501 下
@@ -1356,6 +1493,18 @@ def cmd_cleanup(args):
         for root in roots:
             for hit in glob.glob(os.path.join(root, "**", f"*{sid}*"), recursive=True):
                 targets.append(hit)
+    # 没装 Mods、没来得及记下会话号的会话，会在 claude-501 下留一个空草稿目录。实验目录是本实验专用的，
+    # 那下面「实验开始之后才出现、里面没有任何文件」的目录都算它的
+    scratch_root = os.path.join("/private/tmp/claude-501", info["cwd"].strip("/").replace("/", "-").replace(".", "-"))
+    if info.get("started_ms") and os.path.isdir(scratch_root):
+        for entry in os.listdir(scratch_root):
+            path = os.path.join(scratch_root, entry)
+            if any(sid in entry for sid in sids):
+                continue
+            fresh = os.path.getmtime(path) * 1000 >= info["started_ms"] - 1000
+            empty = os.path.isdir(path) and not any(files for _root, _dirs, files in os.walk(path))
+            if fresh and empty:
+                targets.append(path)
     targets = sorted(set(targets))
     if not targets:
         print("没有残留。")

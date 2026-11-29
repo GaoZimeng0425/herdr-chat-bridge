@@ -77,19 +77,17 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   工具调用与结果、「说完了」上报到 bridge 的本机端口，下行仍走 hc `terminal.send`，历史与翻页仍读文件。
   只做 Android。用词统一叫 Mods（`GLOSSARY.md`）。调研结论与实测事实在记忆 `claude-integration-landscape`、`claude-code-mods-facts`（官方文档
   `code.claude.com/docs/en/plugins/mods`）。**现状：规格与十张票在 `.scratch/mods-live-channel/`（spec + `issues/00–09`，用户 2026-11-29
-  逐项确认）。票 00「实验与前提核实」已收官（2026-11-29）：五个前提实测完毕，规格按实测修订（都标着「票 00 实测」）；
-  实验台在 `scripts/mods-spike/`，证据在 `.scratch/mods-live-channel/evidence/`。下一步 = 票 01，在共用的 worktree
-  `herdr-mods-live-channel` / 分支 `feature/mods-live-channel` 里逐票 `/implement`（合并后 ff 续用）。**
+  逐项确认）。**下一步 = 票 01（协议铺路），在共用的 worktree `herdr-mods-live-channel` / 分支
+  `feature/mods-live-channel` 里逐票 `/implement`（合并后 ff 续用）。** 票 00「实验与前提核实」已收官（2026-11-29）：
+  结论、证据与给后面几张票的输入都在该票的 Comments（`.scratch/mods-live-channel/issues/00-spike-premises.md`），
+  证据报告在 `.scratch/mods-live-channel/evidence/`，实验台在 `scripts/mods-spike/`（每改一次 Mods 至少重跑
+  `p12` 和 `p5`）；规格已按实测修订，改动处都标着「票 00 实测」或「票 00 定」，动手前读规格即可。
   **用户已定（2026-11-29）**：① **不做兼容**——不保留「定时看文件」的老路，切换时整套删掉（`TranscriptFollower`
   及其轮询、重新定位会话、文件变化监听）；没装 Mods 的会话只有历史、没有实时；也不做总开关（原话「这是我一个
   人的项目」）；② bridge 不自动往运行中的会话敲 `/reload-plugins`，由用户手动；③ 思考过程逐段显示；
   ④ 加回「正在输入」光标，放第二步；⑤ 接受本机回环端口 + 本地口令。**已对齐的架构**：Mods 常开、对自己
   所在的会话全量上报，bridge 按会话号只转发手机正开着的那条；每次快照之后重放「快照里没有的已完成消息 +
-  进行中的内容」；已完成的消息按记录 uuid 合并，进行中的内容不进列表的合并。**票 00 的要点**：`session.append.uuid`
-  与文件行相同、每块写完就报（但会话文件要晚 0.1–8.7 秒才写出这一行，所以 commit 用上报里的内容生成）；子代理
-  带着主会话号和 `agentId` 报上来，要按 `agentId` 挡（规格原先写反了）；安装定为本地 marketplace +
-  `claude plugin install`（原地加载、逐字节对称卸载）；重启后靠 Mods 心跳重新报到（最迟一个间隔）。**附带发现，
-  待用户定**：用户的 Claude Code 是 vim 编辑模式，一轮回复从 INSERT 开始时按一次 Esc 只退出 INSERT、不打断，
+  进行中的内容」；已完成的消息按记录 uuid 合并，进行中的内容不进列表的合并。**附带发现，待用户定**（见票 00）：用户的 Claude Code 是 vim 编辑模式，一轮回复从 INSERT 开始时按一次 Esc 只退出 INSERT、不打断，
   手机「打断」按钮第一次可能没反应（`HcChatSource.swift:102` 的 `terminal.interrupt` 是单次 Esc；连按两次即可）。
 - **Mac bridge 性能事故的两处 bug 都已修并部署（2026-11-29）**：① poll 全量重跑（merge `7682e71`）；
   ② 客户端取消流后服务端不清理（merge `bca0b30`，两轴评审均过）。部署后对着真实 bridge 实测：空闲 CPU 0；对

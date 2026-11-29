@@ -24,6 +24,7 @@ python3 scripts/mods-spike/spike.py run p12      --cwd <已信任的目录>   # 
 python3 scripts/mods-spike/spike.py run p3       --cwd <已信任的目录>   # 前提 3：反查、/clear、/resume、子代理
 python3 scripts/mods-spike/spike.py run p4       --cwd <已信任的目录> --hello-ms 5000   # 前提 4：重启后重新报到
 python3 scripts/mods-spike/spike.py run p5       --cwd <已信任的目录>   # 前提 5：长期安装与对称卸载
+python3 scripts/mods-spike/spike.py run esc      --cwd <已信任的目录>   # 附带发现的复现：vim 编辑模式下的打断
 
 # 汇总证据
 python3 scripts/mods-spike/analyze.py "$TMPDIR/herdr-mods-spike-<时间>" --out 报告.md
@@ -44,8 +45,10 @@ python3 scripts/mods-spike/spike.py cleanup "$TMPDIR/herdr-mods-spike-<时间>" 
 ## 会动到什么
 
 - 在真实的 hc 里开几个名为 `spike00-*` 的终端（场景结束时 `/exit` 并删除），消耗你账号的少量额度。
-- 测试会话在 `--cwd` 下留下会话文件、`~/.claude/session-env/` 和 `/private/tmp/claude-501/` 下的目录，
-  用 `cleanup` 清。
+- 测试会话在 `--cwd` 下留下会话文件、`~/.claude/session-env/`、`/private/tmp/claude-501/` 下的目录和
+  claude-mem 插件的标记文件，用 `cleanup` 清：按会话号删，再加上实验目录下「实验开始后新出现的空草稿目录」
+  （没装 Mods 的会话来不及记会话号）。所以 `--cwd` 要用一个专门给实验用的目录。测试时敲的提示还会留在 `~/.claude/history.jsonl` 里（带测试会话号），`cleanup` 只报数不删：
+  正在运行的 Claude Code 会话在往这个文件里追加，改写它有风险；这些行也只在实验目录里按上箭头才会出现。
 - `p5` 会往 `~/.claude/settings.json` 和 `~/.claude/plugins/` 装一个 marketplace 和一个插件，结束时卸载并
   把 `settings.json` 复原成实验前的字节（时间线里有前后对照）。已经开着的 Claude Code 会话不受影响。
 - 接收端只绑 `127.0.0.1` 的一个随机空闲端口，场景结束即关。

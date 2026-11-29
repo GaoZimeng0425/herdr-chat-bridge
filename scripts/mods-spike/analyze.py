@@ -149,9 +149,9 @@ def premise1(recs, raw):
         else:
             differs.append((r, item, kind))
     out.append("")
-    out.append(f"- **按 uuid 在文件里找到的：{len(matched)}/{len(with_uuid)}**，没有一条 uuid 相同而内容对不上的。"
-               f"其中 {len(same)} 条文字逐块相同；{len(filed_differently)} 条 uuid 相同、只是文件换了种记法（见下）；"
-               f"真对不上的 {len(differs)} 条。")
+    verdict = "没有一条 uuid 相同而内容对不上" if not differs else f"**有 {len(differs)} 条 uuid 相同但内容对不上**"
+    out.append(f"- **按 uuid 在文件里找到的：{len(matched)}/{len(with_uuid)}**，{verdict}。"
+               f"其中 {len(same)} 条文字逐块相同；{len(filed_differently)} 条 uuid 相同、只是文件换了种记法（见下）。")
     if filed_differently:
         kinds = collections.Counter(k for _, _, k in filed_differently)
         out.append("- uuid 相同、只是两边记法不同的：")
@@ -206,13 +206,22 @@ def premise1(recs, raw):
     for item in raw:
         row = item["row"]
         if row.get("type") == "assistant":
-            groups.setdefault((row.get("message") or {}).get("id"), []).append((row["uuid"][:8], [b.get("type") for b in (row.get("message") or {}).get("content") or []]))
+            groups.setdefault((row.get("message") or {}).get("id"), []).append((row["uuid"], [b.get("type") for b in (row.get("message") or {}).get("content") or []]))
     multi = [(mid, rows) for mid, rows in groups.items() if len(rows) > 1]
     out.append("同一条助手消息跨多行时（文件里的 `message.id` 相同、每行各有自己的 uuid）：")
     for mid, rows in multi:
-        out.append(f"- `{mid}` → " + "、".join(f"`{u}`({'+'.join(t)})" for u, t in rows))
+        out.append(f"- `{mid}` → " + "、".join(f"`{u[:8]}`({'+'.join(t)})" for u, t in rows))
+    # 多行的消息：文件里的行序，和这些行的 session.append 到达序，一不一样
+    first_report = {}
+    for r in with_uuid:
+        first_report.setdefault(r["e"]["uuid"], r["t"])
+    # 每组里：每一行都报过，且上报到达的先后 == 文件行序
+    ordered = all(all(u in first_report for u, _ in rows)
+                  and [first_report[u] for u, _ in rows] == sorted(first_report[u] for u, _ in rows) for _, rows in multi)
     out.append("")
-    out.append("所以「消息编号 = 这条消息第一行记录的 uuid」在事件流里同样成立：第一行那条 `session.append` 的 uuid 就是它。")
+    out.append("「消息编号 = 这条消息第一行记录的 uuid」在事件流里"
+               + ("同样成立：第一行那条 `session.append` 先到，它的 uuid 就是它。" if ordered and multi else
+                  ("这次运行里没有跨多行的消息，无从核对。" if not multi else "**不成立**：事件到达的顺序和文件行序不一致，或有行没报上来。")))
     return out
 
 
@@ -243,9 +252,13 @@ def premise2(recs, raw):
     out.append("| 块 | 最后片段 | append | 落定 | 请求结束 | 文件出现 | 整轮结束 | 行自己的 timestamp |")
     out.append("|---|---|---|---|---|---|---|---|")
     gaps_last, gaps_file, gaps_turn = [], [], []
+    unknown = 0
     for r in appends:
         t = r["t"]
         kind = block_kind(r["e"]["message"])
+        if kind not in ("thinking", "text", "tool_use"):
+            unknown += 1  # 空的 content 或别的块：算不出「最后一个片段」
+            continue
         match = {"thinking": ("thinking",), "text": ("text",), "tool_use": ("input", "tool")}[kind]
         before = [c for c in chunks if c["t"] <= t and (c.get("e") or {}).get("kind") in match
                   and not any(s["t"] for s in steps if c["t"] < s["t"] <= t)]
@@ -268,11 +281,13 @@ def premise2(recs, raw):
     out.append(f"- 最后一个片段到 `session.append`：{stat(gaps_last)} 毫秒")
     out.append(f"- `session.append` 到文件里出现这一行（接收端 20ms 一看）：{stat(gaps_file)} 毫秒")
     out.append(f"- `session.append` 到整轮 `turn.complete`：{stat(gaps_turn)} 毫秒——**每个块一写完就报，不是等一轮结束**")
+    if unknown:
+        out.append(f"- 另有 {unknown} 条助手行认不出是哪种块（空的 content 等），没进上表")
     checks = drv(recs, "file-check")
     if checks:
         yes = len([c for c in checks if c.get("in_file")])
-        out.append(f"- `next(e)` 落定的那一刻直接去读会话文件：{len(checks)} 次里只有 {yes} 次文件里已经有了这一行"
-                   "——文件是真晚写，不是监视慢")
+        tail = "——文件是真晚写，不是监视慢" if yes < len(checks) else "——落定时文件里都有，这次没看到晚写"
+        out.append(f"- `next(e)` 落定的那一刻直接去读会话文件：{len(checks)} 次里只有 {yes} 次文件里已经有了这一行" + tail)
     out.append("")
     aborted = [c for c in completes if (c.get("e") or {}).get("isAborted")]
     if not aborted:
@@ -302,6 +317,8 @@ def premise2(recs, raw):
                 streamed = text
                 kept_text = "".join(b[1] for b in blocks(x["e"]["message"].get("content")) if b[0] == "text")
                 out.append(f"- 打断后仍落盘的助手正文 {len(kept_text)} 字，{'等于' if kept_text == streamed else '不等于'}打断前流出来的 {len(streamed)} 字")
+    if not any("打断后仍落盘" in line for line in out):
+        out.append("- 打断后没有助手正文行报上来（半截没落盘）")
     return out
 
 
@@ -322,32 +339,37 @@ def frequency(recs):
         for step in done_steps:
             begin = max((b["t"] for b in window if b.get("ev") == "turn.step" and b.get("phase") == "begin" and b["t"] <= step["t"]), default=None)
             parts = [c for c in window if c.get("ev") == "turn.step" and c.get("phase") == "chunk" and begin is not None and begin <= c["t"] <= step["t"]]
-            table.append((t["label"], (step.get("e") or {}).get("index"), begin, step["t"], parts))
+            table.append((t["label"], (step.get("e") or {}).get("index"), begin, step["t"], parts, bool(step.get("aborted"))))
     if not table:
         return out + ["（这次运行里没有 turn.step。）"]
     out.append("| 轮 | 请求# | 片段总数 | 正文段数 / 字数 | 思考段数 / 字数 | 入参段数 / 字数 | 请求用时 | 正文段间隔 | 同一毫秒内的并发段 |")
     out.append("|---|---|---|---|---|---|---|---|---|")
-    all_gaps, all_sizes, bursts = [], [], []
-    for label, index, begin, end, parts in table:
+    all_gaps, all_sizes, rates = [], [], []
+    at = lambda r: r.get("arrived") or r["t"]  # 排队发出去的上报，t 是发出的时刻；片段到达用 arrived
+    for label, index, begin, end, parts, aborted in table:
         by = collections.defaultdict(list)
         for c in parts:
             e = c.get("e") or {}
-            by[e.get("kind")].append((c["t"], len(e.get("text") or e.get("json") or "")))
+            by[e.get("kind")].append((at(c), len(e.get("text") or e.get("json") or "")))
         text_t = [x[0] for x in by.get("text", [])]
         gaps = [b - a for a, b in zip(text_t, text_t[1:])]
-        same_ms = sum(n - 1 for n in collections.Counter(c["t"] for c in parts).values() if n > 1)
-        all_gaps += gaps
-        all_sizes += [x[1] for x in by.get("text", [])]
-        bursts.append(same_ms)
+        same_ms = sum(n - 1 for n in collections.Counter(at(c) for c in parts).values() if n > 1)
+        slow = label.startswith(("S1-", "S2-"))  # 接收端被故意拖慢的两轮，不算进正常频率
+        if not slow:
+            all_gaps += gaps
+            all_sizes += [x[1] for x in by.get("text", [])]
+            if gaps:
+                rates.append(f"{label} {len(text_t) / ((end - begin) / 1000):.0f} 段/秒")
         count = lambda kind: f"{len(by.get(kind, []))} / {sum(x[1] for x in by.get(kind, []))}"
-        label_cell = f"{label}" + ("（被打断，没有请求结束事件）" if step.get("aborted") else "")
+        label_cell = label + ("（被打断，没有请求结束事件）" if aborted else "")
         out.append(f"| {label_cell} | {index} | {len(parts)}（其中 engine {len(by.get('engine', []))}、stop {len(by.get('stop', []))}）| {count('text')} | {count('thinking')} | {count('input')} | {end - begin if begin else '—'} | {stat(gaps) if gaps else '—'} | {same_ms} |")
     out.append("")
     if all_gaps:
         out.append(f"- 正文片段间隔（全部轮次合并）：{stat(all_gaps)} 毫秒")
         out.append(f"- 正文片段大小：{stat(all_sizes)} 字符")
-        text_seconds = sum(max(0, end - begin) for _, _, begin, end, parts in table if any((c.get('e') or {}).get('kind') == 'text' for c in parts)) / 1000
-        out.append(f"- 正文合计 {len(all_sizes)} 段，流式用时合计 {text_seconds:.1f} 秒 → 平均每秒 {len(all_sizes) / text_seconds if text_seconds else 0:.0f} 段")
+        text_seconds = sum(max(0, end - begin) for label, _, begin, end, parts, _a in table
+                           if not label.startswith(("S1-", "S2-")) and any((c.get('e') or {}).get('kind') == 'text' for c in parts)) / 1000
+        out.append(f"- 正文合计 {len(all_sizes)} 段，流式用时合计 {text_seconds:.1f} 秒 → 平均每秒 {len(all_sizes) / text_seconds if text_seconds else 0:.0f} 段；各轮：" + "、".join(rates))
     thinking_chars = [len((c.get("e") or {}).get("text") or "") for c in mod(recs, "turn.step", "chunk") if (c.get("e") or {}).get("kind") == "thinking"]
     if thinking_chars:
         out.append(f"- 思考片段 {len(thinking_chars)} 段，字符数：{stat(thinking_chars)}"
@@ -386,14 +408,19 @@ def premise3(recs, raw):
             continue
         old = r["e"].get("sessionId")
         target = r["e"].get("resume", {}).get("id")
-        term = r.get("term") or r.get("hcTerminal")
+        term_for = lambda x: x.get("term") if isinstance(x.get("term"), str) else x.get("hcTerminal")
+        term = term_for(r)
+        starts = len([h for h in mod(recs, "hello") if h.get("reason") == "start" and term_for(h) == term
+                      and r["t_rx"] <= h["t_rx"] <= r["t_rx"] + 10000])
         change = next((x for x in recs if x["src"] == "pidfile" and x["event"] == "change" and r["t"] - 100 <= x["t_rx"] <= r["t"] + 20000
                        and x.get("prev_sid") == old and x.get("sid") != old), None)
-        hello = next((h for h in mod(recs, "hello") if h["t_rx"] > r["t_rx"] and h.get("hcTerminal") == term), None)
+        hello = next((h for h in mod(recs, "hello") if h["t_rx"] > r["t_rx"] and term_for(h) == term_for(r)), None)
         out.append(f"- `/{'clear' if reason == 'clear' else 'resume'}`（终端 {term}）：`session.end` reason=`{reason}`、sessionId=`{old[:8]}`、resume.id=`{str(target)[:8]}`"
                    + (f"；进程文件 {change['t_rx'] - r['t_rx']:+d} 毫秒改成 `{change['sid'][:8]}`" if change else "；没看到进程文件改写")
                    + (f"；Mods 下一次心跳 {hello['t_rx'] - r['t_rx']:+d} 毫秒，报的会话号 `{hello['sid'][:8]}`" if hello else "")
-                   + "；没有新的 `session.start`")
+                   + f"；之后 10 秒内新的 session.start（Mods 的 hello/start）{starts} 次"
+                   + ("——`sessionId` 和 `resume.id` 是同一个号，都是**被离开**的那个会话（回来用的）；目标会话号不在事件里，要看下一条上报"
+                      if target == old else "；`resume.id` 和 `sessionId` 不同"))
     out.append("")
     pid_events = [x for x in recs if x["src"] == "pidfile" and (x["event"] != "change" or x.get("sid") != x.get("prev_sid"))]
     out.append(f"进程文件（`~/.claude/sessions/<pid>.json`）出现 / 会话号变了 / 消失，共 {len(pid_events)} 次：")
@@ -404,7 +431,8 @@ def premise3(recs, raw):
         elif x["event"] == "vanish":
             out.append(f"- 消失 pid={x['pid']}（会话号 `{sid[:8]}`）")
         else:
-            out.append(f"- 改写 pid={x['pid']} 会话号 `{str(x.get('prev_sid'))[:8]}` → `{sid[:8]}`（文件 {len(x.get('raw') or '')} 字节，上次 {x.get('prev_len')} 字节）")
+            size = f"文件 {len(x['raw'])} 字节，" if "raw" in x else ""
+            out.append(f"- 改写 pid={x['pid']} 会话号 `{str(x.get('prev_sid'))[:8]}` → `{sid[:8]}`（{size}上次 {x.get('prev_len')} 字节）")
     out.append("")
     agents = [r for r in recs if r["src"] == "mod" and r.get("agentId")]
     if agents:
@@ -427,9 +455,10 @@ def premise3(recs, raw):
         uuids = [(x["e"].get("uuid") or "")[:8] for x in hidden]
         out.append(f"- 子代理的 user/assistant 行经 `session.append` 报上来的：{len(hidden)} 条（uuid {uuids}）")
         out.append("")
-    files = drv(recs, "session-files")
-    for f in files:
+    for f in drv(recs, "session-files"):
         out.append(f"会话 `{f['sid'][:8]}` 在会话目录下留下的东西：{f['entries']}")
+    for f in drv(recs, "second-process-failed"):
+        out.append(f"- 第二个进程 `--resume` 打开同一会话失败：{f.get('error')}")
     return out
 
 
@@ -438,8 +467,7 @@ def premise3(recs, raw):
 
 def premise4(recs):
     out = ["## 前提 4：接收端重启后 Mods 多久重新报到", ""]
-    names = ["idle-ticks", "restart-idle", "restart-midturn", "ticks-during-tool-turn", "clear-then-tick", "restart-newport",
-             "second-process-failed"]
+    names = ["idle-ticks", "restart-idle", "restart-midturn", "ticks-during-tool-turn", "clear-then-tick", "restart-newport"]
     found = False
     for r in recs:
         if r["src"] == "drv" and r.get("msg") in names:
@@ -513,7 +541,7 @@ def slow_receiver(recs):
 def premise5(recs):
     out = ["## 前提 5：长期安装与对称卸载，运行中的会话要 `/reload-plugins`", ""]
     names = ["state", "claude-plugin", "reload-check", "install-check", "uninstall-check", "edit-source", "skipped-notice",
-             "settings-restore", "screen"]
+             "settings-restore", "screen", "cache-after-uninstall", "remove-only", "unwind-error"]
     found = False
     for r in recs:
         if r["src"] != "drv" or r.get("msg") not in names:
@@ -531,6 +559,25 @@ def premise5(recs):
     return out
 
 
+# ---------------------------------------------------------------- 附带发现：打断与 vim 编辑模式
+
+
+def interrupt_finding(recs):
+    out = ["## 附带发现：vim 编辑模式下的打断", ""]
+    once = drv(recs, "esc-once")
+    if not once and not drv(recs, "esc-twice"):
+        return []
+    for r in once:
+        hc = f"；hc 的回答 `{json.dumps(r['hc'], ensure_ascii=False)}`" if r.get("hc") else ""
+        after = f"；按完输入框是 `{r['box_mode_after']}`" if r.get("box_mode_after") else ""
+        out.append(f"- 从 `{r.get('box_mode_at_start')}` 里开始的一轮，{r.get('how')}：`session.stop` "
+                   f"{'收到了' if r.get('stopped_by_single_esc') else '**没收到**'}{hc}{after}")
+    for r in drv(recs, "esc-twice"):
+        out.append(f"- 从 `{r.get('box_mode_at_start')}` 里开始的一轮，连按两次 esc：`session.stop` {'收到了' if r.get('stopped') else '**没收到**'}，"
+                   f"turn.complete 的 isAborted={r.get('turn_complete')}")
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("run_dir")
@@ -540,7 +587,7 @@ def main():
     lines = [f"# 实验证据：{os.path.basename(os.path.realpath(args.run_dir))}", "",
              f"时间线 {len(recs)} 条（Mods 上报 {len([r for r in recs if r['src'] == 'mod'])}、会话文件行 {len(raw)}）；"
              f"会话号：{sorted({r['sid'] for r in raw if r.get('sid')})}", ""]
-    for section in (premise1, premise2, frequency, premise3, premise4, premise5):
+    for section in (premise1, premise2, frequency, premise3, premise4, premise5, interrupt_finding):
         try:
             lines += section(recs, raw) if section in (premise1, premise2, premise3) else section(recs)
         except Exception as err:  # 某一段数据不全时不拖垮整份报告

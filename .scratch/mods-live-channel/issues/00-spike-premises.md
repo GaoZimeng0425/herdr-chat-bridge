@@ -52,7 +52,8 @@ bypassPermissions、内置的 `cc-plugin-sec-default` 在加载）。测试会�
   助手正文 `cf73356a-8ad6-…`、REPL 工具调用 `c8f69035-d8fa-…`、工具结果 `19a7a977-508f-…`、系统提示 `6e2beec7-944d-…`
   ——两边逐字符相同。
 - 同一条助手消息跨多行时（思考一行、正文一行，文件里 `message.id` 相同）：`msg_011ChXAQiRFN9q61DHPXgJdv` →
-  `24fd8e1d`(thinking)、`cf73356a`(text)。「消息编号 = 第一行记录的 uuid」在事件流里同样成立。
+  `24fd8e1d`(thinking)、`cf73356a`(text)。这些行的 `session.append` 到达先后和文件行序一致，所以「消息编号 = 第一行记录
+  的 uuid」在事件流里同样成立（汇总脚本按数据核对，不是写死的）。
 - 形态差别：事件里的 `content` 是「请求携带的形态」——用户输入是块数组 `[{type:"text", text:…}]`，文件里是字符串；
   其余逐块相同。
 
@@ -61,8 +62,8 @@ bypassPermissions、内置的 `cc-plugin-sec-default` 在加载）。测试会�
 - 顺序是「流式片段 → 块结束 → `session.append` → 这一请求结束 → 整轮结束」。最后一个片段到 `session.append`
   中位 6 毫秒（最大 23）；`session.append` 到 `turn.complete` 中位 377 毫秒（最大 5.8 秒）——**每个块一写完就报，
   不是等一轮结束**。思考块在正文开始流之前就报了。
-- **会话文件晚写**：`session.append` 到文件里出现这一行，四次运行的中位是 150–350 毫秒，最长 8.7 秒（一个思考块等到
-  整段正文输出完才写）。最直接的证据：`next(e)` 落定（「记录已留下」）的那一刻去读文件，三份报告里共 123 次，
+- **会话文件晚写**：`session.append` 到文件里出现这一行，四份报告的中位是 150–350 毫秒，最长 8.7 秒（一个思考块等到
+  整段正文输出完才写）。最直接的证据：`next(e)` 落定（「记录已留下」）的那一刻去读文件，三份报告共 123 次，
   只有 8 次文件里已经有了这一行。所以 bridge 生成 `commit` 必须用上报里的内容，不能等文件。
 - **被打断**（在第一个正文片段后约 2.5 秒按 Esc）：Mods 依次报 `session.stop`（+71 毫秒）→ `session.append`
   （+81，助手正文，196 字，就是打断前流出来的全部文字）→ `session.append`（+102，引擎的一行提示
@@ -72,8 +73,10 @@ bypassPermissions、内置的 `cc-plugin-sec-default` 在加载）。测试会�
 
 **片段频率**（同一份报告「turn.step 片段的频率与数量级」）
 
-- 正文片段：间隔中位 50 毫秒、p90 约 60、最大 481；每段中位 3 个字符、p90 7、最大 12；同一毫秒内没有并发。
-- 一轮 607 字的回复 = 198 段 / 12.1 秒（约每秒 16 段），一轮 289 字 = 76 段 / 5.7 秒。合并算每秒约 13 段。
+- 正文片段：间隔中位 50 毫秒、p90 约 60、最大 481；每段中位 3 个字符、p90 7、最大 12；p12 这次运行里同一毫秒内没有
+  并发（p4 里有两段同一毫秒到达，1 次）。
+- 各轮的速率：一轮 607 字的回复 = 198 段 / 12.1 秒（约每秒 16 段），一轮 289 字 = 76 段 / 5.7 秒（约每秒 13 段），
+  合计每秒约 13 段。
 - 工具调用的入参 14 段 / 60 个字符；每个模型请求另有 4–9 个不透明的 `engine` 片段和 1 个 `stop`（不用转发）。
   最长的一轮 13 秒，期间 Mods 一共上报 215 条。
 - 思考片段：这台机器的 Opus 5.5 下 thinking 片段正文是空的（只有签名），落盘的思考块也是空的。
@@ -82,15 +85,16 @@ bypassPermissions、内置的 `cc-plugin-sec-default` 在加载）。测试会�
 
 - 同一目录两个会话：各有一个进程文件；实验台里的 Python 镜像和产品里的 `pids(forSession:)`（编成 `pids` 命令一起跑）
   每次结果一致；按前台进程号对到的终端，和 Mods 自己报的 `HC_TERMINAL_ID` 一致。
-- `/clear`：Mods 报 `session.end`（`reason: clear`，带旧会话号和 `resume.id`）；38 毫秒后进程文件改写成新会话号
-  （改写的那一瞬文件是 0 字节）；Mods 的下一次心跳在 2.2 秒后报新会话号。**没有新的 `session.start`**。
-  旧会话号立刻就查不到了。
-- `/resume <旧会话号>` 直接可用（不进选择器）：`session.end`（`reason: resume`，`resume.id` 就是目标）→ 163 毫秒后
-  进程文件改回去 → 下一次心跳 2.3 秒后报旧会话号。
-- **子代理**：让 Claude 用 Task 派一个子代理，Mods 报 `agent.spawn`（`general-purpose`、模型 haiku），然后这个子代理的
-  `turn.start`、`turn.step`、`session.append`（user / assistant / system 行都有）、`turn.complete` 全都报上来了
-  ——`$.session.id()` 就是**主会话号**，终端也是主会话的，只是每条带一个 `agentId`。它的行写进
-  `<会话号>/subagents/agent-<id>.jsonl`（一个只算 17×23 的子代理就 254 KB），不进主会话文件。
+- `/clear`：Mods 报 `session.end`（`reason: clear`）；139 毫秒后进程文件改写成新会话号（每 50 毫秒看一次，两次改写
+  读到的都是完整的新内容）；Mods 的下一次上报在 414 毫秒后带新会话号；之后 10 秒内新的 `session.start` 是 0 次。
+  旧会话号立刻就查不到了。更早一次运行里这三个数是 38 毫秒和 2.2 秒——隔多久取决于离下一次上报（心跳）多远。
+- `/resume <旧会话号>` 直接可用（不进选择器）：`session.end`（`reason: resume`）→ 144 毫秒后进程文件改回去 →
+  下一次上报 351 毫秒后带出目标会话号。注意事件里的 `sessionId` 和 `resume.id` 是**同一个号——被离开的那个会话**
+  （回来用的），`/clear` 和 `/resume` 都这样；目标会话号不在事件里。
+- **子代理**：让 Claude 用 Task 派一个子代理，Mods 报 `agent.spawn`（`general-purpose`），然后这个子代理的
+  `turn.start`、`turn.step`（含片段）、`session.append`（user / assistant / system 行都有）、`turn.complete` 全都报上来了
+  ——`$.session.id()` 就是**主会话号**，终端也是主会话的，只是每条带一个 `agentId`（片段本身不带，是 Mods 从所属
+  请求上抄的）。它的行写进 `<会话号>/subagents/agent-<id>.jsonl`（这次 253,636 字节，任务只是算 17×23），不进主会话文件。
 - 同一会话两个进程：第三个终端用 `claude --resume` 打开第二个会话的会话号，不弹框；`pids(forSession:)` 返回两个
   进程，两个终端都匹配，两个 Mods 都报同一个会话号。
 - 全部 `/exit` 之后进程文件消失，反查为空。
@@ -118,9 +122,9 @@ bypassPermissions、内置的 `cc-plugin-sec-default` 在加载）。测试会�
   会话立刻是新版本（不用重装、不用 `claude plugin update`），已经开着的会话要 `/reload-plugins`。
 - **运行中的会话要 `/reload-plugins` 才加载**：装之前就开着的会话，装完先跑一轮——Mods 零上报；敲 `/reload-plugins`
   后 1.4 秒报到（`session.start` 那一声）。装之后新开的会话不带任何参数就加载。
-- **对称卸载**：`claude plugin uninstall` 再 `claude plugin marketplace remove`，之后三个文件和实验前**逐字节相同**，
-  cache 目录也删了；卸载后新开的会话不再上报。注意只跑 `marketplace remove` 的话，它会一并卸载插件、但 cache 里
-  那份副本只打个 `.orphaned_at` 标记留着；先 `uninstall` 就当场删。
+- **卸载**：`claude plugin uninstall` 再 `claude plugin marketplace remove`，之后三个登记文件和实验前**逐字节相同**，
+  卸载后新开的会话不再上报。但 **cache 里那份副本不当场删**：盯 10 秒仍在，只是多了个 `.orphaned_at` 标记
+  （先 uninstall 再 remove、只跑 remove，两种都一样；更早一次运行里它当场就没了）。卸载器得自己删这个目录。
 - 另一种做法也量了：只往 `settings.json` 的 `env` 里写 `CLAUDE_CODE_PLUGIN_DIRS`，同样能加载、同样逐字节复原。
   它按 `--plugin-dir` 的方式加载（官方口径：目录原地加载、改动热重载），不如 marketplace 正规，没选它。
 - **「某某 mod 的 session.append hook was skipped」那行提示能避开**：Claude Code 会在会话里显示并写进记录
@@ -130,10 +134,11 @@ bypassPermissions、内置的 `cc-plugin-sec-default` 在加载）。测试会�
 
 ### 顺带发现（不在本票范围，由用户决定要不要开票）
 
-1. **手机上的「打断」在 vim 编辑模式下第一次点很可能没反应**。用户设置是 `editorMode: vim`：一轮回复从 INSERT
-   模式开始时，按一次 Esc 只退出 INSERT、不打断（屏幕上 `-- INSERT --` 消失），第二次才停。实测 5 个会话一致；
-   连按两次（`hc keys <终端> esc esc`）一次就停；从 NORMAL 模式开始的轮一次就停。bridge 的 `Interrupt` 走的是
-   `HcChatSource.swift:102` 的 `terminal.interrupt`（单次 Esc）。实验台里打断一律按两次。
+1. **手机上的「打断」在 vim 编辑模式下第一次点很可能没反应**（`00-esc-interrupt-in-vim-mode.md`）。用户设置是
+   `editorMode: vim`，一轮回复从 INSERT 模式开始时，按一次 Esc 只退出 INSERT、不打断——入库的复现场景 `esc` 里：
+   `hc interrupt` 一次，回答 `still_working`，Mods 没收到 `session.stop`，输入框上的 `-- INSERT --` 消失；单次
+   `hc keys esc` 同样没停；连按两次一次就停（`isAborted: true`）。此前用临时脚本试的 5 个会话结论相同。
+   bridge 的 `Interrupt` 走的是 `HcChatSource.swift:102` 的 `terminal.interrupt`（单次 Esc）。实验台里打断一律按两次。
 2. **内置的 `cc-plugin-sec-default` 会让 Mods 看不到一部分行**。它排在所有用户装的 Mods 前面，`attachment`、
    `hook-context`、`compaction`、`tool-message`（Skill 工具的结果）这几种门的 `session.append` 被它越过，后面的
    Mods 收不到（它的 README 写明了这是设计）。对聊天内容的影响只有一条：Skill 工具调用的结果预览在实时里缺，
@@ -148,12 +153,23 @@ bypassPermissions、内置的 `cc-plugin-sec-default` 在加载）。测试会�
 
 ### 用法与清理
 
-- 用法在 `scripts/mods-spike/README.md`：五个场景 `plumbing` / `p12` / `p3` / `p4` / `p5`，`analyze.py` 汇总，
-  `cleanup` 按会话号删文件。每改一次 Mods，至少重跑 `p12` 和 `p5`。
-- 清理记录：hc 里 31 个 `spike00-*` 终端全部 `/exit` 并删除；接收端只绑 `127.0.0.1` 的随机端口，都已关闭；
-  测试会话留下的 142 个文件 / 目录（会话记录、`session-env`、草稿目录、claude-mem 的标记）按会话号精确删除，
-  会话目录与实验前逐项一致；临时工作目录已删；`settings.json` 和两个插件登记文件与实验前逐字节相同。
-- 留下的两处痕迹，都没动：`~/.claude/history.jsonl` 里有测试时敲的提示（50 行，带测试会话号；正在运行的 Claude Code
+- 用法（细节在 `scripts/mods-spike/README.md`）：
+
+  ```sh
+  python3 scripts/mods-spike/spike.py run <场景> --cwd <已被 Claude Code 信任的目录> [--hello-ms 5000]
+  python3 scripts/mods-spike/analyze.py "$TMPDIR/herdr-mods-spike-<时间>" --out 报告.md
+  python3 scripts/mods-spike/spike.py cleanup "$TMPDIR/herdr-mods-spike-<时间>" [--yes]   # 先只列，确认后加 --yes
+  ```
+
+  场景：`plumbing`（只验管路）、`p12`（前提 1、2 与片段频率）、`p3`（前提 3）、`p4`（前提 4，要带
+  `--hello-ms 5000`）、`p5`（前提 5）、`esc`（打断那个附带发现的复现）。只用 Python 标准库。每改一次 Mods，至少重跑
+  `p12` 和 `p5`。
+- 清理记录（当时的现场核对，原始时间线没入库、事后无法重验；要重验就再跑一遍 `plumbing` 加 `cleanup`）：hc 里
+  48 个 `spike00-*` 终端全部 `/exit` 并删除；接收端只绑 `127.0.0.1` 的随机端口，都已关闭；55 个测试会话留下的
+  208 个文件 / 目录（会话记录、`session-env`、草稿目录、claude-mem 的标记）按会话号精确删除，删后按会话号在
+  `~/.claude` 和 `/private/tmp/claude-501` 下复查为零，会话目录与实验前逐项一致；临时工作目录已删；`settings.json`
+  和两个插件登记文件与实验前逐字节相同；p5 留在 cache 里的副本由实验台自己删掉。
+- 留下的两处痕迹，都没动：`~/.claude/history.jsonl` 里有测试时敲的提示（125 行，带测试会话号；正在运行的 Claude Code
   会话在往这个文件里追加，改写它有风险，而且这些行只在已删除的临时目录里按上箭头才会出现）；
   `~/.claude.json` 里那个临时目录的条目本来就有，只是更新时间被刷新了。
 
@@ -162,12 +178,12 @@ bypassPermissions、内置的 `cc-plugin-sec-default` 在加载）。测试会�
 - **01（协议）**：Mods → bridge 的上报至少带会话号、终端号（`HC_TERMINAL_ID`）、`agentId`（没有就不带）、事件名；
   报到（hello）带会话号、工作目录、加载位置。
 - **02（bridge 端到端）**：`commit` 用上报里的内容生成；用户输入的 `content` 是块数组；带 `agentId` 的上报丢弃；
-  会话切换靠 `session.end` 加「上报的会话号变了」；门是 `note` 的 `[Request interrupted by user]` 不显示成用户发言；
-  片段按固定节流转发。
-- **04（安装器与 Mods）**：本地 marketplace 放在 bridge 配置目录下；装 = `marketplace add` + `install`（或直接写那
-  四处），卸载 = `uninstall` + `marketplace remove`；心跳间隔定了就能算出重启后最迟多久认出，bridge 也可以凭
-  「连续几个间隔没心跳」判断 Mods 掉线；片段上报不等待；`session.append` 按门匹配；配置懒加载，且每次心跳
-  重读（换端口不用重装）；重新报到时带上进行中各块的全文。
+  会话切换靠 `session.end` 加「上报的会话号变了」（事件里没有目标会话号）；门是 `note` 的
+  `[Request interrupted by user]` 不显示成用户发言；片段按固定节流转发（间隔由 02 定）。
+- **04（安装器与 Mods）**：本地 marketplace 放在 bridge 配置目录下；装 = `marketplace add` + `install`，卸载 =
+  `uninstall` + `marketplace remove`，然后把 cache 里剩下的副本目录删掉；心跳间隔定了就能算出重启后最迟多久认出，
+  bridge 也可以凭「连续几个间隔没心跳」判断 Mods 掉线；片段上报不等待；`session.append` 按门匹配；配置懒加载，
+  且每次心跳重读（换端口不用重装）；重新报到时带上进行中各块的全文。
 - **05（思考与用户消息）**：Opus 5.5 下思考片段是空的，界面上要有「没有思考内容」时的样子；用户输入的
   `prompt.submit` 比那行记录的 `session.append` 早约 120 毫秒。
 - **07（光标与被打断）**：`session.stop` 到 `turn.complete` 约 40 毫秒；打断后正式消息取代进行中的块，文字不变。

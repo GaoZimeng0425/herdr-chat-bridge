@@ -124,21 +124,21 @@ Claude Code ──Mods 上报（HTTP，仅本机）──► bridge ──Open �
 
 **把上报对到 Herdr 终端**
 
-- Mods 的上报只带会话号。bridge 用现成的反查（扫 `sessions/` 目录，会话号 → 进程号）拿到进程号，再用 hc
-  终端表里的前台进程号对到终端。一个会话被多个进程 resume 时按终端表挑。
+- Mods 的上报带会话号，也带它所在 hc 终端的终端号（`HC_TERMINAL_ID`，见下）。bridge 用现成的反查（扫
+  `sessions/` 目录，会话号 → 进程号）拿到进程号，再用 hc 终端表里的前台进程号对到终端。
 - 对不上的上报先放进一个有上限的暂存区，等 hc 表刷新或下一条上报到达时再试；超过保留时间仍对不上就丢弃
   并记日志。
 - **子代理的上报按 `agentId` 挡掉，不是靠「对不上」**（票 00 实测修正）。Claude 在会话内部用 Task 派出的子代理，
-  它的事件由同一个进程、带着**主会话号**报上来（`$.session.id()` 不变），只是多一个 `agentId`：`turn.start`、
-  `turn.step`、`turn.complete`、`tool.call`、`session.append` 都有；`turn.step` 的片段本身不带，Mods 要从所属
-  请求上抄。这些行写进 `<会话号>/subagents/agent-<id>.jsonl`，不进主会话文件。所以**带 `agentId` 的上报一律
+  它的事件由同一个进程、带着**主会话号**报上来（`$.session.id()` 不变），只是多一个 `agentId`：实测到的是
+  `turn.start`、`turn.step`、`turn.complete`、`session.append`，类型声明说 `tool.call` 也带（这次子代理没调
+  工具，未实测）；`turn.step` 的片段本身不带，Mods 要从所属请求上抄。这些行写进 `<会话号>/subagents/agent-<id>.jsonl`，不进主会话文件。所以**带 `agentId` 的上报一律
   不进实时会话台**：Mods 侧丢掉，bridge 侧再挡一道。
-- **Mods 的报到和每条上报里都带 `HC_TERMINAL_ID`**（它所在 hc 终端的环境变量，票 00 实测能读到）：bridge 用
-  它和反查结果互相印证，不一致时记日志；反查仍是主路径。同一会话被两个进程打开时（`claude --resume`，实测
-  不弹框）反查会给出两个终端，这时以每条上报自带的终端号为准。
-- 会话切换（`/clear`、`/resume`）：Mods 会报 `session.end`（`reason` 是 `clear` 或 `resume`，带旧会话号和
-  `resume.id`），**没有新的 `session.start`**；约 40–160 毫秒后进程文件改写成新会话号，Mods 的下一次上报带新
-  会话号。bridge 看到「Mods 报来的会话号对到了终端、却与该终端当前的会话号不同」→ 给这个终端开着的流推
+- **Mods 的报到和每条上报里都带 `HC_TERMINAL_ID`**（它所在 hc 终端的环境变量，票 00 实测能读到）：bridge
+  拿它和反查结果互相印证，不一致时记日志。同一会话被两个进程打开时（`claude --resume`，实测不弹框）反查会
+  给出两个终端，这时以每条上报自带的终端号为准。
+- 会话切换（`/clear`、`/resume`）：Mods 会报 `session.end`（`reason` 是 `clear` 或 `resume`），**没有新的
+  `session.start`**。事件里的 `sessionId` 和 `resume.id` 是同一个号——**被离开的那个会话**（回来用的）；目标
+  会话号不在事件里。约 40–160 毫秒后进程文件改写成新会话号，Mods 的下一次上报带新会话号。bridge 看到「Mods 报来的会话号对到了终端、却与该终端当前的会话号不同」→ 给这个终端开着的流推
   `reset`、新快照和重放。不再靠定时重读进程文件来发现。
 
 **Open 流的行为（替换掉跟随器之后）**
@@ -211,11 +211,11 @@ message ChatLive {
 - 这一轮结束（`turn.complete`，含被打断）→ `turn_done`。
 - **Mods 侧的上报不能卡在流式路径上**（票 00 实测）：`$.http.fetch` 没有超时选项（只有内置 30 秒上限），
   片段上报如果「发完才放下一段过去」，接收端每条慢 1.5 秒时每段正文就都晚 1.5 秒才到终端；不等待则流式
-  不受影响，排队中的上报在钩子返回后仍能发完。所以片段上报一律不等待（排队上限 + 超限丢弃），只有块完成、
-  一轮结束这类少量上报可以等。用户按 Esc 打断时，在途的上报会立刻以 `user-cancel` 失败，必须接住。
-- 给 Android 的性能预期（票 00 实测）：正文片段间隔中位 50 毫秒（约每秒 13–20 段），每段中位 2–3 个字符，
-  没有同一毫秒内的并发；一轮 607 字的回复是 198 段 / 12 秒。bridge 按固定节流（比如每 100 毫秒合并一次）
-  转发即可，手机端每秒不超过十条左右。
+  不受影响，排队中的上报在钩子返回后仍能发完（实测排了 8 条、丢 0 条，没触发过丢弃）。所以片段上报一律
+  不等待（排队要有上限，上限多少没实测），只有块完成、一轮结束这类少量上报可以等。用户按 Esc 打断时，在途的上报会立刻以 `user-cancel` 失败，必须接住。
+- 给 Android 的性能预期（票 00 实测）：正文片段间隔中位 50 毫秒（各轮合计每秒 10–16 段），每段中位 3 个
+  字符（p90 7），几乎不在同一毫秒内并发（只有一次两段同时到达）；一轮 607 字的回复是 198 段 / 12 秒。
+  建议 bridge 按固定节流转发（具体间隔由 02 定，这次没实测节流）。
 - 体积策略：Mods 侧上报前就截断——工具结果与工具入参每块最多带几 KB（显示只用得到预览），完整内容走文件
   这条历史通道。MB 级的工具结果永远不经过 Mods。
 
@@ -227,8 +227,9 @@ message ChatLive {
   它动四处：`~/.claude/settings.json`（`enabledPlugins`、`extraKnownMarketplaces` 各一条）、`plugins/known_marketplaces.json`、
   `plugins/installed_plugins.json`、`plugins/cache/` 下的一份副本。写设置文件时沿用权限确认那一路的纪律
   （先整份备份、原子写）。实测 **Mods 是原地加载的**：改了源文件，新开的会话立刻生效，不用重装，所以「确保是
-  最新版本」就是把文件写对。卸载 = `claude plugin uninstall` + `claude plugin marketplace remove`，三个文件逐字节
-  复原（只跑 remove 会在 cache 里留一份打了 `.orphaned_at` 标记的副本）。
+  最新版本」就是把文件写对。卸载 = `claude plugin uninstall` + `claude plugin marketplace remove`，三个登记文件
+  逐字节复原；但 **cache 里那份副本不当场删**（实测盯 10 秒仍在，只多了个 `.orphaned_at` 标记；先 uninstall 再
+  remove 和只跑 remove 都一样），卸载器要自己把这个目录删掉。
 - Mods 写法上的硬要求（都来自票 00 实测）：`session.append` 按「门」匹配着订阅（否则会话里会多出一行「某某 mod 的
   session.append hook was skipped」）；读配置要懒加载（启动期有几条 `session.append` 早于 `session.start`），并且
   每次心跳重读（端口不必固定）；片段上报不等待；每个片段的上报带上所属请求的 `agentId`。
