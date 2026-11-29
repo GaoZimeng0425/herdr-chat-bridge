@@ -47,7 +47,7 @@
 - `msg_011ChXEfUC8BzH8hfRyYqTzn` → `1024ab2d`(thinking)、`179e4ffd`(text)
 - `msg_011ChXEfno4kXbFBq1hCKYbx` → `ca542198`(thinking)、`a0920c3d`(text)
 
-「消息编号 = 这条消息第一行记录的 uuid」在事件流里同样成立：第一行那条 `session.append` 先到，它的 uuid 就是它。
+「消息编号 = 这条消息第一行记录的 uuid」在事件流里，报上来的行里**成立**（3 组跨多行的消息：0 组有行没报上来，0 组到达顺序和文件行序不一致；成立的意思是第一行那条 `session.append` 先到，它的 uuid 就是它）
 
 ## 前提 2：`session.append` 相对 `turn.step` 的触发时机
 
@@ -64,7 +64,7 @@
 
 - 最后一个片段到 `session.append`：最小 7 / 中位 20 / p90 38 / 最大 51 毫秒
 - `session.append` 到文件里出现这一行（接收端 20ms 一看）：最小 104 / 中位 678 / p90 2242 / 最大 5253 毫秒
-- `session.append` 到整轮 `turn.complete`：最小 21 / 中位 578 / p90 2158 / 最大 5146 毫秒——**每个块一写完就报，不是等一轮结束**
+- `session.append` 到整轮 `turn.complete`：最小 21 / 中位 578 / p90 2158 / 最大 5146 毫秒——**有 3 块在整轮结束 200 毫秒之前就报了：每个块一写完就报，不是等一轮结束**
 - `next(e)` 落定的那一刻直接去读会话文件：20 次里只有 1 次文件里已经有了这一行——文件是真晚写，不是监视慢
 
 被打断的回合：
@@ -73,22 +73,16 @@
 - 打断之后到这一轮结束之间还有的事件：{('session.append', 'text'): 2}
 - 这段时间里文件里新增的 user/assistant/system 行：[('assistant', 'text', None, 485), ('user', 'text', None, 59)]
 - 打断后仍落盘的助手正文 429 字，等于打断前流出来的 429 字
-- `session.stop` 到 `turn.complete`：4150 毫秒；`turn.complete`：isAborted=True、reason=`aborted`、answer 长 264 字
-- 打断前流出来的正文片段共 0 段、0 字
-- 打断之后到这一轮结束之间还有的事件：{('session.append', 'text'): 5, ('turn.step', 'begin'): 1, ('turn.step', 'engine'): 6, ('turn.step', 'thinking'): 1, ('session.append', 'thinking'): 1, ('turn.step', 'text'): 42}
-- 这段时间里文件里新增的 user/assistant/system 行：[('assistant', 'text', None, 485), ('user', 'text', None, 59), ('user', 'text', None, 59), ('assistant', 'thinking', None, 1159), ('assistant', 'text', None, 310), ('user', 'text', None, 59)]
-- 打断后仍落盘的助手正文 429 字，不等于打断前流出来的 0 字
-- 打断后仍落盘的助手正文 0 字，等于打断前流出来的 0 字
-- 打断后仍落盘的助手正文 264 字，不等于打断前流出来的 0 字
-- `session.stop` 到 `turn.complete`：7997 毫秒；`turn.complete`：isAborted=True、reason=`aborted`、answer 长 130 字
-- 打断前流出来的正文片段共 0 段、0 字
-- 打断之后到这一轮结束之间还有的事件：{('session.append', 'text'): 8, ('turn.step', 'begin'): 2, ('turn.step', 'engine'): 12, ('turn.step', 'thinking'): 3, ('session.append', 'thinking'): 2, ('turn.step', 'text'): 64}
-- 这段时间里文件里新增的 user/assistant/system 行：[('assistant', 'text', None, 485), ('user', 'text', None, 59), ('user', 'text', None, 59), ('assistant', 'thinking', None, 1159), ('assistant', 'text', None, 310), ('user', 'text', None, 59), ('user', 'text', None, 59), ('assistant', 'thinking', None, 1375), ('assistant', 'text', None, 170), ('user', 'text', None, 59)]
-- 打断后仍落盘的助手正文 429 字，不等于打断前流出来的 0 字
-- 打断后仍落盘的助手正文 0 字，等于打断前流出来的 0 字
-- 打断后仍落盘的助手正文 264 字，不等于打断前流出来的 0 字
-- 打断后仍落盘的助手正文 0 字，等于打断前流出来的 0 字
-- 打断后仍落盘的助手正文 130 字，不等于打断前流出来的 0 字
+- `session.stop` 到 `turn.complete`：33 毫秒；`turn.complete`：isAborted=True、reason=`aborted`、answer 长 264 字
+- 打断前流出来的正文片段共 42 段、264 字
+- 打断之后到这一轮结束之间还有的事件：{('session.append', 'text'): 2}
+- 这段时间里文件里新增的 user/assistant/system 行：[('assistant', 'text', None, 310), ('user', 'text', None, 59)]
+- 打断后仍落盘的助手正文 264 字，等于打断前流出来的 264 字
+- `session.stop` 到 `turn.complete`：39 毫秒；`turn.complete`：isAborted=True、reason=`aborted`、answer 长 130 字
+- 打断前流出来的正文片段共 22 段、130 字
+- 打断之后到这一轮结束之间还有的事件：{('session.append', 'text'): 2}
+- 这段时间里文件里新增的 user/assistant/system 行：[('assistant', 'text', None, 170), ('user', 'text', None, 59)]
+- 打断后仍落盘的助手正文 130 字，等于打断前流出来的 130 字
 
 ## `turn.step` 片段的频率与数量级
 

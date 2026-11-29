@@ -47,10 +47,15 @@ python3 scripts/mods-spike/spike.py cleanup "$TMPDIR/herdr-mods-spike-<时间>" 
 - 在真实的 hc 里开几个名为 `spike00-*` 的终端（场景结束时 `/exit` 并删除），消耗你账号的少量额度。
 - 测试会话在 `--cwd` 下留下会话文件、`~/.claude/session-env/`、`/private/tmp/claude-501/` 下的目录和
   claude-mem 插件的标记文件，用 `cleanup` 清：按会话号删，再加上实验目录下「实验开始后新出现的空草稿目录」
-  （没装 Mods 的会话来不及记会话号）。所以 `--cwd` 要用一个专门给实验用的目录。测试时敲的提示还会留在 `~/.claude/history.jsonl` 里（带测试会话号），`cleanup` 只报数不删：
-  正在运行的 Claude Code 会话在往这个文件里追加，改写它有风险；这些行也只在实验目录里按上箭头才会出现。
+  （没装 Mods 的会话来不及记会话号；只在 `--cwd` 不是仓库目录时才扫）。所以 `--cwd` 建议用一个专门给实验
+  用的、已被 Claude Code 信任的目录。
+- 两处痕迹不清：`~/.claude/history.jsonl` 里有测试时敲的提示（带测试会话号，`cleanup` 只报数）——正在运行的
+  Claude Code 会话在往这个文件里追加，改写它有风险，而且这些行只在实验目录里按上箭头才会出现；
+  `~/.claude.json` 里实验目录的条目会被 Claude Code 刷新（信任、上次启动时间等统计）。
 - `p5` 会往 `~/.claude/settings.json` 和 `~/.claude/plugins/` 装一个 marketplace 和一个插件，结束时卸载并
-  把 `settings.json` 复原成实验前的字节（时间线里有前后对照）。已经开着的 Claude Code 会话不受影响。
+  把 `settings.json` 复原成实验前的字节（时间线里有前后对照；原设置还会先备份到 run 目录）。卸载后
+  `~/.claude/plugins/cache/<marketplace>/` 里的副本 Claude Code 不会当场删，场景自己删掉它。已经开着的
+  Claude Code 会话不受影响。
 - 接收端只绑 `127.0.0.1` 的一个随机空闲端口，场景结束即关。
 
 ## 两个已经踩过的坑

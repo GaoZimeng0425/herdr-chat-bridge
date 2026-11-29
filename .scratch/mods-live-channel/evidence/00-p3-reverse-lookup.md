@@ -54,7 +54,7 @@
 - `msg_011ChXEM5tCA8PL4ayGBQuXD` → `8c71e317`(thinking)、`b18eb7d1`(text)
 - `msg_011ChXEMv1dkdtmKue8WH5zY` → `40a0dfef`(thinking)、`34acd1b5`(tool_use)
 
-「消息编号 = 这条消息第一行记录的 uuid」在事件流里同样成立：第一行那条 `session.append` 先到，它的 uuid 就是它。
+「消息编号 = 这条消息第一行记录的 uuid」在事件流里，报上来的行里**成立**（3 组跨多行的消息：0 组有行没报上来，0 组到达顺序和文件行序不一致；成立的意思是第一行那条 `session.append` 先到，它的 uuid 就是它）
 
 ## 前提 2：`session.append` 相对 `turn.step` 的触发时机
 
@@ -76,7 +76,7 @@
 
 - 最后一个片段到 `session.append`：最小 3 / 中位 6 / p90 8 / 最大 10 毫秒
 - `session.append` 到文件里出现这一行（接收端 20ms 一看）：最小 114 / 中位 174 / p90 277 / 最大 325 毫秒
-- `session.append` 到整轮 `turn.complete`：最小 123 / 中位 193 / p90 2661 / 最大 3126 毫秒——**每个块一写完就报，不是等一轮结束**
+- `session.append` 到整轮 `turn.complete`：最小 123 / 中位 193 / p90 2661 / 最大 3126 毫秒——**有 5 块在整轮结束 200 毫秒之前就报了：每个块一写完就报，不是等一轮结束**
 - `next(e)` 落定的那一刻直接去读会话文件：53 次里只有 3 次文件里已经有了这一行——文件是真晚写，不是监视慢
 
 （这次运行里没有被打断的回合。）
@@ -148,7 +148,7 @@
 带 `agentId` 的上报（子代理）：
 - `a576fdf51de75c331`：14 条（`$.session.id()` = ['f822bc5c']，终端 = ['t1m6']）——5 条 turn.step/chunk·engine、1 条 session.append/pre·user、1 条 turn.start/pre、1 条 turn.step/begin、1 条 turn.step/chunk·text、1 条 session.append/pre·assistant、1 条 turn.step/chunk·stop、1 条 turn.step/done、1 条 session.append/pre·system、1 条 turn.complete/pre
 - `agent.spawn`：subagentType=`general-purpose` model=`{'__undef': True}` parentModel=`claude-opus-5-5` description=`Compute 17*23`
-- 主会话号：['85b911ec', 'e15b82d2', 'f822bc5c']——子代理的上报用的就是它，不是另一个会话号
+- 主会话号：['85b911ec', 'e15b82d2', 'f822bc5c']；子代理上报里的会话号：['f822bc5c']——**用的就是主会话号，不是另一个会话号**
 - 会话文件里标了 `isSidechain` / `agentId` 的行：0 行 
 - 子代理的 user/assistant 行经 `session.append` 报上来的：2 条（uuid ['0386d700', '5095ffc7']）
 

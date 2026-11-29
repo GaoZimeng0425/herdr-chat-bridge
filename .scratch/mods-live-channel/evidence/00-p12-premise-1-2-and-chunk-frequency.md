@@ -50,7 +50,7 @@
 - `msg_011ChXAQiRFN9q61DHPXgJdv` → `24fd8e1d`(thinking)、`cf73356a`(text)
 - `msg_011ChXAT5TqhyKRau89T44ba` → `5aa9786f`(thinking)、`bd48cf48`(text)
 
-「消息编号 = 这条消息第一行记录的 uuid」在事件流里同样成立：第一行那条 `session.append` 先到，它的 uuid 就是它。
+「消息编号 = 这条消息第一行记录的 uuid」在事件流里，报上来的行里**成立**（2 组跨多行的消息：0 组有行没报上来，0 组到达顺序和文件行序不一致；成立的意思是第一行那条 `session.append` 先到，它的 uuid 就是它）
 
 ## 前提 2：`session.append` 相对 `turn.step` 的触发时机
 
@@ -70,7 +70,7 @@
 
 - 最后一个片段到 `session.append`：最小 3 / 中位 6 / p90 11 / 最大 23 毫秒
 - `session.append` 到文件里出现这一行（接收端 20ms 一看）：最小 101 / 中位 347 / p90 2717 / 最大 3879 毫秒
-- `session.append` 到整轮 `turn.complete`：最小 28 / 中位 377 / p90 3914 / 最大 5784 毫秒——**每个块一写完就报，不是等一轮结束**
+- `session.append` 到整轮 `turn.complete`：最小 28 / 中位 377 / p90 3914 / 最大 5784 毫秒——**有 6 块在整轮结束 200 毫秒之前就报了：每个块一写完就报，不是等一轮结束**
 
 被打断的回合：
 - `session.stop` 到 `turn.complete`：40 毫秒；`turn.complete`：isAborted=True、reason=`aborted`、answer 长 196 字

@@ -20,3 +20,6 @@ mac/.build/
 # SwiftPM
 HerdrBridgeKit/.build/
 .build/
+
+# Python
+__pycache__/

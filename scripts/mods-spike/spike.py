@@ -1250,9 +1250,9 @@ def scene_p5(rig: Rig, args):
         """不管中间错在哪都走到这里：终端、插件、marketplace、设置各自复原，一步出错不盖住后面的。"""
         for s in sessions:
             s.kill_rm()
-        for step, todo in (("uninstall", lambda: claude_plugin(rig, "uninstall", f"{PLUGIN}@{MKT}")
+        for step, todo in (("uninstall", lambda: claude_plugin_ok(rig, "uninstall", f"{PLUGIN}@{MKT}")
                             if installed_entry(f"{PLUGIN}@{MKT}") is not None else None),
-                           ("marketplace remove", lambda: claude_plugin(rig, "marketplace", "remove", MKT)
+                           ("marketplace remove", lambda: claude_plugin_ok(rig, "marketplace", "remove", MKT)
                             if known_marketplace(MKT) is not None else None),
                            ("restore settings", lambda: restore_settings(rig, original_settings, "收尾"))):
             try:
@@ -1344,7 +1344,7 @@ def scene_p5(rig: Rig, args):
         rig.hc("wait", "--json", s4.address, "--timeout", "90")
         rig.log("drv", msg="uninstall-check", step="卸载之后新开的会话",
                 reports=len(rig.seen_since(mark, lambda r: r["src"] == "mod" and r.get("sid") == s4.sid)))
-        print(f"{s4.name} 退出：", s.exit())
+        print(f"{s4.name} 退出：", s4.exit())
         sessions.clear()
     finally:
         unwind()
@@ -1493,10 +1493,12 @@ def cmd_cleanup(args):
         for root in roots:
             for hit in glob.glob(os.path.join(root, "**", f"*{sid}*"), recursive=True):
                 targets.append(hit)
-    # 没装 Mods、没来得及记下会话号的会话，会在 claude-501 下留一个空草稿目录。实验目录是本实验专用的，
-    # 那下面「实验开始之后才出现、里面没有任何文件」的目录都算它的
+    swept = []
+    # 没装 Mods、没来得及记下会话号的会话，会在 claude-501 下留一个空草稿目录。只有 --cwd 是专门给实验用的
+    # 目录时才认领：那下面「实验开始之后才出现、里面没有任何文件」的目录都算它的。默认的仓库目录不扫。
     scratch_root = os.path.join("/private/tmp/claude-501", info["cwd"].strip("/").replace("/", "-").replace(".", "-"))
-    if info.get("started_ms") and os.path.isdir(scratch_root):
+    dedicated = os.path.realpath(info["cwd"]) != os.path.realpath(REPO)
+    if dedicated and info.get("started_ms") and os.path.isdir(scratch_root):
         for entry in os.listdir(scratch_root):
             path = os.path.join(scratch_root, entry)
             if any(sid in entry for sid in sids):
@@ -1504,13 +1506,15 @@ def cmd_cleanup(args):
             fresh = os.path.getmtime(path) * 1000 >= info["started_ms"] - 1000
             empty = os.path.isdir(path) and not any(files for _root, _dirs, files in os.walk(path))
             if fresh and empty:
+                swept.append(path)
                 targets.append(path)
     targets = sorted(set(targets))
     if not targets:
         print("没有残留。")
         return
     for hit in targets:
-        kind = "目录" if os.path.isdir(hit) else f"{os.path.getsize(hit)} 字节"
+        kind = "目录（实验开始后新出现的空草稿目录，按会话号对不上）" if hit in swept else (
+            "目录" if os.path.isdir(hit) else f"{os.path.getsize(hit)} 字节")
         print(f"  {hit}  [{kind}]")
     if not args.yes:
         print("（只列未删；确认都是实验会话的文件后加 --yes）")

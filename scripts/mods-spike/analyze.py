@@ -215,13 +215,19 @@ def premise1(recs, raw):
     first_report = {}
     for r in with_uuid:
         first_report.setdefault(r["e"]["uuid"], r["t"])
-    # 每组里：每一行都报过，且上报到达的先后 == 文件行序
-    ordered = all(all(u in first_report for u, _ in rows)
-                  and [first_report[u] for u, _ in rows] == sorted(first_report[u] for u, _ in rows) for _, rows in multi)
+    # 每组里：每一行都报过没有；报过的行里，上报到达的先后 == 文件行序。两种情况分开说
+    complete = [(mid, rows) for mid, rows in multi if all(u in first_report for u, _ in rows)]
+    in_order = [(mid, rows) for mid, rows in complete
+                if [first_report[u] for u, _ in rows] == sorted(first_report[u] for u, _ in rows)]
     out.append("")
-    out.append("「消息编号 = 这条消息第一行记录的 uuid」在事件流里"
-               + ("同样成立：第一行那条 `session.append` 先到，它的 uuid 就是它。" if ordered and multi else
-                  ("这次运行里没有跨多行的消息，无从核对。" if not multi else "**不成立**：事件到达的顺序和文件行序不一致，或有行没报上来。")))
+    if not multi:
+        out.append("这次运行里没有跨多行的消息，「消息编号 = 第一行记录的 uuid」在事件流里无从核对。")
+    else:
+        holds = len(in_order) == len(complete)
+        out.append("「消息编号 = 这条消息第一行记录的 uuid」在事件流里，报上来的行里" + ("**成立**" if holds else "**不成立**")
+                   + f"（{len(multi)} 组跨多行的消息：{len(multi) - len(complete)} 组有行没报上来，"
+                   f"{len(complete) - len(in_order)} 组到达顺序和文件行序不一致"
+                   + ("；成立的意思是第一行那条 `session.append` 先到，它的 uuid 就是它" if holds else "") + "）")
     return out
 
 
@@ -280,7 +286,10 @@ def premise2(recs, raw):
     out.append("")
     out.append(f"- 最后一个片段到 `session.append`：{stat(gaps_last)} 毫秒")
     out.append(f"- `session.append` 到文件里出现这一行（接收端 20ms 一看）：{stat(gaps_file)} 毫秒")
-    out.append(f"- `session.append` 到整轮 `turn.complete`：{stat(gaps_turn)} 毫秒——**每个块一写完就报，不是等一轮结束**")
+    early = len([g for g in gaps_turn if g > 200])
+    out.append(f"- `session.append` 到整轮 `turn.complete`：{stat(gaps_turn)} 毫秒——"
+               + (f"**有 {early} 块在整轮结束 200 毫秒之前就报了：每个块一写完就报，不是等一轮结束**"
+                  if early else "所有块都贴着整轮结束才报，这次运行里看不出「写完一块就报」"))
     if unknown:
         out.append(f"- 另有 {unknown} 条助手行认不出是哪种块（空的 content 等），没进上表")
     checks = drv(recs, "file-check")
@@ -295,8 +304,11 @@ def premise2(recs, raw):
         return out
     out.append("被打断的回合：")
     for c in aborted:
-        t_stop = next((s["t"] for s in mod(recs, "session.stop") if s["t"] <= c["t"] and s.get("sid") == c.get("sid")), None)
-        before = [x for x in chunks if t_stop is not None and x["t"] <= t_stop and x["t"] >= c["t"] - (c["e"].get("durationMs") or 60000)]
+        turn_start = c["t"] - (c["e"].get("durationMs") or 60000)
+        # 取这一轮里最近的那一次 session.stop；更早几轮的不算
+        stops = [s["t"] for s in mod(recs, "session.stop") if turn_start <= s["t"] <= c["t"] and s.get("sid") == c.get("sid")]
+        t_stop = max(stops) if stops else None
+        before = [x for x in chunks if t_stop is not None and x["t"] <= t_stop and x["t"] >= turn_start]
         text = "".join((x.get("e") or {}).get("text") or "" for x in before if (x.get("e") or {}).get("kind") == "text")
         after_stop = [x for x in mod(recs, main_only=True) if t_stop is not None and x["t"] > t_stop and x["t"] <= c["t"]
                       and (x.get("ev") == "turn.step" or (x.get("ev") == "session.append" and x.get("phase") == "pre"))]
@@ -421,6 +433,9 @@ def premise3(recs, raw):
                    + f"；之后 10 秒内新的 session.start（Mods 的 hello/start）{starts} 次"
                    + ("——`sessionId` 和 `resume.id` 是同一个号，都是**被离开**的那个会话（回来用的）；目标会话号不在事件里，要看下一条上报"
                       if target == old else "；`resume.id` 和 `sessionId` 不同"))
+    sampler_errors = drv(recs, "sampler-error")
+    if sampler_errors:  # 采样线程出过错，下面的进程文件记录可能不全
+        out.append(f"**注意**：进程文件采样线程出过错 {len(sampler_errors)} 次（{[e.get('error') for e in sampler_errors][:3]}），下面的记录可能不全。")
     out.append("")
     pid_events = [x for x in recs if x["src"] == "pidfile" and (x["event"] != "change" or x.get("sid") != x.get("prev_sid"))]
     out.append(f"进程文件（`~/.claude/sessions/<pid>.json`）出现 / 会话号变了 / 消失，共 {len(pid_events)} 次：")
@@ -447,7 +462,10 @@ def premise3(recs, raw):
             e = s.get("e") or {}
             out.append(f"- `agent.spawn`：subagentType=`{e.get('subagentType')}` model=`{e.get('model')}` parentModel=`{e.get('parentModel')}` description=`{e.get('description')}`")
         main_sids = {r.get("sid") for r in recs if r["src"] == "mod" and not r.get("agentId") and r.get("ev") == "prompt.submit"}
-        out.append(f"- 主会话号：{sorted(str(x)[:8] for x in main_sids)}——子代理的上报用的就是它，不是另一个会话号")
+        agent_sids = {r.get("sid") for r in agents}
+        out.append(f"- 主会话号：{sorted(str(x)[:8] for x in main_sids)}；子代理上报里的会话号：{sorted(str(x)[:8] for x in agent_sids)}"
+                   + ("——**用的就是主会话号，不是另一个会话号**" if agent_sids and agent_sids <= main_sids
+                      else "——**和主会话号对不上**"))
         side = [item for item in raw if item["row"].get("isSidechain") or item["row"].get("agentId")]
         counts = collections.Counter((item["row"].get("type"), block_kind({"content": (item["row"].get("message") or {}).get("content")})) for item in side)
         out.append(f"- 会话文件里标了 `isSidechain` / `agentId` 的行：{len(side)} 行 {dict(counts) or ''}")
