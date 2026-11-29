@@ -4,7 +4,28 @@
 > 现状与用户决定见 `HANDOFF.md`「下一步」首条。术语见 `GLOSSARY.md`（Mods / 会话状态 / 未读）；现行内容通道
 > 的设计见 `docs/技术方案.md` §4（本线落地后要改写）。范围：只做 Android（AGENTS.md）；iOS 只要求仍能编译。
 
-Status: ready-for-agent（2026-11-29；测试缝全用现成的，见 Testing Decisions）
+Status: ready-for-agent（2026-11-29；测试缝全用现成的，见 Testing Decisions；同日拆成十张票，用户逐项确认）
+
+## 工单
+
+`.scratch/mods-live-channel/issues/`，全部 ready-for-agent：
+
+| 票 | 内容 | 压谁 |
+|---|---|---|
+| 00 | 实验与前提核实（五个前提 + 片段频率，实验脚本留仓） | 无 |
+| 01 | 协议铺路：`live` 事件与 `mods_connected`（三端同一个 commit） | 00 |
+| 02 | bridge 端到端：Mods 上报 → 上报入口 → 实时会话台 → 会话流（只做正文） | 01 |
+| 03 | Android：进行中的正文逐段出现（最小可用版上手机） | 02 |
+| 04 | Mods 自动安装与重新报到、卸载入口（与 03 并行） | 02 |
+| 05 | 思考过程与你的消息即时显示 | 03, 04 |
+| 06 | 工具卡片：开始就出现、做完回填 | 05 |
+| 07 | 光标与「说完了」、被打断时保留半截 | 06 |
+| 08 | 切换：删掉「定时看文件」整套；没装 Mods 的提示行 | 04–07 |
+| 09 | 收尾：文档、性能核对、验收清单 | 08 |
+
+流程：整条线共用一个 worktree（`herdr-mods-live-channel` / 分支 `feature/mods-live-channel`，合并后 ff 续用，
+收官后删）；逐票 `/implement`，票间 `/clear`；代码走 `/tdd` 红绿切片，新测试做变异验证；合并条件 = 票面验收
+标准过 + 项目版 `/code-review` 两轴过；合并到 main 后 `zsh mac/build.sh` 部署。01 的协议改动必须三端同一个 commit。
 
 ## Problem Statement
 

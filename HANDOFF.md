@@ -76,7 +76,9 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   靠每 2 秒读会话文件跟进内容（整块出现、没有「说完了」信号）；改为 Mods 把用户输入、流式片段、
   工具调用与结果、「说完了」上报到 bridge 的本机端口，下行仍走 hc `terminal.send`，历史与翻页仍读文件。
   只做 Android。用词统一叫 Mods（`GLOSSARY.md`）。调研结论与实测事实在记忆 `claude-integration-landscape`、`claude-code-mods-facts`（官方文档
-  `code.claude.com/docs/en/plugins/mods`）。**现状：五个设计问题用户已答，待确认理解一致后出 spec**（`/to-spec` → `/to-tickets`，新开 worktree）。
+  `code.claude.com/docs/en/plugins/mods`）。**现状：设计拷问已定稿，规格与十张票在 `.scratch/mods-live-channel/`（spec + `issues/00–09`，全部
+  ready-for-agent，用户 2026-11-29 逐项确认）。下一步 = 票 00「实验与前提核实」：新开 worktree
+  `herdr-mods-live-channel` / 分支 `feature/mods-live-channel`，逐票 `/implement`。**
   **用户已定（2026-11-29）**：① **不做兼容**——不保留「定时看文件」的老路，切换时整套删掉（`TranscriptFollower`
   及其轮询、重新定位会话、文件变化监听）；没装 Mods 的会话只有历史、没有实时；也不做总开关（原话「这是我一个
   人的项目」）；② bridge 不自动往运行中的会话敲 `/reload-plugins`，由用户手动；③ 思考过程逐段显示；
