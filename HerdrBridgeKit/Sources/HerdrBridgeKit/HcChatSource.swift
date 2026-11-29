@@ -13,6 +13,8 @@ public actor HcChatSource: ChatSource {
   private let hc: HcClient
   private let options: TranscriptOptions
   private let approvals: PendingApprovals
+  /// 跟随器还在跑的 Open 流数（排查「bridge 没客户端却还在耗 CPU」时第一个该看的数）。
+  private(set) var activeSessions = 0
 
   public init(
     hc: HcClient, options: TranscriptOptions = TranscriptOptions(),
@@ -41,9 +43,13 @@ public actor HcChatSource: ChatSource {
     )
     // 首个快照之后补推仍挂起的 prompt.shown（订阅时同步入队，快照由服务层先写）
     let dropPrompts = await approvals.subscribe(terminal: terminal) { continuation.yield($0) }
-    continuation.onTermination = { _ in
+    activeSessions += 1
+    continuation.onTermination = { [weak self] _ in
       started.follower.stop()
-      Task { await dropPrompts() }
+      Task {
+        await dropPrompts()
+        await self?.sessionEnded()
+      }
     }
     return ChatSubscription(
       snapshot: Self.snapshot(started.transcript, session: initial?.sessionId ?? "", limit: limit),
@@ -129,6 +135,10 @@ public actor HcChatSource: ChatSource {
   }
 
   // MARK: - 内部
+
+  private func sessionEnded() {
+    activeSessions -= 1
+  }
 
   /// 私有游标事件 → 这一条流的协议事件；reset 后紧跟按这条流 limit 截断的新快照。
   private static func push(

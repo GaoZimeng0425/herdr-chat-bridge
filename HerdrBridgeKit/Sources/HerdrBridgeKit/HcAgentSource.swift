@@ -20,6 +20,8 @@ public actor HcAgentSource: AgentSource {
   /// 该终端最早一条挂起审批的产生时刻（blocked 的 state_since；stateless-bridge 10）。
   private let pendingSince: @Sendable (String) async -> Int64?
   private var subscribers: [UUID: AsyncStream<Bridge_V1_AgentEvent.OneOf_Kind>.Continuation] = [:]
+  /// 还挂着的 Watch 订阅数（排查「bridge 没客户端却还在耗 CPU / 涨内存」时第一个该看的数）。
+  var subscriberCount: Int { subscribers.count }
   private var lastSpacesKey: String?
   private var dropHcChange: (@Sendable () async -> Void)?
   private var dropHcState: (@Sendable () async -> Void)?
