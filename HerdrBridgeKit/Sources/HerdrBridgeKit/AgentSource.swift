@@ -1,11 +1,12 @@
 import Foundation
+import GRPCCore
 import HerdrBridgeKitProto
 
 /// 可取消的事件流包装：AsyncStream 的 for-await **不响应任务取消**，服务端 handler
 /// 挂在没有后续事件的流上会永久泄漏。注意 gRPC **不取消** handler 的任务：客户端断开、
 /// bridge 优雅停机只经 `ServerContext.cancellation` 报告取消，任务级的取消回调等不到它。
-/// 消费端在 `withRPCCancellationHandler(operation:onCancelRPC:)` 的取消回调里调
-/// `cancel()`（即 `finish()`）让迭代自然结束。
+/// 消费端要在 `withRPCCancellationHandler(operation:onCancelRPC:)` 的取消回调里调
+/// `cancel()`（即 `finish()`）让迭代自然结束；服务端转发流用 ``relay(to:context:as:)``。
 public struct CancellableEventStream<Element: Sendable>: Sendable {
   public let stream: AsyncStream<Element>
   private let finish: @Sendable () -> Void
@@ -18,6 +19,32 @@ public struct CancellableEventStream<Element: Sendable>: Sendable {
   /// 结束流：挂着的 for-await 立即退出；流的 onTermination 随之触发退订清理。
   public func cancel() {
     finish()
+  }
+}
+
+extension CancellableEventStream {
+  /// 把事件流转发给流式 RPC 的响应，直到事件流走完或 RPC 被取消；两条出路都清理事件流
+  /// （取消回调里结束它，`defer` 兜底写失败与流走完）。
+  ///
+  /// gRPC **不取消**处理任务的 Task，只经 `ServerContext.cancellation` 报告取消（客户端断开、
+  /// bridge 优雅停机都走这里），所以靠取消回调结束事件流，for-await 才退得出。被取消收尾时以
+  /// UNAVAILABLE 结束：Open 流的客户端把「流正常结束」当终态，按 OK 收尾会让 bridge 停机后
+  /// 会话流不再重开；Watch 流的客户端出错与正常结束都会重开，这里保持同一契约。客户端主动
+  /// 取消时这个状态没人收；事件流自己走完（RPC 未被取消）不受影响。
+  func relay<Message: Sendable>(
+    to response: RPCWriter<Message>, context: ServerContext, as wrap: (Element) -> Message
+  ) async throws {
+    try await withRPCCancellationHandler {
+      defer { cancel() }
+      for await event in stream {
+        try await response.write(wrap(event))
+      }
+    } onCancelRPC: {
+      cancel()
+    }
+    if context.cancellation.isCancelled {
+      throw RPCError(code: .unavailable, message: "stream_cancelled: bridge 正在停机，请重连")
+    }
   }
 }
 

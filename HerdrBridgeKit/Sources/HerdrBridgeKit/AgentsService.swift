@@ -30,24 +30,10 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
     // 第二条恒为连接状态：hc 未连时手机据此提示「hc 未连接」（而非误判 Mac 离线）
     let status = await source.bridgeStatus()
     try await response.write(.with { $0.status = status })
-    // 客户端关流/断开 → RPC 被取消 → 结束事件流 → for-await 退出并退订。注意 gRPC **不取消**这个
-    // 处理任务的 Task，只经 ServerContext.cancellation 报告取消：任务级的取消回调永远等不到它，
-    // 旧订阅者就会留在广播名单里，每个 hc 事件都往没人读的流里再塞一份。
-    try await withRPCCancellationHandler {
-      // 写失败或流走完也照样退订，不只靠取消回调
-      defer { updates.cancel() }
-      for await event in updates.stream {
-        try await response.write(.with { $0.kind = event })
-      }
-    } onCancelRPC: {
-      updates.cancel()
-    }
-    // 事件流因 RPC 被取消而结束：这里照常返回会被 gRPC 按 OK 收尾，而客户端把「流正常结束」当终态
-    // （iOS 库 openLoop、Android openSession 都是），会话流从此不再重开。bridge 优雅停机触发的也是
-    // 这个取消回调、连接还通着——以 UNAVAILABLE（可重试）收尾，客户端才会退避重开。客户端自己取消时
-    // 这个状态没人收，无副作用；事件流自己走完（RPC 没被取消）不受影响。
-    if context.cancellation.isCancelled {
-      throw RPCError(code: .unavailable, message: "stream_cancelled: bridge 正在停机，请重连")
+    // 客户端关流、断线、bridge 停机都会取消 RPC：事件流随之结束，订阅者才会从广播名单里退订
+    // （否则每个 hc 事件都往没人读的流里再塞一份）
+    try await updates.relay(to: response, context: context) { event in
+      .with { $0.kind = event }
     }
   }
 

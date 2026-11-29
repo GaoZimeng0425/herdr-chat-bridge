@@ -6,15 +6,16 @@ import HerdrBridgeKitProto
 ///
 /// 查询即算、推送各管各（stateless-bridge 03）：Open 的首页与 History 都是当场读文件、
 /// 算完即弃；每条 Open 流自带私有推送游标（``TranscriptFollower``），流结束即销毁。
-/// 本类型不持有任何每终端、每订阅的共享状态。写路径 send/interrupt 透传 hc；确认卡的
+/// 本类型不持有任何每终端、每订阅的共享状态，只有一个在跑跟随器的计数
+/// （``followerCount``，internal，业务逻辑不读）。写路径 send/interrupt 透传 hc；确认卡的
 /// 生命周期与作答归挂起审批表（``PendingApprovals``，stateless-bridge 10）。
 public actor HcChatSource: ChatSource {
 
   private let hc: HcClient
   private let options: TranscriptOptions
   private let approvals: PendingApprovals
-  /// 跟随器还在跑的 Open 流数（排查「bridge 没客户端却还在耗 CPU」时第一个该看的数）。
-  private(set) var activeSessions = 0
+  /// 还在跑的跟随器数。internal，只为让测试断言「客户端取消流后跟随器确实停了」；业务逻辑不读。
+  private(set) var followerCount = 0
 
   public init(
     hc: HcClient, options: TranscriptOptions = TranscriptOptions(),
@@ -43,12 +44,12 @@ public actor HcChatSource: ChatSource {
     )
     // 首个快照之后补推仍挂起的 prompt.shown（订阅时同步入队，快照由服务层先写）
     let dropPrompts = await approvals.subscribe(terminal: terminal) { continuation.yield($0) }
-    activeSessions += 1
+    followerCount += 1
     continuation.onTermination = { [weak self] _ in
       started.follower.stop()
       Task {
         await dropPrompts()
-        await self?.sessionEnded()
+        await self?.followerStopped()
       }
     }
     return ChatSubscription(
@@ -136,8 +137,8 @@ public actor HcChatSource: ChatSource {
 
   // MARK: - 内部
 
-  private func sessionEnded() {
-    activeSessions -= 1
+  private func followerStopped() {
+    followerCount -= 1
   }
 
   /// 私有游标事件 → 这一条流的协议事件；reset 后紧跟按这条流 limit 截断的新快照。

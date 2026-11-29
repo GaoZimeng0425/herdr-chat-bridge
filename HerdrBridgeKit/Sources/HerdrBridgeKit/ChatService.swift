@@ -33,24 +33,10 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
     }
     // 首条必为快照；open() 已原子取快照+订阅，此处事件已在缓冲中排队
     try await response.write(.with { $0.snapshot = subscription.snapshot })
-    // 客户端关流/断开 → RPC 被取消 → 结束事件流 → for-await 退出并退订。注意 gRPC **不取消**这个
-    // 处理任务的 Task，只经 ServerContext.cancellation 报告取消：任务级的取消回调永远等不到它，
-    // 跟随器就会一直轮询到 bridge 重启（真机：客户端每 45s 例行重发一次，旧流各遗留一个）。
-    try await withRPCCancellationHandler {
-      // 写失败或流走完也照样退订，不只靠取消回调
-      defer { subscription.events.cancel() }
-      for await event in subscription.events.stream {
-        try await response.write(.with { $0.kind = event })
-      }
-    } onCancelRPC: {
-      subscription.events.cancel()
-    }
-    // 事件流因 RPC 被取消而结束：这里照常返回会被 gRPC 按 OK 收尾，而客户端把「流正常结束」当终态
-    // （iOS 库 openLoop、Android openSession 都是），会话流从此不再重开。bridge 优雅停机触发的也是
-    // 这个取消回调、连接还通着——以 UNAVAILABLE（可重试）收尾，客户端才会退避重开。客户端自己取消时
-    // 这个状态没人收，无副作用；事件流自己走完（RPC 没被取消）不受影响。
-    if context.cancellation.isCancelled {
-      throw RPCError(code: .unavailable, message: "stream_cancelled: bridge 正在停机，请重连")
+    // 客户端关流、断线、bridge 停机都会取消 RPC：事件流随之结束，这条流的跟随器才会停
+    // （否则一直轮询到 bridge 重启，每条旧流各遗留一个）
+    try await subscription.events.relay(to: response, context: context) { event in
+      .with { $0.kind = event }
     }
   }
 
