@@ -96,7 +96,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   bridge 退出再拉起后，手机的会话流以 `UNAVAILABLE` 被切断，channel 重新 READY 后自己重开，会话页无报错。
   部署租约已释放；worktree 与分支已删。顺带查明：Android 退回列表页后不关最后一条会话的连接
   （`AppViewModel.openChat` 只在打开下一条时取消旧的），所以手机停在列表页时 Mac 上仍有一个约 0.7% CPU 的
-  监听——既有行为，不是这次的 bug；是否改成「返回列表即关流」待用户定（建议并入 mods-live-channel 票 08）。
+  监听——既有行为，不是这次的 bug。曾建议「返回列表即关流」，用户否了（2026-11-29），不改。
 - **未排查**：bridge 日志自 11-27 起偶发「hc 事件解析失败已跳过」（`HcClient.processNotification` 收到的
   `event` 缺 `seq` / `terminal` / `type` 之一；原始事件没落日志，所以还不知道 hc 发来的是什么形状）。
 - **新 feature 线（2026-11-28 拍板）：对标 Moshi × Herdr 官方手机 app 的功能补齐**——PRD `.scratch/mobile-parity/prd.md`
