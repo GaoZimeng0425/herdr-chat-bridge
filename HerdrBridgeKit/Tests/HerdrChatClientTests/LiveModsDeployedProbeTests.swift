@@ -48,6 +48,8 @@ struct LiveModsDeployedProbeTests {
         ) { s in
           for try await event in s.messages { await events.add(event) }
         }
+      } catch is CancellationError {
+        // 自己关的流
       } catch {
         Issue.record("已部署 bridge 的 Open 流出错：\(error)")
       }
@@ -351,13 +353,13 @@ struct LiveModsDeployedProbeTests {
     let config = try ModsEndpointConfig.read(from: location.endpointConfigURL)
     #expect(config.url.hasPrefix("http://127.0.0.1:"), "部署版写的上报配置应指向回环地址：\(config.url)")
     let source = URL(fileURLWithPath: Self.repoRoot + "/mods/herdr-chat-bridge")
-    // 只补缺的；自己补进去的记下来，跑完撤掉——那个目录归部署版 app 与（以后的）安装器管
-    var addedByProbe: [URL] = []
+    // 只补缺的。跑完把目录还原成跑之前的样子：自己补的文件撤掉，Claude Code 加载 Mods 时写进来的东西
+    // （.claude-plugin/types/、tsconfig.json）也撤掉——那个目录归部署版 app 与（以后的）安装器管
+    let before = Set((try? fm.contentsOfDirectory(atPath: location.pluginDir.path)) ?? [])
     for part in [".claude-plugin", "hooks"] {
       let destination = location.pluginDir.appendingPathComponent(part)
       if !fm.fileExists(atPath: destination.path) {
         try fm.copyItem(at: source.appendingPathComponent(part), to: destination)
-        addedByProbe.append(destination)
       }
     }
 
@@ -387,7 +389,12 @@ struct LiveModsDeployedProbeTests {
         _ = try? run(Self.hcBin, ["kill", "--json", launchedAddress])
         _ = try? run(Self.hcBin, ["rm", "--json", launchedAddress])
       }
-      for url in addedByProbe { try? FileManager.default.removeItem(at: url) }
+      // Mods 目录还原成跑之前的样子（endpoint.json 是部署版 app 写的，留着）
+      let pluginDir = ModsLocation.standard().pluginDir
+      let after = Set((try? FileManager.default.contentsOfDirectory(atPath: pluginDir.path)) ?? [])
+      for name in after.subtracting(before) where name != "endpoint.json" {
+        try? FileManager.default.removeItem(at: pluginDir.appendingPathComponent(name))
+      }
       if let data = try? JSONSerialization.data(
         withJSONObject: ["cwd": Self.workDir, "sids": sids.all, "started_ms": startedMs])
       {

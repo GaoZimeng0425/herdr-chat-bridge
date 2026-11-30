@@ -46,14 +46,15 @@ struct ModsContractTests {
     #expect(ModsEndpointConfig(port: 1, token: "t").url.hasSuffix(ModsIngestEndpoint.reportPath))
   }
 
-  /// bridge 的解析按这些字段名读；Mods 那头改名了，这里就变红（否则上报会静默变成「认不出」）。
+  /// bridge 的解析按这些字段名读。Mods 那头全局改名时这里会变红（否则上报会静默变成「认不出」）；
+  /// 只改其中一处写点不一定抓得到——这是子串检查，不是逐个写点核对。
   @Test func fieldNamesTheParserReadsAreWhatTheModsWrites() {
     // 信封
     for field in ["v", "sid", "term", "agentId", "t", "ev"] {
       #expect(Self.script.contains("\(field):"), "Mods 的信封里找不到字段 \(field)")
     }
     // 事件里的字段
-    for field in ["step", "turn", "index", "block", "kind", "text", "uuid", "message"] {
+    for field in ["step", "turn", "index", "block", "kind", "text", "uuid", "message", "aborted"] {
       #expect(Self.script.contains("\(field):"), "Mods 的上报里找不到字段 \(field)")
     }
   }
