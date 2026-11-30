@@ -59,6 +59,7 @@ object S {
     val fadeListTop = 20.dp // fade.list-top：列表上缘渐隐
     val fadeListBottom = 28.dp // fade.list-bottom：列表下缘渐隐（fadingEdges 的刻度；聊天列表底部预留要盖过它）
     val chatListBottom = fadeListBottom + 6.dp // spacing.chat-list-bottom：聊天列表底部预留（渐隐高度 + 余量 6，滚到底时末块完整露出渐隐之上）
+    val followSlack = 32.dp // spacing.follow-slack：会话页跟随列表末尾——一次滚动停下来时末项底下藏着不超过这么多就继续跟（TailFollow）
     val unreadDot = 6.dp // spacing.unread-dot：未读白点（RowCard 头像右上角）
     val unreadDotOverhang = 2.dp // 未读白点探出头像角的量
 

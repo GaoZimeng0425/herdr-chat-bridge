@@ -89,7 +89,7 @@ import kotlinx.coroutines.delay
  * 三态；顶部「加载更早」。工具与思考按 [Snapshot.toolVisibility] 过滤。
  * pad 双栏（android-pad 02 票）：showBack=false。进入即落在最新一块：列表初值就是末块，
  * 不从顶部动画滚下来。无流式光标。进行中的正文（mods-live-channel 03）接在列表末尾，
- * 高过视口时贴着它的尾部（[FollowListTail]），用户往上翻时不拉回。
+ * 高过视口时贴着它的尾部（[FollowListTail]），用户往上翻时不拉回、自己发消息时回到末尾。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -182,7 +182,10 @@ fun ChatScreen(
                         firstVisibleItemScrollOffset = if (live.isNotEmpty()) LIVE_TAIL_OFFSET else 0,
                     )
                 }
-                FollowListTail(listState, lastIndex, contentKey)
+                // 自己发了一句（或重发）：不管刚才翻到哪，回到末尾——发完要看得见自己那条。
+                // 占位的 id 每次发送都是新的，被正式消息替换后 sendState 清空、不再命中
+                val comeBackKey = snapshot.messages.lastOrNull { it.sendState != null }?.id
+                FollowListTail(listState, contentKey, comeBackKey)
                 LazyColumn(
                     // 消息列表渐隐（pad 05 票用户拍板：最新在底也淡出融入输入区；上缘对头部行）
                     Modifier.weight(1f).fadingEdges(),
@@ -254,9 +257,9 @@ fun ChatScreen(
                         }
                     }
                     // 进行中的正文：和上面的末条 AI 消息同一条渲染路径（两段式），落盘后换成正式消息
-                    // 时同一项、一样高，列表不动
-                    items(live, key = { liveTestKey(it.id) }) { block ->
-                        Column(Modifier.testTag(blockTestTag(liveTestKey(block.id)))) { AiStreaming(block.text) }
+                    // 时是同一个下标、一样高（只是换了 key），列表不动
+                    items(live, key = { liveBlockKey(it.id) }) { block ->
+                        Column(Modifier.testTag(blockTestTag(liveBlockKey(block.id)))) { AiStreaming(block.text) }
                     }
                 }
             }
@@ -327,11 +330,11 @@ fun ChatScreen(
 internal fun blockTestTag(key: String): String = "block:$key"
 
 /** 进行中的块在列表里的 key（与正式消息的 key 空间分开：它没有消息编号）。 */
-internal fun liveTestKey(blockId: String): String = "live:$blockId"
+internal fun liveBlockKey(blockId: String): String = "live:$blockId"
 
 /**
  * 进入会话时末项是进行中的块：初值偏移给一个足够大的数，列表量完会把末项的底边回补到内容区底边
- * （底部预留之上，也就是它的尾部）；末项再高也够用。
+ * （底部预留之上，也就是它的尾部）。上限 2^20 像素（约三万行正文），再高的块会落在离尾部一段距离处。
  */
 private const val LIVE_TAIL_OFFSET = 1 shl 20
 

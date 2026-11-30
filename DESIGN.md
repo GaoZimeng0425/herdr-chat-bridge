@@ -78,6 +78,7 @@ spacing:
   user-show-more-min: 38.5dp      # 「展开全文 / 收起」行最小高（min-h-11），上距 5.25（mt-1.5）；整行可点，文字靠右 78% 白
   user-bubble-padding: "12.25dp 横 / 8.75dp 纵"  # 用户气泡内边距（px-3.5 py-2.5）
   chat-list-bottom: 34dp         # 聊天列表底部预留（fade.list-bottom 28 + 余量 6——滚到底时末块完整露出在渐隐之上；2026-11-28 真机反馈）
+  follow-slack: 32dp             # 会话页跟随列表末尾：一次滚动停下来时末项底下藏着不超过这么多就继续跟（mods-live-channel 03，TailFollow）
 fade:
   list-top: 20dp                 # 列表上缘渐隐（android-pad 03 票；真 alpha mask 标准件）
   list-bottom: 28dp              # 列表下缘渐隐
@@ -208,8 +209,9 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   **进行中的正文**（mods-live-channel 03，2026-11-30）：Mods 实时上报、还没写进会话文件的那一段，
   接在列表末尾，与正文同字体同色，走同一条流式分段渲染（已闭合块 Markdown、末块纯文本）；还没出字
   的块不占位，空闲时没有空的进行中区域。末项是进行中的块时落在它的**尾部**（新片段从底下长出来），
-  内容每变一次列表就跟着滚到底部预留之上；用户往上翻后不再拉回，松手时离底 32dp 以内、或自己翻回
-  底部才继续跟（`ui/chat/TailFollow.kt`）。落盘取代、回复结束都不挪动正文。
+  内容每变一次列表就瞬移到底部预留之上（无位移动画）；用户往上翻后不再拉回，松手时末项底下藏着的
+  不超过 `spacing.follow-slack`、或自己翻回底部才继续跟；自己发消息、重发时回到末尾
+  （`ui/chat/TailFollow.kt`）。落盘取代、回复结束都不挪动正文。
 - **聊天里的工具调用**（设置页，对齐 T3 Code 的 ToolCallVisibility，默认全部显示）：
   全部显示 / 隐藏成功的（逐条隐藏，只留进行中与失败的）/ 全部隐藏（只藏工具调用，思考
   保留）/ 仅最终回答（每一轮只留该轮最后一次工具调用之后的 AI 文本，用户消息照常）。
@@ -269,10 +271,10 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 - Tag 边框 `0xFF303036` 未走 token 表（2026-11-21 review 发现，收编时机：下次动到时；RowCard 头像白字已于 parity-1-discover 01 收编为 `C.T1`）
 - rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、chip 18dp、confirm-panel-top 26dp（cmdpal 02，ConfirmPanel 存量同引）、confirm-choice 14dp 与 tag 7dp（stateless-bridge 11）；Inbox chips 存量 18dp、avatar 12dp、CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
 - `EmptyState` 内多余的一层 Column（无害，顺手清）
-- 会话页流式输出的自动跟随仍是 `animateScrollToItem`（存量，与「无动画」纪律未对账）；
-  且点「↑ 加载更早」后列表变长会再次触发它，用户被拉回底部、看不到刚加载的内容
-  （2026-11-28 行为测试实测，改动前就有）——两件事在同一处逻辑，工单
-  `.scratch/android-chat-v2/issues/08-scroll-follow.md`
+- 会话页「点『↑ 加载更早』后被拉回底部」只剩短列表一种场合：跟随改为只在贴着底部时进行之后
+  （mods-live-channel 03），用户先翻到顶再点已不再被拉回；列表短到同时露出顶部入口与底部时本来就
+  算贴底，仍会。原来记在这条里的「流式自动跟随带位移动画、与无动画纪律未对账」已随同一票对账
+  （跟随改为瞬移）。工单 `.scratch/android-chat-v2/issues/08-scroll-follow.md` 可据此收窄
 - ConnState 可改为 DotLabel 变体（颜色映射不同，暂保留）
 - 自写 markdown 渲染器（`ui/markdown`）的已知缺口：不支持任务列表勾选框与数学公式；
   图片只显示 alt 文字；内联 HTML 剥标签、HTML 块原样显示；语法高亮是单遍线性扫描的

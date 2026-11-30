@@ -1,21 +1,16 @@
 package dev.local.herdrchat.ui.chat
 
-import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
+import dev.local.herdrchat.ui.theme.S
 
 /** 列表末项相对内容区的位置，从量出来的布局上读。 */
 internal sealed interface Tail {
@@ -30,51 +25,57 @@ internal sealed interface Tail {
 }
 
 /**
- * 内容区的底边，和 [androidx.compose.foundation.lazy.LazyListItemInfo.offset] 同一个坐标系。
+ * 内容区的底边，和 [LazyListItemInfo.offset] 同一个坐标系。
  * 不能直接拿 viewportEndOffset 当底边：列表带底部预留（contentPadding 的 bottom，渐隐那一段）时，
  * 滚到头那一刻末项的底边在 viewportEndOffset 之上，差的正是那段预留。
  */
 private val LazyListLayoutInfo.contentEnd: Int
     get() = viewportEndOffset - afterContentPadding
 
+/** [item] 的底边探出内容区底边多少（负数 = 还没到底）。 */
+private fun LazyListLayoutInfo.beyondEnd(item: LazyListItemInfo): Int = item.offset + item.size - contentEnd
+
 internal fun LazyListState.tail(): Tail {
     val info = layoutInfo
     val last = info.visibleItemsInfo.lastOrNull() ?: return Tail.UnlaidOut
     if (last.index != info.totalItemsCount - 1) return Tail.Below
-    return Tail.InView((last.offset + last.size - info.contentEnd).coerceAtLeast(0))
+    return Tail.InView(info.beyondEnd(last).coerceAtLeast(0))
 }
-
-/** 松手时末项底下藏着不超过这么点的，照样算贴着底部、继续跟随。 */
-private val FollowSlack = 32.dp
 
 /**
  * 跟随列表末尾（mods-live-channel 03）：进行中的正文从底下长出来，长过视口后要一直贴着它的尾部；
  * 用户往上翻看旧消息时不跟着拉回底部。
  *
- * - **跟不跟**：只在一次滚动停下来时改——末项底下藏着的不超过 [FollowSlack] 就继续跟，否则停，
- *   直到用户自己翻回底部。内容变长不算（贴着底部时每次长出的都不止这一点）。
- * - **什么时候跟**：只在 [contentKey] 变了时（新片段、新块、新消息），和原来「列表变了才滚」同一个
- *   口径。会话转空闲时末条消息多出的段底距、底下冒出的耗时小签不算——它们落在列表底部的预留里，
- *   不该把正文往上顶。
- * - **跟多少**：看量出来的布局（[tail]），不看是哪个事件触发的：末项底下长出了多少就滚多少；末项
- *   被上面新落的块整个顶出视口时直接找过去。所以进行中的块落盘成正式消息时列表不动——同一项、
- *   一样高。
- * - 用户的手指还在列表上、或惯性没停时不抢。
+ * - **跟不跟**：只在一次**用户的**滚动停下来时改——末项底下藏着的不超过 `spacing.follow-slack`
+ *   （[S.followSlack]）就继续跟，否则停，直到用户翻回底部。内容变长不算（贴着底部时每次长出的
+ *   都不止这一点）。
+ * - **什么时候跟**：[contentKey] 变了（新片段、新块、新消息）。会话转空闲时末条消息多出的段底距、
+ *   底下冒出的耗时小签不算——它们落在列表底部的预留里，不该把正文往上顶。
+ * - **自己发了一句**（[comeBackKey] 变了）：不管刚才翻到哪，回到末尾接着跟——发完要看得见自己那条。
+ * - **跟多少**：看量出来的布局，底下探出多少就拨多少；末项被上面新落的块整个顶出视口时，一段一段
+ *   拨到它进来再贴底。所以进行中的块落盘成正式消息时列表不动——同一个下标、一样高。
+ * - 一律瞬移，不起位移动画（DESIGN.md「无动画」）；拨动不起 scroll 作用域，所以不会被当成一次
+ *   「滚动停下来」去重新裁定跟不跟。
+ * - 用户的惯性还没停时不抢。
  * - 进入会话的首屏落点由列表初值定，不跟。
  */
 @Composable
-internal fun FollowListTail(listState: LazyListState, lastIndex: Int, contentKey: Any?) {
-    val slack = with(LocalDensity.current) { FollowSlack.toPx() }
-    val lastIndexState = rememberUpdatedState(lastIndex)
-    val scope = rememberCoroutineScope()
-    val follower = remember(listState) { TailFollower(listState, slack, lastIndexState, scope) }
+internal fun FollowListTail(listState: LazyListState, contentKey: Any?, comeBackKey: Any?) {
+    val slack = with(LocalDensity.current) { S.followSlack.toPx() }
+    val follower = remember(listState) { TailFollower(listState, slack) }
     val landingKey = remember(listState) { contentKey }
     LaunchedEffect(listState) {
+        // 只认「滚动 → 停下」这个边沿：首次读取不算一次停下，进入会话的落点不参与裁定
+        // （落在一条高过屏幕的旧回复开头时，看起来「离底很远」，但那不是用户翻走的）
+        var wasScrolling = false
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (!scrolling) follower.onScrollStopped()
+            if (wasScrolling && !scrolling) follower.onUserScrollStopped()
+            wasScrolling = scrolling
         }
     }
-    LaunchedEffect(listState, contentKey) {
+    LaunchedEffect(listState, contentKey, comeBackKey) {
+        withFrameNanos { } // 等这次变化的布局量出来再读：效果体可能先于同帧的布局开始跑
+        follower.onComeBackKey(comeBackKey)
         if (contentKey != landingKey) follower.onContentChanged()
     }
 }
@@ -82,45 +83,45 @@ internal fun FollowListTail(listState: LazyListState, lastIndex: Int, contentKey
 private class TailFollower(
     val listState: LazyListState,
     val slack: Float,
-    val lastIndex: State<Int>,
-    val scope: CoroutineScope,
 ) {
-    var following = true
+    private var following = true
 
-    /** 我们自己起的跟随滚动（可能还在跑）；null = 没有。 */
-    private var ours: Job? = null
+    /** 上一次为之回到末尾的「自己发送」标记。 */
+    private var lastComeBackKey: Any? = null
 
-    /** 一次滚动停下来（用户的，或我们自己的）。 */
-    fun onScrollStopped() {
+    /** 一次用户的滚动停下来。 */
+    fun onUserScrollStopped() {
         following = listState.nearBottom(slack)
         if (following) followToTail()
     }
 
+    /** 自己发了一句（或重发）：不管刚才翻到哪，回到末尾——发完要看得见自己那条。 */
+    fun onComeBackKey(key: Any?) {
+        if (key == null || key == lastComeBackKey) return
+        lastComeBackKey = key
+        following = true
+        followToTail()
+    }
+
     fun onContentChanged() {
-        // 用户正拖着、或惯性还没停：不抢
-        if (listState.isScrollInProgress && ours?.isActive != true) return
+        if (listState.isScrollInProgress) return
         if (following) followToTail()
     }
 
+    /** 瞬移到末项尾部。 */
     private fun followToTail() {
-        val next = when (val tail = listState.tail()) {
-            is Tail.InView -> if (tail.hidden > 0) scope.launch { listState.animateScrollBy(tail.hidden.toFloat()) } else null
-            Tail.Below -> scope.launch { listState.animateScrollToItem(lastIndex.value) }
-            Tail.UnlaidOut -> null
-        }
-        if (next != null) {
-            ours?.cancel()
-            ours = next
-        }
+        // 末项被顶出视口：一段一段往前拨，直到它进入组合范围
+        val step = listState.layoutInfo.viewportSize.height.toFloat()
+        while (listState.tail() is Tail.Below && listState.canScrollForward) listState.dispatchRawDelta(step)
+        val tail = listState.tail()
+        if (tail is Tail.InView && tail.hidden > 0) listState.dispatchRawDelta(tail.hidden.toFloat())
     }
 }
 
+/** 只在一次滚动刚停下来时调用——那时布局一定量出来了。 */
 private fun LazyListState.nearBottom(slack: Float): Boolean {
-    // 末项完整露出（内容比视口短、没法再往前翻的也算）
-    if (!canScrollForward) return true
-    // 停在列表中间时最后一个可见项不是末项——那是离底远，不是贴底
     val info = layoutInfo
     val last = info.visibleItemsInfo.last()
-    return last.index == info.totalItemsCount - 1 &&
-        last.offset + last.size - info.contentEnd <= slack
+    // 停在列表中间时最后一个可见项不是末项——那是离底远，不是贴底
+    return last.index == info.totalItemsCount - 1 && info.beyondEnd(last) <= slack
 }

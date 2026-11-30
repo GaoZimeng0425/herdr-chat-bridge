@@ -214,7 +214,10 @@ class ChatStore {
                         )
                     }
                     is LiveEvent.Drop -> liveBlocks = liveBlocks.filterNot { it.id in live.blockIds }
-                    else -> Unit
+                    // 这两个本票不动消息列表与进行中区域：块由 drop / commit 撤（bridge 先撤块再推它们）；
+                    // 「说完了」的光标在票 07、没装 Mods 的提示行在票 10
+                    LiveEvent.TurnDone -> Unit
+                    is LiveEvent.ModsState -> Unit
                 }
             }
         }
