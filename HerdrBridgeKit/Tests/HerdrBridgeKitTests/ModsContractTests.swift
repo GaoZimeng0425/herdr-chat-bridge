@@ -46,6 +46,18 @@ struct ModsContractTests {
     #expect(ModsEndpointConfig(port: 1, token: "t").url.hasSuffix(ModsIngestEndpoint.reportPath))
   }
 
+  /// bridge 的解析按这些字段名读；Mods 那头改名了，这里就变红（否则上报会静默变成「认不出」）。
+  @Test func fieldNamesTheParserReadsAreWhatTheModsWrites() {
+    // 信封
+    for field in ["v", "sid", "term", "agentId", "t", "ev"] {
+      #expect(Self.script.contains("\(field):"), "Mods 的信封里找不到字段 \(field)")
+    }
+    // 事件里的字段
+    for field in ["step", "turn", "index", "block", "kind", "text", "uuid", "message"] {
+      #expect(Self.script.contains("\(field):"), "Mods 的上报里找不到字段 \(field)")
+    }
+  }
+
   /// 脚本里发出去的四种事件名，bridge 的解析都认得。
   @Test func everyEventTheModsSendsIsParsed() {
     let names = ["hello", "delta", "append", "turn_done"]

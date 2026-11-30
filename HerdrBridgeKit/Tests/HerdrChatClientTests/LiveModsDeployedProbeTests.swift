@@ -213,7 +213,7 @@ struct LiveModsDeployedProbeTests {
   }
 
   /// 跑一个命令、等它退出、交出 stdout 与 stderr。stderr 落临时文件：两路都用管道的话，
-  /// 一路没读、另一路写满就会互相卡住。（与 LiveModsChannelTests 里那份各有一份——测试辅助代码的既有惯例。）
+  /// 一路没读、另一路写满就会互相卡住。（与 LiveModsEndToEndTests 里那份各有一份——测试辅助代码的既有惯例。）
   func run(_ binary: String, _ arguments: [String]) throws -> (code: Int32, out: String, err: String) {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: binary)

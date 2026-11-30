@@ -489,8 +489,9 @@ public actor LiveSessions {
       retryNow.formUnion(parked.keys)
       kick()
     }
-    // 终端结束了、或已不再是这个会话（/clear、/resume、Claude 退出）：那份状态整条清掉。
-    // 还开着这条流的手机先收到「没有 Mods 在为这条会话上报了」，不至于对着一条再也不会有事件的流干等
+    // 终端结束了、或已不再是这个会话（/clear、/resume、Claude 退出）：那份状态整条清掉。还开着这条流的
+    // 手机先把进行中的块撤掉（终端都没了，这一轮不会再有下文），再收到「没有 Mods 在为这条会话上报了」，
+    // 不至于留半截、对着一条再也不会有事件的流干等
     let table = Dictionary(await hc.terminals().map { ($0.address, $0) }, uniquingKeysWith: { _, new in new })
     for key in sessions.keys {
       guard kind == .snapshot || changed.contains(key.terminal) else { continue }
@@ -503,6 +504,8 @@ public actor LiveSessions {
         sameSession = false
       }
       guard !sameSession, var entry = sessions[key] else { continue }
+      let stale = entry.blocks.map(\.id)
+      if !stale.isEmpty { send(&entry, terminal: key.terminal, .drop(stale)) }
       if entry.connected { send(&entry, terminal: key.terminal, .modsState(false)) }
       sessions[key] = nil
     }

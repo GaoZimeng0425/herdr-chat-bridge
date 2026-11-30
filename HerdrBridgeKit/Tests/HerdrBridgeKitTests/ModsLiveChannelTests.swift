@@ -904,6 +904,31 @@ struct ModsLiveChannelTests {
     }
   }
 
+  /// 暂存区还有字节上限：单会话超过 1 MiB 就先到先丢（条数远没到上限）。
+  @Test func parkedBytesAreCappedPerSession() async throws {
+    try await withWorld(lines: []) { w in
+      let big = String(repeating: "x", count: 300_000)
+      await w.ingest((0..<4).map { _ in w.delta(big, sid: "sess-big", term: nil) })
+      expectEqual(await w.live.inProgress(sessionId: "sess-big"), LiveSessions.Progress(blocks: 0, parked: 3))
+    }
+  }
+
+  /// 全局的字节上限：所有会话的暂存加起来超过 8 MiB，就丢所有暂存里最旧的。
+  @Test func parkedBytesAreCappedInTotal() async throws {
+    try await withWorld(lines: []) { w in
+      let big = String(repeating: "x", count: 300_000)
+      for session in (0..<10).map({ "sess-\($0)" }) {
+        await w.ingest((0..<3).map { _ in w.delta(big, sid: session, term: nil) })
+      }
+      var parked = 0
+      for session in (0..<10).map({ "sess-\($0)" }) {
+        parked += await w.live.inProgress(sessionId: session).parked
+      }
+      // 30 条 × 30 万字节 = 900 万 > 8 MiB；丢到装得下为止
+      expectEqual(parked, 27)
+    }
+  }
+
   /// 暂存区有上限：对不上终端的上报攒到 256 条之后先到先丢，补处理时把丢掉的条数记进日志。
   @Test func parkedReportsAreCapped() async throws {
     try await withWorld(lines: [], extraTerminals: [hcTerm("t2", pid: 999)]) { w in
@@ -922,8 +947,8 @@ struct ModsLiveChannelTests {
     }
   }
 
-  /// 终端结束了：这条会话在实时会话台里的条目跟着清掉（内存不随开过的会话数涨）；
-  /// 还开着这条流的手机先收到「没有 Mods 在为这条会话上报了」。
+  /// 终端在一轮说到一半时结束了：条目跟着清掉（内存不随开过的会话数涨）；还开着这条流的手机
+  /// 先收到「撤掉进行中的块」，再收到「没有 Mods 在为这条会话上报了」。
   @Test func entryIsDroppedWhenItsTerminalIsGone() async throws {
     let (framesPath, gate) = try writeFrames([
       ["jsonrpc": "2.0", "method": "event", "params": [
@@ -934,10 +959,12 @@ struct ModsLiveChannelTests {
       await w.ingest([w.hello()])
       let stream = w.open()
       expectEqual(trace(await stream.events(1)), ["snapshot(mods, ids=[])"])
+      await w.ingest([w.delta("说到一半")])
+      _ = await stream.events(3)
       gate.open()  // t1 结束
       let dropped = await awaitUntil { await w.live.sessionCount == 0 }
       expectTrue(dropped, "终端没了，条目应清掉")
-      expectEqual(trace(await stream.events(2)).dropFirst(), ["mods_state(false)"])
+      expectEqual(trace(await stream.events(5)).dropFirst(3), ["drop([b1])", "mods_state(false)"])
       stream.close()
     }
   }

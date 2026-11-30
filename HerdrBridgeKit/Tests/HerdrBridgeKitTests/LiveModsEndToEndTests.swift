@@ -7,7 +7,7 @@ import Testing
 
 /// mods-live-channel 02 验收：真实的 Claude Code（跑在真 hc 终端里、装着仓里这份 Mods）→ 进程内 bridge
 /// （真 hc 连接、真上报入口、真实时会话台）→ 真实 gRPC 客户端。默认跳过，
-/// `MODS_LIVE=1 swift test --filter LiveModsChannelTests` 才跑（要真 hc、真 Claude Code，消耗账号额度）。
+/// `MODS_LIVE=1 swift test --filter LiveModsEndToEndTests` 才跑（要真 hc、真 Claude Code，消耗账号额度）。
 ///
 /// 时间线（`timeline.jsonl`）与汇总（`summary.md`）写进 `$TMPDIR/herdr-mods-e2e-<时间>/`；实验会话留下的
 /// 文件用 `python3 scripts/mods-spike/spike.py cleanup <那个目录> --yes` 清（目录里有 sids.json）。
