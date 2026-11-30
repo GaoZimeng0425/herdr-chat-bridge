@@ -77,16 +77,19 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   工具调用与结果、「说完了」上报到 bridge 的本机端口，下行仍走 hc `terminal.send`，历史与翻页仍读文件。
   只做 Android。用词统一叫 Mods（`GLOSSARY.md`）。调研结论与实测事实在记忆 `claude-integration-landscape`、`claude-code-mods-facts`（官方文档
   `code.claude.com/docs/en/plugins/mods`）。**现状：规格与十一张票在 `.scratch/mods-live-channel/`（spec + `issues/00–10`，用户 2026-11-29
-  逐项确认）。**下一步 = 票 01（协议铺路），在共用的 worktree `herdr-mods-live-channel` / 分支
-  `feature/mods-live-channel` 里逐票 `/implement`（合并后 ff 续用）。** 票 00「实验与前提核实」已收官（2026-11-29）：
+  逐项确认）。**下一步 = 票 02（bridge 端到端），在共用的 worktree `herdr-mods-live-channel` / 分支
+  `feature/mods-live-channel` 里逐票 `/implement`（合并后 ff 续用）。** 票 01「协议铺路」已收官（2026-11-30，main `7ba7749`）：`ChatEvent.live` 六种
+  实时事件、快照的 `mods_connected`、状态码表补 `read_transcript_failed`，三端同一个提交；iOS 共用库对 live 一律跳过，
+  Android 全部映射但界面到票 03 才用；真实现现在不产生 live（要等票 02）。形状以 `bridge.proto` 头部注释为准，
+  测试与评审记录见该票 Comments。票 00「实验与前提核实」已收官（2026-11-29）：
   结论、证据与给后面几张票的输入都在该票的 Comments（`.scratch/mods-live-channel/issues/00-spike-premises.md`），
   证据报告在 `.scratch/mods-live-channel/evidence/`，实验台在 `scripts/mods-spike/`（每改一次 Mods 至少重跑
   `p12` 和 `p5`）；规格已按实测修订，改动处都标着「票 00 实测」或「票 00 定」，动手前读规格即可。
   **票 08「删掉定时看文件」已按用户要求提前做完（2026-11-29，原话「现在就删除，不要让老逻辑影响代码逻辑」）**：
   跟随器、轮询、会话监视、增量读取整套删除，Open 流只剩「一次快照 + 确认卡事件」；手机上从这版起只有历史，
   直到 Mods 通道接上。原 08 里「会话切换靠 Mods 发现、没装 Mods 的提示行」拆到了票 10。记录见该票 Comments。
-  **2026-11-30 已合回 main（`e59a73e`），但没有重新部署**：`/Applications/HerdrChatBridge.app` 里仍是 11-29 18:39
-  的包，还带着旧的 2 秒轮询——部署之后手机才变成「只有历史」，所以要等用户说「部署」再跑 `zsh mac/build.sh`。
+  **2026-11-30 已合回 main（`e59a73e`）并按用户指示部署（10:59 的包）；票 01 合并后又部署过一次（11:59，`7ba7749`）**——
+  手机上从这版起只有历史、没有实时内容，直到 Mods 通道（票 02–07）接上；手机上的 APK 没有重装（票 01 不改行为，旧 APK 兼容）。
   **用户已定（2026-11-29）**：① **不做兼容**——不保留「定时看文件」的老路，切换时整套删掉（`TranscriptFollower`
   及其轮询、重新定位会话、文件变化监听）；没装 Mods 的会话只有历史、没有实时；也不做总开关（原话「这是我一个
   人的项目」）；② bridge 不自动往运行中的会话敲 `/reload-plugins`，由用户手动；③ 思考过程逐段显示；

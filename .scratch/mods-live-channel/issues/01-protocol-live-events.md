@@ -6,7 +6,7 @@
 
 **Touches:** 协议定义与生成码（三端同一个 commit）；iOS 与 Android 事件映射层对未知事件的处理；契约测试（内存假数据源 → 进程内 bridge → 客户端）。
 
-**Status:** done（2026-11-30，分支 `feature/mods-live-channel`；两轴评审通过后合回 main）
+**Status:** done（2026-11-30 做完，两轴评审各一轮通过后合回 main `7ba7749`）
 
 - [x] 快照带 `mods_connected`；`ChatEvent` 新增 `live`，内含规格列的六种（started / delta / commit / drop / turn_done / mods_state），字段编号不与既有冲突。
 - [x] 改协议 → 重新生成 → 三端同一个 commit；Android 构建通过，iOS 共用库与 app 编译通过。

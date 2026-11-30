@@ -19,3 +19,13 @@
 - [ ] bridge 部署后，用客户端库探针对已部署的 bridge 看到完整事件序列，数字写进票面。
 
 ## Comments
+
+**来自票 01 的输入（2026-11-30）**
+
+- 协议已定：`ChatEvent.live` 六种（`started / delta / commit / drop / turn_done / mods_state`）与快照的 `mods_connected`，
+  字段和语义看 `HerdrBridgeKit/Protos/bridge/v1/bridge.proto` 的头部注释（「实时内容」一节写了重放顺序与顺序保证）。
+- 内存假源 `InMemoryChatSource` 已有两个驱动口：`seed(terminal:messages:modsConnected:)`、`live(terminal:_:)`；
+  真实现现在不产生 `live`、快照的 `mods_connected` 恒为 false，这一张把实时会话台接到 `HcChatSource.open` 上。
+- `LiveCommit` 是 append 还是 update 由 bridge 判定：同一条流已经发过这条消息的编号就发 update（同一条消息分几行
+  落盘时先 append 后 update），所以实时会话台要记住每条流发过哪些消息编号（票 01 规格轴评审提醒）。
+- Android 那头六种事件已全部映射成 `LiveEvent`（`Commit.overwrite` 对应协议里的 update），界面到票 03 才用。
