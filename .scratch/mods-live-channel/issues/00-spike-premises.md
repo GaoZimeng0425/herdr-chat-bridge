@@ -141,7 +141,8 @@ bypassPermissions、内置的 `cc-plugin-sec-default` 在加载）。测试会�
    `editorMode: vim`，一轮回复从 INSERT 模式开始时，按一次 Esc 只退出 INSERT、不打断——入库的复现场景 `esc` 里：
    `hc interrupt` 一次，回答 `still_working`，Mods 没收到 `session.stop`，输入框上的 `-- INSERT --` 消失；单次
    `hc keys esc` 同样没停；连按两次一次就停（`isAborted: true`）。此前用临时脚本试的 5 个会话结论相同。
-   bridge 的 `Interrupt` 走的是 `HcChatSource.swift:102` 的 `terminal.interrupt`（单次 Esc）。实验台里打断一律按两次。
+   bridge 的 `Interrupt` 走的是 `HcChatSource.swift` 的 `terminal.interrupt`（单次 Esc）。实验台里打断一律按两次。
+   **用户 2026-11-30 决定不处理**（原话「部署，除了 vim 模式」）：bridge 的 `Interrupt` 保持单次 Esc，不另开票。
 2. **内置的 `cc-plugin-sec-default` 会让 Mods 看不到一部分行**。它排在所有用户装的 Mods 前面，`attachment`、
    `hook-context`、`compaction`、`tool-message`（Skill 工具的结果）这几种门的 `session.append` 被它越过，后面的
    Mods 收不到（它的 README 写明了这是设计）。对聊天内容的影响只有一条：Skill 工具调用的结果预览在实时里缺，

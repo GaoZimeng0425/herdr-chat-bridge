@@ -316,7 +316,7 @@ message ChatLive {
   `$.env.get('HC_TERMINAL_ID')`、`$.session.info()`（给出 `transcriptPath`）可用；内置的
   `cc-plugin-sec-default` 会越过用户 Mods 处理几种门的 `session.append`；Opus 5.5 下思考片段正文为空；
   用户本机是 vim 编辑模式，一轮回复从 INSERT 开始时按一次 Esc 不打断（bridge 的 `Interrupt` 因此第一次
-  可能无效，另见票 00 的顺带发现）。
+  可能无效，另见票 00 的顺带发现；用户 2026-11-30 决定不处理）。
 
 **第一张票实测过的前提**（2026-11-29 票 00；结论与对规格的改动）
 
