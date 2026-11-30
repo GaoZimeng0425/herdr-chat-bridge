@@ -32,7 +32,8 @@ transcript/session 要点：
 
 - `resolveSession(pid)`：`sessions/<pid>.json` → sessionId → `projects/` 目录 glob `<sessionId>.jsonl`（不拼目录名）。每次打开会话、每次翻页现查一遍；**2026-11-29 起不再盯 pid 文件**（`watchSession` 随 mods-live-channel 票 08 删除）：`/clear`、`/resume` 之后开着的流不会自己发现，重新打开才看到新会话；「靠 Mods 上报发现」在票 10。
 - `normalizeRecords`：assistant 按 `message.id` 合并多行 block，thinking 透传成 reasoning 块（截 2000 字）；user 只认字符串 content（数组里的 text 块是 skill 注入，跳过）；tool_result 按 tool_use_id 挂回；isSidechain 与未知类型（attachment/mode/ai-title/atis-latch/cost-state 等 14 种，实测普查）静默跳过；坏 JSON 行跳过。fixtures 用真实形状+虚构内容：`test/transcript/fixtures/session-sample.jsonl`。
-- **会话文件只在打开和翻页时读**（mods-live-channel 票 08，2026-11-29，用户要求提前删）：打开 = `readWholeTranscript` 一次性整读（按 1MB 分块、一块一池，带每条消息首行的字节偏移）→ 取最后 50 条；翻页 = `TranscriptPager` 从文件末尾倒读。**「定时看文件」整套已删**（跟随器 `TranscriptFollower`、2 秒一拍的轮询、500ms 一次的会话监视、文件写事件监听、增量读取）：会话路径上没有任何定时器，Open 流上只有快照和确认卡事件。手机上实时内容要等 Mods 通道（票 01–07）。解析前按字节预筛行类型（`TranscriptLinePeek`）。设计见 `docs/技术方案.md` §4.3。
+- **会话文件只在打开和翻页时读**（mods-live-channel 票 08，2026-11-29，用户要求提前删）：打开 = `readWholeTranscript` 一次性整读（按 1MB 分块、一块一池，带每条消息首行的字节偏移）→ 取最后 50 条；翻页 = `TranscriptPager` 从文件末尾倒读。**「定时看文件」整套已删**（跟随器 `TranscriptFollower`、2 秒一拍的轮询、500ms 一次的会话监视、文件写事件监听、增量读取）：会话路径上没有任何定时器，Open 流上只有快照和确认卡事件。实时内容见下一条。解析前按字节预筛行类型（`TranscriptLinePeek`）。设计见 `docs/技术方案.md` §4.3。
+- **实时内容（mods-live-channel 票 02，2026-11-30）**：Claude Code 里的 Mods（`mods/herdr-chat-bridge/`）把正文片段与落盘的行 POST 到 bridge 的 `127.0.0.1` 回环端口（口令 `~/.config/herdr-chat-bridge/mods-token`，地址由 Mac app 每次启动写在 `mods/plugins/herdr-chat-bridge/endpoint.json`）；实时会话台（`LiveSessions`）按「会话号 + 终端」存进行中的块与最近落盘的消息，Open 流在快照后紧跟重放、再是增量（`live` 事件）。没有任何定时器。**Mods 的自动安装在票 04**——在那之前只有用 `--plugin-dir` 起的会话带 Mods；手机界面到票 03 才用 `live`，所以手机上现在仍然只有历史。
 - **2026-11-29 修掉「客户端取消流后服务端不清理」**（merge `bca0b30`）：Open / Watch 流被取消（手机断开、
   或 bridge 停机）即退订，并以 `UNAVAILABLE`（`stream_cancelled`）收尾——两端客户端都把会话流的
   「正常结束」当终态，按 OK 收尾会让 bridge 停机后会话流不再重开。转发与收尾在 `CancellableEventStream.relay`，
@@ -77,8 +78,11 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   工具调用与结果、「说完了」上报到 bridge 的本机端口，下行仍走 hc `terminal.send`，历史与翻页仍读文件。
   只做 Android。用词统一叫 Mods（`GLOSSARY.md`）。调研结论与实测事实在记忆 `claude-integration-landscape`、`claude-code-mods-facts`（官方文档
   `code.claude.com/docs/en/plugins/mods`）。**现状：规格与十一张票在 `.scratch/mods-live-channel/`（spec + `issues/00–10`，用户 2026-11-29
-  逐项确认）。**下一步 = 票 02（bridge 端到端），在共用的 worktree `herdr-mods-live-channel` / 分支
-  `feature/mods-live-channel` 里逐票 `/implement`（合并后 ff 续用）。** 票 01「协议铺路」已收官（2026-11-30，main `7ba7749`）：`ChatEvent.live` 六种
+  逐项确认）。**在共用的 worktree `herdr-mods-live-channel` / 分支 `feature/mods-live-channel` 里逐票 `/implement`（合并后 ff 续用）。**
+  **票 02「bridge 端到端」已收官（2026-11-30，main `21a48fc`，已部署）：Mods 上报 → 回环端口的上报入口 → 实时会话台 → Open 流**
+  整条路打通，只做正文；两轴评审各两轮通过，数字与留给后面几张票的输入都在该票 Comments。**下一步 = 票 03（Android：
+  进行中的正文逐段出现）∥ 票 04（Mods 自动安装、心跳与重新报到、卸载）**，两张票可以并行。票 01「协议铺路」已收官
+  （2026-11-30，main `7ba7749`）：`ChatEvent.live` 六种
   实时事件、快照的 `mods_connected`、状态码表补 `read_transcript_failed`，三端同一个提交；iOS 共用库对 live 一律跳过，
   Android 全部映射但界面到票 03 才用；真实现现在不产生 live（要等票 02）。形状以 `bridge.proto` 头部注释为准，
   测试与评审记录见该票 Comments。票 00「实验与前提核实」已收官（2026-11-29）：
@@ -88,8 +92,9 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   **票 08「删掉定时看文件」已按用户要求提前做完（2026-11-29，原话「现在就删除，不要让老逻辑影响代码逻辑」）**：
   跟随器、轮询、会话监视、增量读取整套删除，Open 流只剩「一次快照 + 确认卡事件」；手机上从这版起只有历史，
   直到 Mods 通道接上。原 08 里「会话切换靠 Mods 发现、没装 Mods 的提示行」拆到了票 10。记录见该票 Comments。
-  **2026-11-30 已合回 main（`e59a73e`）并按用户指示部署（10:59 的包）；票 01 合并后又部署过一次（11:59，`7ba7749`）**——
-  手机上从这版起只有历史、没有实时内容，直到 Mods 通道（票 02–07）接上；手机上的 APK 没有重装（票 01 不改行为，旧 APK 兼容）。
+  **2026-11-30 已合回 main（`e59a73e`）并按用户指示部署（10:59 的包）；票 01 合并后部署过一次（11:59，`7ba7749`）；
+  票 02 合并后又部署过一次（20:02 的包，`21a48fc`）**——手机上仍然只有历史、没有实时内容，直到票 03（界面）与票 04（自动安装）做完；
+  手机上的 APK 没有重装（到票 03 之前都不改界面，旧 APK 兼容）。
   **用户已定（2026-11-29）**：① **不做兼容**——不保留「定时看文件」的老路，切换时整套删掉（`TranscriptFollower`
   及其轮询、重新定位会话、文件变化监听）；没装 Mods 的会话只有历史、没有实时；也不做总开关（原话「这是我一个
   人的项目」）；② bridge 不自动往运行中的会话敲 `/reload-plugins`，由用户手动；③ 思考过程逐段显示；

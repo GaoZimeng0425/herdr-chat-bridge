@@ -16,3 +16,10 @@
 - [ ] 全线收官后删 worktree 与分支，释放部署租约。
 
 ## Comments
+
+**来自票 02 的输入（2026-11-30）**
+
+- 文档已经先改了一部分：`docs/技术方案.md` 的 §1.2（分层表加「实时内容」一行）、§1.3（不变量 1 改成「共享状态只有三类」）、§2.6、§4.4（Open 流不持有文件状态那一条）、§5.3（Open 流事件清单）、§7.3（相关文件表）、附录（两个 live 测试）；术语表的三个术语已加。本票还要做的：§4.3/§4.4 的设计正文按新通道整体改写（现在只是补丁），§8 重连表里「会话切换」那一行（等票 10 做完再改），「已知限制」补一条 Mods 接口变了实时内容会断。
+- 性能数字（票面的第四项）现在可以量了：实时会话台不起定时器，「开着会话但没输出」时 bridge 不为会话做任何周期性工作（`sessionWithoutModsStaysHistoryOnly` 钉着）；量的时候顺带看 Mods 在上报时（每秒 10–16 段）bridge 的 CPU。
+- 规范轴评审留下、约定留给本票的判断性意见：① `LiveSessions` 身兼入队、反查、暂存、状态机、扇出——可把 `Entry` + `apply` 拆成值类型，`resolve` 归 `SessionResolver`；② `HTTP1Reply` 与 `HookEndpoint.Response` 同形，可合成一个；③ `LiveSessions.follow()` 自己存着摘钩子（返回的闭包已经能摘，字段多余）；④ `LiveModsDeployedProbeTests` 与 `LiveModsEndToEndTests` 重复约 150 行辅助与对账逻辑（两个测试 target 不共享辅助代码是既有惯例，这两个可以合到一个 target）。
+- 另有两条 P3：`ModsContractTests` 的字段名钉子是子串检查（只改一处写点不一定抓得到）；`LiveTurnDone` 不带「被打断」，Mods 报文里的 `aborted` 现在没人用——等票 07 决定要不要进协议。
