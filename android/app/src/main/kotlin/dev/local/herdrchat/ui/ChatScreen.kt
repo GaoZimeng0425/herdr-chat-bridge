@@ -183,9 +183,9 @@ fun ChatScreen(
                     )
                 }
                 // 自己发了一句（或重发）：不管刚才翻到哪，回到末尾——发完要看得见自己那条。
-                // 占位的 id 每次发送都是新的，被正式消息替换后 sendState 清空、不再命中
-                val comeBackKey = snapshot.messages.lastOrNull { it.sendState != null }?.id
-                FollowListTail(listState, contentKey, comeBackKey)
+                // 本地占位的 id 每次发送都是新的；跟随器看到上一刻不在列表里的占位才反应
+                val comeBackKeys = snapshot.messages.filter { it.sendState != null }.map { it.id }.toSet()
+                FollowListTail(listState, contentKey = contentKey, comeBackKeys = comeBackKeys)
                 LazyColumn(
                     // 消息列表渐隐（pad 05 票用户拍板：最新在底也淡出融入输入区；上缘对头部行）
                     Modifier.weight(1f).fadingEdges(),

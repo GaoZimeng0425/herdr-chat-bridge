@@ -51,7 +51,7 @@ internal fun LazyListState.tail(): Tail {
  *   都不止这一点）。
  * - **什么时候跟**：[contentKey] 变了（新片段、新块、新消息）。会话转空闲时末条消息多出的段底距、
  *   底下冒出的耗时小签不算——它们落在列表底部的预留里，不该把正文往上顶。
- * - **自己发了一句**（[comeBackKey] 变了）：不管刚才翻到哪，回到末尾接着跟——发完要看得见自己那条。
+ * - **自己发了一句**（[comeBackKeys] 里出现了新的占位）：不管刚才翻到哪，回到末尾接着跟——发完要看得见自己那条。
  * - **跟多少**：看量出来的布局，底下探出多少就拨多少；末项被上面新落的块整个顶出视口时，一段一段
  *   拨到它进来再贴底。所以进行中的块落盘成正式消息时列表不动——同一个下标、一样高。
  * - 一律瞬移，不起位移动画（DESIGN.md「无动画」）；拨动不起 scroll 作用域，所以不会被当成一次
@@ -60,7 +60,7 @@ internal fun LazyListState.tail(): Tail {
  * - 进入会话的首屏落点由列表初值定，不跟。
  */
 @Composable
-internal fun FollowListTail(listState: LazyListState, contentKey: Any?, comeBackKey: Any?) {
+internal fun FollowListTail(listState: LazyListState, contentKey: Any?, comeBackKeys: Set<Any>) {
     val slack = with(LocalDensity.current) { S.followSlack.toPx() }
     val follower = remember(listState) { TailFollower(listState, slack) }
     val landingKey = remember(listState) { contentKey }
@@ -73,9 +73,11 @@ internal fun FollowListTail(listState: LazyListState, contentKey: Any?, comeBack
             wasScrolling = scrolling
         }
     }
-    LaunchedEffect(listState, contentKey, comeBackKey) {
-        withFrameNanos { } // 等这次变化的布局量出来再读：效果体可能先于同帧的布局开始跑
-        follower.onComeBackKey(comeBackKey)
+    LaunchedEffect(listState, contentKey, comeBackKeys) {
+        // 不赌效果体与新布局的先后：实测效果体排在同帧布局之后，但那不是契约——顺序反过来会读到旧布局，
+        // 末行少露一段、到下一段才补上。等一帧的代价是每次跟随晚 16 毫秒
+        withFrameNanos { }
+        follower.onComeBackKeys(comeBackKeys)
         if (contentKey != landingKey) follower.onContentChanged()
     }
 }
@@ -86,8 +88,8 @@ private class TailFollower(
 ) {
     private var following = true
 
-    /** 上一次为之回到末尾的「自己发送」标记。 */
-    private var lastComeBackKey: Any? = null
+    /** 上一次看到的本地占位（自己发的消息）。 */
+    private var knownComeBackKeys: Set<Any> = emptySet()
 
     /** 一次用户的滚动停下来。 */
     fun onUserScrollStopped() {
@@ -95,10 +97,15 @@ private class TailFollower(
         if (following) followToTail()
     }
 
-    /** 自己发了一句（或重发）：不管刚才翻到哪，回到末尾——发完要看得见自己那条。 */
-    fun onComeBackKey(key: Any?) {
-        if (key == null || key == lastComeBackKey) return
-        lastComeBackKey = key
+    /**
+     * 自己发了一句（或重发）：不管刚才翻到哪，回到末尾——发完要看得见自己那条。
+     * 出现了上一刻不在列表里的占位才算：占位被正式消息替换只会让集合变小（哪怕「最后一条占位」
+     * 因此换成了更早的那条），那不是新发送。
+     */
+    fun onComeBackKeys(keys: Set<Any>) {
+        val fresh = keys - knownComeBackKeys
+        knownComeBackKeys = keys
+        if (fresh.isEmpty()) return
         following = true
         followToTail()
     }
