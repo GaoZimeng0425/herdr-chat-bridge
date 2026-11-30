@@ -296,7 +296,7 @@ class ChatScreenLiveTest {
         val line = "进行中第 100 行"
         val before = compose.onNodeWithText(line).fetchSemanticsNode().boundsInRoot
 
-        // 慢拖（没有惯性）往更早翻一屏多：末项（进行中的块）还露着，但已经离底很远
+        // 慢拖（惯性很小）往更早翻一屏多：末项（进行中的块）还露着，但已经离底很远
         list().performTouchInput { swipe(Offset(centerX, centerY), Offset(centerX, centerY + 500f), 1500L) }
         compose.waitForIdle()
         val anchor = compose.onNodeWithText(line).fetchSemanticsNode().boundsInRoot
@@ -359,7 +359,7 @@ class ChatScreenLiveTest {
         show(screen(40, live("b1", lines("进行中", 60))))
         compose.waitForIdle()
 
-        // 往更早拖一小段就松手（不出余量、没有惯性）
+        // 往更早拖一小段就松手（不出余量、惯性很小）
         list().performTouchInput { swipe(Offset(centerX, centerY), Offset(centerX, centerY + 60f), 300L) }
         compose.waitForIdle()
 
@@ -478,7 +478,7 @@ class ChatScreenLiveTest {
     }
 
     @Test
-    fun `自己的消息还在排队时往上翻 新片段不把人拉回底部`() {
+    fun `自己的消息还在发送中时往上翻 新片段不把人拉回底部`() {
         val base = screen(40)
         val snapshot = show(base)
         compose.waitForIdle()
@@ -524,7 +524,7 @@ class ChatScreenLiveTest {
         compose.waitForIdle()
         val list = list()
 
-        // 慢拖（没有惯性）不同的距离后松手：停在列表中段的任何位置都该留在原地。其中会经过一条
+        // 慢拖（惯性很小、随距离慢变）不同的距离后松手：停在列表中段的任何位置都该留在原地。其中会经过一条
         // 8dp 宽的带——块间空隙落在离内容区底边 24–32dp 处，这时最后一个可见项不是末项
         for (distance in 200..520 step 8) {
             list.performTouchInput { swipeUp() }

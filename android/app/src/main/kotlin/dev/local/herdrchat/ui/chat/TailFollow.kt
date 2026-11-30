@@ -60,7 +60,7 @@ internal fun LazyListState.tail(): Tail {
  * - 进入会话的首屏落点由列表初值定，不跟。
  */
 @Composable
-internal fun FollowListTail(listState: LazyListState, contentKey: Any?, comeBackKeys: Set<Any>) {
+internal fun FollowListTail(listState: LazyListState, contentKey: Any?, comeBackKeys: Set<String>) {
     val slack = with(LocalDensity.current) { S.followSlack.toPx() }
     val follower = remember(listState) { TailFollower(listState, slack) }
     val landingKey = remember(listState) { contentKey }
@@ -89,7 +89,7 @@ private class TailFollower(
     private var following = true
 
     /** 上一次看到的本地占位（自己发的消息）。 */
-    private var knownComeBackKeys: Set<Any> = emptySet()
+    private var knownComeBackKeys: Set<String> = emptySet()
 
     /** 一次用户的滚动停下来。 */
     fun onUserScrollStopped() {
@@ -102,7 +102,7 @@ private class TailFollower(
      * 出现了上一刻不在列表里的占位才算：占位被正式消息替换只会让集合变小（哪怕「最后一条占位」
      * 因此换成了更早的那条），那不是新发送。
      */
-    fun onComeBackKeys(keys: Set<Any>) {
+    fun onComeBackKeys(keys: Set<String>) {
         val fresh = keys - knownComeBackKeys
         knownComeBackKeys = keys
         if (fresh.isEmpty()) return
