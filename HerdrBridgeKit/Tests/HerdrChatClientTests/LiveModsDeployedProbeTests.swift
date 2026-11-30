@@ -351,10 +351,13 @@ struct LiveModsDeployedProbeTests {
     let config = try ModsEndpointConfig.read(from: location.endpointConfigURL)
     #expect(config.url.hasPrefix("http://127.0.0.1:"), "部署版写的上报配置应指向回环地址：\(config.url)")
     let source = URL(fileURLWithPath: Self.repoRoot + "/mods/herdr-chat-bridge")
+    // 只补缺的；自己补进去的记下来，跑完撤掉——那个目录归部署版 app 与（以后的）安装器管
+    var addedByProbe: [URL] = []
     for part in [".claude-plugin", "hooks"] {
       let destination = location.pluginDir.appendingPathComponent(part)
       if !fm.fileExists(atPath: destination.path) {
         try fm.copyItem(at: source.appendingPathComponent(part), to: destination)
+        addedByProbe.append(destination)
       }
     }
 
@@ -384,6 +387,7 @@ struct LiveModsDeployedProbeTests {
         _ = try? run(Self.hcBin, ["kill", "--json", launchedAddress])
         _ = try? run(Self.hcBin, ["rm", "--json", launchedAddress])
       }
+      for url in addedByProbe { try? FileManager.default.removeItem(at: url) }
       if let data = try? JSONSerialization.data(
         withJSONObject: ["cwd": Self.workDir, "sids": sids.all, "started_ms": startedMs])
       {

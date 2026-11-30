@@ -487,8 +487,8 @@ struct ModsLiveChannelTests {
       }
       #expect(!snap.modsConnected)
       try w.appendFile([w.fileRow(uuid: "a1", blocks: [w.text("新的一句")])])
-      // 等得比删掉的那套「每 2 秒读一次文件」更长：把它原样加回来，这里就会变红
-      try? await Task.sleep(for: .milliseconds(2600))
+      // 等得比删掉的那套「每 2 秒读一次文件」长出一截（满载下旧定时器也可能晚触发）：把它原样加回来，这里就会变红
+      try? await Task.sleep(for: .milliseconds(3000))
       expectEqual(await stream.box.count, 1)  // 没装 Mods 的会话不该有实时事件
       stream.close()
     }
