@@ -1,0 +1,378 @@
+package dev.local.herdrchat.ui
+
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
+import dev.local.herdrchat.chat.LiveBlock
+import dev.local.herdrchat.chat.UiMessage
+import dev.local.herdrchat.net.Agent
+import dev.local.herdrchat.net.LiveEvent.BlockKind
+import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.ui.theme.HerdrTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * 进行中的正文在会话页上的行为（mods-live-channel 03）：接在列表末尾、高过视口时贴着尾部跟随、
+ * 往上翻时不被拉回、落盘取代时不动。只读语义树与位置，不比像素。
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], qualifiers = "w360dp-h800dp-xhdpi")
+class ChatScreenLiveTest {
+
+    private val compose = createComposeRule()
+
+    @get:Rule
+    val rules: TestRule = RuleChain
+        .outerRule(hostActivityRule())
+        .around(compose)
+
+    /** 每行独立成段（空行分隔）：单换行在 markdown 里是软换行，会折成一段、不够高。 */
+    private fun lines(prefix: String, count: Int) = (1..count).joinToString("\n\n") { "${prefix}第 $it 行" }
+
+    private fun live(id: String, text: String) = LiveBlock(id = id, kind = BlockKind.TEXT, text = text)
+
+    private fun screen(count: Int, vararg liveBlocks: LiveBlock) = Snapshot(
+        agents = listOf(Agent(terminal = "t1", title = "会话", state = "working")),
+        openTerminal = "t1",
+        messages = (1..count).map { i ->
+            UiMessage(
+                id = "m$i",
+                role = if (i == count) "assistant" else "user",
+                ts = "",
+                parts = listOf(Part.Text(if (i == count) "上一条回复的结尾" else "第 $i 条消息")),
+            )
+        },
+        liveBlocks = liveBlocks.toList(),
+    )
+
+    /** 显示会话页；返回可改的快照（模拟之后的实时事件）。 */
+    private fun show(initial: Snapshot): MutableState<Snapshot> {
+        val snapshot = mutableStateOf(initial)
+        compose.setContent {
+            HerdrTheme {
+                ChatScreen(
+                    snapshot = snapshot.value,
+                    draft = "",
+                    onDraftChange = {},
+                    onBack = {},
+                    onSend = {},
+                    onRetry = {},
+                    onReopen = {},
+                    onInterrupt = {},
+                    onAnswer = { _, _ -> },
+                    onAnswerQuestion = { _, _ -> },
+                    onAnswerScreen = { _, _ -> },
+                    onLoadEarlier = {},
+                )
+            }
+        }
+        return snapshot
+    }
+
+    private fun lineHeight(text: String) =
+        compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.height
+
+    /** 末项底边到列表底边的距离：贴底时恒等于底部预留（渐隐那一段不压着正文）。 */
+    private fun tailGap(blockId: String = "b1"): Float =
+        compose.onNode(hasScrollAction()).fetchSemanticsNode().boundsInRoot.bottom -
+            compose.onNodeWithTag(blockTestTag(liveTestKey(blockId))).fetchSemanticsNode().boundsInRoot.bottom
+
+    @Test
+    fun `进行中的正文接在列表末尾`() {
+        show(screen(6, live("b1", "还没说完的半截")))
+        compose.waitForIdle()
+
+        compose.onNodeWithText("还没说完的半截").assertIsDisplayed()
+        val lastMessage = compose.onNodeWithTag(blockTestTag("m6:0")).fetchSemanticsNode().boundsInRoot
+        val liveBlock = compose.onNodeWithTag(blockTestTag("live:b1")).fetchSemanticsNode().boundsInRoot
+        assertTrue("进行中的块要排在上一条回复之后", liveBlock.top >= lastMessage.bottom)
+    }
+
+    @Test
+    fun `已闭合的块按 Markdown 渲染 只有末块是纯文本`() {
+        show(screen(2, live("b1", "- 第一项\n- 第二项\n\n- 还没说完的列表项")))
+        compose.waitForIdle()
+
+        compose.onAllNodes(hasText("•")).assertCountEquals(2)
+        compose.onNodeWithText("第一项").assertIsDisplayed()
+        compose.onNodeWithText("- 还没说完的列表项").assertIsDisplayed()
+    }
+
+    @Test
+    fun `还没出字的块和本票不画的种类不占位`() {
+        show(
+            screen(
+                4,
+                live("b1", ""),
+                live("b2", "想一想").copy(kind = BlockKind.THINKING),
+            ),
+        )
+        compose.waitForIdle()
+
+        compose.onNodeWithTag(blockTestTag("live:b1")).assertDoesNotExist()
+        compose.onNodeWithText("想一想").assertDoesNotExist()
+        compose.onNodeWithText("上一条回复的结尾").assertIsDisplayed()
+    }
+
+    @Test
+    fun `没有历史只有进行中的正文时照常显示`() {
+        show(screen(0, live("b1", "开头第一句")))
+        compose.waitForIdle()
+
+        compose.onNodeWithText("开头第一句").assertIsDisplayed()
+        compose.onNodeWithText("空会话 · 从手机发第一句").assertDoesNotExist()
+    }
+
+    @Test
+    fun `进行中的正文高过视口时一进来就落在它的尾部`() {
+        compose.mainClock.autoAdvance = false
+        show(screen(6, live("b1", lines("进行中", 120))))
+        compose.mainClock.advanceTimeByFrame()
+
+        compose.onNodeWithText("进行中第 120 行").assertIsDisplayed()
+        compose.onNodeWithText("进行中第 1 行").assertIsNotDisplayed()
+    }
+
+    @Test
+    fun `贴着尾部时新片段继续跟着出现`() {
+        val snapshot = show(screen(6, live("b1", lines("进行中", 120))))
+        compose.waitForIdle()
+        val atBottom = tailGap()
+
+        snapshot.value = snapshot.value.copy(liveBlocks = listOf(live("b1", lines("进行中", 125))))
+        compose.waitForIdle()
+
+        compose.onNodeWithText("进行中第 125 行").assertIsDisplayed()
+        assertEquals("跟随后末行要回到底部预留之上", atBottom, tailGap(), 1f)
+    }
+
+    @Test
+    fun `往上翻看旧消息时新片段不把列表拉回底部 翻回底部后接着跟`() {
+        val snapshot = show(screen(40, live("b1", "半截")))
+        compose.waitForIdle()
+        compose.onNodeWithText("半截").assertIsDisplayed()
+
+        // 往更早翻（带惯性，一路到顶）：末项连同末尾几条消息都滚出组合范围
+        val list = compose.onNode(hasScrollAction())
+        list.performTouchInput { swipeDown() }
+        compose.waitForIdle()
+        compose.onNodeWithText("半截").assertDoesNotExist()
+        val anchor = compose.onNodeWithText("第 1 条消息").fetchSemanticsNode().boundsInRoot
+
+        snapshot.value = snapshot.value.copy(liveBlocks = listOf(live("b1", "半截\n\n接着说的下一段")))
+        compose.waitForIdle()
+
+        compose.onNodeWithText("半截").assertDoesNotExist()
+        assertEquals("正在看的旧消息不该被挪动", anchor, compose.onNodeWithText("第 1 条消息").fetchSemanticsNode().boundsInRoot)
+
+        // 翻回底部：接着跟
+        list.performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        compose.onNodeWithText("接着说的下一段").assertIsDisplayed()
+
+        snapshot.value = snapshot.value.copy(liveBlocks = listOf(live("b1", "半截\n\n接着说的下一段\n\n再往下说的一句")))
+        compose.waitForIdle()
+        compose.onNodeWithText("再往下说的一句").assertIsDisplayed()
+    }
+
+    @Test
+    fun `落盘取代时列表不动`() {
+        val text = lines("进行中", 120)
+        val snapshot = show(screen(30, live("b1", text)))
+        compose.waitForIdle()
+        // 锚点必须取一屏之内的行：视口外的节点被裁成零矩形，拿它比前后永远相等（变异验证时踩过）
+        compose.onNodeWithText("进行中第 110 行").assertIsDisplayed()
+        val anchor = compose.onNodeWithText("进行中第 110 行").fetchSemanticsNode().boundsInRoot
+        val height = lineHeight("进行中第 110 行")
+
+        // bridge 的落盘取代：撤掉 b1，同一条内容作为正式消息追加
+        snapshot.value = snapshot.value.copy(
+            messages = snapshot.value.messages + UiMessage(id = "m31", role = "assistant", ts = "", parts = listOf(Part.Text(text))),
+            liveBlocks = emptyList(),
+        )
+        compose.waitForIdle()
+
+        compose.onNodeWithTag(blockTestTag("live:b1")).assertDoesNotExist()
+        compose.onNodeWithTag(blockTestTag("m31:0")).assertIsDisplayed()
+        val after = compose.onNodeWithText("进行中第 110 行").fetchSemanticsNode().boundsInRoot
+        assertEquals("同一行文字该留在原处", anchor.top, after.top, 1f)
+        assertEquals("同一行文字该一样高", height, after.height, 0.5f)
+    }
+
+    @Test
+    fun `回复结束切到完成态渲染时列表不挪动`() {
+        val text = lines("进行中", 120)
+        val snapshot = show(screen(30, live("b1", text)))
+        compose.waitForIdle()
+        // 落盘（这一轮还在进行）
+        snapshot.value = snapshot.value.copy(
+            messages = snapshot.value.messages + UiMessage(id = "m31", role = "assistant", ts = "", parts = listOf(Part.Text(text))),
+            liveBlocks = emptyList(),
+        )
+        compose.waitForIdle()
+        compose.onNodeWithText("进行中第 110 行").assertIsDisplayed()
+        val anchor = compose.onNodeWithText("进行中第 110 行").fetchSemanticsNode().boundsInRoot
+
+        // 这一轮说完：末条消息整条切到完成态渲染，末段底下多出段底距——正文不该被它顶上去
+        snapshot.value = snapshot.value.copy(agents = listOf(Agent(terminal = "t1", title = "会话", state = "idle")))
+        compose.waitForIdle()
+
+        assertEquals(anchor.top, compose.onNodeWithText("进行中第 110 行").fetchSemanticsNode().boundsInRoot.top, 1f)
+    }
+
+    @Test
+    fun `惯性还没停时新片段不抢`() {
+        compose.mainClock.autoAdvance = false
+        val snapshot = show(screen(6, live("b1", lines("进行中", 120))))
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+        val list = compose.onNode(hasScrollAction())
+
+        // 快速一甩（往更早），手一松惯性还在走；惯性走到一半来了新片段
+        list.performTouchInput { swipe(Offset(centerX, centerY), Offset(centerX, centerY + 300f), 40L) }
+        compose.mainClock.advanceTimeBy(32)
+        snapshot.value = snapshot.value.copy(liveBlocks = listOf(live("b1", lines("进行中", 125))))
+        compose.mainClock.advanceTimeBy(3000)
+        compose.waitForIdle()
+
+        compose.onNodeWithText("进行中第 120 行").assertIsNotDisplayed()
+    }
+
+    @Test
+    fun `贴着底部时新追加的一条也跟过去`() {
+        val snapshot = show(screen(30))
+        compose.waitForIdle()
+
+        snapshot.value = snapshot.value.copy(
+            messages = snapshot.value.messages + UiMessage(id = "m31", role = "user", ts = "", parts = listOf(Part.Text("手机发来的一句"))),
+        )
+        compose.waitForIdle()
+
+        compose.onNodeWithText("手机发来的一句").assertIsDisplayed()
+    }
+
+    @Test
+    fun `进入时末条消息高过屏幕停在该块开头`() {
+        // 现状（DESIGN.md：列表初值的固有行为，停开头还是结尾待定）。只有进行中的块才落在尾部
+        show(
+            screen(2).copy(
+                messages = screen(2).messages.dropLast(1) +
+                    UiMessage(id = "m3", role = "assistant", ts = "", parts = listOf(Part.Text(lines("上一条回复", 120)))),
+            ),
+        )
+        compose.waitForIdle()
+
+        compose.onNodeWithText("上一条回复第 1 行").assertIsDisplayed()
+        compose.onNodeWithText("上一条回复第 120 行").assertIsNotDisplayed()
+    }
+
+    @Test
+    fun `松手时离底不远的贴回底部`() {
+        show(screen(40, live("b1", lines("进行中", 60))))
+        compose.waitForIdle()
+        val list = compose.onNode(hasScrollAction())
+        val atBottom = tailGap()
+
+        // 往更早拖一小段就松手（不出余量、没有惯性）
+        list.performTouchInput { swipe(Offset(centerX, centerY), Offset(centerX, centerY + 60f), 300L) }
+        compose.waitForIdle()
+
+        assertEquals("松手后该贴回底部", atBottom, tailGap(), 1f)
+    }
+
+    @Test
+    fun `在很长的进行中正文里往上翻 松手后留在原地`() {
+        val snapshot = show(screen(6, live("b1", lines("进行中", 120))))
+        compose.waitForIdle()
+        val list = compose.onNode(hasScrollAction())
+        val line = "进行中第 100 行"
+        val before = compose.onNodeWithText(line).fetchSemanticsNode().boundsInRoot
+
+        // 慢拖（没有惯性）往更早翻一屏多：末项（进行中的块）还露着，但已经离底很远
+        list.performTouchInput { swipe(Offset(centerX, centerY), Offset(centerX, centerY + 500f), 1500L) }
+        compose.waitForIdle()
+        val anchor = compose.onNodeWithText(line).fetchSemanticsNode().boundsInRoot
+        assertTrue("拖动后这一行该往下挪，实际只挪了 ${anchor.top - before.top}", anchor.top - before.top > 300f)
+
+        snapshot.value = snapshot.value.copy(liveBlocks = listOf(live("b1", lines("进行中", 125))))
+        compose.waitForIdle()
+
+        // 整块都在同一个列表项里、仍在组合中：新片段在屏幕外，列表没被拉回去
+        compose.onNodeWithText("进行中第 125 行").assertIsNotDisplayed()
+        assertEquals("离底已超过余量，新片段不该把列表拉回底部", anchor, compose.onNodeWithText(line).fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test
+    fun `手指还在列表上时新片段不抢手势`() {
+        val snapshot = show(screen(6, live("b1", lines("进行中", 120))))
+        compose.waitForIdle()
+        val list = compose.onNode(hasScrollAction())
+        val line = "进行中第 100 行"
+        val before = compose.onNodeWithText(line).fetchSemanticsNode().boundsInRoot
+
+        // 手指按下、往更早拖一段，还没松手
+        list.performTouchInput { down(0, center) }
+        list.performTouchInput { moveTo(0, center + Offset(0f, 400f), 600L) }
+        compose.waitForIdle()
+        val anchor = compose.onNodeWithText(line).fetchSemanticsNode().boundsInRoot
+        assertTrue("拖动后这一行该往下挪，实际只挪了 ${anchor.top - before.top}", anchor.top - before.top > 300f)
+
+        snapshot.value = snapshot.value.copy(liveBlocks = listOf(live("b1", lines("进行中", 125))))
+        compose.waitForIdle()
+
+        assertEquals("手指还没松开，不该把列表拉走", anchor, compose.onNodeWithText(line).fetchSemanticsNode().boundsInRoot)
+
+        list.performTouchInput { up(0) }
+        compose.waitForIdle()
+        assertEquals("松手后离底已超过余量，继续留在原地", anchor, compose.onNodeWithText(line).fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test
+    fun `贴着尾部时新起的第二块也跟过去`() {
+        val snapshot = show(screen(6, live("b1", lines("进行中", 120))))
+        compose.waitForIdle()
+
+        // 同一轮里新起了一块，接在第一块后面、落在内容区底边之下
+        snapshot.value = snapshot.value.copy(liveBlocks = listOf(live("b1", lines("进行中", 120)), live("b2", "新起的一块")))
+        compose.waitForIdle()
+
+        compose.onNodeWithText("新起的一块").assertIsDisplayed()
+        assertEquals("跟随后末行要回到底部预留之上", 68f, tailGap("b2"), 1f)
+    }
+
+    @Test
+    fun `进行中的块被上面新落的块顶出视口时找回去`() {
+        val snapshot = show(screen(30, live("b1", "半截")))
+        compose.waitForIdle()
+        compose.onNodeWithText("半截").assertIsDisplayed()
+
+        // 进行中的块上方落盘了一条很长的消息：把它整个顶出视口
+        snapshot.value = snapshot.value.copy(
+            messages = snapshot.value.messages + UiMessage(id = "m31", role = "assistant", ts = "", parts = listOf(Part.Text(lines("先落的", 40)))),
+        )
+        compose.waitForIdle()
+
+        compose.onNodeWithText("半截").assertIsDisplayed()
+        assertEquals("找回去之后末行回到底部预留之上", 68f, tailGap(), 1f)
+    }
+}

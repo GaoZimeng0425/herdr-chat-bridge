@@ -30,7 +30,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -50,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import dev.local.herdrchat.chat.ComposerButton
 import dev.local.herdrchat.chat.DisplayBlock
+import dev.local.herdrchat.chat.LiveBlock
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.StreamBlock
 import dev.local.herdrchat.chat.UiMessage
@@ -63,9 +63,13 @@ import dev.local.herdrchat.chat.streamingBlocks
 import dev.local.herdrchat.chat.turnLabels
 import dev.local.herdrchat.chat.visibleBlocks
 import dev.local.herdrchat.chat.workingElapsed
+import dev.local.herdrchat.net.Agent
+import dev.local.herdrchat.net.LiveEvent.BlockKind
+import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.PromptContent
 import dev.local.herdrchat.net.QuestionResponse
+import dev.local.herdrchat.ui.chat.FollowListTail
 import dev.local.herdrchat.ui.chat.ThinkingBlock
 import dev.local.herdrchat.ui.chat.ToolLogGroup
 import dev.local.herdrchat.ui.chat.UserBubble
@@ -84,7 +88,8 @@ import kotlinx.coroutines.delay
  * 详情）；思考是 [ThinkingBlock]。有挂起确认时确认卡盖住输入栏；输入栏 = + / 输入框 / 发送
  * 三态；顶部「加载更早」。工具与思考按 [Snapshot.toolVisibility] 过滤。
  * pad 双栏（android-pad 02 票）：showBack=false。进入即落在最新一块：列表初值就是末块，
- * 不从顶部动画滚下来。无流式光标。
+ * 不从顶部动画滚下来。无流式光标。进行中的正文（mods-live-channel 03）接在列表末尾，
+ * 高过视口时贴着它的尾部（[FollowListTail]），用户往上翻时不拉回。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -116,16 +121,20 @@ fun ChatScreen(
     val turnLabelsMap = remember(snapshot.messages) { turnLabels(snapshot.messages) }
     val lastAssistantId = snapshot.messages.lastOrNull { it.role == "assistant" }?.id
     val working = agent?.state == "working"
-    // 流式两段式后自动滚动触发条件=「行数与末行长度」（纯文本态测量便宜，
-    // 等长更新不触发的问题随之解决）；Tools 仍按工具数
+    // 进行中的正文（mods-live-channel 03）：接在列表末尾；还没出字的块不占位（否则多出一条块间距）
+    val live = remember(snapshot.liveBlocks) {
+        snapshot.liveBlocks.filter { it.kind == BlockKind.TEXT && it.text.isNotEmpty() }
+    }
+    // 自动滚动触发条件=「行数与末行长度」（纯文本态测量便宜，等长更新不触发的问题随之解决）；
+    // Tools 仍按工具数。再加进行中的块：块数与各块的累计长度（每来一段就变）
     val lastSig = when (val last = blocks.lastOrNull()) {
         is DisplayBlock.Rich -> last.text.lines().let { it.size to (it.lastOrNull()?.length ?: 0) }
         is DisplayBlock.Tools -> -1 to last.tools.size
         else -> 0 to 0
     }
-    // 末块下标：有「加载更早」时它占首项，整体后移一位（块全渲染不出来时为 -1，交给列表
-    // 状态前钳到 0）
-    val lastIndex = if (snapshot.moreHistory) blocks.size else blocks.size - 1
+    val contentKey = listOf(blocks.size, lastSig.first, lastSig.second, live.size) + live.map { it.text.length }
+    // 末项下标：有「加载更早」时它占首项，整体后移一位（列表为空时为 -1，建列表状态前钳到 0）
+    val lastIndex = if (snapshot.moreHistory) blocks.size + live.size else blocks.size + live.size - 1
     Column(Modifier.fillMaxSize().imePadding()) {
         // 头部单行（2026-11-21 真机反馈拍板）：返回 + 标题；双栏（02 票）不显返回箭头
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
@@ -159,23 +168,21 @@ fun ChatScreen(
             snapshot.loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = C.Tint)
             }
-            blocks.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            blocks.isEmpty() && live.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text("空会话 · 从手机发第一句", fontSize = 13.sp, color = C.T3)
             }
             else -> {
-                // 进入会话首帧就落在末块（2026-11-28 真机反馈：不要从顶部动画滚下来）：
-                // 列表状态等消息就绪后才建、初值即末块——末块不够高时测量阶段自己回补成
-                // 贴底（LazyListMeasure 的 scroll-back），不经过任何滚动调用；按会话重建
-                val listState = remember(snapshot.openTerminal) { LazyListState(firstVisibleItemIndex = lastIndex.coerceAtLeast(0)) }
-                var firstEffect by remember(snapshot.openTerminal) { mutableStateOf(true) }
-                LaunchedEffect(blocks.size, lastSig) {
-                    // 进入会话的首次定位交给初值，这次不滚；之后流式追加才跟随到末块
-                    if (firstEffect) {
-                        firstEffect = false
-                    } else if (blocks.isNotEmpty()) {
-                        listState.animateScrollToItem(lastIndex)
-                    }
+                // 进入会话首帧就落在末项（2026-11-28 真机反馈：不要从顶部动画滚下来）：
+                // 列表状态等消息就绪后才建、初值即末项——末项不够高时测量阶段自己回补成
+                // 贴底（LazyListMeasure 的 scroll-back），不经过任何滚动调用；按会话重建。
+                // 末项是进行中的块时落在它的尾部：新片段从底下长出来，落在开头就看不到
+                val listState = remember(snapshot.openTerminal) {
+                    LazyListState(
+                        firstVisibleItemIndex = lastIndex.coerceAtLeast(0),
+                        firstVisibleItemScrollOffset = if (live.isNotEmpty()) LIVE_TAIL_OFFSET else 0,
+                    )
                 }
+                FollowListTail(listState, lastIndex, contentKey)
                 LazyColumn(
                     // 消息列表渐隐（pad 05 票用户拍板：最新在底也淡出融入输入区；上缘对头部行）
                     Modifier.weight(1f).fadingEdges(),
@@ -246,6 +253,11 @@ fun ChatScreen(
                             }
                         }
                     }
+                    // 进行中的正文：和上面的末条 AI 消息同一条渲染路径（两段式），落盘后换成正式消息
+                    // 时同一项、一样高，列表不动
+                    items(live, key = { liveTestKey(it.id) }) { block ->
+                        Column(Modifier.testTag(blockTestTag(liveTestKey(block.id)))) { AiStreaming(block.text) }
+                    }
                 }
             }
         }
@@ -313,6 +325,15 @@ fun ChatScreen(
 
 /** 消息块的测试标记：行为测试按整块量位置（滚到底时末块是否完整露出渐隐之上）。 */
 internal fun blockTestTag(key: String): String = "block:$key"
+
+/** 进行中的块在列表里的 key（与正式消息的 key 空间分开：它没有消息编号）。 */
+internal fun liveTestKey(blockId: String): String = "live:$blockId"
+
+/**
+ * 进入会话时末项是进行中的块：初值偏移给一个足够大的数，列表量完会把末项的底边回补到内容区底边
+ * （底部预留之上，也就是它的尾部）；末项再高也够用。
+ */
+private const val LIVE_TAIL_OFFSET = 1 shl 20
 
 /** AI = 无容器全文宽文字流。流式态走两段式（AiStreaming，02 票），完成态 / 历史消息整条 markdown。
  *  无流式光标（2026-11-28）：原先单独占一行、不贴文字末尾；消失时机只能挂在会话状态上，
@@ -477,6 +498,68 @@ internal fun AiRichStreamingT2Preview() {
     HerdrTheme {
         Column(Modifier.background(C.Bg)) { AiRich(STREAM_T2, streaming = true) }
     }
+}
+
+// —— mods-live-channel 03：进行中的正文（整页两景：进行中有内容 / 空闲）——
+
+private val LIVE_TEXT = "已补上 `ChatStore.liveBlocks`：\n\n" +
+    "- `started` / `delta` 进进行中区域\n" +
+    "- `commit` 先撤掉块，再并入正式消息\n\n" +
+    "接下来跑变异验证，把每条被守的行为逐个改坏，看测试会不会"
+
+@Composable
+private fun chatScreenPreview(agent: Agent, vararg messages: UiMessage, liveBlocks: List<LiveBlock> = emptyList()) {
+    HerdrTheme {
+        ChatScreen(
+            snapshot = Snapshot(
+                agents = listOf(agent),
+                openTerminal = agent.terminal,
+                messages = messages.toList(),
+                liveBlocks = liveBlocks,
+            ),
+            draft = "",
+            onDraftChange = {},
+            onBack = {},
+            onSend = {},
+            onRetry = {},
+            onReopen = {},
+            onInterrupt = {},
+            onAnswer = { _, _ -> },
+            onAnswerQuestion = { _, _ -> },
+            onAnswerScreen = { _, _ -> },
+            onLoadEarlier = {},
+        )
+    }
+}
+
+private fun previewAgent(state: String) = Agent(terminal = "t1", title = "herdr-chat-bridge", state = state)
+
+private fun previewUser(text: String) = UiMessage(id = "u-" + text.hashCode(), role = "user", ts = "", parts = listOf(Part.Text(text)))
+
+private fun previewAi(id: String, text: String) = UiMessage(id = id, role = "assistant", ts = "", parts = listOf(Part.Text(text)))
+
+/** 进行中有内容：上一条回复收尾，进行中的正文接在列表末尾（两段式：已闭合块 Markdown、末块纯文本）。 */
+@Preview(widthDp = 360, heightDp = 640)
+@Composable
+internal fun ChatLiveTextPreview() {
+    chatScreenPreview(
+        previewAgent("working"),
+        previewUser("把 ChatStore 里的实时事件归约补上"),
+        previewAi("m2", "好，先写失败的测试，再补实现。"),
+        liveBlocks = listOf(LiveBlock("b1", BlockKind.TEXT, LIVE_TEXT)),
+    )
+}
+
+/** 空闲：没有进行中的区域，列表末尾就是最后一条消息、不留空。 */
+@Preview(widthDp = 360, heightDp = 640)
+@Composable
+internal fun ChatIdleNoLivePreview() {
+    chatScreenPreview(
+        previewAgent("idle"),
+        previewUser("把 ChatStore 里的实时事件归约补上"),
+        previewAi("m2", "好，先写失败的测试，再补实现。"),
+        previewAi("m3", LIVE_TEXT + "变红。"),
+    )
 }
 
 // —— chatv2 01 票 Roborazzi 基线（发送键三态 / 排队小标 / 链接白名单）——

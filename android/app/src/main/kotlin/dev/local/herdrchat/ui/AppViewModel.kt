@@ -14,6 +14,7 @@ import dev.local.herdrchat.chat.ChatStore
 import dev.local.herdrchat.chat.DraftStore
 import dev.local.herdrchat.chat.FavoriteCommand
 import dev.local.herdrchat.chat.FavoriteStore
+import dev.local.herdrchat.chat.LiveBlock
 import dev.local.herdrchat.chat.PaletteCommand
 import dev.local.herdrchat.chat.SEEN_LABEL
 import dev.local.herdrchat.chat.SeenMarker
@@ -58,6 +59,8 @@ data class Snapshot(
     val spaces: List<dev.local.herdrchat.net.Space> = emptyList(),
     val openTerminal: String? = null,
     val messages: List<UiMessage> = emptyList(),
+    /** 进行中的块（还没落盘的正文），接在消息列表末尾；见 [dev.local.herdrchat.chat.LiveBlock]。 */
+    val liveBlocks: List<LiveBlock> = emptyList(),
     /** 当前会话挂起的确认（最新一条）；会话页 blocked 以它为准。 */
     val prompt: Prompt? = null,
     /** 上一次作答失败的提示。 */
@@ -422,6 +425,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             spaces = store.spaces,
             openTerminal = store.openTerminal,
             messages = store.messages,
+            liveBlocks = store.liveBlocks,
             prompt = store.prompt,
             promptError = store.promptError,
             loading = store.loading,

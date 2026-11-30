@@ -3,6 +3,7 @@ package dev.local.herdrchat.chat
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.ChatMessage
+import dev.local.herdrchat.net.LiveEvent
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.Prompt
 
@@ -18,6 +19,14 @@ data class UiMessage(
     val sendState: SendState? = null,
     // 排队输入（服务端消息才有意义；「queued && working」→ 气泡排队小标，idle 自然消失）
     val queued: Boolean = false,
+)
+
+/** 进行中的块：还没落盘的内容，挂在列表末尾，不参与按编号的合并（落盘后被正式消息取代）。 */
+data class LiveBlock(
+    val id: String,
+    val kind: LiveEvent.BlockKind,
+    // 到目前为止的全文
+    val text: String,
 )
 
 /**
@@ -42,6 +51,10 @@ class ChatStore {
 
     /** 当前会话挂起的确认（按到达先后）；会话页 blocked 以此为准，而不是 agent.state。 */
     var prompts: List<Prompt> = emptyList()
+        private set
+
+    /** 进行中的块（按开始的先后），接在消息列表末尾；见 [LiveBlock]。 */
+    var liveBlocks: List<LiveBlock> = emptyList()
         private set
 
     /** 卡片上显示的那一条：最新到达的（较早的多半是电脑上已答、tool_result 还没落盘的）。 */
@@ -72,6 +85,7 @@ class ChatStore {
     fun open(terminal: String) {
         openTerminal = terminal
         messages = emptyList()
+        liveBlocks = emptyList()
         prompts = emptyList()
         promptError = null
         loading = true
@@ -135,6 +149,8 @@ class ChatStore {
             is BridgeEvent.BridgeStatusChanged -> bridgeStatus = event.status
             is BridgeEvent.ChatSnapshot -> if (event.terminal == openTerminal) {
                 messages = event.messages.map { it.toUi() }
+                // 在途内容随整体替换一起清：服务端在快照后面紧跟重放（落盘消息 + 每个进行中的块）
+                liveBlocks = emptyList()
                 loading = false
                 openFailed = false
                 moreHistory = event.more
@@ -169,6 +185,7 @@ class ChatStore {
             // 挂起的确认不随会话切换清：它们由服务端 resolved 撤
             is BridgeEvent.ChatReset -> if (event.terminal == openTerminal) {
                 messages = emptyList()
+                liveBlocks = emptyList()
                 moreHistory = false
                 cursor = ""
             }
@@ -179,8 +196,27 @@ class ChatStore {
             is BridgeEvent.PromptResolved -> if (event.terminal == openTerminal) {
                 prompts = prompts.filterNot { it.requestId == event.requestId }
             }
-            // 实时内容到票 03 才进界面（进行中区域、光标）；票 01 只铺协议
-            is BridgeEvent.ChatLive -> Unit
+            is BridgeEvent.ChatLive -> if (event.terminal == openTerminal) {
+                when (val live = event.live) {
+                    is LiveEvent.Started -> liveBlocks = liveBlocks + LiveBlock(live.blockId, live.kind, text = "")
+                    is LiveEvent.Delta -> liveBlocks = liveBlocks.map {
+                        if (it.id == live.blockId) it.copy(text = it.text + live.text) else it
+                    }
+                    // 先撤块，再按既有规则并入（append / update 各走各的既有归约，不另立合并规则）
+                    is LiveEvent.Commit -> {
+                        liveBlocks = liveBlocks.filterNot { it.id in live.dropBlockIds }
+                        onEvent(
+                            if (live.overwrite) {
+                                BridgeEvent.ChatUpdated(event.terminal, live.message)
+                            } else {
+                                BridgeEvent.ChatAppended(event.terminal, live.message)
+                            },
+                        )
+                    }
+                    is LiveEvent.Drop -> liveBlocks = liveBlocks.filterNot { it.id in live.blockIds }
+                    else -> Unit
+                }
+            }
         }
     }
 
