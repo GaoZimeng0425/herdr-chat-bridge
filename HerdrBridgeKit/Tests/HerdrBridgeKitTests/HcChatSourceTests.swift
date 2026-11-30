@@ -1,7 +1,7 @@
 import Foundation
 import GRPCCore
 import GRPCNIOTransportHTTP2
-import HerdrBridgeKit
+@testable import HerdrBridgeKit
 import HerdrBridgeKitProto
 import Testing
 
@@ -198,10 +198,14 @@ struct HcChatSourceTests {
   }
 
   /// 同 withServer，并把两个数据源也交给 body——要断言「客户端取消流后服务端资源被清理」的测试用。
+  /// makeLive：实时会话台怎么造（mods-live-channel 02；nil = 默认的一台）；followLive = 把它挂上 hc 的变化
+  /// （暂存的上报重试、终端没了的条目清理都靠它，生产里 BridgeRuntime 同样挂）。
   func withSources<R: Sendable>(
     extraTerminals: [HcJSON] = [],
     lines: [String],
     hcEnv: [String: String] = [:],
+    makeLive: ((HcClient, URL) -> LiveSessions)? = nil,
+    followLive: Bool = false,
     _ body: (BridgeServer, URL, String, HcChatSource, HcAgentSource) async throws -> R
   ) async throws -> R {
     let (claudeDir, sessionId) = try makeWorld(lines: lines)
@@ -214,17 +218,22 @@ struct HcChatSourceTests {
       heartbeatTimeout: .seconds(10),
       requestTimeout: .seconds(2)
     ))
-    let source = HcChatSource(hc: hcClient, options: .init(claudeDir: claudeDir))
+    let source = HcChatSource(
+      hc: hcClient, options: .init(claudeDir: claudeDir), live: makeLive?(hcClient, claudeDir))
     let agents = HcAgentSource(hc: hcClient)
     await agents.start()
+    var dropLiveFollow: (@Sendable () async -> Void)?
+    if followLive { dropLiveFollow = await source.live.follow() }
     let server = try await BridgeServer.start(agents: agents, chat: source)
     do {
       let result = try await body(server, claudeDir, sessionId, source, agents)
       server.stop()
+      if let drop = dropLiveFollow { await drop() }
       await agents.stop()
       return result
     } catch {
       server.stop()
+      if let drop = dropLiveFollow { await drop() }
       await agents.stop()
       throw error
     }

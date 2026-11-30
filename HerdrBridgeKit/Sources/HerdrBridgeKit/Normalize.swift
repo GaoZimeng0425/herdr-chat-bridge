@@ -117,8 +117,11 @@ struct TranscriptNormalizer {
 
   /// 一条已解析的记录并入现有消息（``normalizeRecords`` 列的规则全在这里）。不经预筛——
   /// 预筛的契约测试拿它当基准，所以不设 private。
-  mutating func apply(_ r: [String: HcJSON], mark: Int) {
-    if r["isSidechain"]?.bool == true { return }
+  /// 返回这次动到的消息在 `messages` 里的下标（新建的，或被追加内容 / 回填结果的那条）；这条记录
+  /// 没动任何消息（未知类型、sidechain、结果先于调用）返回 nil。实时会话台靠它知道该发哪条消息的落盘取代。
+  @discardableResult
+  mutating func apply(_ r: [String: HcJSON], mark: Int) -> Int? {
+    if r["isSidechain"]?.bool == true { return nil }
     let type = r["type"]?.string
     let message = r["message"]
 
@@ -133,12 +136,17 @@ struct TranscriptNormalizer {
           parts: [.text(text)],
           queued: r["promptSource"]?.string == "queued" ? true : nil
         ))
-      } else if case .array(let blocks)? = message["content"] {
+        return messages.count - 1
+      }
+      var touched: Int?
+      if case .array(let blocks)? = message["content"] {
         for block in blocks {
-          attachToolResult(block, partIndexByToolUseId: &partIndexByToolUseId, messages: &messages)
+          if let attached = attachToolResult(block, partIndexByToolUseId: &partIndexByToolUseId, messages: &messages) {
+            touched = attached
+          }
         }
       }
-      return
+      return touched
     }
 
     if type == "assistant", let message, case .array(let content)? = message["content"] {
@@ -179,23 +187,27 @@ struct TranscriptNormalizer {
         }
         // thinking 等其他 block：跳过
       }
+      return index
     }
     // 未知 type：跳过
+    return nil
   }
 }
 
+/// 把一个 tool_result 块挂回对应的工具调用；返回被回填的消息下标，没挂上（非 tool_result、
+/// 结果先于调用或来自被过滤的 sidechain）返回 nil。
 private func attachToolResult(
   _ block: HcJSON,
   partIndexByToolUseId: inout [String: (msg: Int, part: Int)],
   messages: inout [ChatMsg]
-) {
+) -> Int? {
   guard block["type"]?.string == "tool_result",
     let toolUseId = block["tool_use_id"]?.string,
     let target = partIndexByToolUseId[toolUseId]
   else {
-    return  // 非 tool_result / 结果先于调用（或来自被过滤的 sidechain）：跳过
+    return nil
   }
-  guard case .tool(var call) = messages[target.msg].parts[target.part] else { return }
+  guard case .tool(var call) = messages[target.msg].parts[target.part] else { return nil }
   let text = resultText(content: block["content"])
   call.result = ChatToolResult(ok: block["is_error"]?.bool != true, preview: truncate(text, limit: previewLimit))
   // TaskCreate 的编号只在结果文本里，到这里才凑齐；认不出就保持没有编号（不上线）
@@ -203,6 +215,7 @@ private func attachToolResult(
     call.task = .created(id: id, title: title, description: description)
   }
   messages[target.msg].parts[target.part] = .tool(call)
+  return target.msg
 }
 
 /// 一条记录是不是「用户输入」：type=user、非 sidechain、非 isMeta、不是后台任务通知、content 为

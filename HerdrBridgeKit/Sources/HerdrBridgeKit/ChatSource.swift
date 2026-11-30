@@ -57,8 +57,8 @@ public enum ChatSourceError: Error, Equatable, Sendable {
 }
 
 /// 内存假会话源：loopback 测试用。append/update/reset/prompt/live 是测试驱动口，
-/// 对应协议里的内容事件（真实现的内容事件要等 Mods 通道，实时会话台在票 02）与挂起审批表的
-/// prompt 生命周期。
+/// 对应协议里的内容事件（真实现里实时内容来自实时会话台 ``LiveSessions``，其余来自挂起审批表的
+/// prompt 生命周期）。
 public actor InMemoryChatSource: ChatSource {
   /// 一个订阅：续流句柄 + 该订阅的快照窗口（reset 后的新快照按同参截断）。
   private struct Subscriber {

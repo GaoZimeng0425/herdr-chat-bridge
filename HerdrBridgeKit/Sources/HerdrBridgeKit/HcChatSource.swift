@@ -14,9 +14,9 @@ public struct TranscriptOptions: Sendable {
 
 /// ChatSource 的真 hc 实现：hc 终端表查 pid → Claude 会话文件。
 ///
-/// 查询即算（stateless-bridge 03）：Open 的快照与 History 都是当场读文件、算完即弃。2026-11-29
-/// （mods-live-channel 票 08）起不再跟随会话文件——打开时整读一次出快照，之后这条流上只有确认卡
-/// 事件；实时内容等 Mods 通道接上。
+/// 查询即算（stateless-bridge 03）：Open 的快照与 History 都是当场读文件、算完即弃。打开时整读一次
+/// 出快照（定时看文件已随 mods-live-channel 票 08 删除）；之后的实时内容来自实时会话台
+/// （``LiveSessions``，mods-live-channel 02）：快照后面紧跟重放，再是增量；这条流上另有确认卡事件。
 /// 本类型不持有任何每终端、每订阅的共享状态，只有一个开着的确认卡订阅的计数
 /// （``promptSubscriberCount``，internal，业务逻辑不读）。写路径 send/interrupt 透传 hc；确认卡的
 /// 生命周期与作答归挂起审批表（``PendingApprovals``，stateless-bridge 10）。
@@ -25,6 +25,9 @@ public actor HcChatSource: ChatSource {
   private let hc: HcClient
   private let options: TranscriptOptions
   private let approvals: PendingApprovals
+  /// 实时会话台：Mods 的上报在这里按会话号存着，Open 流从它订阅。宿主（mac app）自己建一台、同时交给
+  /// 上报入口；不传就用默认的一台（没东西往里喂，会话就只有历史）。
+  let live: LiveSessions
   /// 还开着的确认卡订阅数。internal，只为让测试断言「客户端取消流后这条流的订阅确实退了」；业务逻辑不读。
   var promptSubscriberCount: Int {
     get async { await approvals.subscriberCount }
@@ -32,11 +35,12 @@ public actor HcChatSource: ChatSource {
 
   public init(
     hc: HcClient, options: TranscriptOptions = TranscriptOptions(),
-    approvals: PendingApprovals = PendingApprovals()
+    approvals: PendingApprovals = PendingApprovals(), live: LiveSessions? = nil
   ) {
     self.hc = hc
     self.options = options
     self.approvals = approvals
+    self.live = live ?? LiveSessions(hc: hc, options: .init(claudeDir: options.claudeDir))
   }
 
   public func open(terminal: String, limit: Int) async throws -> ChatSubscription? {
@@ -54,13 +58,24 @@ public actor HcChatSource: ChatSource {
       throw RPCError(code: .unavailable, message: "read_transcript_failed: \(error)")
     }
     let (stream, continuation) = AsyncStream.makeStream(of: Bridge_V1_ChatEvent.OneOf_Kind.self)
-    // 首个快照之后补推仍挂起的 prompt.shown（订阅时同步入队，快照由服务层先写）
+    // 实时内容：快照读的是文件，文件比 Mods 的上报晚写。订阅是原子的一拍——记下这条流已有哪些编号，
+    // 快照里没有的已完成消息和进行中的块在同一拍里排进事件流，之后到的才是增量（服务层先写快照、再转事件）
+    let live = self.live
+    let sessionId = session?.sessionId
+    let (connected, liveId) = await live.subscribe(
+      sessionId: sessionId, terminal: terminal, knownIds: all.messages.map(\.id), continuation: continuation)
+    var snapshot = Self.snapshot(all, session: sessionId ?? "", limit: limit)
+    snapshot.modsConnected = connected
+    // 快照与重放之后补推仍挂起的 prompt.shown
     let dropPrompts = await approvals.subscribe(terminal: terminal) { continuation.yield($0) }
     continuation.onTermination = { _ in
-      Task { await dropPrompts() }
+      Task {
+        await dropPrompts()
+        await live.unsubscribe(sessionId: sessionId, id: liveId)
+      }
     }
     return ChatSubscription(
-      snapshot: Self.snapshot(all, session: session?.sessionId ?? "", limit: limit),
+      snapshot: snapshot,
       events: CancellableEventStream(stream: stream) { continuation.finish() }
     )
   }

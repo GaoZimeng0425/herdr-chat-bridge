@@ -43,6 +43,24 @@ func awaitUntil(
   return await cond()
 }
 
+/// 把日志行收进盒子里供断言（Mods 上报入口与实时会话台的测试共用）。日志回调可能在任意线程上调。
+final class LogBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var stored: [String] = []
+
+  var lines: [String] {
+    lock.lock()
+    defer { lock.unlock() }
+    return stored
+  }
+
+  func record(_ line: String) {
+    lock.lock()
+    stored.append(line)
+    lock.unlock()
+  }
+}
+
 /// fake hc 帧闸门（09 票）：帧按「测试订阅完成之后」放行，而非按 FAKE_FRAME_GAP_MS 计时。
 /// 计时放行在满载下会抢在 subscribe()/Watch 连上之前广播，订阅者漏帧、干等到心跳
 /// 判死（status hc_connected=false 混入）——事件序必须由测试显式编排。

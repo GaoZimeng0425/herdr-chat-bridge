@@ -22,12 +22,20 @@ public func defaultClaudeDir() -> URL {
 }
 
 public func resolveSession(pid: Int32, claudeDir: URL? = nil) -> ResolvedSession? {
-  let dir = claudeDir ?? defaultClaudeDir()
-  let pidFile = dir.appendingPathComponent("sessions/\(pid).json")
-  guard let sessionId = readSessionId(pidFile: pidFile) else {
+  guard let sessionId = sessionId(pid: pid, claudeDir: claudeDir) else {
     return nil  // 缺文件/坏文件：当没起来
   }
-  return ResolvedSession(pid: pid, sessionId: sessionId, transcriptPath: findTranscript(claudeDir: dir, sessionId: sessionId))
+  return ResolvedSession(
+    pid: pid, sessionId: sessionId,
+    transcriptPath: findTranscript(claudeDir: claudeDir ?? defaultClaudeDir(), sessionId: sessionId)
+  )
+}
+
+/// pid → 会话号：只读 `sessions/<pid>.json`，不去找会话文件。实时会话台把每份上报对到终端时要查它，
+/// 走最便宜的这一步（找会话文件要遍历 projects 下的目录）。
+public func sessionId(pid: Int32, claudeDir: URL? = nil) -> String? {
+  let dir = claudeDir ?? defaultClaudeDir()
+  return readSessionId(pidFile: dir.appendingPathComponent("sessions/\(pid).json"))
 }
 
 /// 反向解析（09 票 hook 负载只带 session_id）：扫 sessions/*.json，返回 sessionId

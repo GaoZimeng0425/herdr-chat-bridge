@@ -23,3 +23,7 @@ HerdrBridgeKit/.build/
 
 # Python
 __pycache__/
+
+# Mods 目录里的生成物：Claude Code 加载时写进去的类型声明、bridge 写的上报配置（含口令）
+mods/*/.claude-plugin/types/
+mods/*/endpoint.json

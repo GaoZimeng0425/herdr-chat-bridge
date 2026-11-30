@@ -1,0 +1,4 @@
+{
+  "description": "herdr-chat-bridge 的 hooks 模块",
+  "modules": ["./register.js"]
+}

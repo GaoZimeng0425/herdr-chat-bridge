@@ -3,8 +3,8 @@ import Foundation
 import HerdrBridgeKit
 import SwiftUI
 
-/// 单进程 bridge 运行时（05 票收编）：HcClient + Agent/Chat source +
-/// gRPC 服务端全在 app 进程内，随菜单启停。替代 BridgeProcess 的「壳 + 子进程
+/// 单进程 bridge 运行时（05 票收编）：HcClient + Agent/Chat source + gRPC 服务端 +
+/// 两个本机端点（权限确认 hook、Mods 上报）全在 app 进程内，随菜单启停。替代 BridgeProcess 的「壳 + 子进程
 /// 自愈」体系——崩溃面缩到本进程；hc 连接层的死亡重连由 HcClient 自己监督。
 @MainActor
 final class BridgeRuntime: ObservableObject {
@@ -33,7 +33,9 @@ final class BridgeRuntime: ObservableObject {
   private var agentsSource: HcAgentSource?
   private var server: BridgeServer?
   private var hookEndpoint: HookEndpoint?
+  private var modsEndpoint: ModsIngestEndpoint?
   private var dropApprovalsFollow: (@Sendable () async -> Void)?
+  private var dropLiveFollow: (@Sendable () async -> Void)?
   let hookInstaller = PermissionHookInstaller.standard()
   private var dropHcState: (@Sendable () async -> Void)?
   private var dropHcChange: (@Sendable () async -> Void)?
@@ -96,8 +98,9 @@ final class BridgeRuntime: ObservableObject {
         },
         pendingSince: { await approvals.pendingSince(terminal: $0) }
       )
-      // 会话读取不再跟随文件（票 08）：打开只出快照，这里没有要记日志的事件，不接 log
-      let chat = HcChatSource(hc: hc, approvals: approvals)
+      // 实时会话台（mods-live-channel 02）：Mods 的上报按会话号存在这里，Open 流从它取重放与增量
+      let live = LiveSessions(hc: hc, options: .init(log: { LogSink.shared.write($0) }))
+      let chat = HcChatSource(hc: hc, approvals: approvals, live: live)
 
       // 状态回流：hc up/down + 终端计数（回调在 HcClient 的执行上下文，跳回主演员）
       dropHcState = await hc.onHcState { [weak self] state in
@@ -139,6 +142,9 @@ final class BridgeRuntime: ObservableObject {
       dropApprovalsFollow = await approvals.follow(hc)
       await approvals.setOnPendingChange { [agents] in await agents.refresh(terminal: $0) }
       await startHookEndpoint(hc: hc, approvals: approvals)
+      // 暂存的上报重试、终端没了的条目清理都靠跟着 hc 的变化
+      dropLiveFollow = await live.follow()
+      await startModsEndpoint(live: live)
     } catch {
       startupError = "启动失败：\(error)"
       log.write(startupError!)
@@ -160,6 +166,9 @@ final class BridgeRuntime: ObservableObject {
     server = nil
     if let hookEndpoint { await hookEndpoint.stop() }
     hookEndpoint = nil
+    if let modsEndpoint { await modsEndpoint.stop() }
+    modsEndpoint = nil
+    if let drop = dropLiveFollow { await drop(); dropLiveFollow = nil }
     if let drop = dropApprovalsFollow { await drop(); dropApprovalsFollow = nil }
     if let drop = dropHcState { await drop(); dropHcState = nil }
     if let drop = dropHcChange { await drop(); dropHcChange = nil }
@@ -212,6 +221,24 @@ final class BridgeRuntime: ObservableObject {
       log.write("hook 端点：\(socketURL.path)")
     } catch {
       log.write("hook 端点启动失败（\(socketURL.path)）：\(error)；hook 将直接放行")
+    }
+  }
+
+  // MARK: - Mods 上报入口（mods-live-channel 02）
+
+  /// 回环端口上收 Mods 的上报，并把端口与口令写进 Mods 目录里的生成文件（Mods 启动时读它）。
+  /// 起不来只影响实时内容：会话照旧有历史，发消息、确认卡都不受影响。
+  private func startModsEndpoint(live: LiveSessions) async {
+    let location = ModsLocation.standard()
+    do {
+      let token = try ModsToken.ensure(at: location.tokenURL)
+      let endpoint = try await ModsIngestEndpoint.start(
+        token: { token }, log: { LogSink.shared.write($0) }, sink: { await live.ingest($0) })
+      modsEndpoint = endpoint
+      try ModsEndpointConfig(port: endpoint.port, token: token).write(to: location.endpointConfigURL)
+      log.write("mods 上报入口：\(endpoint.host):\(endpoint.port)（配置 \(location.endpointConfigURL.path)）")
+    } catch {
+      log.write("mods 上报入口启动失败：\(error)；实时内容不可用，其余照常")
     }
   }
 
