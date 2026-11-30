@@ -18,8 +18,9 @@
 //   prompt_resolved   → ABORTED（stateless-bridge 10：确认已被处理或 request_id 未知）
 //   stream_cancelled  → UNAVAILABLE（Open/Watch 流因 RPC 被取消而收尾：客户端断开，或 bridge
 //                                  优雅停机；只有停机时客户端收得到，应退避重开）
-//   read_transcript_failed → UNAVAILABLE（打开会话时会话文件打不开、或读到一半失败；message 前缀
-//                                  同上，如 "read_transcript_failed: …"。不给半截快照，客户端退避重开）
+//   read_transcript_failed → UNAVAILABLE（mods-live-channel 08 票起 bridge 在发、同线 01 票补进这张表：
+//                                   打开会话时会话文件打不开、或读到一半失败。不给半截快照，客户端
+//                                   退避重开；message 前缀同上，如 "read_transcript_failed: …"）
 syntax = "proto3";
 
 package bridge.v1;
@@ -196,10 +197,72 @@ message ChatSnapshot {
 
 message ChatReset {}
 
+// 一个待确认（stateless-bridge 10）。同一终端可同时挂多条，按 request_id 区分；
+// 客户端以挂起的 prompt（而非 agent.state）判定会话页是否 blocked。
+message ChatPrompt {
+  reserved 1, 2; reserved "options";  // 旧读屏形态（screen=1/options=2），移入 ScreenPrompt
+  string request_id = 3;
+  int64 created_at = 4;  // 挂起产生时刻（epoch 毫秒）
+  oneof content {
+    ToolPermission permission = 5;  // 工具权限（10 票）
+    QuestionPrompt question = 6;    // 选择题 AskUserQuestion（11 票）
+    ScreenPrompt screen = 7;        // 读屏兜底：hook 覆盖不到的终端弹框（12 票）
+  }
+}
+
+// 工具权限：Claude 要执行某个工具，等批准。
+message ToolPermission {
+  string tool_name = 1;    // 如 "Bash"、"Edit"
+  string summary = 2;      // 入参摘要（服务端算好：Bash=命令，文件类=路径，其余=入参 JSON 截断）
+  string description = 3;  // 入参自带的说明（Bash 的 description），可空
+}
+
+message QuestionPrompt {
+  repeated Question questions = 1;
+}
+
+message Question {
+  string question = 1;
+  string header = 2;
+  repeated QuestionOption options = 3;
+  bool multi_select = 4;
+}
+
+message QuestionOption {
+  string label = 1;
+  string description = 2;
+}
+
+// hc 报 blocked 却没有对应 hook 挂起时（如信任文件夹）由服务端读屏生成；
+// hc 离开 blocked 即 resolved（answeredElsewhere），hook 随后到达则让位（cancelled）。
+message ScreenPrompt {
+  string screen = 1;                  // 触发确认的屏幕原文（可见屏）
+  repeated PromptOption options = 2;  // 空 = 解析不出选项（客户端只显示原文）
+}
+
+message PromptOption {
+  string label = 1;
+  reserved 2; reserved "keys";  // 按键由服务端翻译，不再下发（stateless-bridge 10）
+}
+
+message PromptResolved {
+  string request_id = 1;
+  PromptOutcome outcome = 2;
+}
+
+enum PromptOutcome {
+  PROMPT_OUTCOME_UNSPECIFIED = 0;
+  PROMPT_OUTCOME_ANSWERED = 1;            // 某台设备经 AnswerPrompt 作答
+  PROMPT_OUTCOME_ANSWERED_ELSEWHERE = 2;  // 在电脑终端里作答（jsonl 出现 tool_result 或 hc 离开 blocked）
+  PROMPT_OUTCOME_TIMED_OUT = 3;           // 挂起超时，交回终端提问框
+  PROMPT_OUTCOME_CANCELLED = 4;           // 被打断（hook 连接关闭）
+}
+
 // ── 实时内容（mods-live-channel）─────────────────────────────
 // 实时内容来自 Claude Code 里 Mods 的上报，不读会话文件。两种东西：
 //   · 进行中的块：还没写进会话文件的内容，没有消息编号；用临时块 id 标识，挂在列表末尾。
-//   · 正式消息：已写进会话文件的，带消息编号（ChatMessage.id），按既有 append/update 规则合并。
+//   · 正式消息：Mods 报了落盘的（不等会话文件真写出来），带消息编号（ChatMessage.id），按既有
+//     append/update 规则合并。
 // 顺序保证：同一条 Open 流上严格按服务端产出的顺序到达；commit 一定排在它撤掉的临时块之后。
 // 打开、重连、会话切换后的每个快照后面，服务端都紧跟重放：先发快照里没有的已完成消息（append），
 // 再对每个进行中的块发一条 started 和一条带「到目前为止全文」的 delta。快照会让客户端整体替换
@@ -262,67 +325,6 @@ message LiveTurnDone {}
 // 或 bridge 重启后它重新报到时为 true；变了才推。
 message LiveModsState {
   bool connected = 1;
-}
-
-// 一个待确认（stateless-bridge 10）。同一终端可同时挂多条，按 request_id 区分；
-// 客户端以挂起的 prompt（而非 agent.state）判定会话页是否 blocked。
-message ChatPrompt {
-  reserved 1, 2; reserved "options";  // 旧读屏形态（screen=1/options=2），移入 ScreenPrompt
-  string request_id = 3;
-  int64 created_at = 4;  // 挂起产生时刻（epoch 毫秒）
-  oneof content {
-    ToolPermission permission = 5;  // 工具权限（10 票）
-    QuestionPrompt question = 6;    // 选择题 AskUserQuestion（11 票）
-    ScreenPrompt screen = 7;        // 读屏兜底：hook 覆盖不到的终端弹框（12 票）
-  }
-}
-
-// 工具权限：Claude 要执行某个工具，等批准。
-message ToolPermission {
-  string tool_name = 1;    // 如 "Bash"、"Edit"
-  string summary = 2;      // 入参摘要（服务端算好：Bash=命令，文件类=路径，其余=入参 JSON 截断）
-  string description = 3;  // 入参自带的说明（Bash 的 description），可空
-}
-
-message QuestionPrompt {
-  repeated Question questions = 1;
-}
-
-message Question {
-  string question = 1;
-  string header = 2;
-  repeated QuestionOption options = 3;
-  bool multi_select = 4;
-}
-
-message QuestionOption {
-  string label = 1;
-  string description = 2;
-}
-
-// hc 报 blocked 却没有对应 hook 挂起时（如信任文件夹）由服务端读屏生成；
-// hc 离开 blocked 即 resolved（answeredElsewhere），hook 随后到达则让位（cancelled）。
-message ScreenPrompt {
-  string screen = 1;                  // 触发确认的屏幕原文（可见屏）
-  repeated PromptOption options = 2;  // 空 = 解析不出选项（客户端只显示原文）
-}
-
-message PromptOption {
-  string label = 1;
-  reserved 2; reserved "keys";  // 按键由服务端翻译，不再下发（stateless-bridge 10）
-}
-
-message PromptResolved {
-  string request_id = 1;
-  PromptOutcome outcome = 2;
-}
-
-enum PromptOutcome {
-  PROMPT_OUTCOME_UNSPECIFIED = 0;
-  PROMPT_OUTCOME_ANSWERED = 1;            // 某台设备经 AnswerPrompt 作答
-  PROMPT_OUTCOME_ANSWERED_ELSEWHERE = 2;  // 在电脑终端里作答（jsonl 出现 tool_result 或 hc 离开 blocked）
-  PROMPT_OUTCOME_TIMED_OUT = 3;           // 挂起超时，交回终端提问框
-  PROMPT_OUTCOME_CANCELLED = 4;           // 被打断（hook 连接关闭）
 }
 
 // ── Watch 流事件 ─────────────────────────────────────────────

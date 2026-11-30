@@ -44,6 +44,7 @@
 - Android：`BridgeEvent.ChatLive(terminal, LiveEvent)`、`ChatSnapshot.modsConnected`；`LiveEvent` 六种加 `BlockKind`。
   认不出的归 null：没有种类、块的种类未填或不认识、`commit` 没带正式消息。`ChatStore` 对 `ChatLive` 什么都不做
   （Kotlin 2 对密封类的 `when` 语句要求写全，所以显式写了空分支）——票 03 起才进界面。
+  `LiveEvent.Commit.overwrite` 对应协议里的 append / update（评审建议改名：原先叫 `update`，`false` 其实是「追加」）。
 
 **测试**（每条都做过变异验证）
 
@@ -54,7 +55,7 @@
 | `ProtoMappingTests.liveEventsAreSkippedWithoutBecomingOtherEvents` | 六种各映射为 nil | 同上（六处断言全红） |
 | `ProtoMappingTests.snapshotWithModsFlagStillMaps` | 带标记的快照照常映射 | 见到标记就丢快照 |
 | `ProtoMappingTests.eventKindFromANewerBridgeIsSkippedNotFatal` | 对端以后新增的事件：解包不失败、跳过 | 「未知事件」映射成 `reset` |
-| `LiveEventMappingTest`（Android，7 条） | 六种映射、append / update 分得清、认不出的归 null、`mods_connected`、向后兼容 | 前六条：七处一起改坏 → 全红（含去掉 `delta` 分支）；第七条同上一行 |
+| `LiveEventMappingTest`（Android，7 条） | 六种映射、append / update 分得清、认不出的归 null、`mods_connected`、向后兼容 | 前六条：七处一起改坏 → 全红（含去掉 `delta` 分支）；第七条同上一行；返修补的两处断言各由一个变异验过 |
 | `ChatStoreLiveEventsTest`（Android） | 六种实时事件不改变会话页状态 | 分支里清空消息 |
 
 说明：Android 没有进程内 bridge 的测试夹具，「契约」在「手拼的 proto → 映射函数」这一层测（先例 `ProtoMappingTest`）；
@@ -71,3 +72,17 @@
   期望值敲错了两个词（this → the），测试变红，绕了一大圈才用 `git diff` 看出来；已从 HEAD 原样恢复，
   最终这个文件的 diff 零删除。
 - 文档：`docs/技术方案.md` §5 的事件清单等票 09 收尾时统一改写；`HANDOFF.md` 合并后更新。
+
+**评审记录**（2026-11-30，两轴各一轮，都是 APPROVE）
+
+- 规范轴：2 条 P2、4 条 P3。已改：`ProtoMapping.chatEvent` 的一句注释失真（写着「proto 事件里不带 terminal」）；
+  proto 里「实时内容」小节原先插在确认卡消息中间，挪到 Open 流事件小节末尾，状态码表那一行补了票号并对齐；
+  `LiveEvent.Commit.update` 改名 `overwrite`；假源的 `reported` 改名 `modsReportedTerminals`。
+  未改：测试辅助代码（`Recorder` / `waitUntil`）与别的测试文件各有一份——是既有惯例。
+- 规格轴：2 条 P3。已改：`mods_state` 的测试只喂过 `connected=true`（评审员的变异「恒真」能活下来）→ 补了 false；
+  proto 注释「正式消息：已写进会话文件的」与规格「`commit` 一律用上报里的内容生成，不等文件」矛盾 → 改成
+  「Mods 报了落盘的（不等会话文件真写出来）」。顺手补了一条「terminal 取流上下文」的断言。
+- 两位评审员各自重跑了生成脚本（零差异）并复现了变异。
+- **给票 02 的输入**（规格轴提醒）：`LiveCommit` 是 append 还是 update 由 bridge 判定——同一条流已经发过这条消息的
+  编号就发 update，所以 bridge 要记住每条流发过哪些编号。
+- 评审前就把 Status 标成 done 并随代码进了分支（规范轴指出工单改动应直接在 main）：合并后在 main 上补合并哈希。

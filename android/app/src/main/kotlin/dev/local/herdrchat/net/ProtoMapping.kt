@@ -121,7 +121,7 @@ object ProtoMapping {
         before = reply.before,
     )
 
-    /** Open 流事件（terminal 由流上下文提供，proto 事件里不带）。 */
+    /** Open 流事件。terminal 一律取流上下文——ChatMessage / ChatLive 里自带的那个不读。 */
     fun chatEvent(ev: Bridge.ChatEvent, terminal: String): BridgeEvent? = when {
         ev.snapshotOrNull != null -> BridgeEvent.ChatSnapshot(
             terminal = terminal,
@@ -152,9 +152,9 @@ object ProtoMapping {
             Bridge.ChatLive.KindCase.DELTA -> LiveEvent.Delta(live.delta.blockId, live.delta.text)
             Bridge.ChatLive.KindCase.COMMIT ->
                 if (live.commit.hasAppend()) {
-                    LiveEvent.Commit(live.commit.dropBlockIdsList.toList(), chatMessage(live.commit.append), update = false)
+                    LiveEvent.Commit(live.commit.dropBlockIdsList.toList(), chatMessage(live.commit.append), overwrite = false)
                 } else if (live.commit.hasUpdate()) {
-                    LiveEvent.Commit(live.commit.dropBlockIdsList.toList(), chatMessage(live.commit.update), update = true)
+                    LiveEvent.Commit(live.commit.dropBlockIdsList.toList(), chatMessage(live.commit.update), overwrite = true)
                 } else {
                     return null
                 }

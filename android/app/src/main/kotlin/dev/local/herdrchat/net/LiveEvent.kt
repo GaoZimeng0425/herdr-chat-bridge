@@ -20,9 +20,9 @@ sealed interface LiveEvent {
 
     /**
      * 落盘取代：先撤掉 [dropBlockIds] 里的临时块，再把正式消息并入——
-     * [update] 为 true = 列表里已有这条消息，整条覆盖；否则按新消息追加。
+     * [overwrite] 为 true = 列表里已有这条消息，整条覆盖；false = 这条消息第一次出现，追加。
      */
-    data class Commit(val dropBlockIds: List<String>, val message: ChatMessage, val update: Boolean) : LiveEvent
+    data class Commit(val dropBlockIds: List<String>, val message: ChatMessage, val overwrite: Boolean) : LiveEvent
 
     /** 作废：撤掉这些临时块。 */
     data class Drop(val blockIds: List<String>) : LiveEvent

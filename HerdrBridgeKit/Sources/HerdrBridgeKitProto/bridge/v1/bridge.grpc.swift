@@ -18,8 +18,9 @@
 ///   prompt_resolved   → ABORTED（stateless-bridge 10：确认已被处理或 request_id 未知）
 ///   stream_cancelled  → UNAVAILABLE（Open/Watch 流因 RPC 被取消而收尾：客户端断开，或 bridge
 ///                                  优雅停机；只有停机时客户端收得到，应退避重开）
-///   read_transcript_failed → UNAVAILABLE（打开会话时会话文件打不开、或读到一半失败；message 前缀
-///                                  同上，如 "read_transcript_failed: …"。不给半截快照，客户端退避重开）
+///   read_transcript_failed → UNAVAILABLE（mods-live-channel 08 票起 bridge 在发、同线 01 票补进这张表：
+///                                   打开会话时会话文件打不开、或读到一半失败。不给半截快照，客户端
+///                                   退避重开；message 前缀同上，如 "read_transcript_failed: …"）
 
 // DO NOT EDIT.
 // swift-format-ignore-file

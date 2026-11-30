@@ -20,7 +20,7 @@ class ChatStoreLiveEventsTest {
     private val lives = listOf(
         LiveEvent.Started("b1", LiveEvent.BlockKind.TEXT, toolName = "", summary = ""),
         LiveEvent.Delta("b1", "你好"),
-        LiveEvent.Commit(dropBlockIds = listOf("b1"), message = message, update = false),
+        LiveEvent.Commit(dropBlockIds = listOf("b1"), message = message, overwrite = false),
         LiveEvent.Drop(listOf("b2")),
         LiveEvent.TurnDone,
         LiveEvent.ModsState(connected = true),

@@ -63,6 +63,9 @@ class LiveEventMappingTest {
     fun `delta 往指定块追加文本`() {
         val delta = live { delta = Bridge.LiveTextDelta.newBuilder().setBlockId("b1").setText("你好").build() }
         assertEquals(BridgeEvent.ChatLive("t1", LiveEvent.Delta("b1", "你好")), ProtoMapping.chatEvent(delta, "t1"))
+
+        // terminal 一律取流上下文：事件里自带的是 t1，不读
+        assertEquals(BridgeEvent.ChatLive("t9", LiveEvent.Delta("b1", "你好")), ProtoMapping.chatEvent(delta, "t9"))
     }
 
     @Test
@@ -71,7 +74,7 @@ class LiveEventMappingTest {
             commit = Bridge.LiveCommit.newBuilder().addDropBlockIds("b1").setAppend(protoAnswer).build()
         }
         assertEquals(
-            BridgeEvent.ChatLive("t1", LiveEvent.Commit(dropBlockIds = listOf("b1"), message = answer, update = false)),
+            BridgeEvent.ChatLive("t1", LiveEvent.Commit(dropBlockIds = listOf("b1"), message = answer, overwrite = false)),
             ProtoMapping.chatEvent(append, "t1"),
         )
 
@@ -79,7 +82,7 @@ class LiveEventMappingTest {
             commit = Bridge.LiveCommit.newBuilder().addDropBlockIds("b1").addDropBlockIds("b2").setUpdate(protoAnswer).build()
         }
         assertEquals(
-            BridgeEvent.ChatLive("t1", LiveEvent.Commit(dropBlockIds = listOf("b1", "b2"), message = answer, update = true)),
+            BridgeEvent.ChatLive("t1", LiveEvent.Commit(dropBlockIds = listOf("b1", "b2"), message = answer, overwrite = true)),
             ProtoMapping.chatEvent(update, "t1"),
         )
     }
@@ -94,6 +97,8 @@ class LiveEventMappingTest {
 
         val state = live { modsState = Bridge.LiveModsState.newBuilder().setConnected(true).build() }
         assertEquals(BridgeEvent.ChatLive("t1", LiveEvent.ModsState(connected = true)), ProtoMapping.chatEvent(state, "t1"))
+        val gone = live { modsState = Bridge.LiveModsState.newBuilder().setConnected(false).build() }
+        assertEquals(BridgeEvent.ChatLive("t1", LiveEvent.ModsState(connected = false)), ProtoMapping.chatEvent(gone, "t1"))
     }
 
     @Test

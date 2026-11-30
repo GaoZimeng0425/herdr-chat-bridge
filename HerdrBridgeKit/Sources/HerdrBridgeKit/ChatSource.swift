@@ -68,7 +68,7 @@ public actor InMemoryChatSource: ChatSource {
 
   private var messages: [String: [Bridge_V1_ChatMessage]] = [:]
   /// Mods 已报到的终端：快照的 mods_connected 从这里取（真实现取自实时会话台）。
-  private var reported: Set<String> = []
+  private var modsReportedTerminals: Set<String> = []
   private var subscribers: [String: [UUID: Subscriber]] = [:]
 
   /// 写路径记账（断言透传用；02/04 换真 hc 后由那边的事件对账）。
@@ -87,15 +87,15 @@ public actor InMemoryChatSource: ChatSource {
   ) {
     self.messages[terminal] = messages
     if modsConnected {
-      reported.insert(terminal)
+      modsReportedTerminals.insert(terminal)
     } else {
-      reported.remove(terminal)
+      modsReportedTerminals.remove(terminal)
     }
   }
 
   public func open(terminal: String, limit: Int) async -> ChatSubscription? {
     guard let all = messages[terminal] else { return nil }
-    let snapshot = Self.snapshot(all, limit: limit, modsConnected: reported.contains(terminal))
+    let snapshot = Self.snapshot(all, limit: limit, modsConnected: modsReportedTerminals.contains(terminal))
     let id = UUID()
     let (stream, continuation) = AsyncStream.makeStream(
       of: Bridge_V1_ChatEvent.OneOf_Kind.self
@@ -187,7 +187,7 @@ public actor InMemoryChatSource: ChatSource {
     broadcast(terminal, .reset(Bridge_V1_ChatReset()))
     for subscriber in subscribers[terminal]?.values ?? [:].values {
       subscriber.continuation.yield(
-        .snapshot(Self.snapshot(newMessages, limit: subscriber.limit, modsConnected: reported.contains(terminal)))
+        .snapshot(Self.snapshot(newMessages, limit: subscriber.limit, modsConnected: modsReportedTerminals.contains(terminal)))
       )
     }
   }
