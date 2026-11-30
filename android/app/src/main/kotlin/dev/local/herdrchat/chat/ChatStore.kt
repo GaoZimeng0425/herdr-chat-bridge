@@ -179,6 +179,8 @@ class ChatStore {
             is BridgeEvent.PromptResolved -> if (event.terminal == openTerminal) {
                 prompts = prompts.filterNot { it.requestId == event.requestId }
             }
+            // 实时内容到票 03 才进界面（进行中区域、光标）；票 01 只铺协议
+            is BridgeEvent.ChatLive -> Unit
         }
     }
 

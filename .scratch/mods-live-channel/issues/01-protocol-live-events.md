@@ -6,14 +6,68 @@
 
 **Touches:** 协议定义与生成码（三端同一个 commit）；iOS 与 Android 事件映射层对未知事件的处理；契约测试（内存假数据源 → 进程内 bridge → 客户端）。
 
-**Status:** ready-for-agent
+**Status:** done（2026-11-30，分支 `feature/mods-live-channel`；两轴评审通过后合回 main）
 
-- [ ] 快照带 `mods_connected`；`ChatEvent` 新增 `live`，内含规格列的六种（started / delta / commit / drop / turn_done / mods_state），字段编号不与既有冲突。
-- [ ] 改协议 → 重新生成 → 三端同一个 commit；Android 构建通过，iOS 共用库与 app 编译通过。
-- [ ] 契约测试：内存假数据源发出每一种 `live` 事件，Android 与 iOS 的映射层各自的结果符合规格（Android 全部映射；iOS 跳过且不抛错）。
-- [ ] 协议头部注释写清新事件的语义与顺序保证（同一条流上按产出顺序到达；`commit` 排在它取代的临时块之后）。
-- [ ] proto 头部的状态码表补 `read_transcript_failed`（`UNAVAILABLE`：打开会话时会话文件打不开、或读到一半失败；
+- [x] 快照带 `mods_connected`；`ChatEvent` 新增 `live`，内含规格列的六种（started / delta / commit / drop / turn_done / mods_state），字段编号不与既有冲突。
+- [x] 改协议 → 重新生成 → 三端同一个 commit；Android 构建通过，iOS 共用库与 app 编译通过。
+- [x] 契约测试：内存假数据源发出每一种 `live` 事件，Android 与 iOS 的映射层各自的结果符合规格（Android 全部映射；iOS 跳过且不抛错）。
+- [x] 协议头部注释写清新事件的语义与顺序保证（同一条流上按产出顺序到达；`commit` 排在它取代的临时块之后）。
+- [x] proto 头部的状态码表补 `read_transcript_failed`（`UNAVAILABLE`：打开会话时会话文件打不开、或读到一半失败；
       票 08 已经在发这个状态，只是头部注释还没写）。
-- [ ] 既有测试全绿；新测试做过变异验证（去掉一个映射分支必须变红）。
+- [x] 既有测试全绿；新测试做过变异验证（去掉一个映射分支必须变红）。
 
 ## Comments
+
+**2026-11-30 实施记录**
+
+**协议定下来的形状**（规格只画了骨架；子消息的字段在这里定，以 `bridge.proto` 的头部注释为准）
+
+- `ChatSnapshot.mods_connected = 4`：打开这一刻 Mods 是否已为这条会话报到。
+- `ChatEvent.live = 7`，内含 `ChatLive { terminal; oneof kind { started = 2, delta = 3, commit = 4, drop = 5,
+  turn_done = 6, mods_state = 7 } }`——编号与规格「协议增量」一致，不与既有冲突。
+- `LiveBlockStarted { block_id, kind, tool_name, summary }`、`LiveBlockKind { TEXT, THINKING, TOOL, USER_INPUT }`：
+  工具名和一句话说明放在开始事件里（票 06 要在工具开始时就显示卡片）。
+- `LiveTextDelta { block_id, text }`。
+- `LiveCommit { repeated drop_block_ids; oneof change { ChatMessage append = 2; ChatMessage update = 3 } }`：
+  规格写的是「按既有 append/update 规则并入」，这里把「追加还是覆盖」在协议里写明，客户端不用猜
+  （同一条消息分几行落盘时先 append 后 update）。
+- `LiveDrop { repeated block_ids }`、`LiveTurnDone {}`、`LiveModsState { connected }`。被打断不单独标：
+  被打断前说出来的部分会落盘、由 `commit` 并入（票 00 实测），客户端不需要区分；以后要加也只能加字段。
+- 头部注释：实时内容的来由（两种东西：进行中的块 / 正式消息）、快照后的重放顺序、顺序保证、旧客户端跳过；
+  状态码表补 `read_transcript_failed`（票 08 留下的）。
+
+**三端（同一个提交）**
+
+- Swift：重新生成产物（只增不减，工具链版本没变）；内存假源 `InMemoryChatSource` 加两个驱动口
+  （`seed(modsConnected:)`、`live(_:)`）。真实现这一张不动：不产生 `live`，快照的 `mods_connected` 恒为 false。
+- iOS 共用客户端库：映射层对 `live` 一律跳过（重新生成后编译器要求补这个分支）；`mods_connected` 不映射。
+- Android：`BridgeEvent.ChatLive(terminal, LiveEvent)`、`ChatSnapshot.modsConnected`；`LiveEvent` 六种加 `BlockKind`。
+  认不出的归 null：没有种类、块的种类未填或不认识、`commit` 没带正式消息。`ChatStore` 对 `ChatLive` 什么都不做
+  （Kotlin 2 对密封类的 `when` 语句要求写全，所以显式写了空分支）——票 03 起才进界面。
+
+**测试**（每条都做过变异验证）
+
+| 测试 | 守什么 | 改坏哪里会红 |
+|---|---|---|
+| `LoopbackContractTests.openCarriesLiveEventsUnchangedAndInOrder` | 六种 `live` 原样、按序过真实的 gRPC；`mods_connected` 真假两档 | bridge 把 `live` 换成 `reset` |
+| `LiveEventsOnTheWireTests.liveEventsAreSkippedAndTheStreamKeepsDelivering` | iOS 共用库：跳过、流不断、后面的事件照常到 | `live` 映射成别的事件 |
+| `ProtoMappingTests.liveEventsAreSkippedWithoutBecomingOtherEvents` | 六种各映射为 nil | 同上（六处断言全红） |
+| `ProtoMappingTests.snapshotWithModsFlagStillMaps` | 带标记的快照照常映射 | 见到标记就丢快照 |
+| `ProtoMappingTests.eventKindFromANewerBridgeIsSkippedNotFatal` | 对端以后新增的事件：解包不失败、跳过 | 「未知事件」映射成 `reset` |
+| `LiveEventMappingTest`（Android，7 条） | 六种映射、append / update 分得清、认不出的归 null、`mods_connected`、向后兼容 | 前六条：七处一起改坏 → 全红（含去掉 `delta` 分支）；第七条同上一行 |
+| `ChatStoreLiveEventsTest`（Android） | 六种实时事件不改变会话页状态 | 分支里清空消息 |
+
+说明：Android 没有进程内 bridge 的测试夹具，「契约」在「手拼的 proto → 映射函数」这一层测（先例 `ProtoMappingTest`）；
+过线那一段由 Swift 的两条测试守（同一份 proto、同一个 bridge）。向后兼容那条用手拼的线上字节（`ChatEvent` 的 8 号
+字段）构造出「协议里不存在的事件」——原来的 `unknownOneofSkipped` 只测了空事件。
+
+**验证**
+
+- Swift 全量 237 + 69 条全绿；Android `testDebugUnitTest` 267 条全绿，`spotlessCheck`、`assembleDebug` 通过；
+  iOS `xcodebuild`（generic/platform=iOS）BUILD SUCCEEDED。
+- 没部署之前手机上看不出任何变化（真实现不产生 `live`）；合并后按流程重新部署 bridge。手机上的 APK 没有重装
+  （这一张不改行为，旧 APK 对新协议兼容）。
+- 过程中的一次乌龙：往 `ProtoMappingTests.swift` 追加测试时，把既有测试 `screenPromptMapsTextAndOptionLabels` 的
+  期望值敲错了两个词（this → the），测试变红，绕了一大圈才用 `git diff` 看出来；已从 HEAD 原样恢复，
+  最终这个文件的 diff 零删除。
+- 文档：`docs/技术方案.md` §5 的事件清单等票 09 收尾时统一改写；`HANDOFF.md` 合并后更新。

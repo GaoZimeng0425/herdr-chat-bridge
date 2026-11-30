@@ -18,6 +18,8 @@
 ///   prompt_resolved   → ABORTED（stateless-bridge 10：确认已被处理或 request_id 未知）
 ///   stream_cancelled  → UNAVAILABLE（Open/Watch 流因 RPC 被取消而收尾：客户端断开，或 bridge
 ///                                  优雅停机；只有停机时客户端收得到，应退避重开）
+///   read_transcript_failed → UNAVAILABLE（打开会话时会话文件打不开、或读到一半失败；message 前缀
+///                                  同上，如 "read_transcript_failed: …"。不给半截快照，客户端退避重开）
 
 // DO NOT EDIT.
 // swift-format-ignore-file
@@ -163,8 +165,9 @@ extension Bridge_V1_ChatService {
         /// > Source IDL Documentation:
         /// >
         /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt/resolved
-        /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
+        /// > 增量事件，以及 live（实时内容，见 ChatLive）。客户端关闭流 = 退订（取代 WS 的 chat.close）。
         /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
+        /// > 同一条流上，事件严格按服务端产出的顺序到达。
         ///
         /// - Parameters:
         ///   - request: A streaming request of `Bridge_V1_OpenRequest` messages.
@@ -292,8 +295,9 @@ extension Bridge_V1_ChatService {
         /// > Source IDL Documentation:
         /// >
         /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt/resolved
-        /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
+        /// > 增量事件，以及 live（实时内容，见 ChatLive）。客户端关闭流 = 退订（取代 WS 的 chat.close）。
         /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
+        /// > 同一条流上，事件严格按服务端产出的顺序到达。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_OpenRequest` message.
@@ -419,8 +423,9 @@ extension Bridge_V1_ChatService {
         /// > Source IDL Documentation:
         /// >
         /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt/resolved
-        /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
+        /// > 增量事件，以及 live（实时内容，见 ChatLive）。客户端关闭流 = 退订（取代 WS 的 chat.close）。
         /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
+        /// > 同一条流上，事件严格按服务端产出的顺序到达。
         ///
         /// - Parameters:
         ///   - request: A `Bridge_V1_OpenRequest` message.
@@ -780,8 +785,9 @@ extension Bridge_V1_ChatService {
         /// > Source IDL Documentation:
         /// >
         /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt/resolved
-        /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
+        /// > 增量事件，以及 live（实时内容，见 ChatLive）。客户端关闭流 = 退订（取代 WS 的 chat.close）。
         /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
+        /// > 同一条流上，事件严格按服务端产出的顺序到达。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_OpenRequest` message.
@@ -947,8 +953,9 @@ extension Bridge_V1_ChatService {
         /// > Source IDL Documentation:
         /// >
         /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt/resolved
-        /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
+        /// > 增量事件，以及 live（实时内容，见 ChatLive）。客户端关闭流 = 退订（取代 WS 的 chat.close）。
         /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
+        /// > 同一条流上，事件严格按服务端产出的顺序到达。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_OpenRequest` message.
@@ -1162,8 +1169,9 @@ extension Bridge_V1_ChatService.ClientProtocol {
     /// > Source IDL Documentation:
     /// >
     /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt/resolved
-    /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
+    /// > 增量事件，以及 live（实时内容，见 ChatLive）。客户端关闭流 = 退订（取代 WS 的 chat.close）。
     /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
+    /// > 同一条流上，事件严格按服务端产出的顺序到达。
     ///
     /// - Parameters:
     ///   - request: A request containing a single `Bridge_V1_OpenRequest` message.
@@ -1346,8 +1354,9 @@ extension Bridge_V1_ChatService.ClientProtocol {
     /// > Source IDL Documentation:
     /// >
     /// > 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt/resolved
-    /// > 增量事件。客户端关闭流 = 退订（取代 WS 的 chat.close）。
+    /// > 增量事件，以及 live（实时内容，见 ChatLive）。客户端关闭流 = 退订（取代 WS 的 chat.close）。
     /// > reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
+    /// > 同一条流上，事件严格按服务端产出的顺序到达。
     ///
     /// - Parameters:
     ///   - message: request message to send.

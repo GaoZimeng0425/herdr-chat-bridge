@@ -92,6 +92,9 @@ public enum ProtoMapping {
       return .promptShown(prompt: prompt(p, terminal: terminal))
     case .resolved(let r):
       return .promptResolved(terminal: terminal, requestId: r.requestID)
+    case .live:
+      // 实时内容（Mods 上报）本线不做 iOS 界面：跳过，历史与翻页照旧
+      return nil
     case nil:
       return nil
     }

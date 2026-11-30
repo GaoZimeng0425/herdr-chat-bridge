@@ -117,6 +117,7 @@ struct LiveChatTests {
         case .reset: "reset"
         case .prompt: "prompt"
         case .resolved: "resolved"
+        case .live: "live"
         case nil: "nil"
         }
       }

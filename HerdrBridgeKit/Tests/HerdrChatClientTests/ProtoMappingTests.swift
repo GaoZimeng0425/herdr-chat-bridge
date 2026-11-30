@@ -240,4 +240,45 @@ import Testing
       options: ["No, exit", "Yes, I trust this folder"]
     ))
   }
+
+  /// mods-live-channel 01：实时内容本线不做 iOS 界面——六种一律跳过（nil），不变成别的事件。
+  @Test func liveEventsAreSkippedWithoutBecomingOtherEvents() throws {
+    let lives: [Bridge_V1_ChatLive] = [
+      .with { $0.started = .with { $0.blockID = "b1"; $0.kind = .text } },
+      .with { $0.delta = .with { $0.blockID = "b1"; $0.text = "你好" } },
+      .with { $0.commit = .with { $0.dropBlockIds = ["b1"]; $0.append = .with { $0.id = "m2" } } },
+      .with { $0.drop = .with { $0.blockIds = ["b1"] } },
+      .with { $0.turnDone = .init() },
+      .with { $0.modsState = .with { $0.connected = true } },
+    ]
+    for live in lives {
+      let proto = Bridge_V1_ChatEvent.with { $0.live = live }
+      #expect(ProtoMapping.chatEvent(try roundtrip(proto), terminal: "t1") == nil, "\(live)")
+    }
+  }
+
+  /// 快照带 mods_connected：iOS 不显示它，但快照照常映射成 chatSnapshot（历史不受影响）。
+  @Test func snapshotWithModsFlagStillMaps() throws {
+    let proto = Bridge_V1_ChatEvent.with {
+      $0.snapshot = .with {
+        $0.messages = [Bridge_V1_ChatMessage.with { $0.id = "m1"; $0.role = .user; $0.parts = [.with { $0.text = "问" }] }]
+        $0.modsConnected = true
+      }
+    }
+    guard case .chatSnapshot(let terminal, let messages, _, _) = try ProtoMapping.chatEvent(roundtrip(proto), terminal: "t1") else {
+      Issue.record("应为 chatSnapshot")
+      return
+    }
+    #expect(terminal == "t1")
+    #expect(messages.map(\.id) == ["m1"])
+  }
+
+  /// 向后兼容的底线：对端以后再加事件（这里手拼 kind 的 8 号分支），客户端当未知事件跳过，
+  /// 解包不失败——这次加 live 之后，旧版 iOS 就是靠这一条不受影响。
+  @Test func eventKindFromANewerBridgeIsSkippedNotFatal() throws {
+    // 线上字节：ChatEvent 的 8 号字段（长度 0 的子消息）——现在的协议里没有它
+    let newer = try Bridge_V1_ChatEvent(serializedData: Data([0x42, 0x00]))
+    #expect(newer.kind == nil)
+    #expect(ProtoMapping.chatEvent(newer, terminal: "t1") == nil)
+  }
 }

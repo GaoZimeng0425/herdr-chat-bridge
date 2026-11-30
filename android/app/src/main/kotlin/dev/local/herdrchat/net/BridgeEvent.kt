@@ -25,6 +25,8 @@ sealed interface BridgeEvent {
         val messages: List<ChatMessage>,
         val more: Boolean = false,
         val before: String = "",
+        // 打开这一刻 Mods 是否已为这条会话报到；false = 这条会话眼下只有历史、没有实时内容
+        val modsConnected: Boolean = false,
     ) : BridgeEvent
 
     /** History 分页结果：往更早方向的前插页；[before] 同上。 */
@@ -45,4 +47,7 @@ sealed interface BridgeEvent {
 
     /** 该确认已结束（任一端作答、电脑上答、超时、被打断）：按 requestId 撤卡。 */
     data class PromptResolved(val terminal: String, val requestId: String) : BridgeEvent
+
+    /** 实时内容（进行中的块、落盘取代、这一轮结束……），形状见 [LiveEvent]。 */
+    data class ChatLive(val terminal: String, val live: LiveEvent) : BridgeEvent
 }

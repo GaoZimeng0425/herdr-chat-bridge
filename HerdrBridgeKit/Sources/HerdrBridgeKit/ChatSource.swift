@@ -56,8 +56,9 @@ public enum ChatSourceError: Error, Equatable, Sendable {
   case notAnAgent(String)
 }
 
-/// 内存假会话源：loopback 测试用。append/update/reset/prompt 是测试驱动口，
-/// 对应协议里的内容事件（真实现的内容事件要等 Mods 通道）与挂起审批表的 prompt 生命周期。
+/// 内存假会话源：loopback 测试用。append/update/reset/prompt/live 是测试驱动口，
+/// 对应协议里的内容事件（真实现的内容事件要等 Mods 通道，实时会话台在票 02）与挂起审批表的
+/// prompt 生命周期。
 public actor InMemoryChatSource: ChatSource {
   /// 一个订阅：续流句柄 + 该订阅的快照窗口（reset 后的新快照按同参截断）。
   private struct Subscriber {
@@ -66,6 +67,8 @@ public actor InMemoryChatSource: ChatSource {
   }
 
   private var messages: [String: [Bridge_V1_ChatMessage]] = [:]
+  /// Mods 已报到的终端：快照的 mods_connected 从这里取（真实现取自实时会话台）。
+  private var reported: Set<String> = []
   private var subscribers: [String: [UUID: Subscriber]] = [:]
 
   /// 写路径记账（断言透传用；02/04 换真 hc 后由那边的事件对账）。
@@ -78,14 +81,21 @@ public actor InMemoryChatSource: ChatSource {
 
   public init() {}
 
-  /// 预置一个会话的全量消息（旧 → 新）。
-  public func seed(terminal: String, messages: [Bridge_V1_ChatMessage]) {
+  /// 预置一个会话的全量消息（旧 → 新）；modsConnected = 这条会话的快照标不标「Mods 已报到」。
+  public func seed(
+    terminal: String, messages: [Bridge_V1_ChatMessage], modsConnected: Bool = false
+  ) {
     self.messages[terminal] = messages
+    if modsConnected {
+      reported.insert(terminal)
+    } else {
+      reported.remove(terminal)
+    }
   }
 
   public func open(terminal: String, limit: Int) async -> ChatSubscription? {
     guard let all = messages[terminal] else { return nil }
-    let snapshot = Self.snapshot(all, limit: limit)
+    let snapshot = Self.snapshot(all, limit: limit, modsConnected: reported.contains(terminal))
     let id = UUID()
     let (stream, continuation) = AsyncStream.makeStream(
       of: Bridge_V1_ChatEvent.OneOf_Kind.self
@@ -165,22 +175,32 @@ public actor InMemoryChatSource: ChatSource {
     broadcast(terminal, .update(message))
   }
 
+  /// 实时内容（进行中的块、落盘取代、这一轮结束……）：原样推给开着的流。
+  public func live(terminal: String, _ event: Bridge_V1_ChatLive) {
+    broadcast(terminal, .live(event))
+  }
+
   /// 会话切换（/clear、/resume）：reset 事件后立刻在同一条流上推新快照——
   /// 按各订阅的 OpenRequest.limit 同参截断（/resume 长会话不会全量首推），more 同语义。
   public func reset(terminal: String, newMessages: [Bridge_V1_ChatMessage]) {
     messages[terminal] = newMessages
     broadcast(terminal, .reset(Bridge_V1_ChatReset()))
     for subscriber in subscribers[terminal]?.values ?? [:].values {
-      subscriber.continuation.yield(.snapshot(Self.snapshot(newMessages, limit: subscriber.limit)))
+      subscriber.continuation.yield(
+        .snapshot(Self.snapshot(newMessages, limit: subscriber.limit, modsConnected: reported.contains(terminal)))
+      )
     }
   }
 
-  private static func snapshot(_ all: [Bridge_V1_ChatMessage], limit: Int) -> Bridge_V1_ChatSnapshot {
+  private static func snapshot(
+    _ all: [Bridge_V1_ChatMessage], limit: Int, modsConnected: Bool
+  ) -> Bridge_V1_ChatSnapshot {
     let taken = limit > 0 ? all.suffix(limit) : all[...]
     return .with {
       $0.messages = Array(taken)
       $0.more = taken.count < all.count
       $0.before = $0.more ? (taken.first?.id ?? "") : ""
+      $0.modsConnected = modsConnected
     }
   }
 

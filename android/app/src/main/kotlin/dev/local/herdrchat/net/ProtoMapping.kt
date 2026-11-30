@@ -2,6 +2,7 @@ package dev.local.herdrchat.net
 
 import bridge.v1.Bridge
 import bridge.v1.appendOrNull
+import bridge.v1.liveOrNull
 import bridge.v1.promptOrNull
 import bridge.v1.resetOrNull
 import bridge.v1.resolvedOrNull
@@ -127,13 +128,50 @@ object ProtoMapping {
             messages = ev.snapshot.messagesList.map(::chatMessage),
             more = ev.snapshot.more,
             before = ev.snapshot.before,
+            modsConnected = ev.snapshot.modsConnected,
         )
         ev.appendOrNull != null -> BridgeEvent.ChatAppended(terminal, chatMessage(ev.append))
         ev.updateOrNull != null -> BridgeEvent.ChatUpdated(terminal, chatMessage(ev.update))
         ev.resetOrNull != null -> BridgeEvent.ChatReset(terminal)
         ev.promptOrNull != null -> BridgeEvent.PromptShown(prompt(ev.prompt, terminal))
         ev.resolvedOrNull != null -> BridgeEvent.PromptResolved(terminal, ev.resolved.requestId)
+        ev.liveOrNull != null -> liveEvent(ev.live, terminal)
         else -> null
+    }
+
+    /**
+     * 实时内容六种各归其位。认不出的归 null：没有种类或种类不认识、块的种类未填或不认识
+     * （对端以后新增的分支）、commit 没带正式消息。
+     */
+    private fun liveEvent(live: Bridge.ChatLive, terminal: String): BridgeEvent? {
+        val event = when (live.kindCase) {
+            Bridge.ChatLive.KindCase.STARTED -> {
+                val kind = blockKind(live.started.kind) ?: return null
+                LiveEvent.Started(live.started.blockId, kind, live.started.toolName, live.started.summary)
+            }
+            Bridge.ChatLive.KindCase.DELTA -> LiveEvent.Delta(live.delta.blockId, live.delta.text)
+            Bridge.ChatLive.KindCase.COMMIT ->
+                if (live.commit.hasAppend()) {
+                    LiveEvent.Commit(live.commit.dropBlockIdsList.toList(), chatMessage(live.commit.append), update = false)
+                } else if (live.commit.hasUpdate()) {
+                    LiveEvent.Commit(live.commit.dropBlockIdsList.toList(), chatMessage(live.commit.update), update = true)
+                } else {
+                    return null
+                }
+            Bridge.ChatLive.KindCase.DROP -> LiveEvent.Drop(live.drop.blockIdsList.toList())
+            Bridge.ChatLive.KindCase.TURN_DONE -> LiveEvent.TurnDone
+            Bridge.ChatLive.KindCase.MODS_STATE -> LiveEvent.ModsState(live.modsState.connected)
+            else -> return null
+        }
+        return BridgeEvent.ChatLive(terminal, event)
+    }
+
+    private fun blockKind(kind: Bridge.LiveBlockKind): LiveEvent.BlockKind? = when (kind) {
+        Bridge.LiveBlockKind.LIVE_BLOCK_KIND_TEXT -> LiveEvent.BlockKind.TEXT
+        Bridge.LiveBlockKind.LIVE_BLOCK_KIND_THINKING -> LiveEvent.BlockKind.THINKING
+        Bridge.LiveBlockKind.LIVE_BLOCK_KIND_TOOL -> LiveEvent.BlockKind.TOOL
+        Bridge.LiveBlockKind.LIVE_BLOCK_KIND_USER_INPUT -> LiveEvent.BlockKind.USER_INPUT
+        Bridge.LiveBlockKind.LIVE_BLOCK_KIND_UNSPECIFIED, Bridge.LiveBlockKind.UNRECOGNIZED -> null
     }
 
     /** 任务变更：只有 TaskCreate / TaskUpdate 的调用带；其余（含对端以后新增的分支）归 null。 */

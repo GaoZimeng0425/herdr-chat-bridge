@@ -249,6 +249,65 @@ struct LoopbackContractTests {
     }
   }
 
+  @Test func openCarriesLiveEventsUnchangedAndInOrder() async throws {
+    // mods-live-channel 01：实时内容这一类事件原样过线（顺序、字段都不变），快照带 mods_connected
+    let fake = InMemoryChatSource()
+    await fake.seed(terminal: "t1", messages: [message("m1", .user, ["问"])], modsConnected: true)
+    await fake.seed(terminal: "t2", messages: [message("n1", .user, ["另一条"])])
+    let lives: [Bridge_V1_ChatLive] = [
+      .with { $0.terminal = "t1"; $0.started = .with { $0.blockID = "b1"; $0.kind = .text } },
+      .with { $0.terminal = "t1"; $0.delta = .with { $0.blockID = "b1"; $0.text = "你好" } },
+      .with {
+        $0.terminal = "t1"
+        $0.commit = .with {
+          $0.dropBlockIds = ["b1"]
+          $0.append = message("m2", .assistant, ["你好"])
+        }
+      },
+      .with { $0.terminal = "t1"; $0.drop = .with { $0.blockIds = ["b2"] } },
+      .with { $0.terminal = "t1"; $0.turnDone = .init() },
+      .with { $0.terminal = "t1"; $0.modsState = .with { $0.connected = true } },
+    ]
+    try await withServer(chat: fake) { server, _, _ in
+      try await withClient(server) { client in
+        let chat = Bridge_V1_ChatService.Client(wrapping: client)
+        let events = try await chat.open(.with { $0.terminal = "t1" }, options: options) { stream in
+          var collected: [Bridge_V1_ChatEvent] = []
+          for try await event in stream.messages {
+            collected.append(event)
+            if collected.count == 1 {
+              for live in lives { await fake.live(terminal: "t1", live) }
+            }
+            if collected.count == 1 + lives.count { break }
+          }
+          return collected
+        }
+        guard case .snapshot(let snapshot) = events[0].kind else {
+          Issue.record("首条应是快照，实际：\(events[0])")
+          return
+        }
+        #expect(snapshot.modsConnected)
+        #expect(snapshot.messages.map(\.id) == ["m1"])
+        #expect(events.dropFirst().map(\.kind) == lives.map { Bridge_V1_ChatEvent.OneOf_Kind.live($0) })
+
+        // 没有标 Mods 报到的会话：快照里 mods_connected 为 false
+        let plain = try await chat.open(.with { $0.terminal = "t2" }, options: options) { stream in
+          var first: Bridge_V1_ChatEvent?
+          for try await event in stream.messages {
+            first = event
+            break
+          }
+          return first
+        }
+        guard case .snapshot(let plainSnapshot)? = plain?.kind else {
+          Issue.record("t2 首条应是快照，实际：\(String(describing: plain))")
+          return
+        }
+        #expect(plainSnapshot.modsConnected == false)
+      }
+    }
+  }
+
   @Test func openUnknownTerminalReturnsNotFound() async throws {
     try await withServer { server, _, _ in
       try await withClient(server) { client in
@@ -616,6 +675,8 @@ extension LoopbackContractTests {
         return "prompt:\(prompt.requestID) \(prompt.permission.toolName) \(prompt.permission.summary)"
       case .resolved(let resolved):
         return "resolved:\(resolved.requestID) \(resolved.outcome)"
+      case .live(let live):
+        return "live:\(live)"
       case nil:
         return "nil"
       }
