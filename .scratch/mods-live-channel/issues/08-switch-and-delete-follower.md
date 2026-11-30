@@ -45,7 +45,8 @@
 
 **测试的去留**
 
-新增，都做过变异验证（改动前后各见过一次红；两位评审员各复现过一处）：
+新增，都做过变异验证（改动前后各见过一次红；规格轴评审员复现了其中两处变异，规范轴评审员跑了
+字节偏移的探针、没有复跑变异）：
 
 - `HcChatSourceTests.fileGrowthAfterOpenIsNotPushed`：打开后往文件追加一句，流上只有一条快照；重开才看到新的一句。
 - `HcChatSourceTests.sessionSwitchIsOnlySeenOnReopen`：`/clear` 后开着的流不 `reset`，重开是新会话。

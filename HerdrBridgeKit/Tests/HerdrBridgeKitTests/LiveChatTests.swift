@@ -99,22 +99,14 @@ struct LiveChatTests {
   actor OpenedStream {
     var events: [Bridge_V1_ChatEvent] = []
     var error: String?
-    private var firstSnapshotCount: Int?
     var isEmpty: Bool {
       events.isEmpty
-    }
-    /// 首条快照的消息条数（服务契约：首条必为快照；重开流的基线证据）。
-    var firstSnapshotMessages: Int {
-      firstSnapshotCount ?? 0
     }
     func recordError(_ message: String) {
       error = message
     }
     func append(_ e: Bridge_V1_ChatEvent) {
       events.append(e)
-      if firstSnapshotCount == nil, case .snapshot(let s) = e.kind {
-        firstSnapshotCount = s.messages.count
-      }
     }
     var kinds: [String] {
       events.map { event in
