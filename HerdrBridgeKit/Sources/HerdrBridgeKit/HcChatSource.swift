@@ -71,7 +71,7 @@ public actor HcChatSource: ChatSource {
     continuation.onTermination = { _ in
       Task {
         await dropPrompts()
-        await live.unsubscribe(sessionId: sessionId, id: liveId)
+        await live.unsubscribe(sessionId: sessionId, terminal: terminal, id: liveId)
       }
     }
     return ChatSubscription(

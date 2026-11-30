@@ -5,7 +5,7 @@ import Foundation
 /// bridge 每次启动在回环端口上起上报入口，把端口与口令写进 Mods 目录里的生成文件；Mods 读它
 /// （每次请求模型前重读，所以端口不必固定）。Mods 文件本身的安装、更新与卸载在 04 票：
 /// `root` 就是本地 marketplace（`.claude-plugin/marketplace.json` + `plugins/<名字>/`），
-/// Mods 目录是其中那个插件目录。
+/// Mods 目录是其中 `plugins/<名字>/` 那一层（Mods 里 `$.plugin.root` 指的就是它）。
 public struct ModsLocation: Sendable {
 
   public static let pluginName = "herdr-chat-bridge"
@@ -54,12 +54,6 @@ public enum ModsToken {
     try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     return token
   }
-}
-
-/// 32 字节随机数的 hex（SystemRandomNumberGenerator 在 Apple 平台是 CSPRNG）。
-func randomHexToken() -> String {
-  var rng = SystemRandomNumberGenerator()
-  return (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &rng)) }.joined()
 }
 
 /// 写给 Mods 的上报配置：Mods 拿 `url` 和 `token` 往上报入口 POST。

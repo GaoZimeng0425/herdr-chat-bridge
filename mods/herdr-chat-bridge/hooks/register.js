@@ -11,7 +11,8 @@
 //   · 读配置要懒加载：启动期就有事件，配置文件每次用到时重读（bridge 换端口不用重装）；
 //   · 正文片段的上报不等待——等的话每段正文都要晚一个往返才到终端；
 //   · 片段必须逐段 yield 往上透传，最后 return 结束值，否则吞掉模型输出；
-//   · 带 agentId 的是子代理的请求与记录（带着主会话号报上来），一律不报。
+//   · 带 agentId 的是子代理的请求与记录（带着主会话号报上来），一律不报；
+//   · 流式路径上（turn.step）的上报一律不等回包：等的话模型请求会被 bridge 的快慢拖住。
 
 const REPORT_VERSION = 1;
 const PLUGIN_VERSION = '0.1.0';
@@ -93,6 +94,20 @@ async function post($, payload) {
   }
 }
 
+// 一段正文上报入队，不等回包。排着队还没发完的片段有上限：bridge 很慢或积压时多出来的片段丢掉
+//（这一段落盘后会被正式消息整条取代）。配置没读到（没有 bridge 的地址）就不报。
+function reportChunk($, chunk) {
+  if (!config || pendingChunks >= PENDING_CHUNKS_MAX) return;
+  pendingChunks += 1;
+  send($, envelope('delta', {
+    step: { turn: currentStep.turn, index: currentStep.index },
+    block: chunk.index,
+    kind: 'text',
+    text: chunk.text || '',
+  }), false);
+  queue.then(() => { pendingChunks -= 1; });
+}
+
 // 入队。wait = 等它发完再返回（最多 SEND_WAIT_MS 毫秒）——块落盘、一轮结束这类少量上报可以等，
 // 正文片段不等。
 function send($, payload, wait) {
@@ -103,38 +118,42 @@ function send($, payload, wait) {
 }
 
 // 会话号变了（刚启动、/clear、/resume）就先为新的会话号报个到。/clear 之后没有新的 session.start，
-// 只能靠「每次请求开始时对一下会话号」发现。
-async function syncSession($) {
+// 只能靠「每次请求开始时对一下会话号」发现。wait：等这一声发完再返回——在流式路径上（turn.step）不能等，
+// 那里不等；先后次序由串行队列保证，不靠等。
+async function syncSession($, wait) {
   const sid = await currentSessionId($);
   if (!sid || sid === lastSid) return;
   lastSid = sid;
   lastTerm = await currentTerminal($);
-  await send($, envelope('hello', { plugin: pluginInfo($) }), true);
+  await send($, envelope('hello', { plugin: pluginInfo($) }), wait);
 }
 
 export function register(on) {
   on('session.start', async ($, e, next) => {
     try {
       await refreshConfig($);
-      await syncSession($);
+      await syncSession($, true);
     } catch (err) {
       // 上报出任何错都不能挡住会话
     }
     return next(e);
   });
 
-  // 一行记录存进去之前。只订 response 这一门，且只报助手记录里的正文块与思考块：
-  // 思考行先于正文落盘，消息编号取的是它的 uuid，不报的话手机上这条消息的编号会与文件对不上。
+  // 一行记录存进去之前。只订 response 这一门，且只报助手记录里的正文块、思考块与加密的思考块（redacted_thinking）：
+  // 思考行先于正文落盘，消息编号取的是它的 uuid，不报的话手机上这条消息的编号会与文件对不上；
+  // redacted_thinking 同理（它可能是一行的头一种块），内容是加密的数据，bridge 用不上，只报个类型。
   on('session.append', { door: 'response' }, async ($, e, next) => {
     try {
       const message = e.message;
       if (!e.agentId && currentStep && message && message.type === 'assistant' && Array.isArray(message.content)
-          && message.content.every((b) => b && (b.type === 'text' || b.type === 'thinking'))) {
-        await syncSession($);
+          && message.content.every((b) => b && (b.type === 'text' || b.type === 'thinking' || b.type === 'redacted_thinking'))) {
+        await syncSession($, true);
         // signature 是一长串不透明的签名，bridge 用不上，不带
-        const content = message.content.map((b) => (
-          b.type === 'thinking' ? { type: 'thinking', thinking: b.thinking || '' } : { type: 'text', text: b.text || '' }
-        ));
+        const content = message.content.map((b) => {
+          if (b.type === 'thinking') return { type: 'thinking', thinking: b.thinking || '' };
+          if (b.type === 'redacted_thinking') return { type: 'redacted_thinking' };
+          return { type: 'text', text: b.text || '' };
+        });
         await send($, envelope('append', {
           step: { turn: currentStep.turn, index: currentStep.index },
           uuid: e.uuid,
@@ -148,35 +167,50 @@ export function register(on) {
   });
 
   // 模型层的流：一次请求触发一次，begin → 每个片段 → done。handler 必须是 async generator。
+  // 这段代码跑在模型输出的必经之路上：片段必须逐段 yield 往上透传、最后 return 结束值，上报出任何错
+  // 都不能让它漏出去——否则吞掉的是模型的输出。
   on('turn.step', async function* ($, e, next) {
     // 带 agentId 的是子代理的请求：不报，原样透传
     const main = !e.agentId;
+    // 先记下这次请求（上报里要用它归并行），再去读配置、对会话号——后两步出错了也不影响后面的片段上报
+    if (main) currentStep = { turn: e.turnId, index: e.index };
     if (main) {
       try {
         await refreshConfig($);
-        await syncSession($);
-        currentStep = { turn: e.turnId, index: e.index };
+        await syncSession($, false);
       } catch (err) {
         // 不挡请求
       }
     }
     const stream = await next(e);
-    for (;;) {
-      const step = await stream.next();
-      if (step.done) return step.value;
-      const chunk = step.value;
-      // 片段必须逐段 yield 往上透传；上报不等回包
-      if (main && chunk && chunk.kind === 'text' && config && pendingChunks < PENDING_CHUNKS_MAX) {
-        pendingChunks += 1;
-        send($, envelope('delta', {
-          step: { turn: currentStep.turn, index: currentStep.index },
-          block: chunk.index,
-          kind: 'text',
-          text: chunk.text || '',
-        }), false);
-        queue.then(() => { pendingChunks -= 1; });
+    let finished = false;
+    try {
+      for (;;) {
+        const step = await stream.next();
+        if (step.done) {
+          finished = true;
+          return step.value;
+        }
+        const chunk = step.value;
+        // 上报不等回包；它自己出错也只丢这一条
+        if (main && chunk && chunk.kind === 'text') {
+          try {
+            reportChunk($, chunk);
+          } catch (err) {
+            // 丢这一条，不影响输出
+          }
+        }
+        yield chunk;
       }
-      yield chunk;
+    } finally {
+      // 上游不再要片段了（提前 return、抛错、break）：把下游也收掉，不留半开的流
+      if (!finished) {
+        try {
+          await stream.return();
+        } catch (err) {
+          // 下游已经结束
+        }
+      }
     }
   });
 

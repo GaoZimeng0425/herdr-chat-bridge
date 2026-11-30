@@ -57,6 +57,7 @@ struct ModsLiveChannelTests {
 
   private final class LiveRef: @unchecked Sendable {
     var value: LiveSessions?
+    var hc: HcClient?
   }
 
   /// fake hc 快照（或 created 事件）里的一个 agent 终端，前台进程号另给。
@@ -76,6 +77,7 @@ struct ModsLiveChannelTests {
     let log: LogBox
     let clock: Clock
     let chat: Bridge_V1_ChatService.Client<HTTP2ClientTransport.Posix>
+    let hc: HcClient
     let base: HcChatSourceTests
 
     var jsonl: URL { claudeDir.appendingPathComponent("projects/-Users-demo/\(sessionId).jsonl") }
@@ -136,9 +138,13 @@ struct ModsLiveChannelTests {
       ])
     }
 
-    func turnDone(sid: String? = nil, term: String? = "t1", agentId: String? = nil) -> ModsReport {
+    /// 一轮结束；`aborted` = 这一轮是被打断的（`turn.complete` 的 `isAborted`）。
+    func turnDone(
+      sid: String? = nil, term: String? = "t1", agentId: String? = nil, aborted: Bool = false
+    ) -> ModsReport {
       report([
-        "v": 1, "ev": "turn_done", "sid": .string(sid ?? sessionId), "term": str(term), "agentId": str(agentId), "t": 1,
+        "v": 1, "ev": "turn_done", "sid": .string(sid ?? sessionId), "term": str(term), "agentId": str(agentId),
+        "t": 1, "aborted": .bool(aborted),
       ])
     }
 
@@ -197,6 +203,7 @@ struct ModsLiveChannelTests {
         let live = LiveSessions(hc: hc, options: .init(
           claudeDir: claudeDir, log: { log.record($0) }, now: { clock.now }, parkTTL: .seconds(30)))
         ref.value = live
+        ref.hc = hc
         return live
       },
       followLive: true
@@ -207,7 +214,7 @@ struct ModsLiveChannelTests {
       ) { grpc in
         try await body(World(
           claudeDir: claudeDir, sessionId: sessionId, live: ref.value!, log: log, clock: clock,
-          chat: Bridge_V1_ChatService.Client(wrapping: grpc), base: base))
+          chat: Bridge_V1_ChatService.Client(wrapping: grpc), hc: ref.hc!, base: base))
       }
     }
   }
@@ -480,9 +487,9 @@ struct ModsLiveChannelTests {
       }
       #expect(!snap.modsConnected)
       try w.appendFile([w.fileRow(uuid: "a1", blocks: [w.text("新的一句")])])
-      try? await Task.sleep(for: .milliseconds(1500))
-      expectEqual(await stream.box.count,
-                1)  // 没装 Mods 的会话不该有实时事件
+      // 等得比删掉的那套「每 2 秒读一次文件」更长：把它原样加回来，这里就会变红
+      try? await Task.sleep(for: .milliseconds(2600))
+      expectEqual(await stream.box.count, 1)  // 没装 Mods 的会话不该有实时事件
       stream.close()
     }
   }
@@ -753,26 +760,170 @@ struct ModsLiveChannelTests {
   }
 
   /// pid 文件正在改写、一时读不出来：拿不准就当它还在，不因为一次读失败把条目清掉。
+  /// 同一个测试里走到底做正向对照：随后 pid 文件指到别的会话号，条目就被清掉——证明上面那一下判定真的被走到过。
   @Test func unreadablePidFileDoesNotEvictTheEntry() async throws {
     let (framesPath, gate) = try writeFrames([
       ["jsonrpc": "2.0", "method": "event", "params": [
         "seq": 101, "terminal": "t1", "type": "status",
         "data": ["status": ["app": "claude-code", "state": "working"]],
       ]],
+      ["jsonrpc": "2.0", "method": "event", "params": [
+        "seq": 102, "terminal": "t1", "type": "status",
+        "data": ["status": ["app": "claude-code", "state": "idle"]],
+      ]],
     ])
-    try await withWorld(lines: [], hcEnv: gate.env(frames: framesPath)) { w in
+    // 两帧隔 2 秒：第一帧时 pid 文件读不出来；第二帧之前把它改成别的会话号
+    let env = gate.env(frames: framesPath).merging(["FAKE_FRAME_GAP_MS": "2000"]) { _, new in new }
+    try await withWorld(lines: [], hcEnv: env) { w in
       await w.ingest([w.hello()])
       expectEqual(await w.live.sessionCount, 1)
       let pidFile = w.claudeDir.appendingPathComponent("sessions/\(w.base.pid).json")
       try "{broken".write(to: pidFile, atomically: true, encoding: .utf8)
       gate.open()
-      // 留够时间让 hc 事件到达并处理完
-      try? await Task.sleep(for: .milliseconds(800))
+      // 第一帧到了（hc 表里 t1 变成 working）、之后又留了时间：条目还在
+      let firstFrame = await awaitUntil { await w.hc.get("t1")?.status?.state == .working }
+      expectTrue(firstFrame, "第一帧没到")
+      try? await Task.sleep(for: .milliseconds(600))
       expectEqual(await w.live.sessionCount, 1)
+      // 正向对照：pid 文件指到别的会话号，第二帧到了，条目被清掉
+      try w.makePidFile(pid: w.base.pid, sid: "sess-other")
+      let secondFrame = await awaitUntil { await w.hc.get("t1")?.status?.state == .idle }
+      expectTrue(secondFrame, "第二帧没到")
+      let dropped = await awaitUntil { await w.live.sessionCount == 0 }
+      expectTrue(dropped, "pid 文件指到别的会话后条目应清掉——证明上面那一下确实走过了这条判定")
     }
   }
 
-  /// 终端结束了：这条会话在实时会话台里的条目跟着清掉，内存不随开过的会话数涨。
+  /// 被打断：打断前说出来的部分会落盘、由落盘取代并入（文字不变），然后这一轮结束——没有东西被撤掉。
+  @Test func interruptedTurnKeepsWhatWasSaid() async throws {
+    try await withWorld(lines: []) { w in
+      await w.ingest([w.hello()])
+      let stream = w.open()
+      _ = await stream.events(1)
+      await w.ingest([w.delta("说到一半")])
+      _ = await stream.events(3)
+      // 票 00 实测的顺序：助手正文落盘 →（引擎的一行提示，Mods 不报）→ turn.complete(isAborted)
+      await w.ingest([w.row("a1", [w.text("说到一半")]), w.turnDone(aborted: true)])
+      expectEqual(
+        trace(await stream.events(5)).dropFirst(),
+        ["started(b1,text)", "delta(b1,说到一半)", "commit(append a1 [说到一半], drop=[b1])", "turn_done"])
+      expectEqual(await w.live.inProgress(sessionId: w.sessionId), LiveSessions.Progress(blocks: 0, parked: 0))
+      stream.close()
+    }
+  }
+
+  /// 思考行那一条上报丢了：正文行落盘时把同一请求里排在它前面的块一并收走——一次落盘取代撤掉多个块，
+  /// 不留半截。
+  @Test func aLateRowReplacesEveryBlockBeforeIt() async throws {
+    try await withWorld(lines: []) { w in
+      await w.ingest([w.hello()])
+      let stream = w.open()
+      _ = await stream.events(1)
+      await w.ingest([w.delta("想想", block: 0, kind: .thinking), w.delta("答案", block: 1)])
+      _ = await stream.events(5)
+      // （思考行的上报没到）正文行落盘：两个块都被这一条消息取代
+      await w.ingest([w.row("x1", [w.text("答案")])])
+      expectEqual(
+        trace(await stream.events(6)).dropFirst(),
+        [
+          "started(b1,thinking)", "delta(b1,想想)", "started(b2,text)", "delta(b2,答案)",
+          "commit(append x1 [答案], drop=[b1,b2])",
+        ])
+      expectEqual(await w.live.inProgress(sessionId: w.sessionId), LiveSessions.Progress(blocks: 0, parked: 0))
+      stream.close()
+    }
+  }
+
+  /// 加密的思考块（`redacted_thinking`）开得了消息、出不了消息，消息编号取它的 uuid——所以 Mods 把它一起报。
+  @Test func redactedThinkingRowAnchorsTheMessage() async throws {
+    try await withWorld(lines: []) { w in
+      await w.ingest([w.hello()])
+      let stream = w.open()
+      _ = await stream.events(1)
+      await w.ingest([w.row("r1", [["type": "redacted_thinking", "data": "…"]])])
+      try? await Task.sleep(for: .milliseconds(300))
+      expectEqual(await stream.box.count, 1)
+      await w.ingest([w.delta("答案", block: 1), w.row("x1", [w.text("答案")])])
+      expectEqual(
+        trace(await stream.events(4)).dropFirst(),
+        ["started(b1,text)", "delta(b1,答案)", "commit(append r1 [答案], drop=[b1])"])
+      stream.close()
+    }
+  }
+
+  /// 同一会话被两个进程打开（`claude --resume`）：两个终端上的 Mods 各报各的，进行中的块、一轮结束、
+  /// 报到状态互不干扰——每份上报只动它自带终端的那一份。
+  @Test func twoProcessesOnOneSessionKeepSeparateTurns() async throws {
+    try await withWorld(lines: [], extraTerminals: [hcTerm("t2", pid: 60456)]) { w in
+      try w.makePidFile(pid: 60456, sid: w.sessionId)  // 第二个进程：同一个会话号，另一个 pid
+      let a = w.open("t1")
+      let b = w.open("t2")
+      expectEqual(trace(await a.events(1)), ["snapshot(no-mods, ids=[])"])
+      expectEqual(trace(await b.events(1)), ["snapshot(no-mods, ids=[])"])
+      // 报到按终端算：t1 的 Mods 报到，t2 的流不受影响
+      await w.ingest([w.hello(term: "t1")])
+      try? await Task.sleep(for: .milliseconds(300))
+      expectEqual(await b.box.count, 1)
+      await w.ingest([w.hello(term: "t2"), w.delta("甲的话", term: "t1"), w.delta("乙的话", term: "t2")])
+      expectEqual(
+        trace(await a.events(4)).dropFirst(), ["mods_state(true)", "started(b1,text)", "delta(b1,甲的话)"])
+      expectEqual(
+        trace(await b.events(4)).dropFirst(), ["mods_state(true)", "started(b1,text)", "delta(b1,乙的话)"])
+      // 甲这一轮结束：只动甲那一份，乙还在说的那块不受影响
+      await w.ingest([w.row("a1", [w.text("甲的话")], term: "t1"), w.turnDone(term: "t1")])
+      _ = await a.events(6)
+      try? await Task.sleep(for: .milliseconds(300))
+      expectEqual(trace(await a.events()).dropFirst(4), ["commit(append a1 [甲的话], drop=[b1])", "turn_done"])
+      expectEqual(await b.box.count, 4)
+      expectEqual(await w.live.inProgress(sessionId: w.sessionId), LiveSessions.Progress(blocks: 1, parked: 0))
+      await w.ingest([w.row("b1", [w.text("乙的话")], term: "t2"), w.turnDone(term: "t2")])
+      expectEqual(trace(await b.events(6)).dropFirst(4), ["commit(append b1 [乙的话], drop=[b1])", "turn_done"])
+      expectEqual(await w.live.inProgress(sessionId: w.sessionId), LiveSessions.Progress(blocks: 0, parked: 0))
+      a.close()
+      b.close()
+    }
+  }
+
+  /// 上报没带终端号（Mods 读不到 `HC_TERMINAL_ID`）、同一会话又开着两个进程：分不出是哪个进程说的，
+  /// 反查到的每个终端各收到一份。
+  @Test func reportsWithoutATerminalReachEveryProcessOfTheSession() async throws {
+    try await withWorld(lines: [], extraTerminals: [hcTerm("t2", pid: 60456)]) { w in
+      try w.makePidFile(pid: 60456, sid: w.sessionId)
+      let a = w.open("t1")
+      let b = w.open("t2")
+      _ = await a.events(1)
+      _ = await b.events(1)
+      await w.ingest([w.delta("两个进程都像在说这句话", term: nil)])
+      for stream in [a, b] {
+        expectEqual(
+          trace(await stream.events(3)).dropFirst(),
+          ["started(b1,text)", "delta(b1,两个进程都像在说这句话)"])
+      }
+      a.close()
+      b.close()
+    }
+  }
+
+  /// 暂存区有上限：对不上终端的上报攒到 256 条之后先到先丢，补处理时把丢掉的条数记进日志。
+  @Test func parkedReportsAreCapped() async throws {
+    try await withWorld(lines: [], extraTerminals: [hcTerm("t2", pid: 999)]) { w in
+      await w.ingest((0..<300).map { w.delta("第\($0)段", sid: "sess-cap", term: nil) })
+      expectEqual(await w.live.inProgress(sessionId: "sess-cap"), LiveSessions.Progress(blocks: 0, parked: 256))
+      // pid 文件写出来了：下一份上报对上了，暂存的按序补上，日志里记着因上限丢了几条
+      try w.makePidFile(pid: 999, sid: "sess-cap")
+      let stream = w.open("t2")
+      _ = await stream.events(1)
+      await w.ingest([w.delta("最后一段", sid: "sess-cap", term: "t2")])
+      expectEqual(await w.live.inProgress(sessionId: "sess-cap"), LiveSessions.Progress(blocks: 1, parked: 0))
+      #expect(
+        w.log.lines.contains { $0.contains("sess-cap") && $0.contains("256 条") && $0.contains("44 条") },
+        "\(w.log.lines)")
+      stream.close()
+    }
+  }
+
+  /// 终端结束了：这条会话在实时会话台里的条目跟着清掉（内存不随开过的会话数涨）；
+  /// 还开着这条流的手机先收到「没有 Mods 在为这条会话上报了」。
   @Test func entryIsDroppedWhenItsTerminalIsGone() async throws {
     let (framesPath, gate) = try writeFrames([
       ["jsonrpc": "2.0", "method": "event", "params": [
@@ -781,11 +932,13 @@ struct ModsLiveChannelTests {
     ])
     try await withWorld(lines: [], hcEnv: gate.env(frames: framesPath)) { w in
       await w.ingest([w.hello()])
-      expectEqual(await w.live.sessionCount,
-                1)
+      let stream = w.open()
+      expectEqual(trace(await stream.events(1)), ["snapshot(mods, ids=[])"])
       gate.open()  // t1 结束
       let dropped = await awaitUntil { await w.live.sessionCount == 0 }
       expectTrue(dropped, "终端没了，条目应清掉")
+      expectEqual(trace(await stream.events(2)).dropFirst(), ["mods_state(false)"])
+      stream.close()
     }
   }
 }

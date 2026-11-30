@@ -55,7 +55,7 @@ public struct AuthServerInterceptor: ServerInterceptor {
     guard let presented = request.metadata[stringValues: "authorization"].first(where: { _ in true }) else {
       throw RPCError(code: .unauthenticated, message: "missing authorization metadata")
     }
-    guard constantTimeEquals(presented, config.token) else {
+    guard constantTimeEqual(presented, config.token) else {
       throw RPCError(code: .unauthenticated, message: "bad token")
     }
     if let peerVerify = config.peerVerify {
@@ -73,8 +73,9 @@ public struct AuthServerInterceptor: ServerInterceptor {
   }
 }
 
-/// 常量时间字符串比较（token 防时序侧信道；长度差异早退属可接受的泄露面）。
-func constantTimeEquals(_ a: String, _ b: String) -> Bool {
+/// 常量时间字符串比较（token / 密钥 / 口令比对用，防时序侧信道；长度差异早退属可接受的泄露面）。
+/// 鉴权拦截器、hook 端点、Mods 上报入口共用这一份。
+func constantTimeEqual(_ a: String, _ b: String) -> Bool {
   let ab = Array(a.utf8)
   let bb = Array(b.utf8)
   guard ab.count == bb.count else { return false }

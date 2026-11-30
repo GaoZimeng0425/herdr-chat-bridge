@@ -170,8 +170,7 @@ public enum HookSecret {
   @discardableResult
   public static func ensure(at url: URL) throws -> String {
     if let existing = load(from: url) { return existing }
-    var rng = SystemRandomNumberGenerator()
-    let secret = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &rng)) }.joined()
+    let secret = randomHexToken()
     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data("\(header): \(secret)\n".utf8).write(to: url, options: .atomic)
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)

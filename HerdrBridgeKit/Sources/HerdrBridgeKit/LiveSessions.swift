@@ -2,13 +2,14 @@ import Foundation
 import GRPCCore
 import HerdrBridgeKitProto
 
-/// 实时会话台（mods-live-channel 02）：按会话号各存一份小状态——Mods 是否报到过、这一轮进行中的各块
+/// 实时会话台（mods-live-channel 02）：按「会话号 + 终端」各存一份小状态——Mods 是否报到过、这一轮进行中的各块
 /// （每块存「到目前为止的全文」）、最近落盘的消息（会话文件比 Mods 的上报晚 0.1–8.7 秒才写出，
-/// 重新打开时补发）、哪些 Open 流开着它。Mods 的上报经 ``ingest(_:)`` 进来，只发给开着这条会话的流；
-/// 同一会话开着几条连接，各发各的。
+/// 重新打开时补发）、哪些 Open 流开着它。Mods 的上报经 ``ingest(_:)`` 进来，只发给开着「这个终端上的这条
+/// 会话」的流；同一会话开着几条连接，各发各的；同一会话被两个进程打开（`claude --resume`）时两边各一份、
+/// 互不干扰——每份上报带着自己所在终端的终端号，只动自己那一份。
 ///
 /// 没有任何定时器：暂存的过期、条目的清理，都在「下一份上报到达」「hc 表变了」时顺手做。
-/// 一轮结束就丢掉进行中的块；已落盘的消息每条会话只留最近 ``Options/recentLimit`` 条；
+/// 一轮结束就丢掉进行中的块；已落盘的消息每份状态只留最近 ``Options/recentLimit`` 条；
 /// 终端结束（或已不再是这个会话）的条目整条清掉。
 public actor LiveSessions {
 
@@ -21,7 +22,7 @@ public actor LiveSessions {
     public var parkTTL: Duration
     /// 同一会话两次反查 `sessions/` 目录的最短间隔（对不上时每份上报都会想再查一次；hc 表变过不受它限）。
     public var lookupInterval: Duration
-    /// 每条会话留多少条最近落盘的消息：盖住「说完了、文件还没写出最后一条」的窗口。
+    /// 每份状态留多少条最近落盘的消息：盖住「说完了、文件还没写出最后一条」的窗口。
     public var recentLimit: Int
 
     public init(
@@ -54,6 +55,12 @@ public actor LiveSessions {
   private let hc: HcClient
   private let options: Options
 
+  /// 一份实时状态的键：哪个会话、在哪个终端上。Open 流按它订阅，上报按它落地。
+  private struct Key: Hashable {
+    var sessionId: String
+    var terminal: String
+  }
+
   /// 进行中的块的键：哪一轮的哪一次请求的第几块。`block` 是响应里内容块的下标，一轮里每次请求都从 0 起。
   private struct BlockKey: Hashable {
     var step: ModsStep
@@ -72,16 +79,13 @@ public actor LiveSessions {
   /// 已有就整条覆盖（update），没有就追加（append）。
   private struct Subscriber {
     let continuation: AsyncStream<Bridge_V1_ChatEvent.OneOf_Kind>.Continuation
-    let terminal: String
     var sentIds: Set<String>
   }
 
   private struct Entry {
-    /// 最近一次对上的 hc 终端（同一会话被两个进程打开时可能不止一个）。
-    var terminals: Set<String> = []
     var connected = false
     var blocks: [Block] = []
-    /// 临时块 id：每条会话一个递增计数，一轮之内必不重复。
+    /// 临时块 id：每份状态一个递增计数，一轮之内必不重复。
     var nextBlock = 1
     /// 这一轮的归一化状态（同一请求的各行靠它归成一条消息）；一轮结束换新的。
     var normalizer = TranscriptNormalizer(terminal: "")
@@ -97,7 +101,7 @@ public actor LiveSessions {
     var bytes: Int
   }
 
-  private var sessions: [String: Entry] = [:]
+  private var sessions: [Key: Entry] = [:]
   private var parked: [String: [ParkedItem]] = [:]
   /// 暂存期间因超出上限丢掉的条数（会话号 → 条数），补处理或过期时一并记进日志。
   private var parkedDropped: [String: Int] = [:]
@@ -107,11 +111,12 @@ public actor LiveSessions {
   /// hc 表变过之后要立刻再查一次的会话。
   private var retryNow: Set<String> = []
 
-  /// 待处理的上报，按到达顺序排成一队、一次处理一份：对终端的查询中间会让出 actor，
-  /// 不排队的话前后两份上报可能倒序落地。probe = 从暂存区取出来重试的那份。
-  private struct Queued {
-    var item: ParkedItem
-    var probe = false
+  /// 待处理的工作，按到达顺序排成一队、一次处理一份：对终端的查询中间会让出 actor，
+  /// 不排队的话前后两份上报可能倒序落地。`.probe` = hc 表变了之后「把这个会话暂存里最旧的一份再试一次」
+  /// 的标记——只记会话号，轮到它时才去暂存区取：提前取出来入队的话，同一会话正好有上报在途时先后次序会乱。
+  private enum Queued {
+    case report(ParkedItem)
+    case probe(sessionId: String)
   }
   private var queue: [Queued] = []
   private var draining = false
@@ -124,7 +129,7 @@ public actor LiveSessions {
   public func ingest(_ report: ModsReport) {
     // 子代理的上报带着主会话号和 agentId（票 00 实测）：Mods 侧丢，这里再挡一道
     guard report.agentId == nil else { return }
-    queue.append(Queued(item: ParkedItem(report: report, at: options.now(), bytes: report.sizeEstimate)))
+    queue.append(.report(ParkedItem(report: report, at: options.now(), bytes: report.sizeEstimate)))
     kick()
   }
 
@@ -143,19 +148,29 @@ public actor LiveSessions {
     draining = false
   }
 
-  /// probe = 这一份是从暂存区取出来重试的最旧一份（见 ``hcChanged(_:_:)``）：对上了它排在暂存的前面，
-  /// 还对不上就放回队首，先后次序不乱。
+  /// probe（见 ``Queued``）：试成了它排在暂存的前面，还对不上就放回队首，先后次序不乱。
   private func process(_ queued: Queued) async {
-    let item = queued.item
+    let item: ParkedItem
+    let probe: Bool
+    switch queued {
+    case .report(let fresh):
+      item = fresh
+      probe = false
+    case .probe(let sid):
+      // 轮到它的时候，这条会话的暂存可能已被别的路径补处理完了
+      guard var items = parked[sid], let oldest = items.first else { return }
+      item = oldest
+      probe = true
+      items.removeFirst()
+      parked[sid] = items.isEmpty ? nil : items
+      parkedBytes -= oldest.bytes
+    }
     let sid = item.report.sessionId
     guard let terminals = await resolve(item.report) else {
-      park(item, atFront: queued.probe)
+      park(item, atFront: probe)
       return
     }
     lastLookup[sid] = nil
-    var entry = sessions[sid] ?? Entry()
-    entry.terminals = terminals
-    sessions[sid] = entry
     let waiting = parked.removeValue(forKey: sid) ?? []
     if !waiting.isEmpty {
       let dropped = parkedDropped.removeValue(forKey: sid) ?? 0
@@ -166,9 +181,16 @@ public actor LiveSessions {
       )
     }
     // 按到达先后落地：这一份是新来的就排在暂存的后面，是重试的就排在前面
-    if queued.probe { apply(item.report, sid: sid) }
-    for waiting_item in waiting { apply(waiting_item.report, sid: sid) }
-    if !queued.probe { apply(item.report, sid: sid) }
+    var sequence = probe ? [item.report] : []
+    sequence.append(contentsOf: waiting.map(\.report))
+    if !probe { sequence.append(item.report) }
+    // 对上的每个终端各有一份状态（上报自带终端号时只有一个），同一串上报落到每一份上
+    for terminal in terminals.sorted() {
+      let key = Key(sessionId: sid, terminal: terminal)
+      var entry = sessions[key] ?? Entry()
+      for report in sequence { apply(report, to: &entry, terminal: terminal) }
+      sessions[key] = entry
+    }
   }
 
   /// 上报对到 hc 终端：对得上给出终端集合，对不上返回 nil（调用方暂存）。
@@ -194,7 +216,8 @@ public actor LiveSessions {
     guard !candidates.isEmpty else { return nil }
     if let term = report.terminal, !candidates.contains(term) {
       options.log(
-        "mods: 会话 \(sid) 的上报自带终端 \(term)，与反查结果 \(candidates.sorted().joined(separator: ",")) 不一致，按反查结果")
+        "mods: 会话 \(sid) 的上报自带终端 \(term)，与反查结果 \(candidates.sorted().joined(separator: ",")) 不一致，按反查结果"
+      )
     }
     if candidates.count > 1, let term = report.terminal, candidates.contains(term) { return [term] }
     return candidates
@@ -249,10 +272,9 @@ public actor LiveSessions {
     }
   }
 
-  // MARK: - 一份上报落到会话上
+  // MARK: - 一份上报落到一份状态上
 
-  private func apply(_ report: ModsReport, sid: String) {
-    guard var entry = sessions[sid] else { return }
+  private func apply(_ report: ModsReport, to entry: inout Entry, terminal: String) {
     switch report.event {
     case .hello(let plugin):
       // Mods 刚起（会话启动）：上一轮没落盘的半截作废，已落盘的挪进 recent；Mods 报到过的事实记下
@@ -260,26 +282,24 @@ public actor LiveSessions {
       finishTurn(&entry)
       let wasConnected = entry.connected
       entry.connected = true
-      sessions[sid] = entry
-      if !stale.isEmpty { send(sid, .drop(stale)) }
+      if !stale.isEmpty { send(&entry, terminal: terminal, .drop(stale)) }
       if !wasConnected {
-        options.log("mods: 会话 \(sid) 的 Mods 已报到" + (plugin.map { "（\($0)）" } ?? ""))
-        send(sid, .modsState(true))
+        options.log(
+          "mods: 会话 \(report.sessionId) 在终端 \(terminal) 上的 Mods 已报到" + (plugin.map { "（\($0)）" } ?? ""))
+        send(&entry, terminal: terminal, .modsState(true))
       }
     case .delta(let step, let blockIndex, let kind, let text):
       let key = BlockKey(step: step, block: blockIndex)
       if let i = entry.blocks.firstIndex(where: { $0.key == key }) {
         entry.blocks[i].text += text
         let id = entry.blocks[i].id
-        sessions[sid] = entry
-        send(sid, .delta(id: id, text: text))
+        send(&entry, terminal: terminal, .delta(id: id, text: text))
       } else {
         let block = Block(id: "b\(entry.nextBlock)", key: key, kind: kind, text: text)
         entry.nextBlock += 1
         entry.blocks.append(block)
-        sessions[sid] = entry
-        send(sid, .started(id: block.id, kind: kind))
-        send(sid, .delta(id: block.id, text: text))
+        send(&entry, terminal: terminal, .started(id: block.id, kind: kind))
+        send(&entry, terminal: terminal, .delta(id: block.id, text: text))
       }
     case .append(let step, let uuid, let message):
       var normalizer = entry.normalizer
@@ -288,35 +308,37 @@ public actor LiveSessions {
       entry.normalizer = normalizer
       // 空的思考行（Opus 5.5 实测）开得了消息、出不了消息：没有可显示的内容就不发
       if let i = touched, i < entry.normalizer.messages.count, !entry.normalizer.messages[i].parts.isEmpty {
-        // 这次请求里与这一行同一种类的进行中的块被它取代（思考行撤思考的，正文行撤正文的——
-        // 思考块先落盘时正文还在往外流，不能一起撤）
-        let kinds = LiveSessions.blockKinds(of: message)
-        let replaced = entry.blocks.filter { $0.key.step == step && kinds.contains($0.kind) }.map(\.id)
-        entry.blocks.removeAll { $0.key.step == step && kinds.contains($0.kind) }
-        sessions[sid] = entry
-        send(sid, .commit(drop: replaced, message: entry.normalizer.messages[i]))
-      } else {
-        sessions[sid] = entry
+        // 同一请求里排在这一行前面（或与它同类）的进行中的块，都已被这条消息取代：思考行落盘时只收
+        // 思考的（正文还在往外流，不能收）；正文行落盘时连思考的一起收——哪怕思考行那一条上报丢了，也不留半截
+        let frontier = LiveSessions.frontier(of: message) ?? -1
+        let replaced = entry.blocks.filter { $0.key.step == step && LiveSessions.order($0.kind) <= frontier }.map(\.id)
+        entry.blocks.removeAll { $0.key.step == step && LiveSessions.order($0.kind) <= frontier }
+        let landed = entry.normalizer.messages[i]
+        send(&entry, terminal: terminal, .commit(drop: replaced, message: landed))
       }
     case .turnDone:
       // 这一轮结束（含被打断）：没落盘的半截作废——历史里没有它，屏幕上也不留
       let stale = entry.blocks.map(\.id)
       finishTurn(&entry)
-      sessions[sid] = entry
-      if !stale.isEmpty { send(sid, .drop(stale)) }
-      send(sid, .turnDone)
+      if !stale.isEmpty { send(&entry, terminal: terminal, .drop(stale)) }
+      send(&entry, terminal: terminal, .turnDone)
     }
   }
 
-  /// 一行助手记录的内容块对应哪几种进行中的块（思考、正文；工具块留给 06 票）。
-  private static func blockKinds(of message: [String: HcJSON]) -> Set<ModsBlockKind> {
-    Set((message["content"]?.array ?? []).compactMap { block in
+  /// 块的种类在响应里的先后：思考在前、正文在后（工具块留给 06 票）。
+  private static func order(_ kind: ModsBlockKind) -> Int {
+    kind == .thinking ? 0 : 1
+  }
+
+  /// 一行助手记录里最靠后的那种块（思考、正文）排在响应的第几位。没有可对应的块（只有工具调用）为 nil。
+  private static func frontier(of message: [String: HcJSON]) -> Int? {
+    (message["content"]?.array ?? []).compactMap { block -> ModsBlockKind? in
       switch block["type"]?.string {
       case "text": return .text
       case "thinking": return .thinking
       default: return nil
       }
-    })
+    }.map(order).max()
   }
 
   /// 一轮收尾：已落盘的消息挪进 recent（有界），进行中的块全丢，归一化状态换新的。
@@ -355,8 +377,7 @@ public actor LiveSessions {
     case modsState(Bool)
   }
 
-  private func send(_ sid: String, _ out: Out) {
-    guard var entry = sessions[sid] else { return }
+  private func send(_ entry: inout Entry, terminal: String, _ out: Out) {
     for (id, subscriber) in entry.subscribers {
       var subscriber = subscriber
       let kind: Bridge_V1_ChatLive.OneOf_Kind
@@ -370,7 +391,7 @@ public actor LiveSessions {
       case .modsState(let connected): kind = .modsState(.with { $0.connected = connected })
       case .commit(let drop, let message):
         var proto = toProto(message)
-        proto.terminal = subscriber.terminal
+        proto.terminal = terminal
         if subscriber.sentIds.contains(message.id) {
           kind = .commit(.with { $0.dropBlockIds = drop; $0.update = proto })
         } else {
@@ -379,9 +400,8 @@ public actor LiveSessions {
         }
       }
       entry.subscribers[id] = subscriber
-      subscriber.continuation.yield(.live(.with { $0.terminal = subscriber.terminal; $0.kind = kind }))
+      subscriber.continuation.yield(.live(.with { $0.terminal = terminal; $0.kind = kind }))
     }
-    sessions[sid] = entry
   }
 
   private static func proto(_ kind: ModsBlockKind) -> Bridge_V1_LiveBlockKind {
@@ -398,7 +418,7 @@ public actor LiveSessions {
   // MARK: - Open 流的订阅
 
   /// 打开会话时原子地做三件事：记下这条流已有哪些消息编号（快照里的）、把重放事件排进这条流、
-  /// 登记为这条会话的订阅者——同一拍里完成，重放之后到的事件才是增量，中间不会漏也不会重。
+  /// 登记为「这个终端上的这条会话」的订阅者——同一拍里完成，重放之后到的事件才是增量，中间不会漏也不会重。
   /// 重放 = 快照里没有的已完成消息（append），再是每个进行中的块的 started 和带全文的 delta。
   /// 返回打开这一刻 Mods 是否已报到，和退订用的 id。没有会话号（pid 文件还没写出来）= 不订阅实时内容。
   func subscribe(
@@ -406,7 +426,8 @@ public actor LiveSessions {
     continuation: AsyncStream<Bridge_V1_ChatEvent.OneOf_Kind>.Continuation
   ) -> (connected: Bool, id: UUID) {
     guard let sessionId else { return (false, UUID()) }
-    var entry = sessions[sessionId] ?? Entry()
+    let key = Key(sessionId: sessionId, terminal: terminal)
+    var entry = sessions[key] ?? Entry()
     let id = UUID()
     var sent = Set(knownIds)
     for message in entry.recent + entry.normalizer.messages where !message.parts.isEmpty && !sent.contains(message.id) {
@@ -425,20 +446,22 @@ public actor LiveSessions {
         $0.kind = .delta(.with { $0.blockID = block.id; $0.text = block.text })
       }))
     }
-    entry.subscribers[id] = Subscriber(continuation: continuation, terminal: terminal, sentIds: sent)
-    sessions[sessionId] = entry
+    entry.subscribers[id] = Subscriber(continuation: continuation, sentIds: sent)
+    sessions[key] = entry
     return (entry.connected, id)
   }
 
-  func unsubscribe(sessionId: String?, id: UUID) {
-    guard let sessionId, var entry = sessions[sessionId] else { return }
+  func unsubscribe(sessionId: String?, terminal: String, id: UUID) {
+    guard let sessionId else { return }
+    let key = Key(sessionId: sessionId, terminal: terminal)
+    guard var entry = sessions[key] else { return }
     entry.subscribers[id] = nil
-    sessions[sessionId] = entry
+    sessions[key] = entry
     // 没人开着、Mods 也没报到过、什么都没留下的条目不占地方
-    if entry.subscribers.isEmpty && !entry.connected && entry.blocks.isEmpty && entry.terminals.isEmpty
-      && entry.recent.isEmpty && entry.normalizer.messages.isEmpty
+    if entry.subscribers.isEmpty && !entry.connected && entry.blocks.isEmpty && entry.recent.isEmpty
+      && entry.normalizer.messages.isEmpty
     {
-      sessions[sessionId] = nil
+      sessions[key] = nil
     }
   }
 
@@ -459,32 +482,29 @@ public actor LiveSessions {
   }
 
   private func hcChanged(_ changed: [String], _ kind: HcClient.ChangeKind) async {
-    // hc 表变了，暂存着的可能现在对得上：每个会话取最旧的一份排到队首去试；
+    // hc 表变了，暂存着的可能现在对得上：每个会话排一个「再试一次」到队首；
     // 试成了 process 会把该会话暂存的一并按序补上
     if !parked.isEmpty {
-      var probes: [Queued] = []
-      for sid in parked.keys.sorted() {
-        guard var items = parked[sid], !items.isEmpty else { continue }
-        let probe = items.removeFirst()
-        parked[sid] = items.isEmpty ? nil : items
-        parkedBytes -= probe.bytes
-        retryNow.insert(sid)
-        probes.append(Queued(item: probe, probe: true))
-      }
-      queue.insert(contentsOf: probes, at: 0)
+      queue.insert(contentsOf: parked.keys.sorted().map { Queued.probe(sessionId: $0) }, at: 0)
+      retryNow.formUnion(parked.keys)
       kick()
     }
-    // 终端结束了、或已不再是这个会话（/clear、/resume、Claude 退出）：条目整条清掉
+    // 终端结束了、或已不再是这个会话（/clear、/resume、Claude 退出）：那份状态整条清掉。
+    // 还开着这条流的手机先收到「没有 Mods 在为这条会话上报了」，不至于对着一条再也不会有事件的流干等
     let table = Dictionary(await hc.terminals().map { ($0.address, $0) }, uniquingKeysWith: { _, new in new })
-    for (sid, entry) in sessions where !entry.terminals.isEmpty {
-      guard kind == .snapshot || !entry.terminals.isDisjoint(with: changed) else { continue }
-      let stillThere = entry.terminals.contains { term in
-        guard let row = table[term], row.state == .live, let pid = row.foreground?.pid else { return false }
+    for key in sessions.keys {
+      guard kind == .snapshot || changed.contains(key.terminal) else { continue }
+      let row = table[key.terminal]
+      let sameSession: Bool
+      if let row, row.state == .live, let pid = row.foreground?.pid {
         // pid 文件读不出来（正在改写）时拿不准，当它还在
-        guard let current = sessionId(pid: pid, claudeDir: options.claudeDir) else { return true }
-        return current == sid
+        sameSession = sessionId(pid: pid, claudeDir: options.claudeDir).map { $0 == key.sessionId } ?? true
+      } else {
+        sameSession = false
       }
-      if !stillThere { sessions[sid] = nil }
+      guard !sameSession, var entry = sessions[key] else { continue }
+      if entry.connected { send(&entry, terminal: key.terminal, .modsState(false)) }
+      sessions[key] = nil
     }
   }
 
@@ -495,9 +515,11 @@ public actor LiveSessions {
     var parked: Int
   }
 
-  /// 这条会话眼下进行中的块数、暂存着的上报数——「一轮结束后归零」用计数断言，不看全进程内存。
+  /// 这条会话眼下进行中的块数（各终端上的加起来）、暂存着的上报数——「一轮结束后归零」用计数断言，
+  /// 不看全进程内存。
   func inProgress(sessionId: String) -> Progress {
-    Progress(blocks: sessions[sessionId]?.blocks.count ?? 0, parked: parked[sessionId]?.count ?? 0)
+    let blocks = sessions.reduce(0) { $0 + ($1.key.sessionId == sessionId ? $1.value.blocks.count : 0) }
+    return Progress(blocks: blocks, parked: parked[sessionId]?.count ?? 0)
   }
 
   var sessionCount: Int { sessions.count }
@@ -509,7 +531,11 @@ public actor LiveSessions {
     }
   }
 
-  func modsConnected(sessionId: String) -> Bool { sessions[sessionId]?.connected ?? false }
+  func landedCount(sessionId: String) -> Int {
+    sessions.reduce(0) { $0 + ($1.key.sessionId == sessionId ? $1.value.recent.count : 0) }
+  }
 
-  func landedCount(sessionId: String) -> Int { sessions[sessionId]?.recent.count ?? 0 }
+  func modsConnected(sessionId: String) -> Bool {
+    sessions.contains { $0.key.sessionId == sessionId && $0.value.connected }
+  }
 }

@@ -12,7 +12,7 @@ import Testing
 /// 时间线（`timeline.jsonl`）与汇总（`summary.md`）写进 `$TMPDIR/herdr-mods-e2e-<时间>/`；实验会话留下的
 /// 文件用 `python3 scripts/mods-spike/spike.py cleanup <那个目录> --yes` 清（目录里有 sids.json）。
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["MODS_LIVE"] == "1"))
-struct LiveModsChannelTests {
+struct LiveModsEndToEndTests {
 
   static let hcBin = NSHomeDirectory() + "/.local/bin/hc"
   static let claudeBin = NSHomeDirectory() + "/.bun/bin/claude"
@@ -394,7 +394,7 @@ struct LiveModsChannelTests {
         if let path = transcriptPath {
           let transcript = (try? String(contentsOf: path, encoding: .utf8)) ?? ""
           #expect(
-            !transcript.contains("herdr-chat-bridge: its"), "会话里出现了 our mod 被越过的提示（按门订阅没生效）")
+            !transcript.contains("herdr-chat-bridge: its"), "会话里出现了「herdr-chat-bridge 的 session.append 被越过」的提示（按门订阅没生效）")
         }
 
         // ── 数字（写进票面）──

@@ -147,13 +147,3 @@ private final class HTTP1Handler: ChannelInboundHandler, RemovableChannelHandler
     }
   }
 }
-
-/// 逐字节比较且不提前退出（密钥比对不泄露前缀命中长度）。
-func constantTimeEqual(_ a: String, _ b: String) -> Bool {
-  let x = Array(a.utf8)
-  let y = Array(b.utf8)
-  guard x.count == y.count else { return false }
-  var diff: UInt8 = 0
-  for i in 0..<x.count { diff |= x[i] ^ y[i] }
-  return diff == 0
-}

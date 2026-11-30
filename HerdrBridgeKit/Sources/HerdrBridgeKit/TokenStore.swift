@@ -27,9 +27,7 @@ public enum TokenStore {
     {
       return existing.trimmingCharacters(in: .whitespacesAndNewlines)
     }
-    // SystemRandomNumberGenerator 在 Apple 平台是 CSPRNG
-    var rng = SystemRandomNumberGenerator()
-    let token = (0..<32).map { _ in String(format: "%02x", UInt8(rng.next() % 256)) }.joined()
+    let token = randomHexToken()
     try FileManager.default.createDirectory(
       at: url.deletingLastPathComponent(), withIntermediateDirectories: true
     )
@@ -40,4 +38,11 @@ public enum TokenStore {
     try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     return token
   }
+}
+
+/// 32 字节随机数的 hex（64 个字符）：bridge 的 token、hook 密钥、Mods 口令都用它生成。
+/// SystemRandomNumberGenerator 在 Apple 平台是 CSPRNG。
+func randomHexToken() -> String {
+  var rng = SystemRandomNumberGenerator()
+  return (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &rng)) }.joined()
 }
