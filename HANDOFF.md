@@ -33,7 +33,7 @@ transcript/session 要点：
 - `resolveSession(pid)`：`sessions/<pid>.json` → sessionId → `projects/` 目录 glob `<sessionId>.jsonl`（不拼目录名）。每次打开会话、每次翻页现查一遍；**2026-11-29 起不再盯 pid 文件**（`watchSession` 随 mods-live-channel 票 08 删除）：`/clear`、`/resume` 之后开着的流不会自己发现，重新打开才看到新会话；「靠 Mods 上报发现」在票 10。
 - `normalizeRecords`：assistant 按 `message.id` 合并多行 block，thinking 透传成 reasoning 块（截 2000 字）；user 只认字符串 content（数组里的 text 块是 skill 注入，跳过）；tool_result 按 tool_use_id 挂回；isSidechain 与未知类型（attachment/mode/ai-title/atis-latch/cost-state 等 14 种，实测普查）静默跳过；坏 JSON 行跳过。fixtures 用真实形状+虚构内容：`test/transcript/fixtures/session-sample.jsonl`。
 - **会话文件只在打开和翻页时读**（mods-live-channel 票 08，2026-11-29，用户要求提前删）：打开 = `readWholeTranscript` 一次性整读（按 1MB 分块、一块一池，带每条消息首行的字节偏移）→ 取最后 50 条；翻页 = `TranscriptPager` 从文件末尾倒读。**「定时看文件」整套已删**（跟随器 `TranscriptFollower`、2 秒一拍的轮询、500ms 一次的会话监视、文件写事件监听、增量读取）：会话路径上没有任何定时器，Open 流上只有快照和确认卡事件。实时内容见下一条。解析前按字节预筛行类型（`TranscriptLinePeek`）。设计见 `docs/技术方案.md` §4.3。
-- **实时内容（mods-live-channel 票 02，2026-11-30）**：Claude Code 里的 Mods（`mods/herdr-chat-bridge/`）把正文片段与落盘的行 POST 到 bridge 的 `127.0.0.1` 回环端口（口令 `~/.config/herdr-chat-bridge/mods-token`，地址由 Mac app 每次启动写在 `mods/plugins/herdr-chat-bridge/endpoint.json`）；实时会话台（`LiveSessions`）按「会话号 + 终端」存进行中的块与最近落盘的消息，Open 流在快照后紧跟重放、再是增量（`live` 事件）。没有任何定时器。**Mods 的自动安装在票 04**——在那之前只有用 `--plugin-dir` 起的会话带 Mods；手机界面到票 03 才用 `live`，所以手机上现在仍然只有历史。
+- **实时内容（mods-live-channel 票 02，2026-11-30）**：Claude Code 里的 Mods（`mods/herdr-chat-bridge/`）把正文片段与落盘的行 POST 到 bridge 的 `127.0.0.1` 回环端口（口令 `~/.config/herdr-chat-bridge/mods-token`，地址由 Mac app 每次启动写在 `mods/plugins/herdr-chat-bridge/endpoint.json`）；实时会话台（`LiveSessions`）按「会话号 + 终端」存进行中的块与最近落盘的消息，Open 流在快照后紧跟重放、再是增量（`live` 事件）。没有任何定时器。**Mods 的自动安装在票 04**——在那之前只有用 `--plugin-dir` 起的会话带 Mods；手机界面已在票 03 接上 `live`（2026-12-01）：装新 APK 后，带 Mods 的会话就有实时正文；手机上的 APK 还没重装（旧 APK 仍只有历史）。
 - **2026-11-29 修掉「客户端取消流后服务端不清理」**（merge `bca0b30`）：Open / Watch 流被取消（手机断开、
   或 bridge 停机）即退订，并以 `UNAVAILABLE`（`stream_cancelled`）收尾——两端客户端都把会话流的
   「正常结束」当终态，按 OK 收尾会让 bridge 停机后会话流不再重开。转发与收尾在 `CancellableEventStream.relay`，
@@ -80,8 +80,10 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   `code.claude.com/docs/en/plugins/mods`）。**现状：规格与十一张票在 `.scratch/mods-live-channel/`（spec + `issues/00–10`，用户 2026-11-29
   逐项确认）。**在共用的 worktree `herdr-mods-live-channel` / 分支 `feature/mods-live-channel` 里逐票 `/implement`（合并后 ff 续用）。**
   **票 02「bridge 端到端」已收官（2026-11-30，main `21a48fc`，已部署）：Mods 上报 → 回环端口的上报入口 → 实时会话台 → Open 流**
-  整条路打通，只做正文；两轴评审各两轮通过，数字与留给后面几张票的输入都在该票 Comments。**下一步 = 票 03（Android：
-  进行中的正文逐段出现）∥ 票 04（Mods 自动安装、心跳与重新报到、卸载）**，两张票可以并行。票 01「协议铺路」已收官
+  整条路打通，只做正文；两轴评审各两轮通过，数字与留给后面几张票的输入都在该票 Comments。**票 03「Android：进行中的正文逐段出现」已收官（2026-12-01，main `18f2382`）**：手机界面接上了实时内容——
+  进行中的正文接在列表末尾、贴着尾部跟随（瞬移）、往上翻不拉回、自己发送回末尾；两轴评审三轮，记录、变异终值
+  （48 个：45 杀）与真机眼验清单在该票 Comments。本票只动 Android，bridge 没变、没有重新部署。
+  **下一步 = 票 04（Mods 自动安装、心跳与重新报到、卸载）**；票 05 压 03、04，04 做完即可开。票 01「协议铺路」已收官
   （2026-11-30，main `7ba7749`）：`ChatEvent.live` 六种
   实时事件、快照的 `mods_connected`、状态码表补 `read_transcript_failed`，三端同一个提交；iOS 共用库对 live 一律跳过，
   Android 全部映射但界面到票 03 才用；真实现现在不产生 live（要等票 02）。形状以 `bridge.proto` 头部注释为准，
@@ -93,8 +95,8 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   跟随器、轮询、会话监视、增量读取整套删除，Open 流只剩「一次快照 + 确认卡事件」；手机上从这版起只有历史，
   直到 Mods 通道接上。原 08 里「会话切换靠 Mods 发现、没装 Mods 的提示行」拆到了票 10。记录见该票 Comments。
   **2026-11-30 已合回 main（`e59a73e`）并按用户指示部署（10:59 的包）；票 01 合并后部署过一次（11:59，`7ba7749`）；
-  票 02 合并后又部署过一次（20:02 的包，`21a48fc`）**——手机上仍然只有历史、没有实时内容，直到票 03（界面）与票 04（自动安装）做完；
-  手机上的 APK 没有重装（到票 03 之前都不改界面，旧 APK 兼容）。
+  票 02 合并后又部署过一次（20:02 的包，`21a48fc`）**——界面已就绪（票 03），装新 APK 后带 Mods 的会话就有实时正文；Mods 自动安装在票 04，在那之前只有用
+  `--plugin-dir` 起的会话带 Mods（命令见票 03 Comments）；手机上的 APK 还没重装（旧 APK 仍只有历史）。
   **用户已定（2026-11-29）**：① **不做兼容**——不保留「定时看文件」的老路，切换时整套删掉（`TranscriptFollower`
   及其轮询、重新定位会话、文件变化监听）；没装 Mods 的会话只有历史、没有实时；也不做总开关（原话「这是我一个
   人的项目」）；② bridge 不自动往运行中的会话敲 `/reload-plugins`，由用户手动；③ 思考过程逐段显示；
@@ -142,9 +144,10 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 - **会话页 pad 真机反馈四条已修（2026-11-28，merge `2607b21`）**：进入即落在最新一条（列表初值即
   末块，不再从顶部动画滚下来）；聊天列表底部预留 34dp（末块完整露出渐隐之上）；输入栏上方引导胶囊撤、
   `/` 入口提示进占位符；流式光标撤。两轮两轴评审返修毕，**真机眼验留用户**。**待用户定夺三件**：
-  ①超长回复进入时停在其开头（现状）还是结尾；②「加载更早」后被拉回底部——工单
-  `.scratch/android-chat-v2/issues/08-scroll-follow.md`；③是否恢复流式光标（贴末尾不难，卡在消失时机：
-  协议不带「消息写完」信号）。
+  ①超长回复进入时停在其开头（现状）还是结尾——**mods-live-channel 03 之后多了一层不一致：正说到一半时进来落在
+  进行中正文的尾部，回复完再进来落在开头**；②「加载更早」后被拉回底部——已随 mods-live-channel 03 修掉主要场合
+  （先翻到顶再点不再拉回；短列表同时露出顶部入口与底部时仍会），工单 `.scratch/android-chat-v2/issues/08-scroll-follow.md`
+  可据此收窄；③流式光标——协议已有 `turn_done`（「说完了」），排在 mods-live-channel 票 07，不再是「时机做不准」。
 - **会话页消息样式照抄 T3 Code 手机端已合并（2026-11-28，merge `dde37e5`）**：markdown 改自写同步渲染器
   （commonmark 解析 + 逐块渲染；compose-richtext 已移除——它异步解析、首帧为空，会话页「初值即末块」在长回复
   上落点会偏）；工具调用三层工作日志（单行 / 组头汇总带微光 / 展开逐行）+ 10 类图标；思考块；用户气泡（包住
