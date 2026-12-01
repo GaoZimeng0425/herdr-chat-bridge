@@ -44,7 +44,7 @@ struct ChatScreen: View {
     model.currentAgent?.state?.label ?? "—"
   }
 
-  /// 打断（看板分类 ⋯ 菜单已删，2026-12-01）。
+  /// 打断。
   @ViewBuilder
   private var trailingTools: some View {
     HStack(spacing: 14) {

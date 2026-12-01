@@ -27,7 +27,6 @@ import dev.local.herdrchat.ui.theme.C
 
 /**
  * Inbox（定稿 B · Grok 风）：开放列表无分割线；分组 需要你→置顶→回复中→空闲→完成(默认折叠)。
- * 顶部看板筛选 chips 已随看板分类删除（2026-12-01）。
  */
 @Composable
 fun InboxScreen(snapshot: Snapshot, onOpen: (String) -> Unit) {

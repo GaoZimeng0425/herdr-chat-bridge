@@ -191,8 +191,7 @@ private fun PanelHint(text: String, hint: String?, onTap: (() -> Unit)? = null) 
 }
 
 /**
- * 快捷 chips 行（cmdpal 02 票）：输入栏上方 LazyRow（
- * S.chip 裁形）。只显示收藏（全局列表——spec 决策 5）；无收藏时整行不出现——
+ * 快捷 chips 行（cmdpal 02 票）：输入栏上方 LazyRow（S.chip 裁形）。只显示收藏（全局列表——spec 决策 5）；无收藏时整行不出现——
  * `/` 入口提示在输入栏占位符（2026-11-28 真机反馈：引导胶囊多余）。
  * 点按 = 面板同款补全不提交。
  */

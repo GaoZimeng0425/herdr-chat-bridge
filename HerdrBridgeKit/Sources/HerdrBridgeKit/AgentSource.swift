@@ -154,7 +154,7 @@ public actor InMemoryAgentSource: AgentSource {
 
   public func setLabel(terminal: String, labels: [String: String]) async throws -> Bridge_V1_Agent? {
     guard var agent = agents[terminal] else { return nil }
-    // 与真源 toAgent 同口径：只物化 herdr.seen（空串 = 删除 → 0）
+    // 测试替身只物化手机端会写的 herdr.seen（空串 = 删除 → 0）
     if let seen = labels["herdr.seen"] {
       agent.seen = Int32(seen) ?? 0
     }
