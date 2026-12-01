@@ -21,7 +21,10 @@ struct MenuView: View {
             }
         }
         .padding(.horizontal, 4)
-        .onAppear { runtime.refreshHookInstalled() }
+        .onAppear {
+            runtime.refreshHookInstalled()
+            runtime.refreshModsStatus()
+        }
 
         Divider()
 
@@ -42,6 +45,16 @@ struct MenuView: View {
         }
         if let hookError = runtime.hookError {
             Text(hookError).font(.caption).foregroundStyle(.red)
+        }
+        // Mods（mods-live-channel 04）：装没装与版本、卸载 / 装回、失败原因。卸载之后不再自动装（装回走这里）
+        Text(runtime.modsLabel).font(.caption)
+        if runtime.modsStatus.installed {
+            Button("卸载 Mods") { Task { await runtime.uninstallMods() } }
+        } else {
+            Button("安装 Mods") { Task { await runtime.installMods() } }
+        }
+        if let modsError = runtime.modsError {
+            Text(modsError).font(.caption).foregroundStyle(.red)
         }
         Button("打开日志") {
             let log = FileManager.default.homeDirectoryForCurrentUser

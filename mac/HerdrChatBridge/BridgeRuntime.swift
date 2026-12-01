@@ -22,6 +22,11 @@ final class BridgeRuntime: ObservableObject {
   /// PermissionRequest hook 是否装在用户 Claude 配置里（09 票，菜单安装/卸载入口驱动）。
   @Published private(set) var hookInstalled = false
   @Published private(set) var hookError: String?
+  /// Mods 在 Claude Code 里的安装状态（mods-live-channel 04，菜单显示与卸载入口驱动）。
+  @Published private(set) var modsStatus = ModsInstaller.Status(installed: false, version: nil, filesStale: false, bundledVersion: nil)
+  @Published private(set) var modsError: String?
+  /// 正在装 / 卸（要跑 `claude plugin …`，几秒）：期间菜单里的键不可点。
+  @Published private(set) var modsBusy = false
 
   let bridgeVersion: String = {
     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
@@ -37,6 +42,19 @@ final class BridgeRuntime: ObservableObject {
   private var dropApprovalsFollow: (@Sendable () async -> Void)?
   private var dropLiveFollow: (@Sendable () async -> Void)?
   let hookInstaller = PermissionHookInstaller.standard()
+  /// Mods 安装器：源 = 打进 app 的那份（`Contents/Resources/mods/`，`mac/build.sh` 放进去的）；GUI 进程的 PATH 很短，
+  /// `claude` 先在常规位置找。
+  let modsInstaller = ModsInstaller.standard(
+    source: Bundle.main.resourceURL?
+      .appendingPathComponent("mods/\(ModsLocation.pluginName)")
+      ?? URL(fileURLWithPath: Bundle.main.bundlePath + "/Contents/Resources/mods/\(ModsLocation.pluginName)"),
+    claudeCommand: [
+      BridgeRuntime.resolveBinary("claude", extra: [
+        FileManager.default.homeDirectoryForCurrentUser.path + "/.bun/bin/claude",
+        "/usr/local/bin/claude", "/opt/homebrew/bin/claude",
+      ])
+    ],
+    log: { LogSink.shared.write($0) })
   private var dropHcState: (@Sendable () async -> Void)?
   private var dropHcChange: (@Sendable () async -> Void)?
   private let log = LogSink.shared
@@ -65,6 +83,9 @@ final class BridgeRuntime: ObservableObject {
     } catch {
       log.write("hook: 刷新脚本失败：\(error)")
     }
+    // Mods（mods-live-channel 04）：启动时确保装着且是打进 app 的版本——要跑 `claude plugin …`，不挡 bridge 起来
+    refreshModsStatus()
+    Task { await ensureModsInstalled() }
     let config = BridgeConfig.load()
     let host = config.listenHost
 
@@ -242,6 +263,62 @@ final class BridgeRuntime: ObservableObject {
     }
   }
 
+  // MARK: - Mods（mods-live-channel 04）
+
+  /// 菜单里那一行：装没装、哪个版本。
+  var modsLabel: String {
+    if let version = modsStatus.installed ? modsStatus.version ?? modsStatus.bundledVersion : nil {
+      return "Mods \(version) · 已装进 Claude Code"
+    }
+    return "Mods 未安装 · 新开的 Claude Code 会话没有实时内容"
+  }
+
+  func refreshModsStatus() {
+    modsStatus = modsInstaller.status()
+  }
+
+  /// 启动时调：用户在菜单里卸载过就不再自动装（装回去也走菜单）。
+  func ensureModsInstalled() async {
+    guard ModsAutoInstall.isEnabled else { return }
+    await runMods("安装/更新") { _ = try await $0.ensureInstalled() }
+  }
+
+  func installMods() async {
+    ModsAutoInstall.isEnabled = true
+    await runMods("安装") { _ = try await $0.ensureInstalled() }
+  }
+
+  func uninstallMods() async {
+    ModsAutoInstall.isEnabled = false
+    await runMods("卸载") { try await $0.uninstall() }
+  }
+
+  /// 要跑 `claude plugin …`，放到主线程之外；成败都回到菜单上，不静默。
+  private func runMods(
+    _ verb: String, _ change: @escaping @Sendable (ModsInstaller) async throws -> Void
+  ) async {
+    guard !modsBusy else { return }
+    modsBusy = true
+    let installer = modsInstaller
+    let result: Result<Void, Error> = await Task.detached(priority: .utility) {
+      do {
+        try await change(installer)
+        return .success(())
+      } catch {
+        return .failure(error)
+      }
+    }.value
+    modsBusy = false
+    switch result {
+    case .success:
+      modsError = nil
+    case .failure(let error):
+      modsError = "Mods \(verb)失败：\(error)"
+      log.write("mods: \(verb)失败：\(error)")
+    }
+    refreshModsStatus()
+  }
+
   // MARK: - 内部
 
   private func hcStateChanged(_ up: Bool) {
@@ -340,6 +417,18 @@ final class LogSink: @unchecked Sendable {
       handle?.seekToEndOfFile()
       handle?.write(Data(stamped.utf8))
     }
+  }
+}
+
+/// 「启动时自动把 Mods 装进 Claude Code」的开关（mods-live-channel 04）：默认开；用户在菜单里卸载 Mods 时关掉，
+/// 否则下一次启动又给装回去——「卸掉」就成了空话。装回去走菜单，同时重新打开。
+enum ModsAutoInstall {
+  private static let key = "modsAutoInstall"
+
+  /// 没设过 = 开。
+  static var isEnabled: Bool {
+    get { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+    set { UserDefaults.standard.set(newValue, forKey: key) }
   }
 }
 #endif

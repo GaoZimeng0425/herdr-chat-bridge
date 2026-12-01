@@ -54,6 +54,11 @@ BIN="$(swift build --package-path "$KIT" -c release --show-bin-path)/$APP_NAME"
 
 echo "② 组 .app 并以 $SIGNING_IDENTITY 重签…"
 zsh "$REPO/mac/scripts/assemble-app.sh" "$BIN" "$REPO/mac/HerdrChatBridge/Info.plist" "$STAGE"
+# Mods（mods-live-channel 04）打进 app 的 Resources：启动时安装器从这里把它们装进 Claude Code。只带 git 管着的
+# 文件——Claude Code 加载时会往 Mods 目录里写类型声明，那些不带。必须在签名之前放进去
+rsync -a --files-from=<(git -C "$REPO" ls-files mods/herdr-chat-bridge) "$REPO/" "$STAGE/Contents/Resources/"
+[ -f "$STAGE/Contents/Resources/mods/herdr-chat-bridge/.claude-plugin/plugin.json" ] \
+  || { echo "❌ Mods 没打进 app（$STAGE/Contents/Resources/mods 下找不到 plugin.json）" >&2; exit 1; }
 dsymutil "$STAGE/Contents/MacOS/$APP_NAME" -o "$STAGE.dSYM" || echo "⚠️ 调试符号（dSYM）没生成，不影响运行"
 codesign --force --deep --sign "$SIGNING_IDENTITY" "$STAGE"
 codesign --verify --deep --strict "$STAGE"

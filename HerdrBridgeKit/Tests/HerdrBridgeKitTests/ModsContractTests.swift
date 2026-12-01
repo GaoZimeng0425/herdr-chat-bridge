@@ -54,20 +54,36 @@ struct ModsContractTests {
       #expect(Self.script.contains("\(field):"), "Mods 的信封里找不到字段 \(field)")
     }
     // 事件里的字段
-    for field in ["step", "turn", "index", "block", "kind", "text", "uuid", "message", "aborted"] {
+    for field in [
+      "step", "turn", "index", "block", "kind", "text", "uuid", "message", "aborted",
+      "plugin", "blocks",  // hello（04 票：心跳与失败后的补报带着进行中的各块）
+    ] {
       #expect(Self.script.contains("\(field):"), "Mods 的上报里找不到字段 \(field)")
     }
+  }
+
+  /// 心跳间隔（毫秒）：bridge 重启后开着的会话最迟一个间隔重新被认出，票面「一分钟内」按它算。
+  @Test func heartbeatIsWellUnderAMinute() {
+    guard let heartbeat = constant("HEARTBEAT_MS").flatMap({ Int($0) }) else {
+      Issue.record("Mods 里找不到 HEARTBEAT_MS")
+      return
+    }
+    #expect(heartbeat > 0 && heartbeat <= 15_000, "\(heartbeat)")
   }
 
   /// 脚本里发出去的四种事件名，bridge 的解析都认得。
   @Test func everyEventTheModsSendsIsParsed() {
     let names = ["hello", "delta", "append", "turn_done"]
     for name in names {
-      #expect(Self.script.contains("envelope('\(name)'"), "Mods 不再发 \(name) 了？bridge 这边的解析和实时会话台要跟着改")
+      let sent = Self.script.contains("envelope('\(name)'") || Self.script.contains("report($, '\(name)'")
+      #expect(sent, "Mods 不再发 \(name) 了？bridge 这边的解析和实时会话台要跟着改")
     }
-    let sent = Self.script.components(separatedBy: "envelope('").dropFirst().compactMap { piece -> String? in
-      guard let end = piece.firstIndex(of: "'") else { return nil }
-      return String(piece[..<end])
+    // 两种写点都算：直接入队的 `envelope('<名>'`，和走统一入口（先补报 hello）的 `report($, '<名>'`
+    let sent = ["envelope('", "report($, '"].flatMap { opener in
+      Self.script.components(separatedBy: opener).dropFirst().compactMap { piece -> String? in
+        guard let end = piece.firstIndex(of: "'") else { return nil }
+        return String(piece[..<end])
+      }
     }
     #expect(Set(sent) == Set(names), "Mods 发的事件种类变了：\(Set(sent))")
   }

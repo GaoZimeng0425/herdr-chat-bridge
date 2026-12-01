@@ -67,7 +67,7 @@ struct ModsIngestEndpointTests {
       let reports = await sink.reports
       #expect(reports == [ModsReport(
         sessionId: "sess-0001", terminal: "t1", time: Date(timeIntervalSince1970: 1_764_498_300),
-        event: .hello(plugin: nil))])
+        event: .hello(plugin: nil, blocks: []))])
       #expect(log.lines.isEmpty, "通的上报不该记日志：\(log.lines)")
     }
   }
@@ -185,6 +185,65 @@ struct ModsIngestEndpointTests {
       try await expectStatus(422, post(endpoint, noStep.encoded(), token: token))
       #expect(await sink.reports.isEmpty)
       #expect(log.lines.count == 2, "\(log.lines)")
+    }
+  }
+
+  /// 04 票：hello 带着 Mods 手上进行中的各块的全文（心跳、失败后的补报），解析后原样交给实时会话台。
+  @Test func helloCarriesInProgressBlocksThroughToTheStage() async throws {
+    try await withEndpoint(token: token) { endpoint, sink, _ in
+      let json: HcJSON = [
+        "v": 1, "ev": "hello", "sid": "sess-0001", "t": 1,
+        "plugin": ["name": "herdr-chat-bridge", "version": "0.1.0"],
+        "blocks": [
+          ["step": ["turn": "turn-1", "index": 0], "block": 0, "kind": "thinking", "text": "想一想"],
+          ["step": ["turn": "turn-1", "index": 0], "block": 1, "kind": "text", "text": "你好"],
+        ],
+      ]
+      try await expectStatus(200, post(endpoint, json.encoded(), token: token))
+      let reports = await sink.reports
+      try #require(reports.count == 1)
+      guard case .hello(let plugin, let blocks) = reports[0].event else {
+        Issue.record("应为 hello：\(reports[0].event)")
+        return
+      }
+      let step = ModsStep(turn: "turn-1", index: 0)
+      #expect(plugin == "herdr-chat-bridge@0.1.0")
+      #expect(
+        blocks == [
+          ModsLiveBlock(step: step, block: 0, kind: .thinking, text: "想一想"),
+          ModsLiveBlock(step: step, block: 1, kind: .text, text: "你好"),
+        ])
+    }
+  }
+
+  /// 02 票的 Mods 发的 hello 不带 blocks：认得，当作「手上没有进行中的块」。
+  @Test func helloWithoutBlocksIsStillAccepted() async throws {
+    try await withEndpoint(token: token) { endpoint, sink, _ in
+      try await expectStatus(200, post(endpoint, hello(), token: token))
+      guard case .hello(_, let blocks)? = await sink.reports.first?.event else {
+        Issue.record("应为 hello")
+        return
+      }
+      #expect(blocks.isEmpty)
+    }
+  }
+
+  /// hello 里的块有一块认不出（没有 step、种类不认识、不是对象）：整条认不出，422——宁可等 Mods 下一次
+  /// 心跳重来，也不按残缺的集合去撤块。
+  @Test func helloWithAnUnreadableBlockIsRejected() async throws {
+    try await withEndpoint(token: token) { endpoint, sink, _ in
+      let good: HcJSON = ["step": ["turn": "turn-1", "index": 0], "block": 1, "kind": "text", "text": "你"]
+      let noStep: HcJSON = ["block": 1, "kind": "text", "text": "你"]
+      let badKind: HcJSON = ["step": ["turn": "turn-1", "index": 0], "block": 1, "kind": "tool", "text": "ls"]
+      let cases: [HcJSON] = [
+        ["v": 1, "ev": "hello", "sid": "sess-0001", "blocks": .array([good, noStep])],
+        ["v": 1, "ev": "hello", "sid": "sess-0001", "blocks": .array([badKind, good])],
+        ["v": 1, "ev": "hello", "sid": "sess-0001", "blocks": ["x"]],
+      ]
+      for json in cases {
+        try await expectStatus(422, post(endpoint, json.encoded(), token: token))
+      }
+      #expect(await sink.reports.isEmpty)
     }
   }
 

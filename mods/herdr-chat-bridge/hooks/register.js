@@ -1,7 +1,8 @@
-// herdr-chat-bridge：把 Claude Code 会话里的内容实时报给 Mac 上的 HerdrChatBridge（mods-live-channel 02）。
+// herdr-chat-bridge：把 Claude Code 会话里的内容实时报给 Mac 上的 HerdrChatBridge（mods-live-channel 02、04）。
 //
 // 只订阅、只往本机上报；每个事件原样 next(e) 放行，不改任何内容。手机发消息走另一条路（hc），不在这里。
-// 报出去的只有会话里的内容：会话开始时报个到（hello），模型正文逐段（delta），助手记录落盘时
+// 报出去的只有会话里的内容：报到（hello：会话开始时一次、之后每隔 HEARTBEAT_MS 一次、任何一次上报失败之后的
+// 第一次成功之前也补一声——都带着进行中各块的全文），模型正文逐段（delta），助手记录落盘时
 // （append：正文行与思考行——思考行决定消息编号，必须一起报），一轮结束（turn_done）。
 // 用户输入、思考片段、工具调用这些留给后面的票（05、06）。
 //
@@ -12,17 +13,23 @@
 //   · 正文片段的上报不等待——等的话每段正文都要晚一个往返才到终端；
 //   · 片段必须逐段 yield 往上透传，最后 return 结束值，否则吞掉模型输出；
 //   · 带 agentId 的是子代理的请求与记录（带着主会话号报上来），一律不报；
-//   · 流式路径上（turn.step）的上报一律不等回包：等的话模型请求会被 bridge 的快慢拖住。
+//   · 流式路径上（turn.step）的上报一律不等回包：等的话模型请求会被 bridge 的快慢拖住；
+//   · 心跳用 $.clock.every（实测间隔 5001–5003 毫秒，空闲、跑长工具、/clear 之后都照常）：bridge 重启后，
+//     开着的会话靠它在一个间隔内重新被认出。
 
 const REPORT_VERSION = 1;
-const PLUGIN_VERSION = '0.1.0';
+const PLUGIN_VERSION = '0.2.0';
 const TOKEN_HEADER = 'X-Herdr-Mods-Token';
 // bridge 的地址与口令：Mac app 写在 Mods 目录里的生成文件
 const CONFIG_FILE = 'endpoint.json';
+// 心跳间隔：每次重读配置（bridge 换了端口也跟得上）、报一声 hello（带进行中各块的全文）
+const HEARTBEAT_MS = 5000;
 // 排着队还没发完的正文片段上限；超过就丢（这一段落盘后会被正式消息整条取代）
 const PENDING_CHUNKS_MAX = 300;
 // 等一条上报发完的最长时间：记录落盘、一轮结束不能被 bridge 拖住
 const SEND_WAIT_MS = 2000;
+// 块的种类在响应里的先后（与 bridge 同一条规则）：思考在前、正文在后
+const BLOCK_ORDER = { thinking: 0, text: 1 };
 
 // 模块级状态：同一会话的各个 hook 共享，模块重载时归零
 let config = null;
@@ -33,6 +40,14 @@ let pendingChunks = 0;
 let currentStep = null;
 let lastSid = null;
 let lastTerm = null;
+// 心跳定时器；session.start（含模块重载）时重起
+let helloTimer = null;
+// 上一次上报没发出去（bridge 不在）：下一条发得出去的上报之前先补一声 hello，bridge 那头整块对齐
+let needHello = false;
+// 这一轮进行中的各块：「轮 / 请求序号 / 块下标」→ { step, block, kind, 到目前为止的全文 text }。
+// 落盘的块从这里剪掉（与 bridge 撤块的规则一致），一轮结束清空。没有 bridge（没配置）时也记着：
+// bridge 中途才起来的话，第一声 hello 就能交出整块
+const liveBlocks = new Map();
 
 async function readConfig($) {
   try {
@@ -79,6 +94,24 @@ function envelope(ev, extra) {
   );
 }
 
+function blockKey(step, block) {
+  return step.turn + '/' + step.index + '/' + block;
+}
+
+// hello 带的：进行中的各块，按开始的先后
+function carriedBlocks() {
+  return Array.from(liveBlocks.values()).map((b) => ({
+    step: { turn: b.step.turn, index: b.step.index },
+    block: b.block,
+    kind: b.kind,
+    text: b.text,
+  }));
+}
+
+function helloPayload($) {
+  return envelope('hello', { plugin: pluginInfo($), blocks: carriedBlocks() });
+}
+
 async function post($, payload) {
   if (!config) return false;
   try {
@@ -94,24 +127,18 @@ async function post($, payload) {
   }
 }
 
-// 一段正文上报入队，不等回包。排着队还没发完的片段有上限：bridge 很慢或积压时多出来的片段丢掉
-//（这一段落盘后会被正式消息整条取代）。配置没读到（没有 bridge 的地址）就不报。
-function reportChunk($, chunk) {
-  if (!config || pendingChunks >= PENDING_CHUNKS_MAX) return;
-  pendingChunks += 1;
-  send($, envelope('delta', {
-    step: { turn: currentStep.turn, index: currentStep.index },
-    block: chunk.index,
-    kind: 'text',
-    text: chunk.text || '',
-  }), false);
-  queue.then(() => { pendingChunks -= 1; });
+// 发一条，并记下成没成：没发出去，下一次成功之前要先补一声 hello（bridge 可能刚重启，手上没有这条会话）
+async function deliver($, payload) {
+  const ok = await post($, payload);
+  if (!ok) needHello = true;
+  return ok;
 }
 
-// 入队。wait = 等它发完再返回（最多 SEND_WAIT_MS 毫秒）——块落盘、一轮结束这类少量上报可以等，
-// 正文片段不等。
+// 入队。hello 入队就算补过到了（它自己要是发不出去，deliver 会把 needHello 重新立起来）。
+// wait = 等它发完再返回（最多 SEND_WAIT_MS 毫秒）——块落盘、一轮结束这类少量上报可以等，正文片段不等。
 function send($, payload, wait) {
-  const run = queue.then(() => post($, payload));
+  if (payload.ev === 'hello') needHello = false;
+  const run = queue.then(() => deliver($, payload));
   queue = run.catch(() => {});
   if (!wait) return null;
   return Promise.race([run.catch(() => false), new Promise((resolve) => setTimeout(() => resolve(null), SEND_WAIT_MS))]);
@@ -125,7 +152,70 @@ async function syncSession($, wait) {
   if (!sid || sid === lastSid) return;
   lastSid = sid;
   lastTerm = await currentTerminal($);
-  await send($, envelope('hello', { plugin: pluginInfo($) }), wait);
+  liveBlocks.clear();
+  await send($, helloPayload($), wait);
+}
+
+// 入队一条事件上报：上一次没发出去的话，先补一声 hello 排在它前面
+async function report($, ev, extra, wait) {
+  await syncSession($, false);
+  if (needHello) send($, helloPayload($), false);
+  return send($, envelope(ev, extra), wait);
+}
+
+// 落盘的块从进行中的集合里剪掉：与 bridge 撤块同一条规则——思考行落盘只收思考的（正文还在往外流），
+// 正文行落盘连思考的一起收。不剪的话下一次心跳会把已经落盘的内容又报成新的块
+function forgetLanded(step, message) {
+  let frontier = -1;
+  for (const b of message.content) {
+    if (b && (b.type === 'text' || b.type === 'thinking')) frontier = Math.max(frontier, BLOCK_ORDER[b.type]);
+  }
+  for (const [key, b] of liveBlocks) {
+    if (b.step.turn === step.turn && b.step.index === step.index && BLOCK_ORDER[b.kind] <= frontier) liveBlocks.delete(key);
+  }
+}
+
+// 一段正文：先记进进行中的块，再上报入队，不等回包。排着队还没发完的片段有上限：bridge 很慢或积压时多出来的
+// 片段丢掉（这一段落盘后会被正式消息整条取代）。配置没读到（没有 bridge 的地址）就不报，但照记。
+function reportChunk($, chunk) {
+  const step = currentStep;
+  // 要补 hello 的话，它带的全文不含这一段（这一段后面单独报），否则 bridge 会把这一段发两遍
+  if (config && needHello) send($, helloPayload($), false);
+  const key = blockKey(step, chunk.index);
+  const prev = liveBlocks.get(key);
+  liveBlocks.set(key, {
+    step: { turn: step.turn, index: step.index }, block: chunk.index, kind: 'text', text: (prev ? prev.text : '') + (chunk.text || ''),
+  });
+  if (!config || pendingChunks >= PENDING_CHUNKS_MAX) return;
+  pendingChunks += 1;
+  send($, envelope('delta', {
+    step: { turn: step.turn, index: step.index },
+    block: chunk.index,
+    kind: 'text',
+    text: chunk.text || '',
+  }), false);
+  queue.then(() => { pendingChunks -= 1; });
+}
+
+// 心跳：每次重读配置、对一下会话号，报一声 hello（带进行中各块的全文）。这一次出什么错都只丢这一声
+function startHeartbeat($) {
+  if (helloTimer) { try { helloTimer.cancel(); } catch (err) { /* 已经停了 */ } }
+  helloTimer = $.clock.every(HEARTBEAT_MS, async function () {
+    try {
+      await refreshConfig($);
+      // /clear、/resume 之后会话号变了，没有新的 session.start：心跳报的是新的那个
+      const sid = await currentSessionId($);
+      if (!sid) return;
+      if (sid !== lastSid) {
+        lastSid = sid;
+        lastTerm = await currentTerminal($);
+        liveBlocks.clear();
+      }
+      send($, helloPayload($), false);
+    } catch (err) {
+      // 这一声算了，下一个间隔再来
+    }
+  });
 }
 
 export function register(on) {
@@ -135,6 +225,11 @@ export function register(on) {
       await syncSession($, true);
     } catch (err) {
       // 上报出任何错都不能挡住会话
+    }
+    try {
+      startHeartbeat($);
+    } catch (err) {
+      // 起不了心跳：实时内容照常报，只是 bridge 重启后要等下一次上报才重新认出
     }
     return next(e);
   });
@@ -147,18 +242,19 @@ export function register(on) {
       const message = e.message;
       if (!e.agentId && currentStep && message && message.type === 'assistant' && Array.isArray(message.content)
           && message.content.every((b) => b && (b.type === 'text' || b.type === 'thinking' || b.type === 'redacted_thinking'))) {
-        await syncSession($, true);
         // signature 是一长串不透明的签名，bridge 用不上，不带
         const content = message.content.map((b) => {
           if (b.type === 'thinking') return { type: 'thinking', thinking: b.thinking || '' };
           if (b.type === 'redacted_thinking') return { type: 'redacted_thinking' };
           return { type: 'text', text: b.text || '' };
         });
-        await send($, envelope('append', {
+        // 要补 hello 的话它排在这一行前面、带着这一块（这一行落盘后 bridge 才撤它），与平时的先后一致
+        await report($, 'append', {
           step: { turn: currentStep.turn, index: currentStep.index },
           uuid: e.uuid,
           message: { type: 'assistant', role: message.role, content: content },
-        }), true);
+        }, true);
+        forgetLanded(currentStep, message);
       }
     } catch (err) {
       // 同上：不挡会话
@@ -218,8 +314,11 @@ export function register(on) {
     try {
       // 还没为任何会话号报过到（比如这一轮早于 session.start）：没有会话号的上报 bridge 认不出，不报
       if (!e.agentId && lastSid) {
+        // 要补 hello 的话它排在前面：bridge 先把进行中的块对齐，再由 turn_done 把这一轮收掉
+        if (needHello) send($, helloPayload($), false);
         await send($, envelope('turn_done', { aborted: !!e.isAborted }), true);
       }
+      if (!e.agentId) liveBlocks.clear();
     } catch (err) {
       // 不挡会话
     }

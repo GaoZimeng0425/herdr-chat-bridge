@@ -108,10 +108,25 @@ struct ModsLiveChannelTests {
 
     // 上报都经真正的解析器从线上格式造出来——主缝钉的也是报文格式。
 
-    func hello(sid: String? = nil, term: String? = "t1", agentId: String? = nil) -> ModsReport {
-      report([
+    /// 报到。`blocks` = Mods 手上进行中的各块的全文（04 票：心跳与失败后的补报都带；02 票的 Mods 不带）。
+    func hello(
+      sid: String? = nil, term: String? = "t1", agentId: String? = nil, blocks: [HcJSON] = []
+    ) -> ModsReport {
+      var fields: [String: HcJSON] = [
         "v": 1, "ev": "hello", "sid": .string(sid ?? sessionId), "term": str(term), "agentId": str(agentId), "t": 1,
-      ])
+      ]
+      if !blocks.isEmpty { fields["blocks"] = .array(blocks) }
+      return report(.object(fields))
+    }
+
+    /// hello 里的一块进行中内容：哪一轮哪次请求的第几块、到目前为止的全文。
+    func liveBlock(
+      _ text: String, step: ModsStep = ModsLiveChannelTests.step, block: Int = 1, kind: ModsBlockKind = .text
+    ) -> HcJSON {
+      [
+        "step": ["turn": .string(step.turn), "index": .number(Double(step.index))],
+        "block": .number(Double(block)), "kind": .string(kind.rawValue), "text": .string(text),
+      ]
     }
 
     func delta(
@@ -698,6 +713,103 @@ struct ModsLiveChannelTests {
         "snapshot(mods, ids=[])", "started(b1,text)", "delta(b1,半截)", "drop([b1])",
       ])
       expectEqual(await w.live.inProgress(sessionId: w.sessionId), LiveSessions.Progress(blocks: 0, parked: 0))
+      stream.close()
+    }
+  }
+
+  // MARK: - 重新报到（04 票：心跳、失败后的补报都带进行中各块的全文）
+
+  /// bridge 刚重启、手上什么都没有：hello 带来说到一半的那段，之后开着的流靠重放看到它、接着出增量。
+  @Test func helloCarryingBlocksRestoresWhatTheBridgeNeverSaw() async throws {
+    try await withWorld(lines: [base.userMsg("第1句", "0001")]) { w in
+      await w.ingest([
+        w.hello(blocks: [w.liveBlock("想一想", block: 0, kind: .thinking), w.liveBlock("你好，世界", block: 1)]),
+      ])
+      let stream = w.open()
+      expectEqual(trace(await stream.events(5)), [
+        "snapshot(mods, ids=[u0001])", "started(b1,thinking)", "delta(b1,想一想)",
+        "started(b2,text)", "delta(b2,你好，世界)",
+      ])
+      await w.ingest([w.delta("！", block: 1)])
+      expectEqual(trace(await stream.events(6)).last, "delta(b2,！)")
+      stream.close()
+    }
+  }
+
+  /// bridge 漏了几段（重启那几秒里的）：hello 的全文比手上的长，只把差的那段发给开着的流；全文一样就什么都不发。
+  @Test func helloOnlySendsThePartTheBridgeMissed() async throws {
+    try await withWorld(lines: [base.userMsg("第1句", "0001")]) { w in
+      await w.ingest([w.hello(), w.delta("你好")])
+      let stream = w.open()
+      _ = await stream.events(3)
+      await w.ingest([w.hello(blocks: [w.liveBlock("你好，世界")])])
+      let after = await stream.events(4)
+      expectEqual(trace(after).count, 4)
+      expectEqual(trace(after).last, "delta(b1,，世界)")
+      await w.ingest([w.hello(blocks: [w.liveBlock("你好，世界")])])
+      try? await Task.sleep(for: .milliseconds(300))
+      expectEqual(await stream.box.count, 4)
+      stream.close()
+    }
+  }
+
+  /// hello 里的块集合比手上的少（Mods 重新起，上一轮的半截它不认了）：多出来的撤掉，留下的不动。
+  @Test func helloDropsBlocksTheModsNoLongerHas() async throws {
+    try await withWorld(lines: []) { w in
+      await w.ingest([w.hello(), w.delta("想一想", block: 0, kind: .thinking), w.delta("答案", block: 1)])
+      let stream = w.open()
+      _ = await stream.events(5)
+      await w.ingest([w.hello(blocks: [w.liveBlock("答案", block: 1)])])
+      expectEqual(trace(await stream.events(6)).last, "drop([b1])")
+      expectEqual(await w.live.inProgress(sessionId: w.sessionId), LiveSessions.Progress(blocks: 1, parked: 0))
+      stream.close()
+    }
+  }
+
+  /// 同一块、全文对不上（不是接着往后长）：旧的撤掉、按新的重来，不留半截。
+  @Test func helloWithADivergentBlockReplacesIt() async throws {
+    try await withWorld(lines: []) { w in
+      await w.ingest([w.hello(), w.delta("你好")])
+      let stream = w.open()
+      _ = await stream.events(3)
+      await w.ingest([w.hello(blocks: [w.liveBlock("再见")])])
+      expectEqual(Array(trace(await stream.events(6)).dropFirst(3)), ["drop([b1])", "started(b2,text)", "delta(b2,再见)"])
+      stream.close()
+    }
+  }
+
+  /// 心跳不结束这一轮：这一轮里已落盘的消息留在原处（同一条消息的第二行仍是 update），也不重发 mods_state。
+  @Test func heartbeatHelloDoesNotEndTheTurn() async throws {
+    try await withWorld(lines: []) { w in
+      await w.ingest([w.hello()])
+      let stream = w.open()
+      _ = await stream.events(1)
+      // 思考行先落盘（开得了消息），随后一次心跳带着正文块
+      await w.ingest([w.delta("想一想", block: 0, kind: .thinking), w.row("a1", [w.thinking("想一想")])])
+      _ = await stream.events(4)
+      await w.ingest([w.hello(blocks: [w.liveBlock("答案", block: 1)])])
+      _ = await stream.events(6)
+      // 正文行落盘（会话文件里每块一行，这一行只带正文）：同一条消息的第二行 → update，不是另起一条
+      await w.ingest([w.row("a2", [w.text("答案")])])
+      expectEqual(trace(await stream.events(7)), [
+        "snapshot(mods, ids=[])",
+        "started(b1,thinking)", "delta(b1,想一想)", "commit(append a1 [想一想], drop=[b1])",
+        "started(b2,text)", "delta(b2,答案)",
+        "commit(update a1 [想一想|答案], drop=[b2])",
+      ])
+      stream.close()
+    }
+  }
+
+  /// 空闲时的心跳（手上没有进行中的块）：开着的流什么都收不到。
+  @Test func idleHeartbeatIsInvisibleToTheStream() async throws {
+    try await withWorld(lines: []) { w in
+      await w.ingest([w.hello()])
+      let stream = w.open()
+      _ = await stream.events(1)
+      await w.ingest([w.hello(blocks: []), w.hello(blocks: [])])
+      try? await Task.sleep(for: .milliseconds(300))
+      expectEqual(await stream.box.count, 1)
       stream.close()
     }
   }

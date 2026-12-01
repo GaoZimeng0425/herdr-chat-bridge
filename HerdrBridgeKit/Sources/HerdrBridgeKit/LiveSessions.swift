@@ -276,18 +276,17 @@ public actor LiveSessions {
 
   private func apply(_ report: ModsReport, to entry: inout Entry, terminal: String) {
     switch report.event {
-    case .hello(let plugin):
-      // Mods 刚起（会话启动）：上一轮没落盘的半截作废，已落盘的挪进 recent；Mods 报到过的事实记下
-      let stale = entry.blocks.map(\.id)
-      finishTurn(&entry)
+    case .hello(let plugin, let carried):
+      // Mods 报到（会话启动、心跳、失败后的补报），并交代它手上进行中的各块：把手上的对齐成那一份。
+      // 心跳不结束这一轮——这一轮里已落盘的消息、归一化状态都不动，否则每 5 秒一次心跳就把正在显示的内容清掉
       let wasConnected = entry.connected
       entry.connected = true
-      if !stale.isEmpty { send(&entry, terminal: terminal, .drop(stale)) }
       if !wasConnected {
         options.log(
           "mods: 会话 \(report.sessionId) 在终端 \(terminal) 上的 Mods 已报到" + (plugin.map { "（\($0)）" } ?? ""))
         send(&entry, terminal: terminal, .modsState(true))
       }
+      alignBlocks(carried, in: &entry, terminal: terminal)
     case .delta(let step, let blockIndex, let kind, let text):
       let key = BlockKey(step: step, block: blockIndex)
       if let i = entry.blocks.firstIndex(where: { $0.key == key }) {
@@ -328,6 +327,35 @@ public actor LiveSessions {
   /// 块的种类在响应里的先后：思考在前、正文在后（工具块留给 06 票）。
   private static func order(_ kind: ModsBlockKind) -> Int {
     kind == .thinking ? 0 : 1
+  }
+
+  /// 把进行中的块对齐成 Mods 交代的那一份（按「哪次请求的第几块」认同一块）：Mods 不再有的撤掉、新的建起来；
+  /// 同一块 Mods 的全文以手上的为前缀时只把多出来的那段发下去（bridge 重启那几秒里漏掉的片段），
+  /// 对不上前缀（Mods 重新起、内容变了）就撤掉旧的按新的重来。
+  private func alignBlocks(_ carried: [ModsLiveBlock], in entry: inout Entry, terminal: String) {
+    let kept = Set(carried.map { BlockKey(step: $0.step, block: $0.block) })
+    let stale = entry.blocks.filter { !kept.contains($0.key) }.map(\.id)
+    entry.blocks.removeAll { !kept.contains($0.key) }
+    if !stale.isEmpty { send(&entry, terminal: terminal, .drop(stale)) }
+    for block in carried {
+      let key = BlockKey(step: block.step, block: block.block)
+      if let i = entry.blocks.firstIndex(where: { $0.key == key }) {
+        if block.kind == entry.blocks[i].kind && block.text.hasPrefix(entry.blocks[i].text) {
+          let missed = String(block.text.dropFirst(entry.blocks[i].text.count))
+          entry.blocks[i].text = block.text
+          if !missed.isEmpty { send(&entry, terminal: terminal, .delta(id: entry.blocks[i].id, text: missed)) }
+          continue
+        }
+        let old = entry.blocks.remove(at: i).id
+        send(&entry, terminal: terminal, .drop([old]))
+      }
+      let fresh = Block(
+        id: "b\(entry.nextBlock)", key: key, kind: block.kind, text: block.text)
+      entry.nextBlock += 1
+      entry.blocks.append(fresh)
+      send(&entry, terminal: terminal, .started(id: fresh.id, kind: fresh.kind))
+      send(&entry, terminal: terminal, .delta(id: fresh.id, text: fresh.text))
+    }
   }
 
   /// 一行助手记录里最靠后的那种块（思考、正文）排在响应的第几位。没有可对应的块（只有工具调用）为 nil。
