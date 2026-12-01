@@ -66,7 +66,7 @@ service AgentsService {
   rpc Watch(WatchRequest) returns (stream AgentEvent);
 
   // 设置/删除自定义 label（透传 hc terminal.label；值传空串 = 删除该键，
-  // 与 hc key= 语义一致）。看板分类用 index 键；设置成功后 Watch 流会收到 updated。
+  // 与 hc key= 语义一致）。手机端用它写已读游标 herdr.seen；设置成功后 Watch 流会收到 updated。
   rpc Label(LabelRequest) returns (google.protobuf.Empty);
 }
 
@@ -380,7 +380,7 @@ message Agent {
   bool pinned = 11;             // labels["herdr.pinned"] == "1"（Herdr 置顶）
   int32 helpers = 12;           // 子 agent 数（hc status.records）
   int32 seen = 13;              // labels["herdr.seen"] 计数（已读游标）
-  optional string index = 14;   // 自定义看板分类（labels.index）；缺省 = 未分类（WS 的 null）
+  reserved 14; reserved "index";  // 看板分类（labels.index）已删（2026-12-01）
   reserved 15; reserved "source";  // 会话来源字段已删（zcode 移除，2026-11-23）
   string parent = 16;  // 父会话的终端地址（这个会话是哪个会话起的；hc 终端的 parent，启动时定一次）；
                        // 空串 = 没有父会话

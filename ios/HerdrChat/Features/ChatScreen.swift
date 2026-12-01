@@ -44,8 +44,7 @@ struct ChatScreen: View {
     model.currentAgent?.state?.label ?? "—"
   }
 
-  /// 打断 + 看板分类（IA ④：正在看会话时分类，上下文才对；与 Mac 侧 hc label
-  /// 同一份——设置成功后 Watch 流推 updated，跨端可见）。
+  /// 打断（看板分类 ⋯ 菜单已删，2026-12-01）。
   @ViewBuilder
   private var trailingTools: some View {
     HStack(spacing: 14) {
@@ -55,15 +54,6 @@ struct ChatScreen: View {
         Image(systemName: "hand.raise")
       }
       .disabled(model.currentAgent?.state != .working)
-
-      Menu {
-        ForEach(["idea", "waiting", "done"], id: \.self) { index in
-          Button(index) { model.setIndex(index) }
-        }
-        Button("清除分类", role: .destructive) { model.setIndex(nil) }
-      } label: {
-        Image(systemName: "ellipsis")
-      }
     }
   }
 

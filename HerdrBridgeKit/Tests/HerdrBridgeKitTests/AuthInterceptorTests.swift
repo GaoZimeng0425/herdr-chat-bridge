@@ -39,7 +39,7 @@ struct AuthInterceptorTests {
     return GRPCCore.ClientRequest(
       message: .with {
         $0.terminal = "nope"  // 未知终端：鉴权过了才轮到 NOT_FOUND
-        $0.labels["index"] = value
+        $0.labels["herdr.seen"] = value
       },
       metadata: metadata
     )

@@ -43,7 +43,6 @@ public enum ProtoMapping {
       pinned: a.pinned,
       helpers: a.helpers,
       seen: a.seen,
-      index: a.hasIndex ? a.index : nil,
       parent: a.parent,
       model: a.model
     )

@@ -26,8 +26,6 @@ data class Agent(
     val helpers: Long = 0,
     // herdr.seen 已读游标
     val seen: Long = 0,
-    // 自定义看板分类（labels.index）
-    val index: String? = null,
     // 父会话的终端地址（这个会话是哪个会话起的）；空串 = 没有（parity-1-discover 00）
     val parent: String = "",
     // 会话记录里最近一条助手消息的模型短名（去掉 claude- 前缀，如 "opus-5-5"）；空串 = 取不到

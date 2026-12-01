@@ -82,7 +82,7 @@ struct InboxScreen: View {
   }
 }
 
-/// 列表行：状态点 + 标题 + where/turn 副行 + 徽章（helpers/index）。
+/// 列表行：状态点 + 标题 + where/turn 副行 + 徽章（helpers）。
 struct AgentRow: View {
   let agent: Agent
 
@@ -100,15 +100,6 @@ struct AgentRow: View {
           }
           Text(agent.title.isEmpty ? agent.terminal : agent.title)
             .lineLimit(1)
-          if agent.index != nil {
-            Text(agent.index!)
-              .font(.caption2)
-              .foregroundStyle(Theme.textSecondary)
-              .padding(.horizontal, 5)
-              .padding(.vertical, 1)
-              .overlay(Capsule().strokeBorder(Theme.textTertiary))
-              .clipShape(Capsule())
-          }
           if agent.helpers > 0 {
             Text("\(agent.helpers) helpers")
               .font(.caption2)

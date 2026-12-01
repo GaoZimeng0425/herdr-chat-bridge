@@ -1,93 +1,44 @@
 package dev.local.herdrchat.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.local.herdrchat.chat.filterByIndex
 import dev.local.herdrchat.chat.inboxGroups
-import dev.local.herdrchat.chat.indexFilterOptions
 import dev.local.herdrchat.chat.isUnread
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.ui.theme.C
 
 /**
- * Inbox（定稿 B · Grok 风）：开放列表无分割线；分组 需要你→置顶→回复中→空闲→完成(默认折叠)；
- * chips 单行横滚（看板只读筛选：全部+置顶+现存 index label，动态——没有的不出）。
+ * Inbox（定稿 B · Grok 风）：开放列表无分割线；分组 需要你→置顶→回复中→空闲→完成(默认折叠)。
+ * 顶部看板筛选 chips 已随看板分类删除（2026-12-01）。
  */
 @Composable
 fun InboxScreen(snapshot: Snapshot, onOpen: (String) -> Unit) {
-    var filter by remember { mutableStateOf<String?>(null) }
-    val filterOptions = indexFilterOptions(snapshot.agents)
-    // 自愈：当前 filter 的 label 从数据消失（会话退出/label 删除）时回落「全部」，不留在死筛选上
-    val active = if (filter != null && filterOptions.none { it.first == filter }) null else filter
-    val filtered = filterByIndex(snapshot.agents, active)
-    val groups = inboxGroups(filtered)
+    val groups = inboxGroups(snapshot.agents)
 
     Column(Modifier.fillMaxSize()) {
         val conn = connIndicator(snapshot.connState, snapshot.bridgeStatus)
         ScreenHeader("Inbox") { ConnState(conn) }
 
-        // 看板筛选：单行横向滚动 + 右缘渐隐
-        Box(Modifier.padding(bottom = 4.dp)) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
-            ) {
-                items(filterOptions, key = { it.first ?: "__all__" }) { (value, label) ->
-                    val on = active == value
-                    Text(
-                        label,
-                        fontSize = 12.5.sp,
-                        color = if (on) C.OnLight else C.T2,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp)) // 总规矩 7：clip 先于 background/clickable
-                            .background(if (on) C.Light else C.Surf, RoundedCornerShape(18.dp))
-                            .clickable { filter = value }
-                            .padding(horizontal = 15.dp, vertical = 7.dp),
-                    )
-                }
-            }
-            Box(
-                Modifier
-                    .align(Alignment.CenterEnd)
-                    .width(26.dp)
-                    .height(32.dp)
-                    .background(Brush.horizontalGradient(listOf(Color.Transparent, C.Bg))),
-            )
-        }
-
-        if (filtered.isEmpty()) {
-            // 筛选下空 ≠ 没有 agent：chips 是动态的，只有筛选瞬间的竞态才会到这
+        if (snapshot.agents.isEmpty()) {
             val text = when {
-                active != null -> "「${filterOptions.firstOrNull { it.first == active }?.second ?: active}」下暂无会话"
                 snapshot.connState == BridgeState.Ready && snapshot.bridgeStatus?.hcConnected == false ->
                     "hc 未连接（到 Mac 上检查 Herdr 是否在运行）"
                 snapshot.connState == BridgeState.Ready -> "暂无 agent（Herdr 里没有在跑的 Claude）"
@@ -154,7 +105,6 @@ fun AgentRow(agent: Agent, emphasized: Boolean = false, onClick: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(top = 3.dp)) {
             Text(agent.where, fontSize = 12.sp, color = C.T2)
             if (agent.helpers > 0) Tag("${agent.helpers} helper")
-            agent.index?.let { Tag(it) }
         }
     }
 }

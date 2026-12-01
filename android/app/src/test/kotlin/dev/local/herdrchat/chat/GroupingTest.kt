@@ -14,12 +14,11 @@ class GroupingTest {
         state: String? = "idle",
         pinned: Boolean = false,
         where: String = "MEETING / 1",
-        index: String? = null,
         helpers: Long = 0,
         turn: Long = 0,
         seen: Long = 0,
     ) = Agent(
-        terminal = t, title = t, where = where, state = state, pinned = pinned, index = index, helpers = helpers,
+        terminal = t, title = t, where = where, state = state, pinned = pinned, helpers = helpers,
         turn = turn, seen = seen,
     )
 
@@ -54,34 +53,6 @@ class GroupingTest {
         assertEquals(listOf("需要你", "置顶"), groups.map { it.title })
         assertEquals(listOf("t2", "t1"), groups[0].agents.map { it.terminal }) // blocked 在 error 前
         assertEquals(listOf("t3"), groups[1].agents.map { it.terminal })
-    }
-
-    @Test
-    fun `筛选 chips 按看板 index 过滤 pinned 走置顶字段 全部=null`() {
-        val agents = listOf(a("t1", index = "waiting"), a("t2"), a("t3", index = "idea"), a("t4", pinned = true))
-        assertEquals(4, filterByIndex(agents, null).size)
-        assertEquals(listOf("t1"), filterByIndex(agents, "waiting").map { it.terminal })
-        assertEquals(listOf("t4"), filterByIndex(agents, PINNED_FILTER).map { it.terminal })
-        assertTrue(filterByIndex(agents, "done").isEmpty())
-    }
-
-    @Test
-    fun `chips 选项动态构造：全部置顶打头 现存 index label 去重按首现序`() {
-        val agents = listOf(
-            a("t1", index = "waiting"),
-            a("t2", pinned = true),
-            a("t3", index = "waiting"),
-            a("t4", index = "实验"),
-        )
-        assertEquals(
-            listOf(null to "全部", PINNED_FILTER to "置顶", "waiting" to "waiting", "实验" to "实验"),
-            indexFilterOptions(agents),
-        )
-        // index label 撞 PINNED_FILTER 值域：排除不重复出 chip（置顶字段优先）
-        assertEquals(
-            listOf(null to "全部", PINNED_FILTER to "置顶"),
-            indexFilterOptions(listOf(a("t9", index = "pinned"))),
-        )
     }
 
     @Test

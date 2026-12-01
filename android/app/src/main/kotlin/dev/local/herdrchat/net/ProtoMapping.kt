@@ -32,7 +32,6 @@ object ProtoMapping {
         pinned = a.pinned,
         helpers = a.helpers.toLong(),
         seen = a.seen.toLong(),
-        index = if (a.hasIndex()) a.index else null,
         parent = a.parent,
         model = a.model,
     )

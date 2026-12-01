@@ -107,7 +107,7 @@ public protocol AgentSource: Sendable {
   /// bridge/hc 连接状态与版本（Watch 第二条；状态迁移另经 subscribe 推 status 事件）。
   func bridgeStatus() async -> Bridge_V1_BridgeStatus
 
-  /// 设置/删除自定义 label（值空串 = 删除该键；Agent 视图只物化 index 键）。
+  /// 设置/删除自定义 label（值空串 = 删除该键；手机端只写已读游标 herdr.seen）。
   /// 返回更新后的 agent；未知终端返回 nil（服务层映射 NOT_FOUND）。
   /// 数据后端不可用等错误直接抛（服务层映射状态码，如 hc 断线 → UNAVAILABLE）。
   func setLabel(terminal: String, labels: [String: String]) async throws -> Bridge_V1_Agent?
@@ -154,12 +154,9 @@ public actor InMemoryAgentSource: AgentSource {
 
   public func setLabel(terminal: String, labels: [String: String]) async throws -> Bridge_V1_Agent? {
     guard var agent = agents[terminal] else { return nil }
-    if let index = labels["index"] {
-      if index.isEmpty {
-        agent.clearIndex()  // 空串 = 删除该键 → 未分类
-      } else {
-        agent.index = index
-      }
+    // 与真源 toAgent 同口径：只物化 herdr.seen（空串 = 删除 → 0）
+    if let seen = labels["herdr.seen"] {
+      agent.seen = Int32(seen) ?? 0
     }
     await update(agent)
     return agent

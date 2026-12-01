@@ -195,13 +195,4 @@ final class AppModel {
       }
     }
   }
-
-  /// 看板分类（IA ④ 会话页 ⋯ 菜单；nil = 清除）。设置成功由 Watch 流的
-  /// updated 事件跨端可见，本地不抢跑。
-  func setIndex(_ index: String?) {
-    guard let terminal = store.openTerminal else { return }
-    Task { [weak self] in
-      _ = try? await self?.service.setIndex(terminal: terminal, index: index)
-    }
-  }
 }

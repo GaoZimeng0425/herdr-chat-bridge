@@ -69,10 +69,9 @@ import Testing
           $0.pinned = true
           $0.helpers = 1
           $0.seen = 3
-          $0.index = "waiting"
         },
         Bridge_V1_Agent.with {
-          $0.terminal = "t2"  // 全缺省：UNSPECIFIED 状态、无 index
+          $0.terminal = "t2"  // 全缺省：UNSPECIFIED 状态
         },
       ]
       $0.spaces = [
@@ -91,11 +90,10 @@ import Testing
     }
     #expect(agents.count == 2)
     #expect(agents[0].state == .working)
-    #expect(agents[0].index == "waiting")
+    #expect(agents[0].seen == 3)
     #expect(agents[0].pinned)
     #expect(agents[0].where_ == "MEETING / 1")
     #expect(agents[1].state == nil)
-    #expect(agents[1].index == nil)
     #expect(spaces == [Space(name: "MEETING", terminals: 3, agents: 2, hottest: .blocked)])
   }
 

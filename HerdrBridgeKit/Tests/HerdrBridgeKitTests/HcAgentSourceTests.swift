@@ -221,9 +221,9 @@ struct HcAgentSourceTests {
 
   @Test func setLabelSendsHcRequestAndUnknownTerminalIsNil() async throws {
     try await withSource(env: snapshotEnv([agentTerm("t1", whereLabel: "MEETING / 1")])) { source in
-      let updated = try await source.setLabel(terminal: "t1", labels: ["index": "看板A"])
+      let updated = try await source.setLabel(terminal: "t1", labels: ["herdr.seen": "3"])
       #expect(updated != nil)
-      let unknown = try await source.setLabel(terminal: "nope", labels: ["index": "x"])
+      let unknown = try await source.setLabel(terminal: "nope", labels: ["herdr.seen": "1"])
       #expect(unknown == nil)
     }
   }
@@ -231,7 +231,7 @@ struct HcAgentSourceTests {
   @Test func setLabelOnNonAgentThrowsNotAnAgent() async throws {
     try await withSource(env: snapshotEnv([plainTerm("t9", whereLabel: "MEETING / 1")])) { source in
       do {
-        _ = try await source.setLabel(terminal: "t9", labels: ["index": "x"])
+        _ = try await source.setLabel(terminal: "t9", labels: ["herdr.seen": "1"])
         Issue.record("非 agent 终端 setLabel 应抛 notAnAgent")
       } catch let error as ChatSourceError {
         #expect(error == .notAnAgent("t9"))

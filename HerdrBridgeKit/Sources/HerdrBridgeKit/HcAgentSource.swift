@@ -124,7 +124,7 @@ public actor HcAgentSource: AgentSource {
       ],
       failPrefix: "hc label"
     )
-    // 回执即成功；index 的新值由 hc 的 labels 事件异步推（updated）
+    // 回执即成功；label 的新值由 hc 的 labels 事件异步推（updated）
     guard let after = await hc.get(terminal) else { return nil }
     return await agentView(after)
   }

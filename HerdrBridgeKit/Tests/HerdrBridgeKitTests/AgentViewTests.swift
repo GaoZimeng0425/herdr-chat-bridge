@@ -15,7 +15,7 @@ struct AgentViewTests {
       title: "herdr-app 通过 Tailscale 连接手机",
       labels: [
         "where": "MEETING / 2", "herdr.space": "sp45", "herdr.pinned": "1",
-        "herdr.seen": "4", "index": "看板A",
+        "herdr.seen": "4",
       ],
       cwd: "/Users/aa00930/Documents/x",
       foreground: HcForeground(pid: 605),
@@ -37,7 +37,6 @@ struct AgentViewTests {
     #expect(agent.pinned)
     #expect(agent.helpers == 0)
     #expect(agent.seen == 4)
-    #expect(agent.hasIndex && agent.index == "看板A")
   }
 
   @Test func toAgentDefaultsWhenStatusless() {
@@ -59,7 +58,6 @@ struct AgentViewTests {
     #expect(agent.model == "")
     #expect(!agent.pinned)
     #expect(agent.seen == 0)
-    #expect(!agent.hasIndex)
   }
 
   // spaceView.test.ts 的两条用例

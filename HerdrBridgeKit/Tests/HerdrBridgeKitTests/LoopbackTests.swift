@@ -40,7 +40,7 @@ struct LoopbackContractTests {
         #expect(describe(events) == [
           "snapshot:[t1, t2] spaces=[MEETING 3/2 idle]",
           "status:hc=up bridge=dev hcVersion=''",
-          "updated:t1 title=改题 index=nil",
+          "updated:t1 title=改题 seen=0",
           "gone:t2",
         ])
       }
@@ -107,7 +107,7 @@ struct LoopbackContractTests {
     }
   }
 
-  @Test func labelSetsAndDeletesIndexNotifyingWatchers() async throws {
+  @Test func labelSetsAndDeletesSeenNotifyingWatchers() async throws {
     let fake = InMemoryAgentSource(agents: [agent("t1")])
     try await withServer(agents: fake) { server, _, _ in
       try await withClient(server) { client in
@@ -118,14 +118,14 @@ struct LoopbackContractTests {
             collected.append(event)
             if collected.count == 2 {
               _ = try await agents.label(
-                .with { $0.terminal = "t1"; $0.labels["index"] = "看板A" },
+                .with { $0.terminal = "t1"; $0.labels["herdr.seen"] = "3" },
                 options: options
               )
             }
             if collected.count == 3 {
-              // 空串 = 删除该键 → 回到未分类
+              // 空串 = 删除该键 → 已读游标归零
               _ = try await agents.label(
-                .with { $0.terminal = "t1"; $0.labels["index"] = "" },
+                .with { $0.terminal = "t1"; $0.labels["herdr.seen"] = "" },
                 options: options
               )
             }
@@ -136,8 +136,8 @@ struct LoopbackContractTests {
         #expect(describe(events) == [
           "snapshot:[t1] spaces=[]",
           "status:hc=up bridge=dev hcVersion=''",
-          "updated:t1 title=标题 index='看板A'",
-          "updated:t1 title=标题 index=nil",
+          "updated:t1 title=标题 seen=3",
+          "updated:t1 title=标题 seen=0",
         ])
       }
     }
@@ -648,8 +648,7 @@ extension LoopbackContractTests {
           .joined(separator: ", ")
         return "snapshot:[\(agents)] spaces=[\(spaces)]"
       case .updated(let agent):
-        let index = agent.hasIndex ? "'\(agent.index)'" : "nil"
-        return "updated:\(agent.terminal) title=\(agent.title) index=\(index)"
+        return "updated:\(agent.terminal) title=\(agent.title) seen=\(agent.seen)"
       case .gone(let terminal):
         return "gone:\(terminal)"
       case .status(let status):

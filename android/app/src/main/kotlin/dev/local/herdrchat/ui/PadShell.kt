@@ -278,8 +278,8 @@ internal fun padPreviewSnapshot(selected: String? = null): Snapshot {
         connState = dev.local.herdrchat.net.BridgeState.Ready,
         agents = listOf(
             Agent(terminal = "t1", title = "重构签名体系", where = "MEETING / 2", space = "MEETING", state = "idle", stateSince = now - 190 * 60_000, pinned = true),
-            Agent(terminal = "t2", title = "处理登录弹窗", where = "MEETING / 1", space = "MEETING", state = "blocked", stateSince = now - 24 * 60_000, index = "waiting"),
-            Agent(terminal = "t3", title = "整理 fixtures", where = "LAB / 3", space = "LAB", state = "done", stateSince = now - 2880 * 60_000, index = "done"),
+            Agent(terminal = "t2", title = "处理登录弹窗", where = "MEETING / 1", space = "MEETING", state = "blocked", stateSince = now - 24 * 60_000),
+            Agent(terminal = "t3", title = "整理 fixtures", where = "LAB / 3", space = "LAB", state = "done", stateSince = now - 2880 * 60_000),
             Agent(terminal = "t4", title = "调研 grpc-swift-2", where = "LAB / 1", space = "LAB", state = "working", stateSince = now - 65 * 60_000, helpers = 1),
             Agent(terminal = "t5", title = "weekly report", where = "DOCS / 1", space = "DOCS", state = "idle", stateSince = now - 300 * 60_000),
         ),

@@ -429,17 +429,6 @@ public actor BridgeClientService {
     )
   }
 
-  /// 看板分类（index 传 nil = 删除——labels 空串即 hc 的删除语义）。
-  public func setIndex(terminal: String, index: String?) async throws {
-    let client = try requireClient()
-    let agents = Bridge_V1_AgentsService.Client(wrapping: client)
-    _ = try await agents.label(
-      request: authedRequest(
-        .with { $0.terminal = terminal; $0.labels = ["index": index ?? ""] }),
-      options: unaryOptions(config.unaryTimeout)
-    )
-  }
-
   // MARK: 请求装饰
 
   private func authedRequest<M: Sendable>(_ message: M) -> GRPCCore.ClientRequest<M> {

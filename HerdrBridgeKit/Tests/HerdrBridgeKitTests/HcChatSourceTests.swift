@@ -494,12 +494,12 @@ struct HcChatSourceTests {
         let agents = Bridge_V1_AgentsService.Client(wrapping: grpc)
         await self.expectCode(.notFound, "label nope") {
           _ = try await agents.label(
-            .with { $0.terminal = "nope"; $0.labels = ["index": "x"] }, options: self.options
+            .with { $0.terminal = "nope"; $0.labels = ["herdr.seen": "1"] }, options: self.options
           )
         }
         await self.expectCode(.failedPrecondition, "label t9") {
           _ = try await agents.label(
-            .with { $0.terminal = "t9"; $0.labels = ["index": "x"] }, options: self.options
+            .with { $0.terminal = "t9"; $0.labels = ["herdr.seen": "1"] }, options: self.options
           )
         }
       }

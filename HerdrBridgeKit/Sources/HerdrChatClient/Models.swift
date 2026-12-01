@@ -24,8 +24,6 @@ public struct Agent: Identifiable, Equatable, Hashable, Sendable {
   public let helpers: Int32
   /// herdr.seen 已读游标
   public let seen: Int32
-  /// 自定义看板分类（labels.index）；nil = 未分类
-  public let index: String?
   /// 父会话的终端地址（这个会话是哪个会话起的）；空串 = 没有（parity-1-discover 00）
   public let parent: String
   /// 会话记录里最近一条助手消息的模型短名（去掉 claude- 前缀）；空串 = 取不到
@@ -45,7 +43,6 @@ public struct Agent: Identifiable, Equatable, Hashable, Sendable {
     pinned: Bool = false,
     helpers: Int32 = 0,
     seen: Int32 = 0,
-    index: String? = nil,
     parent: String = "",
     model: String = ""
   ) {
@@ -62,7 +59,6 @@ public struct Agent: Identifiable, Equatable, Hashable, Sendable {
     self.pinned = pinned
     self.helpers = helpers
     self.seen = seen
-    self.index = index
     self.parent = parent
     self.model = model
   }

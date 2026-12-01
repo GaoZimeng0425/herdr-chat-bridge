@@ -419,26 +419,26 @@ struct LiveChatTests {
           )
         ) { grpc in
           let agents = Bridge_V1_AgentsService.Client(wrapping: grpc)
-          // 设置 → Mac 侧 hc 读到同一份（labels.index，v1.1 看板分类键）
+          // 设置 → Mac 侧 hc 读到同一份（自定义键，只测 Label 透传本身）
           _ = try await agents.label(
-            .with { $0.terminal = terminal; $0.labels = ["index": "swift04板"] }, options: options
+            .with { $0.terminal = terminal; $0.labels = ["bridge.probe": "swift04板"] }, options: options
           )
           var macRead: String? = nil
           let setSeen = try await waitUntil(.seconds(30)) {
-            macRead = try? await self.hcLabel(of: terminal, key: "index")
+            macRead = try? await self.hcLabel(of: terminal, key: "bridge.probe")
             return macRead == "swift04板"
           }
-          #expect(setSeen, "hc get 应读到 labels.index=swift04板，实际 \(macRead ?? "nil")")
+          #expect(setSeen, "hc get 应读到 labels[bridge.probe]=swift04板，实际 \(macRead ?? "nil")")
 
           // 删除（空串）→ Mac 侧也清掉
           _ = try await agents.label(
-            .with { $0.terminal = terminal; $0.labels = ["index": ""] }, options: options
+            .with { $0.terminal = terminal; $0.labels = ["bridge.probe": ""] }, options: options
           )
           let goneSeen = try await waitUntil(.seconds(30)) {
-            let value = try? await self.hcLabel(of: terminal, key: "index")
+            let value = try? await self.hcLabel(of: terminal, key: "bridge.probe")
             return value == nil || value?.isEmpty == true
           }
-          #expect(goneSeen, "空串 label 删除后 hc get 不应再有 index")
+          #expect(goneSeen, "空串 label 删除后 hc get 不应再有 bridge.probe")
         }
       }
     }

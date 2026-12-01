@@ -27,8 +27,8 @@ typography:
   row-title: "14.5sp medium（行名称，层级靠字重不靠字号）"
   row-sub: "12sp secondary（位置/统计）"
   section-header: "11.5sp tertiary（分组标题）"
-  tag: "10.5sp（描边小签：helpers/看板）"
-  chip: "12.5sp（筛选胶囊）"
+  tag: "10.5sp（描边小签：helpers）"
+  chip: "12.5sp（快捷命令胶囊）"
   bubble-user: "按 md-body 走 markdown（primary 色）"
   md-body: "16sp / 行高 23sp（markdown 正文与 AI 文本流，primary 色）"
   md-h1-h6: "21/19/17/15/15/15sp，行高 = 字号 ×1.35，bold，primary 色"
@@ -190,9 +190,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 ## 交互模式
 
 - **IA（定稿 B）**：底部三 Tab Inbox / Spaces / 设置；首启未配置 → 引导页；
-  Index 看板 = Inbox 顶部筛选 chips（单行横滚 + 右缘渐隐），不是独立视图。
-  **chips 动态**（2026-11-21 三轮拍板）：全部 + 置顶（pinned 字段）+ 现存 index label
-  去重按首现序——没有的 label 不出 chip（死分类 = bug 温床）。
+  Inbox 顶部没有筛选 chips 行（看板分类 2026-12-01 整体删除，「全部 / 置顶」与列表里的置顶分组重复）。
 - **Inbox 分组序**：需要你（blocked/error，blocked 在前）→ 置顶 → 回复中 → 空闲 → 完成
   （全部直显，不折叠）。置顶条目不重复进状态组。
 - **会话页**（消息样式对齐 T3 Code 手机端）：AI = 无气泡、全文宽文字流，primary 色
@@ -236,9 +234,8 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   输入将排队」（计时入占位符不加独立行，2026-11-22 grill 拍板；blocked 让位等待确认
   文案）；idle 即隐；断连重连不归零——服务端 stateSince=状态迁移时刻（锚），手机只做
   now-锚渲染，锚缺失（旧 bridge）退化为纯排队提示不显计时。
-- **手工看板分类已删**（2026-11-21 用户推翻）：idea/waiting/done 是固定语义分类，
-  不该手机手设——⋯ 菜单与 setIndex 链路整体移除；Inbox 的 index chips 仅作历史
-  label 的只读筛选（Mac 侧 hc 仍可设置），AgentRow 的 index Tag 同为只读展示。
+- **看板分类已删**（2026-11-21 先撤手机手设；2026-12-01 用户定整套删除）：协议 `Agent.index`
+  reserved，Inbox 筛选 chips 与 AgentRow 的分类小签一并移除；Herdr 本身没有这个概念。
 - **确认（blocked）**：blocked 以服务端挂起的确认（prompt）为准，不看 agent.state
   （stateless-bridge 10）。**确认卡盖住 Composer**（2026-11-24 真机验收用户拍板，推翻 chatv2 04 票
   「停靠 Composer 上方、输入栏常驻」）：挂起期间底部只有确认卡（`confirm-panel-top: 26dp` 顶圆角，
@@ -252,8 +249,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   补全名字不提交**（参数补完手动发）；点选填 `/name `；清单 =
   打开会话拉 CommandsService.List（失败态可点重试；空态带「新装 skill 需重启会话
   生效」caveat——Claude 的 skill 发现是会话启动扫描）。
-- **快捷 chips 行**（cmdpal 02 票）：输入栏上方 LazyRow（Index chips 既有范式，
-  `S.chip` 裁形）；只显示收藏，无收藏时整行不出现（引导胶囊已撤，2026-11-28
+- **快捷 chips 行**（cmdpal 02 票）：输入栏上方 LazyRow（`S.chip` 裁形）；只显示收藏，无收藏时整行不出现（引导胶囊已撤，2026-11-28
   真机反馈——`/` 入口提示改放输入栏占位符）；面板条目长按收藏/取消（星标即时
   反馈）；收藏全局存 DataStore（name），重启仍在。
 
@@ -275,7 +271,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 - `AgentRow(emphasized)` 参数已无视觉作用（底色统一后），待删
 - BridgeClient.State→色 的 when 映射在 InboxScreen 与 SettingsScreen 各一份（2026-11-21 review 发现，重构时收 Common.kt）
 - Tag 边框 `0xFF303036` 未走 token 表（2026-11-21 review 发现，收编时机：下次动到时；RowCard 头像白字已于 parity-1-discover 01 收编为 `C.T1`）
-- rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、chip 18dp、confirm-panel-top 26dp（cmdpal 02，ConfirmPanel 存量同引）、confirm-choice 14dp 与 tag 7dp（stateless-bridge 11）；Inbox chips 存量 18dp、avatar 12dp、CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
+- rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、chip 18dp、confirm-panel-top 26dp（cmdpal 02，ConfirmPanel 存量同引）、confirm-choice 14dp 与 tag 7dp（stateless-bridge 11）；avatar 12dp、CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
 - `EmptyState` 内多余的一层 Column（无害，顺手清）
 - 会话页「点『↑ 加载更早』后被拉回底部」只剩短列表一种场合：跟随改为只在贴着底部时进行之后
   （mods-live-channel 03），用户先翻到顶再点已不再被拉回；列表短到同时露出顶部入口与底部时本来就

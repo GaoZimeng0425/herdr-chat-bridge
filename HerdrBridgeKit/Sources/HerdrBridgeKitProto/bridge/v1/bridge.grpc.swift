@@ -1651,7 +1651,7 @@ extension Bridge_V1_AgentsService {
         /// > Source IDL Documentation:
         /// >
         /// > 设置/删除自定义 label（透传 hc terminal.label；值传空串 = 删除该键，
-        /// > 与 hc key= 语义一致）。看板分类用 index 键；设置成功后 Watch 流会收到 updated。
+        /// > 与 hc key= 语义一致）。手机端用它写已读游标 herdr.seen；设置成功后 Watch 流会收到 updated。
         ///
         /// - Parameters:
         ///   - request: A streaming request of `Bridge_V1_LabelRequest` messages.
@@ -1704,7 +1704,7 @@ extension Bridge_V1_AgentsService {
         /// > Source IDL Documentation:
         /// >
         /// > 设置/删除自定义 label（透传 hc terminal.label；值传空串 = 删除该键，
-        /// > 与 hc key= 语义一致）。看板分类用 index 键；设置成功后 Watch 流会收到 updated。
+        /// > 与 hc key= 语义一致）。手机端用它写已读游标 herdr.seen；设置成功后 Watch 流会收到 updated。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_LabelRequest` message.
@@ -1756,7 +1756,7 @@ extension Bridge_V1_AgentsService {
         /// > Source IDL Documentation:
         /// >
         /// > 设置/删除自定义 label（透传 hc terminal.label；值传空串 = 删除该键，
-        /// > 与 hc key= 语义一致）。看板分类用 index 键；设置成功后 Watch 流会收到 updated。
+        /// > 与 hc key= 语义一致）。手机端用它写已读游标 herdr.seen；设置成功后 Watch 流会收到 updated。
         ///
         /// - Parameters:
         ///   - request: A `Bridge_V1_LabelRequest` message.
@@ -1905,7 +1905,7 @@ extension Bridge_V1_AgentsService {
         /// > Source IDL Documentation:
         /// >
         /// > 设置/删除自定义 label（透传 hc terminal.label；值传空串 = 删除该键，
-        /// > 与 hc key= 语义一致）。看板分类用 index 键；设置成功后 Watch 流会收到 updated。
+        /// > 与 hc key= 语义一致）。手机端用它写已读游标 herdr.seen；设置成功后 Watch 流会收到 updated。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_LabelRequest` message.
@@ -1985,7 +1985,7 @@ extension Bridge_V1_AgentsService {
         /// > Source IDL Documentation:
         /// >
         /// > 设置/删除自定义 label（透传 hc terminal.label；值传空串 = 删除该键，
-        /// > 与 hc key= 语义一致）。看板分类用 index 键；设置成功后 Watch 流会收到 updated。
+        /// > 与 hc key= 语义一致）。手机端用它写已读游标 herdr.seen；设置成功后 Watch 流会收到 updated。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_LabelRequest` message.
@@ -2055,7 +2055,7 @@ extension Bridge_V1_AgentsService.ClientProtocol {
     /// > Source IDL Documentation:
     /// >
     /// > 设置/删除自定义 label（透传 hc terminal.label；值传空串 = 删除该键，
-    /// > 与 hc key= 语义一致）。看板分类用 index 键；设置成功后 Watch 流会收到 updated。
+    /// > 与 hc key= 语义一致）。手机端用它写已读游标 herdr.seen；设置成功后 Watch 流会收到 updated。
     ///
     /// - Parameters:
     ///   - request: A request containing a single `Bridge_V1_LabelRequest` message.
@@ -2123,7 +2123,7 @@ extension Bridge_V1_AgentsService.ClientProtocol {
     /// > Source IDL Documentation:
     /// >
     /// > 设置/删除自定义 label（透传 hc terminal.label；值传空串 = 删除该键，
-    /// > 与 hc key= 语义一致）。看板分类用 index 键；设置成功后 Watch 流会收到 updated。
+    /// > 与 hc key= 语义一致）。手机端用它写已读游标 herdr.seen；设置成功后 Watch 流会收到 updated。
     ///
     /// - Parameters:
     ///   - message: request message to send.

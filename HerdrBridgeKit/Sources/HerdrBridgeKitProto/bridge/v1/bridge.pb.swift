@@ -1201,16 +1201,6 @@ public nonisolated struct Bridge_V1_Agent: Sendable {
   /// labels["herdr.seen"] 计数（已读游标）
   public var seen: Int32 = 0
 
-  /// 自定义看板分类（labels.index）；缺省 = 未分类（WS 的 null）
-  public var index: String {
-    get {_index ?? String()}
-    set {_index = newValue}
-  }
-  /// Returns true if `index` has been explicitly set.
-  public var hasIndex: Bool {self._index != nil}
-  /// Clears the value of `index`. Subsequent reads from it will return its default value.
-  public mutating func clearIndex() {self._index = nil}
-
   /// 父会话的终端地址（这个会话是哪个会话起的；hc 终端的 parent，启动时定一次）；
   public var parent: String = String()
 
@@ -1220,8 +1210,6 @@ public nonisolated struct Bridge_V1_Agent: Sendable {
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
-
-  fileprivate var _index: String? = nil
 }
 
 public nonisolated struct Bridge_V1_ChatMessage: Sendable {
@@ -3225,7 +3213,7 @@ nonisolated extension Bridge_V1_Space: SwiftProtobuf.Message, SwiftProtobuf._Mes
 
 nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Agent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}title\0\u{1}where\0\u{1}space\0\u{1}cwd\0\u{1}app\0\u{1}state\0\u{3}state_since\0\u{1}turn\0\u{3}with_transcript\0\u{1}pinned\0\u{1}helpers\0\u{1}seen\0\u{1}index\0\u{2}\u{2}parent\0\u{1}model\0\u{b}source\0\u{c}\u{f}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}title\0\u{1}where\0\u{1}space\0\u{1}cwd\0\u{1}app\0\u{1}state\0\u{3}state_since\0\u{1}turn\0\u{3}with_transcript\0\u{1}pinned\0\u{1}helpers\0\u{1}seen\0\u{2}\u{3}parent\0\u{1}model\0\u{b}index\0\u{b}source\0\u{c}\u{e}\u{1}\u{c}\u{f}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3246,7 +3234,6 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
       case 11: try { try decoder.decodeSingularBoolField(value: &self.pinned) }()
       case 12: try { try decoder.decodeSingularInt32Field(value: &self.helpers) }()
       case 13: try { try decoder.decodeSingularInt32Field(value: &self.seen) }()
-      case 14: try { try decoder.decodeSingularStringField(value: &self._index) }()
       case 16: try { try decoder.decodeSingularStringField(value: &self.parent) }()
       case 17: try { try decoder.decodeSingularStringField(value: &self.model) }()
       default: break
@@ -3255,10 +3242,6 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
     if !self.terminal.isEmpty {
       try visitor.visitSingularStringField(value: self.terminal, fieldNumber: 1)
     }
@@ -3298,9 +3281,6 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
     if self.seen != 0 {
       try visitor.visitSingularInt32Field(value: self.seen, fieldNumber: 13)
     }
-    try { if let v = self._index {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 14)
-    } }()
     if !self.parent.isEmpty {
       try visitor.visitSingularStringField(value: self.parent, fieldNumber: 16)
     }
@@ -3324,7 +3304,6 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
     if lhs.pinned != rhs.pinned {return false}
     if lhs.helpers != rhs.helpers {return false}
     if lhs.seen != rhs.seen {return false}
-    if lhs._index != rhs._index {return false}
     if lhs.parent != rhs.parent {return false}
     if lhs.model != rhs.model {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}

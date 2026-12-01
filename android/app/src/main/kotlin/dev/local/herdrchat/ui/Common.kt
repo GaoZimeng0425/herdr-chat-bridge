@@ -86,7 +86,7 @@ fun DotLabel(color: Color, text: String, dotSize: Int = 7) {
     }
 }
 
-/** 描边小签（helpers / 看板分类 / 排队小标）。 */
+/** 描边小签（helpers / 排队小标）。 */
 @Composable
 fun Tag(text: String, modifier: Modifier = Modifier) {
     Text(

@@ -21,7 +21,6 @@ class ProtoMappingTest {
             .setPinned(true)
             .setHelpers(3)
             .setSeen(4)
-            .setIndex("idea")
             .build()
 
     @Test
@@ -35,7 +34,6 @@ class ProtoMappingTest {
         assertTrue(mapped.pinned)
         assertEquals(3L, mapped.helpers)
         assertEquals(4L, mapped.seen)
-        assertEquals("idea", mapped.index)
         assertNull(ProtoMapping.agent(protoAgent(Bridge.AgentState.AGENT_STATE_UNSPECIFIED)).state)
         assertEquals("blocked", ProtoMapping.agent(protoAgent(Bridge.AgentState.AGENT_STATE_BLOCKED)).state)
     }
