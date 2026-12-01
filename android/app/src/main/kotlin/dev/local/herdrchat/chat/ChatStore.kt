@@ -175,11 +175,10 @@ class ChatStore {
             is BridgeEvent.ChatAppended -> {
                 if (event.terminal != openTerminal) return
                 val msg = event.message
-                val text = textOf(msg.parts)
-                // canonical 回声：替换最早一条同文本占位（连发相同文本不批量连坐）。比去掉首尾空白之后的：
-                // 服务端的正文按历史口径剥过、去了首尾空白（进行中的用户输入块同样，见 shownLiveBlocks），
+                // canonical 回声：替换最早一条同文本占位（连发相同文本不批量连坐）。按 saidText 比（去掉首尾空白）：
                 // 原样比的话末尾带空格的那句换不掉占位，会出两条
-                val idx = messages.indexOfFirst { it.sendState != null && textOf(it.parts).trim() == text.trim() }
+                val said = saidText(msg.parts)
+                val idx = messages.indexOfFirst { it.sendState != null && saidText(it.parts) == said }
                 messages = if (msg.role == "user" && idx >= 0) {
                     messages.toMutableList().also {
                         it[idx] = it[idx].copy(id = msg.id, ts = msg.ts, sendState = null, queued = msg.queued)

@@ -16,7 +16,7 @@ fun shownLiveBlocks(liveBlocks: List<LiveBlock>, messages: List<UiMessage>): Lis
     // 还没被挡掉的占位正文；挡掉一句就从这里划掉一份（按块的先后逐个判，所以 filter 里带这个副作用是有意的）
     val unmatched = messages
         .filter { it.role == "user" && it.sendState != null }
-        .map { placeholderText(it.parts) }
+        .map { saidText(it.parts) }
         .toMutableList()
     return liveBlocks.filter { block ->
         when (block.kind) {
@@ -28,6 +28,9 @@ fun shownLiveBlocks(liveBlocks: List<LiveBlock>, messages: List<UiMessage>): Lis
     }
 }
 
-/** 占位气泡的正文，去掉首尾空白（与服务端剥过的用户输入比）。 */
-private fun placeholderText(parts: List<Part>): String =
+/**
+ * 一条用户消息说的话：文字段拼起来、去掉首尾空白。「同文本」一律按它比——挡住重复的用户输入块（这里）与
+ * 正式消息替换本地占位（[ChatStore]）用同一个口径；服务端的正文按历史口径剥过、去了首尾空白。
+ */
+internal fun saidText(parts: List<Part>): String =
     parts.filterIsInstance<Part.Text>().joinToString("\n") { it.text }.trim()

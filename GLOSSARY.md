@@ -16,7 +16,7 @@
 
 ## 排队（Queued Input）
 
-turn 进行中收到的用户输入：harness 缓冲起来，本轮结束后才作为下一轮处理。Claude Code 发出即写入 transcript（带 `promptSource:"queued"` 标记，消费时不重写），harness 自带缓冲本轮结束后处理。
+turn 进行中收到的用户输入：harness 缓冲起来，本轮结束后才作为下一轮处理。**本轮结束后才写进 transcript**（mods-live-channel 05 实测，2026-12-01）：发出时 Mods 只看到 `prompt.submit`（带本轮 turnId）和 `queue` 门的一条记录（不进文件），本轮 `turn.complete` 之后才由 `prompt` 门落成一行（带 `promptSource:"queued"`）。所以手机上它一直是进行中的用户输入块，留过这一轮的结束，落盘后才换成正式消息。
 
 ## 会话状态（Session State）
 
@@ -41,7 +41,7 @@ _Avoid_: mod、组件、上报组件、插件
 
 ## 进行中的块（In-progress Block）
 
-还没写进会话文件的内容——Claude 正在说的那一段。它没有消息编号（uuid 要等 Claude 写盘时才生成），由 bridge 给一个一轮之内唯一的临时块 id，挂在列表末尾，存「到目前为止的全文」；重新打开或断线重连时整块重放。一轮结束仍没落盘的块作废。
+还没写进会话文件的内容——Claude 正在说（或想）的那一段，以及你刚发、还没落盘的那句话（用户输入块，mods-live-channel 05）。它没有消息编号（uuid 要等 Claude 写盘时才生成），由 bridge 给一个一轮之内唯一的临时块 id，挂在列表末尾，存「到目前为止的全文」；重新打开或断线重连时整块重放。一轮结束仍没落盘的块作废；回复进行中发的那句（排队）例外，要等这一轮结束才落盘，留到它落盘。
 _Avoid_: 临时消息、草稿块
 
 ## 落盘取代（Commit）

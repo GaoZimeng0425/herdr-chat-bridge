@@ -63,13 +63,9 @@ public actor LiveSessions {
     var terminal: String
   }
 
-  /// 进行中的块的键：助手回复里「哪一轮的哪一次请求的第几块」（`block` 是响应里内容块的下标，一轮里每次
-  /// 请求都从 0 起），或你发的「第几句输入」（Mods 给的编号）。
-  private typealias BlockKey = ModsBlockKey
-
   private struct Block {
     var id: String
-    var key: BlockKey
+    var key: ModsBlockKey
     var kind: ModsBlockKind
     /// 到目前为止的全文（hello 按它对前缀，所以思考也存全文，不截）
     var text: String
@@ -305,7 +301,7 @@ public actor LiveSessions {
       }
       alignBlocks(carried, in: &entry, terminal: terminal)
     case .delta(let step, let blockIndex, let kind, let text):
-      let key = BlockKey.response(step: step, block: blockIndex)
+      let key = ModsBlockKey.response(step: step, block: blockIndex)
       if let i = entry.blocks.firstIndex(where: { $0.key == key }) {
         grow(&entry, at: i, to: entry.blocks[i].text + text, terminal: terminal)
       } else {
@@ -313,12 +309,12 @@ public actor LiveSessions {
       }
     case .prompt(let id, let text):
       // 与历史同一口径（spokenText）：剥掉系统标签后是空的、或是后台任务通知，就不是你说的话
-      let key = BlockKey.prompt(id)
+      let key = ModsBlockKey.prompt(id)
       guard let said = spokenText(text), !entry.blocks.contains(where: { $0.key == key }) else { break }
       start(&entry, key: key, kind: .userInput, text: said, terminal: terminal)
     case .userAppend(let prompts, let uuid, let message):
       // 落的是哪几句输入由 Mods 配好（排队的几句被合成一行落盘时是几句）
-      let ids = Set(prompts.map { BlockKey.prompt($0) })
+      let ids = Set(prompts.map { ModsBlockKey.prompt($0) })
       land(
         LiveSessions.userRecord(uuid: uuid, time: report.time, message: message),
         replacing: { ids.contains($0.key) }, in: &entry, terminal: terminal)
@@ -333,7 +329,7 @@ public actor LiveSessions {
     case .turnDone(_, let waiting):
       // 这一轮结束（含被打断）：没落盘的半截作废——历史里没有它，屏幕上也不留。
       // 回复进行中发的那几句（排队）要等这一轮结束才落盘：Mods 说还在等的留着
-      let kept = Set(waiting.map { BlockKey.prompt($0) })
+      let kept = Set(waiting.map { ModsBlockKey.prompt($0) })
       let stale = entry.blocks.filter { !kept.contains($0.key) }.map(\.id)
       finishTurn(&entry, keeping: kept)
       if !stale.isEmpty { send(&entry, terminal: terminal, .drop(stale)) }
@@ -359,7 +355,7 @@ public actor LiveSessions {
   }
 
   /// 新起一块（id 在这里定）：started，再把全文（有的话）作为第一段追加发下去。
-  private func start(_ entry: inout Entry, key: BlockKey, kind: ModsBlockKind, text: String, terminal: String) {
+  private func start(_ entry: inout Entry, key: ModsBlockKey, kind: ModsBlockKind, text: String, terminal: String) {
     let block = Block(id: "b\(entry.nextBlock)", key: key, kind: kind, text: text)
     entry.nextBlock += 1
     entry.blocks.append(block)
@@ -417,7 +413,7 @@ public actor LiveSessions {
   }
 
   /// 一轮收尾：已落盘的消息挪进 recent（有界），进行中的块除了还在等落盘的用户输入全丢，归一化状态换新的。
-  private func finishTurn(_ entry: inout Entry, keeping kept: Set<BlockKey>) {
+  private func finishTurn(_ entry: inout Entry, keeping kept: Set<ModsBlockKey>) {
     let landed = entry.normalizer.messages.filter { !$0.parts.isEmpty }
     entry.recent = Array((entry.recent + landed).suffix(options.recentLimit))
     entry.normalizer = TranscriptNormalizer(terminal: "")
@@ -426,6 +422,7 @@ public actor LiveSessions {
 
   /// 上报里的用户记录 → 会话文件那一行的形状。事件给的 content 是「请求携带的形态」（块数组），文件里是
   /// 字符串：全是文字块时拼成字符串（与文件一致）；带图片等别的块时原样——文件里也不是字符串，历史不显示它。
+  /// 文字块用换行拼：与 Mods 配原文时的拼法（register.js 的 contentText）是同一条规则，改一边要改另一边。
   private static func userRecord(uuid: String, time: Date, message: [String: HcJSON]) -> [String: HcJSON] {
     var row = message
     if let blocks = message["content"]?.array, !blocks.isEmpty,

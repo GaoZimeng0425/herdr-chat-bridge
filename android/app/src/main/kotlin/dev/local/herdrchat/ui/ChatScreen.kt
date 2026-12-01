@@ -267,7 +267,7 @@ fun ChatScreen(
                     // 进行中的块：各自和落盘后的正式消息同一个组件（正文两段式、思考折叠卡、你的话用户气泡），
                     // 落盘后换成正式消息时同一个下标、一样高（只是换了 key），列表不动
                     items(live, key = { liveBlockKey(it.id) }) { block ->
-                        Column(Modifier.testTag(blockTestTag(liveBlockKey(block.id)))) { LiveBlockItem(block, onRetry) }
+                        Column(Modifier.testTag(blockTestTag(liveBlockKey(block.id)))) { LiveBlockItem(block) }
                     }
                     if (noMods) {
                         item(key = "no-mods") { NoModsHint() }
@@ -360,13 +360,14 @@ internal fun blockTestTag(key: String): String = "block:$key"
  * [UiMessage]（没有时间、没有发送状态——它不是本地占位）。工具块不会到这里（shownLiveBlocks 不放行，票 06 再画）。
  */
 @Composable
-private fun LiveBlockItem(block: LiveBlock, onRetry: () -> Unit) {
+private fun LiveBlockItem(block: LiveBlock) {
     when (block.kind) {
         BlockKind.THINKING -> ThinkingBlock(text = block.text, streaming = true)
         BlockKind.USER_INPUT -> UserBubble(
             UiMessage(id = liveBlockKey(block.id), role = "user", ts = "", parts = listOf(Part.Text(block.text))),
             showQueued = false,
-            onRetry = onRetry,
+            // 没有发送状态，不会出「重试」
+            onRetry = {},
         )
         BlockKind.TEXT, BlockKind.TOOL -> AiStreaming(block.text)
     }

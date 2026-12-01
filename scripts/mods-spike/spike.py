@@ -1494,7 +1494,26 @@ def scene_p05q(rig: Rig, args):
     time.sleep(1.0)
 
 
-SCENES = {"plumbing": scene_plumbing, "p12": scene_p12, "p3": scene_p3, "p4": scene_p4, "p5": scene_p5, "esc": scene_esc, "p05": scene_p05, "p05q": scene_p05q}
+def scene_p05q2(rig: Rig, args):
+    """票 05 评审追问：同一轮里排队两句（长回复进行中连发），之后怎么落盘。"""
+    rig.receiver_start()
+    s = rig.launch_claude("spike05-queue2")
+    s.wait_hello()
+    mark = now_ms() - 1
+    s.turn(PREAMBLE + "从 1 数到 60，每行格式「数字. 一句 20 字左右的中文短句」，直接输出。", "Q2-长回复", wait_done=False)
+    rig.wait_for(lambda r: r["src"] == "mod" and r.get("ev") == "turn.step" and r.get("phase") == "chunk"
+                 and (r.get("e") or {}).get("kind") == "text" and r["t_rx"] >= mark, 120, "第一个正文片段")
+    s.send("排队一：只回复 甲")
+    time.sleep(args.gap if getattr(args, "gap", None) else 0)
+    s.send("排队二：只回复 乙")
+    s.wait_turn_done("Q2-长回复", mark, 240)
+    time.sleep(20.0)
+    s.snapshot("before-exit")
+    print("退出：", s.exit())
+    time.sleep(1.0)
+
+
+SCENES = {"plumbing": scene_plumbing, "p12": scene_p12, "p3": scene_p3, "p4": scene_p4, "p5": scene_p5, "esc": scene_esc, "p05": scene_p05, "p05q": scene_p05q, "p05q2": scene_p05q2}
 
 
 def free_port() -> int:
@@ -1587,6 +1606,7 @@ def main():
     run.add_argument("--port", type=int, help="接收端端口（默认随机空闲端口）")
     run.add_argument("--hello-ms", type=int, default=0, help="Mods 心跳间隔（毫秒，0 = 不跳）")
     run.add_argument("--model", help="p05：给 claude 的 --model")
+    run.add_argument("--gap", type=float, help="p05q2：两句排队之间隔几秒")
     run.add_argument("--chunk-mode", choices=["await", "fire"], default="await")
     run.set_defaults(func=cmd_run)
     clean = sub.add_parser("cleanup", help="按会话号清理实验会话文件")

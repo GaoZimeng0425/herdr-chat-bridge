@@ -133,7 +133,8 @@ function pendingPromptsFor(text) {
   return contained;
 }
 
-// 用户记录的 content 是块数组（请求携带的形态）：拿文字块拼出原文，用来和 prompt.submit 的原文对
+// 用户记录的 content 是块数组（请求携带的形态）：拿文字块拼出原文，用来和 prompt.submit 的原文对。
+// 用换行拼：与 bridge 把这一行拼成文件形态的规则相同（LiveSessions.swift 的 userRecord），改一边要改另一边
 function contentText(content) {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
@@ -362,6 +363,7 @@ export function register(on) {
         const id = PROMPT_EPOCH + '-' + promptSeq;
         // 先对会话号（可能是新的），再记块：换了会话号会清掉进行中的块
         await syncSession($, false);
+        // queuedIn：回复进行中发的（事件带着那一轮的 turnId）——排队，留到落盘
         liveBlocks.set(promptKey(id), { prompt: id, kind: 'user_input', text: text, queuedIn: e.turnId || null });
         if (config) await report($, 'prompt', { prompt: id, text: text }, false);
       }
@@ -396,10 +398,11 @@ export function register(on) {
   on('turn.complete', async ($, e, next) => {
     try {
       if (!e.agentId) {
-        // 这一轮里排队的话要等这一轮结束才落盘：留着；别的（没落盘的半截、没配上记录的输入）都丢
+        // 回复进行中发的话（排队）要等它前面的几轮都结束才落盘：一律留着，直到落盘——同一轮里排了两句时，
+        // 第二句要跨过第一句那一轮（05 评审指出，p05q2 实测）。别的（没落盘的半截、没排队却没配上记录的输入）都丢
         const waiting = [];
         for (const [key, b] of liveBlocks) {
-          if (b.kind === 'user_input' && b.queuedIn && b.queuedIn === e.turnId) waiting.push(b.prompt);
+          if (b.kind === 'user_input' && b.queuedIn) waiting.push(b.prompt);
           else liveBlocks.delete(key);
         }
         // 还没为任何会话号报过到（比如这一轮早于 session.start）：没有会话号的上报 bridge 认不出，不报
