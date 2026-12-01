@@ -41,6 +41,20 @@ class ChatStoreLiveEventsTest {
 
     private val half = LiveBlock("b1", BlockKind.TEXT, "半截")
 
+    // mods-live-channel 05：服务端的用户正文剥过首尾空白；手机发的那句末尾带空格时，占位照样被正式消息换掉
+    @Test
+    fun `手机发的那句末尾带空格 落盘的正式消息照样换掉占位 不出两条`() {
+        val store = openedStoreWith(msg("m1", "user", "问"))
+        store.send("看一下 ")
+        store.live(started("b1", BlockKind.USER_INPUT), LiveEvent.Delta("b1", "看一下"))
+        assertEquals(emptyList<LiveBlock>(), shownLiveBlocks(store.liveBlocks, store.messages))
+
+        store.live(commit(listOf("b1"), msg("u2", "user", "看一下")))
+
+        assertEquals(listOf("m1", "u2"), store.messages.map { it.id })
+        assertEquals(null, store.messages.last().sendState)
+    }
+
     @Test
     fun `started 与 delta 进进行中区域 消息列表不动`() {
         val store = openedStoreWith(msg("m1", "user", "问"))

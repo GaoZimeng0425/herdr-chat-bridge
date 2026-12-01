@@ -228,6 +228,12 @@ func userInputText(_ r: [String: HcJSON]) -> String? {
     r["type"]?.string == "user",
     case .string(let content)? = r["message"]?["content"]
   else { return nil }
+  return spokenText(content)
+}
+
+/// 一段用户原文里「你说的话」：剥掉系统标签后的正文；剥完是空的、或整条是后台任务通知，就不是你说的话（nil）。
+/// 历史（`userInputText`）与实时（Mods 报来的输入，mods-live-channel 05）共用这一个口径。
+func spokenText(_ content: String) -> String? {
   // 后台任务完成通知：宿主以 user 身份写进 transcript，正文是 <task-notification> 块，外面还包着
   // 一段「[SYSTEM NOTIFICATION…]」说明——整条都不是用户说的话（2026-11-28 pad 真机：原样成了用户气泡）
   if content.contains("<task-notification>") { return nil }

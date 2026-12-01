@@ -309,47 +309,27 @@ public actor LiveSessions {
       if let i = entry.blocks.firstIndex(where: { $0.key == key }) {
         grow(&entry, at: i, to: entry.blocks[i].text + text, terminal: terminal)
       } else {
-        start(&entry, Block(id: "", key: key, kind: kind, text: text), terminal: terminal)
+        start(&entry, key: key, kind: kind, text: text, terminal: terminal)
       }
     case .prompt(let id, let text):
-      // 与历史同一口径：剥掉系统标签；剥完是空的、或是后台任务通知，就不是你说的话
-      guard !text.contains("<task-notification>") else { break }
-      let said = stripSystemTags(text)
+      // 与历史同一口径（spokenText）：剥掉系统标签后是空的、或是后台任务通知，就不是你说的话
       let key = BlockKey.prompt(id)
-      guard !said.isEmpty, !entry.blocks.contains(where: { $0.key == key }) else { break }
-      start(&entry, Block(id: "", key: key, kind: .userInput, text: said), terminal: terminal)
-    case .userAppend(let prompt, let uuid, let message):
-      // 落的是哪句输入由 Mods 配好；这一行显示不出来（历史里也不显示它）时没有正式消息可换，块照样撤
-      let replaced = prompt.map { id in entry.blocks.filter { $0.key == .prompt(id) }.map(\.id) } ?? []
-      entry.blocks.removeAll { block in replaced.contains(block.id) }
-      var normalizer = entry.normalizer
-      let touched = normalizer.apply(
-        LiveSessions.userRecord(uuid: uuid, time: report.time, message: message), mark: 0)
-      entry.normalizer = normalizer
-      if let i = touched, i < entry.normalizer.messages.count {
-        send(&entry, terminal: terminal, .commit(drop: replaced, message: entry.normalizer.messages[i]))
-      } else if !replaced.isEmpty {
-        send(&entry, terminal: terminal, .drop(replaced))
-      }
+      guard let said = spokenText(text), !entry.blocks.contains(where: { $0.key == key }) else { break }
+      start(&entry, key: key, kind: .userInput, text: said, terminal: terminal)
+    case .userAppend(let prompts, let uuid, let message):
+      // 落的是哪几句输入由 Mods 配好（排队的几句被合成一行落盘时是几句）
+      let ids = Set(prompts.map { BlockKey.prompt($0) })
+      land(
+        LiveSessions.userRecord(uuid: uuid, time: report.time, message: message),
+        replacing: { ids.contains($0.key) }, in: &entry, terminal: terminal)
     case .append(let step, let uuid, let message):
-      var normalizer = entry.normalizer
-      let touched = normalizer.apply(
-        LiveSessions.record(step: step, uuid: uuid, time: report.time, message: message), mark: 0)
-      entry.normalizer = normalizer
-      // 空的思考行（Opus 5.5 实测）开得了消息、出不了消息：没有可显示的内容就不发
       // 同一请求里排在这一行前面（或与它同类）的进行中的块，都已被这一行取代：思考行落盘时只收
       // 思考的（正文还在往外流，不能收）；正文行落盘时连思考的一起收——哪怕思考行那一条上报丢了，也不留半截
       let frontier = LiveSessions.frontier(of: message) ?? -1
-      let covered: (Block) -> Bool = { $0.key.step == step && LiveSessions.order($0.kind) <= frontier }
-      let replaced = entry.blocks.filter(covered).map(\.id)
-      entry.blocks.removeAll(where: covered)
-      if let i = touched, i < entry.normalizer.messages.count, !entry.normalizer.messages[i].parts.isEmpty {
-        let landed = entry.normalizer.messages[i]
-        send(&entry, terminal: terminal, .commit(drop: replaced, message: landed))
-      } else if !replaced.isEmpty {
-        // 空的思考行（Opus 5.5 实测）开得了消息、出不了消息：没有可显示的内容可换，但这一块已经想完了
-        send(&entry, terminal: terminal, .drop(replaced))
-      }
+      land(
+        LiveSessions.record(step: step, uuid: uuid, time: report.time, message: message),
+        replacing: { $0.key.step == step && LiveSessions.order($0.kind) <= frontier },
+        in: &entry, terminal: terminal)
     case .turnDone(_, let waiting):
       // 这一轮结束（含被打断）：没落盘的半截作废——历史里没有它，屏幕上也不留。
       // 回复进行中发的那几句（排队）要等这一轮结束才落盘：Mods 说还在等的留着
@@ -361,10 +341,26 @@ public actor LiveSessions {
     }
   }
 
+  /// 一行记录落盘：喂给这一轮的归一化，撤掉被它取代的进行中的块，发落盘取代。这一行显示不出来（空的思考行、
+  /// 带图片的用户行——历史里也不显示它）时没有正式消息可换，被取代的块照样撤：思考已经想完、那句话已经落盘。
+  private func land(
+    _ record: [String: HcJSON], replacing covered: (Block) -> Bool, in entry: inout Entry, terminal: String
+  ) {
+    var normalizer = entry.normalizer
+    let touched = normalizer.apply(record, mark: 0)
+    entry.normalizer = normalizer
+    let replaced = entry.blocks.filter(covered).map(\.id)
+    entry.blocks.removeAll(where: covered)
+    if let i = touched, i < entry.normalizer.messages.count, !entry.normalizer.messages[i].parts.isEmpty {
+      send(&entry, terminal: terminal, .commit(drop: replaced, message: entry.normalizer.messages[i]))
+    } else if !replaced.isEmpty {
+      send(&entry, terminal: terminal, .drop(replaced))
+    }
+  }
+
   /// 新起一块（id 在这里定）：started，再把全文（有的话）作为第一段追加发下去。
-  private func start(_ entry: inout Entry, _ block: Block, terminal: String) {
-    var block = block
-    block.id = "b\(entry.nextBlock)"
+  private func start(_ entry: inout Entry, key: BlockKey, kind: ModsBlockKind, text: String, terminal: String) {
+    let block = Block(id: "b\(entry.nextBlock)", key: key, kind: kind, text: text)
     entry.nextBlock += 1
     entry.blocks.append(block)
     send(&entry, terminal: terminal, .started(id: block.id, kind: block.kind))
@@ -394,9 +390,9 @@ public actor LiveSessions {
     entry.blocks.removeAll { !kept.contains($0.key) }
     if !stale.isEmpty { send(&entry, terminal: terminal, .drop(stale)) }
     for block in carried {
-      // 用户输入块存的是剥过系统标签的正文，Mods 交代的是原文：按同一口径剥了再比
-      let text = block.kind == .userInput ? stripSystemTags(block.text) : block.text
-      if block.kind == .userInput && text.isEmpty { continue }
+      // 用户输入块存的是按历史口径剥过的正文，Mods 交代的是原文：同一口径（spokenText）处理了再比
+      let spoken = block.kind == .userInput ? spokenText(block.text) : block.text
+      guard let text = spoken else { continue }
       if let i = entry.blocks.firstIndex(where: { $0.key == block.key }) {
         if block.kind == entry.blocks[i].kind && text.hasPrefix(entry.blocks[i].text) {
           grow(&entry, at: i, to: text, terminal: terminal)
@@ -405,7 +401,7 @@ public actor LiveSessions {
         let old = entry.blocks.remove(at: i).id
         send(&entry, terminal: terminal, .drop([old]))
       }
-      start(&entry, Block(id: "", key: block.key, kind: block.kind, text: text), terminal: terminal)
+      start(&entry, key: block.key, kind: block.kind, text: text, terminal: terminal)
     }
   }
 

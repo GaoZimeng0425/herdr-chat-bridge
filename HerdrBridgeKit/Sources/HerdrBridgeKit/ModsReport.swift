@@ -60,7 +60,7 @@ public struct ModsLiveBlock: Sendable, Hashable {
 /// {"v":1,"ev":"delta","sid":"…","term":"t1mv","t":…,"step":{"turn":"<turnId>","index":0},"block":1,"kind":"text","text":"你"}
 /// {"v":1,"ev":"append","sid":"…","term":"t1mv","t":…,"step":{…},"uuid":"<行 uuid>","message":{"type":"assistant","role":"assistant","content":[{"type":"text","text":"…"}]}}
 /// {"v":1,"ev":"prompt","sid":"…","term":"t1mv","t":…,"prompt":"<输入编号>","text":"你发的原文"}
-/// {"v":1,"ev":"append","sid":"…","term":"t1mv","t":…,"prompt":"<输入编号>","uuid":"<行 uuid>","message":{"type":"user","role":"user","content":[{"type":"text","text":"…"}]}}
+/// {"v":1,"ev":"append","sid":"…","term":"t1mv","t":…,"prompts":["<输入编号>"],"uuid":"<行 uuid>","message":{"type":"user","role":"user","content":[{"type":"text","text":"…"}]}}
 /// {"v":1,"ev":"turn_done","sid":"…","term":"t1mv","t":…,"aborted":false,"prompts":["<输入编号>"]}
 /// ```
 /// - `sid` 必填；`term` 是 Mods 所在 hc 终端的 `HC_TERMINAL_ID`（读不到不带）；`t` 是 Mods 的钟（毫秒）；
@@ -77,7 +77,7 @@ public struct ModsLiveBlock: Sendable, Hashable {
 ///   `{"kind":"user_input","prompt":"<编号>","text":"…"}`。
 /// - `append`：一行助手记录存进会话之前（会话文件要晚 0.1–8.7 秒才真写出它）。`message` 是事件原样给的
 ///   「请求携带的形态」——**没有 `id`**，同一请求的各行靠 `step` 归到一条消息。
-///   用户记录（`message.type = user`，`prompt` 门，05 票）不带 `step`，带 `prompt` = 它落的是哪句输入；
+///   用户记录（`message.type = user`，`prompt` 门，05 票）不带 `step`，带 `prompts` = 它落的是哪几句输入；
 ///   `content` 是块数组（文件里是字符串）。
 /// - `turn_done`：这一轮结束（含被打断，`aborted = true`）。`prompts`（可省略 = 没有）= Mods 手上还在等落盘的
 ///   用户输入（这一轮里排队的那几句）：它们的块留着，别的进行中的块都撤。
@@ -92,8 +92,8 @@ public struct ModsReport: Sendable, Equatable {
     case append(step: ModsStep, uuid: String, message: [String: HcJSON])
     /// 你发的一句话（`prompt` = Mods 给的输入编号）。
     case prompt(id: String, text: String)
-    /// 一行用户记录落盘（`prompt` = 它落的是哪句输入）。
-    case userAppend(prompt: String?, uuid: String, message: [String: HcJSON])
+    /// 一行用户记录落盘（`prompts` = 它落的是哪几句输入：通常一句，排队的几句被合成一行落盘时是几句）。
+    case userAppend(prompts: [String], uuid: String, message: [String: HcJSON])
     /// 一轮结束；`waiting` = 还在等落盘的用户输入编号。
     case turnDone(aborted: Bool, waiting: [String] = [])
   }
@@ -177,8 +177,8 @@ extension ModsReport {
         let message = envelope["message"]?.object
       else { return nil }
       if message["type"]?.string == "user" {
-        event = .userAppend(
-          prompt: envelope["prompt"]?.string.flatMap { $0.isEmpty ? nil : $0 }, uuid: uuid, message: message)
+        guard let prompts = ids(envelope["prompts"]) else { return nil }
+        event = .userAppend(prompts: prompts, uuid: uuid, message: message)
       } else {
         guard let step = envelope["step"].flatMap(step) else { return nil }
         event = .append(step: step, uuid: uuid, message: message)
@@ -191,14 +191,7 @@ extension ModsReport {
       event = .prompt(id: id, text: text)
     case "turn_done":
       // 有一个编号认不出就整条认不出：宁可这一轮的块都留到下一次心跳对齐，也不按残缺的集合去撤
-      var waiting: [String] = []
-      if let carried = envelope["prompts"] {
-        guard let list = carried.array else { return nil }
-        for item in list {
-          guard let id = item.string, !id.isEmpty else { return nil }
-          waiting.append(id)
-        }
-      }
+      guard let waiting = ids(envelope["prompts"]) else { return nil }
       event = .turnDone(aborted: envelope["aborted"]?.bool ?? false, waiting: waiting)
     default:
       return nil
@@ -218,6 +211,18 @@ extension ModsReport {
       let index = json["index"]?.int64, index >= 0
     else { return nil }
     return ModsStep(turn: turn, index: Int(index))
+  }
+
+  /// 输入编号的列表（可省略 = 没有）；有一个认不出就整条认不出（nil）。
+  private static func ids(_ json: HcJSON?) -> [String]? {
+    guard let json else { return [] }
+    guard let list = json.array else { return nil }
+    var ids: [String] = []
+    for item in list {
+      guard let id = item.string, !id.isEmpty else { return nil }
+      ids.append(id)
+    }
+    return ids
   }
 
   private static func liveBlock(_ json: HcJSON) -> ModsLiveBlock? {

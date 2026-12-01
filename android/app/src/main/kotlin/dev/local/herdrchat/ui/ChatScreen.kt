@@ -355,7 +355,10 @@ private fun NoModsHint(modifier: Modifier = Modifier) {
 /** 消息块的测试标记：行为测试按整块量位置（滚到底时末块是否完整露出渐隐之上）。 */
 internal fun blockTestTag(key: String): String = "block:$key"
 
-/** 一块进行中的内容：用落盘后那条正式消息的同一个组件画。 */
+/**
+ * 一块进行中的内容：用落盘后那条正式消息的同一个组件画。用户输入块借 [UserBubble] 画，现拼一条只有正文的
+ * [UiMessage]（没有时间、没有发送状态——它不是本地占位）。工具块不会到这里（shownLiveBlocks 不放行，票 06 再画）。
+ */
 @Composable
 private fun LiveBlockItem(block: LiveBlock, onRetry: () -> Unit) {
     when (block.kind) {
@@ -365,7 +368,7 @@ private fun LiveBlockItem(block: LiveBlock, onRetry: () -> Unit) {
             showQueued = false,
             onRetry = onRetry,
         )
-        else -> AiStreaming(block.text)
+        BlockKind.TEXT, BlockKind.TOOL -> AiStreaming(block.text)
     }
 }
 

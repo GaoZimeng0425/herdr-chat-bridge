@@ -1474,7 +1474,27 @@ def scene_p05(rig: Rig, args):
     time.sleep(1.0)
 
 
-SCENES = {"plumbing": scene_plumbing, "p12": scene_p12, "p3": scene_p3, "p4": scene_p4, "p5": scene_p5, "esc": scene_esc, "p05": scene_p05}
+def scene_p05q(rig: Rig, args):
+    """票 05 评审追问：回复进行中连发两句，落盘是一行还是两行、各自什么时候落。"""
+    rig.receiver_start()
+    s = rig.launch_claude("spike05-queue")
+    s.wait_hello()
+    mark = now_ms() - 1
+    s.turn(PREAMBLE + "从 1 数到 20，每行格式「数字. 一句 12 字左右的中文短句」，直接输出。", "Q-长回复", wait_done=False)
+    rig.wait_for(lambda r: r["src"] == "mod" and r.get("ev") == "turn.step" and r.get("phase") == "chunk"
+                 and (r.get("e") or {}).get("kind") == "text" and r["t_rx"] >= mark, 120, "第一个正文片段")
+    time.sleep(0.8)
+    s.send("排队一：只回复 甲")
+    time.sleep(0.8)
+    s.send("排队二：只回复 乙")
+    s.wait_turn_done("Q-长回复", mark, 180)
+    time.sleep(15.0)
+    s.snapshot("before-exit")
+    print("退出：", s.exit())
+    time.sleep(1.0)
+
+
+SCENES = {"plumbing": scene_plumbing, "p12": scene_p12, "p3": scene_p3, "p4": scene_p4, "p5": scene_p5, "esc": scene_esc, "p05": scene_p05, "p05q": scene_p05q}
 
 
 def free_port() -> int:

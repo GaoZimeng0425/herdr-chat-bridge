@@ -13,19 +13,21 @@ import dev.local.herdrchat.net.Part
  * - 工具：票 06 再画。
  */
 fun shownLiveBlocks(liveBlocks: List<LiveBlock>, messages: List<UiMessage>): List<LiveBlock> {
-    val placeholders = messages
+    // 还没被挡掉的占位正文；挡掉一句就从这里划掉一份（按块的先后逐个判，所以 filter 里带这个副作用是有意的）
+    val unmatched = messages
         .filter { it.role == "user" && it.sendState != null }
-        .map { said(it.parts) }
+        .map { placeholderText(it.parts) }
         .toMutableList()
     return liveBlocks.filter { block ->
         when (block.kind) {
             BlockKind.TEXT -> block.text.isNotEmpty()
             BlockKind.THINKING -> true
-            BlockKind.USER_INPUT -> block.text.isNotBlank() && !placeholders.remove(block.text.trim())
+            BlockKind.USER_INPUT -> block.text.isNotBlank() && !unmatched.remove(block.text.trim())
             BlockKind.TOOL -> false
         }
     }
 }
 
-private fun said(parts: List<Part>): String =
+/** 占位气泡的正文，去掉首尾空白（与服务端剥过的用户输入比）。 */
+private fun placeholderText(parts: List<Part>): String =
     parts.filterIsInstance<Part.Text>().joinToString("\n") { it.text }.trim()

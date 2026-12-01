@@ -115,15 +115,22 @@ function promptKey(id) {
   return 'prompt/' + id;
 }
 
-// 一行用户记录落的是哪句话：原文对得上的那句，对不上（比如带了图片）就是最早还没落盘的那句
-function pendingPromptFor(text) {
-  let oldest = null;
-  for (const b of liveBlocks.values()) {
-    if (b.kind !== 'user_input') continue;
-    if (b.text === text) return b;
-    if (!oldest) oldest = b;
+// 一行用户记录落的是哪几句话：原文完全对得上的那一句；对不上时，原文里依次包含的那几句（排队的几句被合成
+// 一行落盘时——05 实测里排队的每句各落一行，没碰到合并，这是兜底）。都对不上（命令、技能展开出来的行）就
+// 一句也不配——宁可那句话等这一轮结束时撤掉、重开会话再看，也不拿别人的行去撤它
+function pendingPromptsFor(text) {
+  const pending = Array.from(liveBlocks.values()).filter((b) => b.kind === 'user_input');
+  const exact = pending.find((b) => b.text === text);
+  if (exact) return [exact];
+  let from = 0;
+  const contained = [];
+  for (const b of pending) {
+    const at = b.text ? text.indexOf(b.text, from) : -1;
+    if (at < 0) continue;
+    contained.push(b);
+    from = at + b.text.length;
   }
-  return oldest;
+  return contained;
 }
 
 // 用户记录的 content 是块数组（请求携带的形态）：拿文字块拼出原文，用来和 prompt.submit 的原文对
@@ -208,7 +215,8 @@ function forgetLanded(step, message) {
   }
 }
 
-// 一段正文或思考（思考片段可以是空串，照样报：块要开起来，手机上显示「思考中」）：先记进进行中的块，再上报入队，不等回包。排着队还没发完的片段有上限：bridge 很慢或积压时多出来的
+// 一段正文或思考：先记进进行中的块，再上报入队，不等回包。思考片段可以是空串（Opus 5.5 / Sonnet 5.5 实测），
+// 照样报：块要开起来，手机上显示「思考中」。排着队还没发完的片段有上限：bridge 很慢或积压时多出来的
 // 片段丢掉（这一段落盘后会被正式消息整条取代）。配置没读到（没有 bridge 的地址）就不报，但照记。
 function reportChunk($, chunk) {
   const step = currentStep;
@@ -363,17 +371,17 @@ export function register(on) {
     return next(e);
   });
 
-  // 你那句话的用户记录存进去之前（prompt 门；排队时 queue 门那一条不落进文件，不订）。只报配得上一句话的：
-  // 落的是哪句由这里定（bridge 按编号撤那一块），配不上的（命令等）不报。
+  // 你那句话的用户记录存进去之前（prompt 门；排队时 queue 门那一条不落进文件，不订）。只报配得上话的：
+  // 落的是哪几句由这里定（bridge 按编号撤那几块），配不上的（命令等）不报。
   on('session.append', { door: 'prompt' }, async ($, e, next) => {
     try {
       const message = e.message;
       if (!e.agentId && message && message.type === 'user') {
-        const pending = pendingPromptFor(contentText(message.content));
-        if (pending) {
-          liveBlocks.delete(promptKey(pending.prompt));
+        const landed = pendingPromptsFor(contentText(message.content));
+        if (landed.length > 0) {
+          for (const b of landed) liveBlocks.delete(promptKey(b.prompt));
           await report($, 'append', {
-            prompt: pending.prompt,
+            prompts: landed.map((b) => b.prompt),
             uuid: e.uuid,
             message: { type: 'user', role: 'user', content: message.content },
           }, true);

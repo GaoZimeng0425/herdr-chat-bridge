@@ -143,7 +143,7 @@ extension ModsLiveChannelTests {
       let stream = w.open()
       _ = await stream.events(1)
       await w.ingest([
-        w.prompt("p1", "<system-reminder>别管</system-reminder>"),
+        w.prompt("p1", "<system-reminder>别管</system-reminder>  \n"),
         w.prompt("p2", "[SYSTEM NOTIFICATION - NOT USER INPUT]\n<task-notification>任务完成</task-notification>"),
         w.prompt("p3", "看这里<system-reminder>注入</system-reminder>"),
       ])
@@ -179,6 +179,25 @@ extension ModsLiveChannelTests {
       await w.ingest([w.userRow("u-q", prompt: "p1", .array([w.text("排队的第二句")]))])
       expectEqual(trace(await stream.events(10)).last, "commit(append u-q [排队的第二句], drop=[b3])")
       expectEqual(await w.live.inProgress(sessionId: w.sessionId).blocks, 0)
+      stream.close()
+    }
+  }
+
+  /// 排队的几句被合成一行落盘（没实测到，Mods 照原文配上了几句）：一条正式消息一次撤掉这几块。
+  @Test func oneUserRecordCanReplaceSeveralPrompts() async throws {
+    try await withWorld(lines: [base.userMsg("第1句", "0001")]) { w in
+      await w.ingest([w.hello()])
+      let stream = w.open()
+      _ = await stream.events(1)
+      await w.ingest([
+        w.prompt("p1", "甲"), w.prompt("p2", "乙"),
+        w.userRow("u-ab", prompts: ["p1", "p2"], .array([w.text("甲\n乙")])),
+      ])
+      expectEqual(trace(await stream.events(6)), [
+        "snapshot(mods, ids=[u0001])",
+        "started(b1,user_input)", "delta(b1,甲)", "started(b2,user_input)", "delta(b2,乙)",
+        "commit(append u-ab [甲\n乙], drop=[b1,b2])",
+      ])
       stream.close()
     }
   }
@@ -247,6 +266,24 @@ extension ModsLiveChannelTests {
     }
   }
 
+  /// hello 带来的块与 prompt 上报同一口径：后台任务通知、剥完只剩空白的都不出块。
+  @Test func helloCarriedPromptsFollowTheHistoryRules() async throws {
+    try await withWorld(lines: [base.userMsg("第1句", "0001")]) { w in
+      await w.ingest([w.hello(blocks: [
+        w.promptBlock("p1", "[SYSTEM NOTIFICATION]\n<task-notification>完成</task-notification>"),
+        w.promptBlock("p2", "<system-reminder>x</system-reminder> \n"),
+        w.promptBlock("p3", "留下"),
+      ])])
+      let stream = w.open()
+      _ = await stream.events(3)
+      try? await Task.sleep(for: .milliseconds(300))
+      expectEqual(trace(await stream.box.all()), [
+        "snapshot(mods, ids=[u0001])", "started(b1,user_input)", "delta(b1,留下)",
+      ])
+      stream.close()
+    }
+  }
+
   /// 心跳 hello 带的是原文（含系统标签），bridge 存的是剥过的：按同一口径比，心跳不让这句话闪一下。
   @Test func heartbeatWithTaggedPromptDoesNotFlicker() async throws {
     try await withWorld(lines: [base.userMsg("第1句", "0001")]) { w in
@@ -274,14 +311,18 @@ extension ModsLiveChannelTests.World {
     ])
   }
 
-  /// 一行用户记录存进去之前（prompt 门）：prompt = Mods 配好的那句输入；content 原样（块数组或字符串）。
-  func userRow(_ uuid: String, prompt: String?, _ content: HcJSON, term: String? = "t1") -> ModsReport {
+  /// 一行用户记录存进去之前（prompt 门）：prompts = Mods 配好的那几句输入；content 原样（块数组或字符串）。
+  func userRow(_ uuid: String, prompt: String, _ content: HcJSON, term: String? = "t1") -> ModsReport {
+    userRow(uuid, prompts: [prompt], content, term: term)
+  }
+
+  func userRow(_ uuid: String, prompts: [String], _ content: HcJSON, term: String? = "t1") -> ModsReport {
     var fields: [String: HcJSON] = [
       "v": 1, "ev": "append", "sid": .string(sessionId), "term": str(term), "agentId": .null, "t": 1,
       "uuid": .string(uuid),
       "message": ["type": "user", "role": "user", "content": content],
     ]
-    if let prompt { fields["prompt"] = .string(prompt) }
+    fields["prompts"] = .array(prompts.map { .string($0) })
     return report(.object(fields))
   }
 
