@@ -30,7 +30,7 @@ hcClient 要点：两条 `hc connect` 子进程（事件订阅 / 普通请求）
 
 transcript/session 要点：
 
-- `resolveSession(pid)`：`sessions/<pid>.json` → sessionId → `projects/` 目录 glob `<sessionId>.jsonl`（不拼目录名）。每次打开会话、每次翻页现查一遍；**2026-11-29 起不再盯 pid 文件**（`watchSession` 随 mods-live-channel 票 08 删除）：`/clear`、`/resume` 之后开着的流不会自己发现，重新打开才看到新会话；「靠 Mods 上报发现」在票 10。
+- `resolveSession(pid)`：`sessions/<pid>.json` → sessionId → `projects/` 目录 glob `<sessionId>.jsonl`（不拼目录名）。每次打开会话、每次翻页现查一遍；**2026-11-29 起不再盯 pid 文件**（`watchSession` 随 mods-live-channel 票 08 删除）：**票 10（2026-12-01）起**：`/clear`、`/resume` 之后 Mods 为新会话报到（或 hc 表变化时读到进程文件已换号）→ 开着的流同流推 `reset` + 新快照 + 重放；两样都没有时重新打开才看到新会话。
 - `normalizeRecords`：assistant 按 `message.id` 合并多行 block，thinking 透传成 reasoning 块（截 2000 字）；user 只认字符串 content（数组里的 text 块是 skill 注入，跳过）；tool_result 按 tool_use_id 挂回；isSidechain 与未知类型（attachment/mode/ai-title/atis-latch/cost-state 等 14 种，实测普查）静默跳过；坏 JSON 行跳过。fixtures 用真实形状+虚构内容：`test/transcript/fixtures/session-sample.jsonl`。
 - **会话文件只在打开和翻页时读**（mods-live-channel 票 08，2026-11-29，用户要求提前删）：打开 = `readWholeTranscript` 一次性整读（按 1MB 分块、一块一池，带每条消息首行的字节偏移）→ 取最后 50 条；翻页 = `TranscriptPager` 从文件末尾倒读。**「定时看文件」整套已删**（跟随器 `TranscriptFollower`、2 秒一拍的轮询、500ms 一次的会话监视、文件写事件监听、增量读取）：会话路径上没有任何定时器，Open 流上只有快照和确认卡事件。实时内容见下一条。解析前按字节预筛行类型（`TranscriptLinePeek`）。设计见 `docs/技术方案.md` §4.3。
 - **实时内容（mods-live-channel 票 02，2026-11-30）**：Claude Code 里的 Mods（`mods/herdr-chat-bridge/`）把正文片段与落盘的行 POST 到 bridge 的 `127.0.0.1` 回环端口（口令 `~/.config/herdr-chat-bridge/mods-token`，地址由 Mac app 每次启动写在 `mods/plugins/herdr-chat-bridge/endpoint.json`）；实时会话台（`LiveSessions`）按「会话号 + 终端」存进行中的块与最近落盘的消息，Open 流在快照后紧跟重放、再是增量（`live` 事件）。没有任何定时器。**Mods 由 Mac app 自动安装（票 04，2026-12-01）**：app 启动时把 Mods 装进 Claude Code（本地 marketplace，`claude plugin list` 可见），之后新开的会话都带 Mods；已经开着、装之前起的会话要用户自己 `/reload-plugins`。bridge 重启后开着的会话靠 Mods 5 秒心跳自己重新报到（部署实测 1–3 秒）。手机界面已在票 03 接上 `live`：装新 APK 后就有实时正文；手机上的 APK 还没重装（旧 APK 仍只有历史）。
@@ -87,7 +87,11 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   安装器幂等 / 原地更新 / 对称卸载、心跳重新报到（真机：空闲 1.7 秒、正在输出 0.18 秒）、菜单状态与卸载入口；记录在该票 Comments。
   卸载残留（Claude Code 在 `~/.claude.json` 的 `declinedPlugins` 里记的那条）按用户决定由卸载器去掉（`50bd492`，只删那个元素、其余字节不动）；
   菜单眼验已过（用户 2026-12-01 确认）；已部署，部署租约已释放。
-  **下一步 = 票 05（思考过程与你的消息即时显示）**，03、04 都已完成，可以开；票 10 也已解锁（压 02、04）。票 01「协议铺路」已收官
+  **票 10「会话切换靠 Mods 发现、没装 Mods 的提示行」已收官（2026-12-01，main `2c418c4`，已部署，APK 已装平板）**：
+  切换同流 reset + 新快照 + 重放（含读文件期间又切换的守卫、hc 变化时同样处理）；Android 没装 Mods 时列表末尾提示行。
+  性能探针 `LiveIdleCpuProbeTests`（`CPU_PROBE=1`）：开着的流零事件、不增 CPU，但别的会话在干活时绝对零测不出（数字在票面）。
+  **真机眼验留用户**（`/clear` 后自动清空显示新会话；没装 Mods 的会话显示提示行）；部署租约归 main，眼验完 `zsh mac/build.sh --release`。
+  **下一步 = 票 05（思考过程与你的消息即时显示）**（并行在 `herdr-mods-live-channel` 进行中）。票 01「协议铺路」已收官
   （2026-11-30，main `7ba7749`）：`ChatEvent.live` 六种
   实时事件、快照的 `mods_connected`、状态码表补 `read_transcript_failed`，三端同一个提交；iOS 共用库对 live 一律跳过，
   Android 全部映射但界面到票 03 才用；真实现现在不产生 live（要等票 02）。形状以 `bridge.proto` 头部注释为准，
