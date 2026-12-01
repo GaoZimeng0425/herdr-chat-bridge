@@ -1,0 +1,72 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>会话卡片改版 · 最终稿</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0b0b0d;color:#F4F4F5;font-family:-apple-system,"PingFang SC",system-ui,sans-serif;padding:28px;display:flex;flex-direction:column;gap:20px}
+h1{font-size:20px;font-weight:600} .note{color:#9B9BA3;font-size:13px;line-height:1.6;max-width:1180px}
+.cols{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start}
+.phone{width:390px;background:#000;border-radius:36px;padding:18px 0 26px;border:1px solid #222}
+.ph{padding:0 20px 8px;display:flex;justify-content:space-between;align-items:baseline}
+.ph b{font-size:19px;font-weight:600}.ph span{font-size:11.5px;color:#9B9BA3}
+.cap{font-size:14px;font-weight:600;margin:0 0 8px 4px}.cap small{color:#9B9BA3;font-weight:400;font-size:12px;margin-left:6px}
+.sec{font-size:11.5px;color:#5F5F66;padding:14px 0 6px 50px}
+.card{margin:3px 16px;background:#17171B;border-radius:16px;padding:10px 12px;display:flex;gap:13px;align-items:flex-start}
+.av{width:36px;height:36px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:600;flex:none;position:relative;margin-top:2px}
+.av .u{position:absolute;top:-2px;right:-2px;width:6px;height:6px;border-radius:3px;background:#F4F4F5}
+.mid{flex:1;min-width:0}
+.l1{display:flex;align-items:baseline;gap:6px;min-width:0}
+.t{font-size:14.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.m{font-size:11px;color:#5F5F66;flex:none}
+.sub{font-size:12px;color:#9B9BA3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
+.rep{font-size:12.5px;color:#7d7d85;line-height:17px;margin-top:3px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.rep2{-webkit-line-clamp:2}
+.rt{display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex:none;padding-top:2px}
+.time{font-size:11px;color:#5F5F66}
+.st{display:flex;align-items:center;gap:4px;font-size:10.5px;color:#5F5F66}
+.dot{width:6.5px;height:6.5px;border-radius:4px;display:inline-block}
+.badge{min-width:18px;height:18px;border-radius:9px;padding:0 5px;font-size:10.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;background:rgba(251,146,60,.22);color:#FDBA74}
+.badge.c1{background:#3D5A99;color:#fff}.badge.c2{background:#F4F4F5;color:#000}
+.kids{margin-top:6px;border-left:1px solid #2c2c33;margin-left:2px;padding-left:9px;display:flex;flex-direction:column;gap:4px}
+.kid{display:flex;align-items:center;gap:6px;font-size:12px;color:#9B9BA3}
+.kid .ic{font-size:10px;color:#5F5F66;width:12px}.kid .nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row3{display:flex;align-items:center;gap:6px;margin-top:3px}.row3 .sub{margin-top:0;flex:1}
+.legend{display:flex;gap:18px;align-items:center;font-size:12px;color:#9B9BA3}
+
+.opt{display:flex;flex-direction:column;gap:6px}
+.l2{font-size:12px;color:#9B9BA3;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta{font-size:11px;color:#5F5F66;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip{display:inline-block;font-size:10.5px;color:#9B9BA3;border:1px solid #2c2c33;border-radius:7px;padding:0 5px;margin-left:6px;line-height:16px;vertical-align:1px}
+.rq{font-size:12.5px;color:#C6C6C6;background:#1F1F24;border-radius:10px;padding:6px 9px;margin-top:7px;line-height:17px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ctx{font-size:10.5px;color:#9B9BA3;display:inline-flex;align-items:center;gap:3px}
+.ctx i{display:inline-block;width:12px;height:12px;border-radius:6px;background:conic-gradient(#9B9BA3 var(--p),#2A2A31 0)}
+.ind{width:12px;height:12px;display:inline-flex;align-items:center;justify-content:center}
+.ind .solid{width:8px;height:8px;border-radius:4px}
+.ind .hollow{width:9px;height:9px;border-radius:5px;border:1.5px solid #5F5F66}
+.ind .ring{width:11px;height:11px;border-radius:6px;border:2px solid #3a3320;border-top-color:#FBBF24;border-right-color:#FBBF24}
+.cols{max-width:900px}
+.l2f{display:flex;align-items:center;gap:6px;margin-top:3px;min-width:0}
+.l2f .w{font-size:12px;color:#9B9BA3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.l2f .chip{margin-left:0;flex:none}
+.chip{display:inline-flex;align-items:center;gap:4px}
+.ring2{display:inline-block;width:11px;height:11px;border-radius:50%;background:conic-gradient(var(--c) var(--p),#2E2E35 0);-webkit-mask:radial-gradient(circle,transparent 2.6px,#000 2.8px);mask:radial-gradient(circle,transparent 2.6px,#000 2.8px)}
+.l3{margin-top:3px}.l3 .chip{margin-left:0;border:none;padding:0;line-height:15px;font-size:11px;color:#5F5F66}
+.cardbar{flex-direction:column;gap:0;padding-bottom:0;overflow:hidden}
+.cardbar>.cardrow{display:flex;gap:13px;align-items:flex-start;width:100%}
+.bar{height:3px;background:#24242A;margin:10px -12px 0;width:calc(100% + 24px)}
+.bar i{display:block;height:100%;background:#7d7d85}
+.kids{border-left:none !important;padding-left:0 !important;margin-left:0 !important;gap:6px !important}
+.kid{position:relative;padding-left:20px}
+.kid::before{content:'';position:absolute;left:5px;top:-7px;height:calc(50% + 7px);width:9px;border-left:1.5px solid #3A3A42;border-bottom:1.5px solid #3A3A42;border-bottom-left-radius:7px}
+.kid:not(:last-child)::after{content:'';position:absolute;left:5px;top:50%;bottom:-6px;border-left:1.5px solid #3A3A42}
+.pick{outline:2px solid #4ADE80;outline-offset:6px;border-radius:40px}
+</style></head><body>
+<h1>会话卡片改版 · 最终稿（2026-12-01）</h1>
+<div class="note"><b style="color:#F4F4F5">定稿决定（2026-12-01，用户逐条定）</b><br>
+· 左中右：左 = 头像（空间首字母 + 身份色，不再挂点）；中 = 第一行 title、第二行「空间 / tab」（tab 没起名显示 #编号）、第三行深灰小字「模型 · effort」；右 = 时间 / 状态标记 / tools 角标。<br>
+· 状态标记（未读也由它表示）：需要你 = 红点；回复中 = 黄色半环；完成·没看过 = 8px 绿点；看过了 / 空闲 = 灰色空心圆。状态短字去掉。<br>
+· tools 角标：圆形、只有数字、浅橘（淡橘半透明底 + 浅橘字），数 hc records 的全部条数（subagent + 在跑的命令），为 0 不显示；不再叫 helper。<br>
+· 上下文用量：卡片底部贴边一条 3px 进度条，按用量上色（&lt;50% 绿 / 50–80% 黄 / ≥80% 红）；不放胶囊、右侧不显示。<br>
+· Herdr 嵌套行（Claude 用 hc run 起的终端，hc 的 children / Herdr 的 sub_agents）：hc 给什么显示什么（agent 和普通程序都显示），带圆角的竖折连线挂在卡片里；点一行 = 打开那个会话（普通程序没有对话记录，会话页只读显示它的终端画面，用现成的读屏）。<br>
+· 不放：最后一句话、胶囊、用量圆环。</div>
+<div class="cols"><div><div class="cap">最终稿</div><div class="phone"><div class="ph"><b>Inbox</b><span>● 已连接</span></div><div class="sec">需要你</div><div class="card cardbar"><div class="cardrow"><div class="av" style="background:#3D5A99">H</div><div class="mid"><div class="t">mods-05-thinking.md 执行</div><div class="l2">herdr-chat-bridge / 票05 思考与消息</div><div class="l3"><span class="chip">opus-5-5 · medium</span></div><div class="kids"><div class="kid"><span class="ic">▣</span><span class="nm">build · swift build -c release</span><span class="dot" style="background:#FBBF24"></span></div><div class="kid"><span class="ic">◆</span><span class="nm">reviewer · 两轴评审</span><span class="dot" style="background:#4ADE80"></span></div></div></div><div class="rt"><span class="time">2分钟</span><span class="ind"><span class="solid" style="background:#F87171"></span></span><span class="badge ">2</span></div></div><div class="bar"><i style="width:86%;background:#F87171"></i></div></div><div class="sec">回复中</div><div class="card cardbar"><div class="cardrow"><div class="av" style="background:#8C4A6B">M</div><div class="mid"><div class="t">Mobile 端 React Native/Expo 项目</div><div class="l2">Mobile / #1</div><div class="l3"><span class="chip">opus-5-5 · high</span></div><div class="kids"><div class="kid"><span class="ic">▣</span><span class="nm">aaa-12459-variants</span><span class="dot" style="background:#FBBF24"></span></div></div></div><div class="rt"><span class="time">14分钟</span><span class="ind"><span class="ring"></span></span><span class="badge ">1</span></div></div><div class="bar"><i style="width:78%;background:#FBBF24"></i></div></div><div class="sec">完成</div><div class="card cardbar"><div class="cardrow"><div class="av" style="background:#2E6E7E">C</div><div class="mid"><div class="t">Curator 同步与收藏整理</div><div class="l2">Curator / 收藏同步</div><div class="l3"><span class="chip">sonnet-5-5 · low</span></div></div><div class="rt"><span class="time">1小时</span><span class="ind"><span class="solid" style="background:#4ADE80"></span></span></div></div><div class="bar"><i style="width:18%;background:#4ADE80"></i></div></div></div></div>
+</div>
+<div class="legend"><span><span class="ind"><span class="solid" style="background:#F87171"></span></span> 需要你</span><span><span class="ind"><span class="ring"></span></span> 回复中</span><span><span class="ind"><span class="solid" style="background:#4ADE80"></span></span> 完成·没看过</span><span><span class="ind"><span class="hollow"></span></span> 看过了 / 空闲</span><span><span class="badge">2</span> tools 数</span><span style="display:inline-flex;align-items:center;gap:8px"><span style="width:60px;height:3px;background:#24242A;display:inline-block"><i style="display:block;width:30%;height:100%;background:#4ADE80"></i></span> 用量 &lt;50%</span><span style="display:inline-flex;align-items:center;gap:8px"><span style="width:60px;height:3px;background:#24242A;display:inline-block"><i style="display:block;width:65%;height:100%;background:#FBBF24"></i></span> 用量 50–80%</span><span style="display:inline-flex;align-items:center;gap:8px"><span style="width:60px;height:3px;background:#24242A;display:inline-block"><i style="display:block;width:90%;height:100%;background:#F87171"></i></span> 用量 ≥80%</span></div>
+</body></html>
