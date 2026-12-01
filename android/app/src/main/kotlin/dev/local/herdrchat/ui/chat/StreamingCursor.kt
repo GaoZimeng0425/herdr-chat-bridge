@@ -69,7 +69,7 @@ internal fun StreamingCursor(modifier: Modifier = Modifier) {
 internal fun TextWithCursor(text: String, style: TextStyle) {
     val annotated = buildAnnotatedString {
         append(text)
-        appendInlineContent(CURSOR_INLINE_ID, "▍")
+        appendInlineContent(CURSOR_INLINE_ID)
     }
     val inline = mapOf(
         CURSOR_INLINE_ID to InlineTextContent(

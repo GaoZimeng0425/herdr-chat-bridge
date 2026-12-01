@@ -360,9 +360,7 @@ public actor LiveSessions {
       // 这一轮结束（含被打断，07 票）：已经显示出来的半截留在屏幕上，到下一轮开始才撤（beginTurn）；
       // 没有可显示的（空的思考、没被等着的用户输入）现在就撤。
       // 回复进行中发的那几句（排队）要等这一轮结束才落盘：Mods 说还在等的照常留着
-      let kept = Set(waiting.map { ModsBlockKey.prompt($0) })
-      let stale = entry.blocks.filter { !kept.contains($0.key) && !LiveSessions.lingers($0) }.map(\.id)
-      finishTurn(&entry, keeping: kept)
+      let stale = finishTurn(&entry, keeping: Set(waiting.map { ModsBlockKey.prompt($0) }))
       if !stale.isEmpty { send(&entry, terminal: terminal, .drop(stale)) }
       send(&entry, terminal: terminal, .turnDone)
     }
@@ -464,19 +462,24 @@ public actor LiveSessions {
   }
 
   /// 一轮收尾：已落盘的消息挪进 recent（有界），归一化状态换新的。进行中的块：还在等落盘的用户输入照旧留着，
-  /// 显示得出来的半截标成「上一轮留下的」留到下一轮开始，其余丢掉。
-  private func finishTurn(_ entry: inout Entry, keeping kept: Set<ModsBlockKey>) {
+  /// 显示得出来的半截标成「上一轮留下的」留到下一轮开始，其余丢掉。返回丢掉的块（要发 drop 的）。
+  private func finishTurn(_ entry: inout Entry, keeping kept: Set<ModsBlockKey>) -> [String] {
     let landed = entry.normalizer.messages.filter { !$0.parts.isEmpty }
     entry.recent = Array((entry.recent + landed).suffix(options.recentLimit))
     entry.normalizer = TranscriptNormalizer(terminal: "")
     entry.turnActive = false
+    var dropped: [String] = []
     entry.blocks = entry.blocks.compactMap { block in
       if kept.contains(block.key) { return block }
-      guard LiveSessions.lingers(block) else { return nil }
+      guard LiveSessions.lingers(block) else {
+        dropped.append(block.id)
+        return nil
+      }
       var left = block
       left.leftover = true
       return left
     }
+    return dropped
   }
 
   /// 一轮结束时这一块留不留在屏幕上（07 票）：工具卡留（打断后合成行迟到）；正文、思考有字才留。

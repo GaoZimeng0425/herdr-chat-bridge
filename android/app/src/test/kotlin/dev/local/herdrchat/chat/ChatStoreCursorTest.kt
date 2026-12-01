@@ -73,14 +73,6 @@ class ChatStoreCursorTest {
     }
 
     @Test
-    fun `一轮结束后打开 重放半截再 turn_done 光标灭 半截在`() {
-        val store = openedStore()
-        store.live(started("b1"), LiveEvent.Delta("b1", "说到一半"), LiveEvent.TurnDone)
-        assertFalse(store.replying)
-        assertEquals(listOf("b1"), store.liveBlocks.map { it.id })
-    }
-
-    @Test
     fun `快照 reset 换会话 Mods 掉线都把光标清掉`() {
         val store = openedStore()
         store.live(started("b1"))

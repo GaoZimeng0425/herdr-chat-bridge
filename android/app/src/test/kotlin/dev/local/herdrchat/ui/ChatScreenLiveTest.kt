@@ -204,10 +204,28 @@ class ChatScreenLiveTest {
             idle.copy(
                 messages = before.messages + toolMessage("s1", call("repl_1", "Bash", "编译", ok = true)),
                 liveBlocks = listOf(toolBlock("b1", "Read", "hosts")),
+                // Mods 说这一轮还在进行（07 票起「在跑」跟着它，不看会话状态）
+                replying = true,
             ),
         )
         compose.waitForIdle()
         compose.onNodeWithText("hosts").assertIsDisplayed()
+    }
+
+    // mods-live-channel 07：被打断后留下的工具卡（合成行约 1 秒后才落盘）不再带微光、组头不再是它
+    @Test
+    fun `一轮结束后留下的工具卡不再算在跑 组头是整组汇总`() {
+        val before = screen(4)
+        val idle = before.copy(agents = listOf(Agent(terminal = "t1", title = "会话", state = "idle")))
+        show(
+            idle.copy(
+                messages = before.messages + toolMessage("s1", call("repl_1", "Bash", "编译", ok = true)),
+                liveBlocks = listOf(toolBlock("b1", "Read", "hosts")),
+                replying = false,
+            ),
+        )
+        compose.waitForIdle()
+        compose.onAllNodesWithText("hosts").assertCountEquals(0)
     }
 
     // —— mods-live-channel 05：思考与你发的话 ——

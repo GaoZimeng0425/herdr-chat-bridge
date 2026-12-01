@@ -258,10 +258,11 @@ fun ChatScreen(
                                     streaming = block.key == blocks.lastOrNull()?.key &&
                                         block.messageId == lastAssistantId && working,
                                 )
-                                // 有进行中的工具卡 = 它正在跑（不看会话状态：卡片在就是在跑，落盘才算跑完）
+                                // 有进行中的工具卡、且这一轮还在进行 = 它正在跑（不看会话状态：卡片在、Mods 没说完就是在跑）；
+                                // 一轮结束后留下的卡（被打断，合成行约 1 秒后才落盘，07 票）不再带微光
                                 is DisplayBlock.Tools -> ToolLogGroup(
                                     tools = block.tools,
-                                    working = working || block.tools.any(::isLiveTool),
+                                    working = working || (snapshot.replying && block.tools.any(::isLiveTool)),
                                 )
                             }
                             // working 抑制锚「正在流式的 turn」（尾块消息=最后一条 assistant）而非
