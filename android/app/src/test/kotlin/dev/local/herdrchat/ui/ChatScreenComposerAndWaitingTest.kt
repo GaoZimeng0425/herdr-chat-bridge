@@ -1,7 +1,9 @@
 package dev.local.herdrchat.ui
 
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -13,9 +15,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.text.TextRange
 import dev.local.herdrchat.chat.LiveBlock
 import dev.local.herdrchat.chat.PaletteCommand
 import dev.local.herdrchat.chat.SendState
@@ -84,6 +88,13 @@ class ChatScreenComposerAndWaitingTest {
         loading = loading,
     )
 
+    /**
+     * 模拟真实链路的时序：生产里 `draft` 经 VM 的 StateFlow → `collectAsStateWithLifecycle` 异步回流，
+     * 键入时输入框先更新、`draft` 要到之后的帧才追上。这里把回流**挂在测试手上**：`onDraftChange`
+     * 只把新文本记进 `pendingDraft`，不写快照状态；测试显式调 [Harness.flushDraft]（中间可先重组一帧）
+     * 才让 `draft` 追上。这样「`draft` 还是旧值、但输入框已经变了」的那一帧才真的存在——
+     * 同步写回的测试夹具复现不了输入框被回滚、光标跳尾的问题。
+     */
     private class Harness(
         val snapshot: MutableState<Snapshot>,
         val draft: MutableState<String>,
@@ -91,7 +102,16 @@ class ChatScreenComposerAndWaitingTest {
         var retries: Int = 0,
         var backs: Int = 0,
         var answers: Int = 0,
-    )
+    ) {
+        /** 输入框已上报、但 `draft` 还没追上的文本；null = 已同步。 */
+        var pendingDraft: String? = null
+
+        /** 让 `draft` 追上输入框（模拟 VM 回流到达）。 */
+        fun flushDraft() {
+            pendingDraft?.let { draft.value = it }
+            pendingDraft = null
+        }
+    }
 
     private fun show(initial: Snapshot, initialDraft: String = ""): Harness {
         val snapshotState = mutableStateOf(initial)
@@ -120,6 +140,109 @@ class ChatScreenComposerAndWaitingTest {
         }
         compose.waitForIdle()
         return harness
+    }
+
+    /** 草稿异步回流的夹具：`onDraftChange` 不立刻写 `draft`，要等 [Harness.flushDraft]。 */
+    private fun showAsyncDraft(initial: Snapshot, initialDraft: String = ""): Harness {
+        val snapshotState = mutableStateOf(initial)
+        val draftState = mutableStateOf(initialDraft)
+        val harness = Harness(snapshotState, draftState)
+        compose.setContent {
+            HerdrTheme {
+                ChatScreen(
+                    snapshot = snapshotState.value,
+                    draft = draftState.value,
+                    onDraftChange = { harness.pendingDraft = it },
+                    onBack = { harness.backs += 1 },
+                    onSend = { text ->
+                        harness.sent += text
+                        harness.pendingDraft = null
+                        draftState.value = ""
+                    },
+                    onRetry = { harness.retries += 1 },
+                    onReopen = {},
+                    onInterrupt = {},
+                    onAnswer = { _, _ -> harness.answers += 1 },
+                    onAnswerQuestion = { _, _ -> harness.answers += 1 },
+                    onAnswerScreen = { _, _ -> harness.answers += 1 },
+                    onLoadEarlier = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        return harness
+    }
+
+    private fun inputText(): String =
+        compose.onNodeWithTag(COMPOSER_INPUT_TAG).fetchSemanticsNode()
+            .config[SemanticsProperties.EditableText].text
+
+    private fun inputSelection(): TextRange =
+        compose.onNodeWithTag(COMPOSER_INPUT_TAG).fetchSemanticsNode()
+            .config[SemanticsProperties.TextSelectionRange]
+
+    @Test
+    fun `草稿回流晚于键入时中段键入光标不跳尾`() {
+        val h = showAsyncDraft(baseSnapshot(), initialDraft = "abcd")
+        val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
+
+        input.performClick()
+        compose.waitForIdle()
+
+        // 光标移到中段（ab|cd）后键入一个字符：此刻 draft 还是旧的 abcd
+        input.performTextInputSelection(TextRange(2))
+        input.performTextInput("X")
+        compose.waitForIdle()
+        assertEquals("abXcd", inputText())
+        assertEquals("草稿还没回流", "abcd", h.draft.value)
+
+        // 回流到达前的重组（真实链路里 draft 晚一到数帧）：输入框文本与光标都不能被动
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals("abXcd", inputText())
+        assertEquals("回流前光标停在原地，不跳尾", 3, inputSelection().end)
+
+        // 再键入一个字符、然后 draft 才追上
+        input.performTextInput("Y")
+        compose.waitForIdle()
+        h.flushDraft()
+        compose.waitForIdle()
+        assertEquals("abXYcd", inputText())
+        assertEquals("回流后光标仍只跟着键入前进", 4, inputSelection().end)
+        assertEquals("abXYcd", h.draft.value)
+    }
+
+    @Test
+    fun `草稿回流晚于键入时 IME 组合输入不被打断`() {
+        val h = showAsyncDraft(baseSnapshot(), initialDraft = "")
+        val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
+
+        input.performClick()
+        compose.waitForIdle()
+
+        // 拼音组合态：组合文本已在输入框里、尚未提交为正式文本（draft 还是空的）
+        input.performTextInput("ni")
+        compose.waitForIdle()
+        assertEquals("ni", inputText())
+        assertEquals("", h.draft.value)
+
+        // 组合尚未提交时发生重组：组合文本不能被旧 draft 清掉
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals("组合态文本不能被回流清掉", "ni", inputText())
+        assertEquals(2, inputSelection().end)
+
+        // 选字上屏：组合文本换成「你」，draft 此时才一起追上
+        input.performTextReplacement("你")
+        compose.waitForIdle()
+        h.flushDraft()
+        compose.waitForIdle()
+        assertEquals("你", inputText())
+        assertEquals("你", h.draft.value)
     }
 
     @Test

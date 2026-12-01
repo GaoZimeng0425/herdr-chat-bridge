@@ -570,9 +570,13 @@ internal fun ComposerBar(
     val keyboardController = LocalSoftwareKeyboardController.current
     // 用 TextFieldValue 托管选区：外部写入（点 `+` 填 `/`、点选 skill 补全、切换会话恢复草稿）时
     // 将光标置到末尾，避免聚焦态点 `+` 后继续打字插到 `/` 前面；普通键入与手动移动光标完全保留。
+    // 草稿经 VM 异步回流：键入时先写 fieldValue、draft 下一帧才追上——所以只在 draft 相对
+    // 「上次见到的 draft」真的变了（外部改写）时才重建 fieldValue，键入途中与 IME 组合态绝不回滚。
     var fieldValue by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
-    if (fieldValue.text != draft) {
-        fieldValue = TextFieldValue(draft, TextRange(draft.length))
+    var lastDraft by remember { mutableStateOf(draft) }
+    if (draft != lastDraft) {
+        lastDraft = draft
+        if (draft != fieldValue.text) fieldValue = TextFieldValue(draft, TextRange(draft.length))
     }
     // 一体化容器（b4d90b5 形 + chatv2 01 行为结合）：+/输入/发送嵌同一个 24 圆角容器，
     // 多行生长时两侧按键贴底（Alignment.Bottom）；三态路由/排队/计时占位全保留
