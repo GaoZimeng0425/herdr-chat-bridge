@@ -82,6 +82,13 @@ class ChatStore {
     var promptError: String? = null
         private set
 
+    /** 正在提交作答的确认卡 requestId（防弱网连点；撤卡、失败或换会话时清掉）。 */
+    var answeringPromptId: String? = null
+        private set
+
+    /** 当前展示的确认卡是否正处于提交中。 */
+    val promptAnswering: Boolean get() = prompt != null && prompt?.requestId == answeringPromptId
+
     /** 快照请求进行中（UI 转圈）；快照事件或失败清除。 */
     var loading: Boolean = false
         private set
@@ -108,6 +115,7 @@ class ChatStore {
         modsConnected = null
         prompts = emptyList()
         promptError = null
+        answeringPromptId = null
         loading = true
         openFailed = false
         moreHistory = false
@@ -219,6 +227,7 @@ class ChatStore {
             }
             is BridgeEvent.PromptResolved -> if (event.terminal == openTerminal) {
                 prompts = prompts.filterNot { it.requestId == event.requestId }
+                if (answeringPromptId == event.requestId) answeringPromptId = null
             }
             is BridgeEvent.ChatLive -> if (event.terminal == openTerminal) {
                 when (val live = event.live) {
@@ -253,13 +262,15 @@ class ChatStore {
         }
     }
 
-    /** 作答前清掉上一次的失败提示。 */
-    fun markAnswering() {
+    /** 作答前标记正在提交的确认卡并清掉上一次的失败提示。 */
+    fun markAnswering(requestId: String) {
         promptError = null
+        answeringPromptId = requestId
     }
 
     /** 作答失败：已被别处处理（alreadyHandled）→ 撤卡并提示；其他失败 → 卡留着，提示可重试。 */
     fun markAnswerFailed(requestId: String, alreadyHandled: Boolean) {
+        if (answeringPromptId == requestId) answeringPromptId = null
         if (alreadyHandled) {
             prompts = prompts.filterNot { it.requestId == requestId }
             promptError = "这个确认已在别处处理"

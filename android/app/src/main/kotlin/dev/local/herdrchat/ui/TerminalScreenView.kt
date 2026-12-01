@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -22,6 +24,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,18 +74,30 @@ fun TerminalScreenView(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onRefresh, enabled = !refreshing) {
-                Icon(
-                    HerdrIcons.Refresh,
-                    contentDescription = "刷新",
-                    tint = if (refreshing) C.T3 else C.T2,
-                )
+            IconButton(
+                onClick = onRefresh,
+                enabled = !refreshing,
+                modifier = Modifier.semantics { contentDescription = "刷新" },
+            ) {
+                if (refreshing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = C.Tint,
+                    )
+                } else {
+                    Icon(
+                        HerdrIcons.Refresh,
+                        contentDescription = null,
+                        tint = C.T2,
+                    )
+                }
             }
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (state) {
-                TerminalScreenUi.Loading -> EmptyState("正在读取终端画面…")
+                TerminalScreenUi.Loading -> LoadingState("正在读取终端画面…")
                 is TerminalScreenUi.Failed -> {
                     Column(
                         modifier = Modifier.fillMaxSize().padding(24.dp),

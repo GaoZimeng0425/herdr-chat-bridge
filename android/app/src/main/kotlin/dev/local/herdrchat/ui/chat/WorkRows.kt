@@ -218,6 +218,22 @@ internal fun ThinkingBlock(text: String, streaming: Boolean) {
 private const val THOUGHT_PREVIEW_LINES = 4
 
 /**
+ * 会话内统一的等待回复行：发送在途或 AI 处理空档（尚无思考 / 工具 / 进行中正文）时
+ * 挂在列表末尾，复用微光工作行（与「思考中」同尺寸同图标格，过渡无跳动）。
+ */
+@Composable
+internal fun WaitingReplyRow() {
+    WorkLogRow(
+        icon = HerdrIcons.Thinking,
+        iconTint = C.FgMuted,
+        live = true,
+        expanded = false,
+        label = "等待回复…",
+        onToggle = null,
+    )
+}
+
+/**
  * 工作日志的一行（工具行 / 组头 / 思考行共用）：21dp 图标格（图标 14）+ 标签（14sp、
  * 弱化色、单行省略）+ 右侧「已复制」、失败 ✕、展开箭头（均 11dp，占 14dp 格）。
  * 最小高 28、按下裁 6dp 圆角；[live] 时「图标 + 标签」整体带微光。

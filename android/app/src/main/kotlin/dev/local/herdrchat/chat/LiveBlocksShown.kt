@@ -56,3 +56,35 @@ fun isLiveTool(tool: Part.Tool): Boolean = tool.toolUseId.startsWith(LIVE_TOOL_P
  */
 internal fun saidText(parts: List<Part>): String =
     parts.filterIsInstance<Part.Text>().joinToString("\n") { it.text }.trim()
+
+/**
+ * 是否在消息列表末尾展示统一的「等待回复…」微光行：
+ * - 有挂起确认卡（此时在等用户操作）→ 否；
+ * - 已有进行中的实时反馈（思考中 / 正在跑的工具 / 已出字的进行中正文 / 未落盘工具或流式思考）→ 否；
+ * - 末条用户消息发送失败（气泡已有红色重试提示）→ 否；
+ * - 发送在途（Sending）、有 Mods 且已发出等回声（Sent）、刚收到用户输入块（USER_INPUT）、
+ *   或会话 working 且末块不是刚落盘的 AI 正文 → 是。
+ */
+fun showWaitingReply(
+    working: Boolean,
+    hasPendingPrompt: Boolean,
+    blocks: List<DisplayBlock>,
+    liveBlocks: List<LiveBlock>,
+    shownLive: List<LiveBlock>,
+    modsConnected: Boolean?,
+): Boolean {
+    if (hasPendingPrompt) return false
+    if (liveBlocks.any { it.kind == BlockKind.THINKING || it.kind == BlockKind.TOOL }) return false
+    if (shownLive.any { it.kind == BlockKind.TEXT }) return false
+    val lastBlock = blocks.lastOrNull()
+    if (working && lastBlock is DisplayBlock.Tools && lastBlock.tools.any { it.result == null }) return false
+    if (working && lastBlock is DisplayBlock.Reasoning) return false
+    if (lastBlock is DisplayBlock.User && lastBlock.message.sendState == SendState.Failed) return false
+    val hasSending = blocks.any { it is DisplayBlock.User && it.message.sendState == SendState.Sending }
+    if (hasSending) return true
+    val hasSentAwaitingEcho = modsConnected != false &&
+        blocks.any { it is DisplayBlock.User && it.message.sendState == SendState.Sent }
+    if (hasSentAwaitingEcho) return true
+    if (shownLive.any { it.kind == BlockKind.USER_INPUT }) return true
+    return working && lastBlock !is DisplayBlock.Rich
+}

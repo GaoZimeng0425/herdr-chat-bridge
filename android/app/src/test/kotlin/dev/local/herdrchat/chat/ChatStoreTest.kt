@@ -147,13 +147,45 @@ class ChatStoreTest {
         store.markAnswerFailed("r1", alreadyHandled = false)
         assertEquals("r1", store.prompt?.requestId)
         assertNotNull(store.promptError)
-        store.markAnswering()
+        store.markAnswering("r1")
         assertNull(store.promptError)
+        assertTrue(store.promptAnswering)
         store.markAnswerFailed("r1", alreadyHandled = true)
         assertNull(store.prompt)
+        assertTrue(!store.promptAnswering)
         assertEquals("这个确认已在别处处理", store.promptError)
         store.open("tA")
         assertNull(store.promptError)
+    }
+
+    @Test
+    fun `确认卡提交中状态按 requestId 精确追踪 撤卡失败切新卡换会话均复位`() {
+        val store = ChatStore()
+        store.open("tA")
+        store.onEvent(BridgeEvent.PromptShown(permission("r1", "ls")))
+        assertTrue(!store.promptAnswering)
+
+        store.markAnswering("r1")
+        assertTrue(store.promptAnswering)
+
+        // 推来一张新卡 r2：不误锁 r2
+        store.onEvent(BridgeEvent.PromptShown(permission("r2", "pwd")))
+        assertEquals("r2", store.prompt?.requestId)
+        assertTrue(!store.promptAnswering)
+
+        // r2 提交失败后可重试
+        store.markAnswering("r2")
+        assertTrue(store.promptAnswering)
+        store.markAnswerFailed("r2", alreadyHandled = false)
+        assertTrue(!store.promptAnswering)
+
+        // 再次提交并被服务端 resolved 撤卡：提交态清空
+        store.markAnswering("r2")
+        store.onEvent(BridgeEvent.PromptResolved("tA", "r2"))
+        assertEquals("r1", store.prompt?.requestId)
+        store.onEvent(BridgeEvent.PromptResolved("tA", "r1"))
+        assertTrue(!store.promptAnswering)
+        assertNull(store.answeringPromptId)
     }
 
     @Test

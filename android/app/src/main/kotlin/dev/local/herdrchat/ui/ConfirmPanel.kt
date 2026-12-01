@@ -3,6 +3,7 @@ package dev.local.herdrchat.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.PromptContent
 import dev.local.herdrchat.net.QuestionResponse
+import dev.local.herdrchat.ui.markdown.mdShimmer
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
@@ -35,17 +37,18 @@ import dev.local.herdrchat.ui.theme.S
  *  stateless-bridge 10：工具权限 = 工具名 + 说明 + 入参摘要 + 拒绝/批准；11：选择题见 [QuestionPanel]；
  *  12：读屏兜底 = 屏幕原文（等宽、限高可滚、贴底）+ 竖排选项（认不出选项只提示去 Mac）；
  *  本版答不了的类型只提示去 Mac。作答带这张卡的 requestId（点击与换卡之间不串到下一条），
- *  撤卡等服务端 resolved。交互态裁形照总规矩 7。 */
+ *  提交中（[answering]）禁用交互并提示「提交中…」，撤卡等服务端 resolved。交互态裁形照总规矩 7。 */
 @Composable
 internal fun ConfirmPanel(
     prompt: Prompt,
     error: String?,
+    answering: Boolean = false,
     onAnswer: (requestId: String, allow: Boolean) -> Unit,
     onAnswerQuestion: (requestId: String, responses: List<QuestionResponse>) -> Unit,
     onAnswerScreen: (requestId: String, option: Int) -> Unit,
 ) {
     when (val content = prompt.content) {
-        is PromptContent.Questions -> QuestionPanel(prompt.requestId, content.questions, error) {
+        is PromptContent.Questions -> QuestionPanel(prompt.requestId, content.questions, error, answering = answering) {
             onAnswerQuestion(prompt.requestId, it)
         }
         is PromptContent.Permission -> ConfirmShell("Claude 想执行 ${content.toolName}") {
@@ -63,13 +66,17 @@ internal fun ConfirmPanel(
             if (error != null) {
                 Text(error, fontSize = 11.sp, color = C.Warn, modifier = Modifier.padding(bottom = 10.dp))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
-                ConfirmChoice("拒绝", C.T1, Modifier.weight(1f)) { onAnswer(prompt.requestId, false) }
-                ConfirmChoice("批准", C.Tint, Modifier.weight(1f)) { onAnswer(prompt.requestId, true) }
+            if (answering) {
+                ConfirmChoice("提交中…", C.T3, Modifier.fillMaxWidth(), enabled = false, shimmer = true) {}
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+                    ConfirmChoice("拒绝", C.T1, Modifier.weight(1f)) { onAnswer(prompt.requestId, false) }
+                    ConfirmChoice("批准", C.Tint, Modifier.weight(1f)) { onAnswer(prompt.requestId, true) }
+                }
             }
         }
         is PromptContent.Screen -> ConfirmShell("终端在等你选择") {
-            ScreenChoices(content, error) { onAnswerScreen(prompt.requestId, it) }
+            ScreenChoices(content, error, answering = answering) { onAnswerScreen(prompt.requestId, it) }
         }
         PromptContent.Unsupported -> ConfirmShell("Claude 在等你确认") {
             Text("这类确认手机上还答不了 · 去 Mac 处理", fontSize = 11.sp, color = C.T3, modifier = Modifier.padding(top = 10.dp))
@@ -79,7 +86,12 @@ internal fun ConfirmPanel(
 
 /** 读屏兜底卡正文：屏幕原文默认贴底（选择框在屏幕下部），选项竖排整宽。 */
 @Composable
-private fun ScreenChoices(screen: PromptContent.Screen, error: String?, onOption: (Int) -> Unit) {
+private fun ScreenChoices(
+    screen: PromptContent.Screen,
+    error: String?,
+    answering: Boolean,
+    onOption: (Int) -> Unit,
+) {
     val scroll = rememberScrollState()
     LaunchedEffect(screen.text) { scroll.scrollTo(scroll.maxValue) }
     Text(
@@ -97,9 +109,22 @@ private fun ScreenChoices(screen: PromptContent.Screen, error: String?, onOption
         Text("认不出选项 · 去 Mac 处理", fontSize = 11.sp, color = C.T3)
         return
     }
+    if (answering) {
+        Text(
+            "提交中…",
+            fontSize = 11.sp,
+            color = C.FgMuted,
+            modifier = Modifier.padding(bottom = 10.dp).mdShimmer(),
+        )
+    }
     Column(verticalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
         screen.options.forEachIndexed { index, label ->
-            ConfirmChoice(label, C.T1, Modifier.fillMaxWidth()) { onOption(index) }
+            ConfirmChoice(
+                label = label,
+                color = if (answering) C.T3 else C.T1,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !answering,
+            ) { onOption(index) }
         }
     }
 }
@@ -125,27 +150,33 @@ internal fun ConfirmShell(
     }
 }
 
-/** 确认卡内的作答键（Surf2 `confirm-choice` 圆角）；不可点时调用方给 tertiary 字色。 */
+/** 确认卡内的作答键（Surf2 `confirm-choice` 圆角）；不可点时调用方给 tertiary 字色，提交中带微光。 */
 @Composable
 internal fun ConfirmChoice(
     label: String,
     color: Color,
     modifier: Modifier,
     enabled: Boolean = true,
+    shimmer: Boolean = false,
     onClick: () -> Unit,
 ) {
-    Text(
-        label,
-        fontSize = 13.5.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = color,
+    Box(
         modifier = modifier
             .clip(S.confirmChoice) // 总规矩 7：clip 先于 background/clickable
             .background(C.Surf2, S.confirmChoice)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
-        textAlign = TextAlign.Center,
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = color,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().then(if (shimmer) Modifier.mdShimmer() else Modifier),
+        )
+    }
 }
 
 /** 作答失败提示（卡已撤时单独停靠在输入栏上方）。 */

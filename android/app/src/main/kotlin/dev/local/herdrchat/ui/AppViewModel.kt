@@ -67,6 +67,8 @@ data class Snapshot(
     val replying: Boolean = false,
     /** 当前会话挂起的确认（最新一条）；会话页 blocked 以它为准。 */
     val prompt: Prompt? = null,
+    /** 当前确认卡是否正在提交作答（防弱网连点）。 */
+    val promptAnswering: Boolean = false,
     /** 上一次作答失败的提示。 */
     val promptError: String? = null,
     val loading: Boolean = false,
@@ -337,7 +339,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
     private fun answer(requestId: String, send: suspend (terminal: String) -> Unit) {
         val terminal = store.openTerminal ?: return
-        store.markAnswering()
+        if (store.answeringPromptId == requestId) return
+        store.markAnswering(requestId)
+        publish()
         launchUnary(
             "answerPrompt",
             onFail = { store.markAnswerFailed(requestId, alreadyHandled = isPromptResolved(it)) },
@@ -470,6 +474,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             modsConnected = store.modsConnected,
             replying = store.replying,
             prompt = store.prompt,
+            promptAnswering = store.promptAnswering,
             promptError = store.promptError,
             loading = store.loading,
             openFailed = store.openFailed,

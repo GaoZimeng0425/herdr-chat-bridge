@@ -61,6 +61,32 @@ class CommandPaletteTest {
         assertEquals("/grill-with-docs ", applyCommand("/gr", "grill-with-docs"))
         // 已有参数段保留
         assertEquals("/grill-with-docs 改一下", applyCommand("/gr 改一下", "grill-with-docs"))
+        // 空草稿或普通文本草稿（通过 + 按钮或快捷 chip 点选）不越界并保留原文字
+        assertEquals("/code-review ", applyCommand("", "code-review"))
+        assertEquals("/code-review 帮我看报错", applyCommand("帮我看报错", "code-review"))
+    }
+
+    // —— `+` 按钮切换与查询解析 ——
+
+    @Test
+    fun togglePaletteOpensWithSlashOnBlankAndKeepsDraftWhenNonBlank() {
+        assertEquals(PaletteToggleResult(draft = "/", forcedOpen = false), togglePalette("", forcedOpen = false))
+        assertEquals(PaletteToggleResult(draft = "/", forcedOpen = false), togglePalette("   ", forcedOpen = false))
+        assertEquals(PaletteToggleResult(draft = "帮我看报错", forcedOpen = true), togglePalette("帮我看报错", forcedOpen = false))
+    }
+
+    @Test
+    fun togglePaletteClosesCleanly() {
+        assertEquals(PaletteToggleResult(draft = "", forcedOpen = false), togglePalette("/", forcedOpen = false))
+        assertEquals(PaletteToggleResult(draft = "gr", forcedOpen = false), togglePalette("/gr", forcedOpen = false))
+        assertEquals(PaletteToggleResult(draft = "帮我看报错", forcedOpen = false), togglePalette("帮我看报错", forcedOpen = true))
+    }
+
+    @Test
+    fun resolvedPaletteQueryCombinesSlashAndForcedOpen() {
+        assertEquals("gr", resolvedPaletteQuery("/gr", forcedOpen = false))
+        assertEquals("", resolvedPaletteQuery("帮我看报错", forcedOpen = true))
+        assertNull(resolvedPaletteQuery("帮我看报错", forcedOpen = false))
     }
 
     // —— chips ——

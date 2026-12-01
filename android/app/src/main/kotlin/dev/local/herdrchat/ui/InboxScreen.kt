@@ -37,13 +37,13 @@ fun InboxScreen(snapshot: Snapshot, onOpen: (Agent) -> Unit) {
         ScreenHeader("Inbox") { ConnState(conn) }
 
         if (groups.isEmpty()) {
-            val text = when {
+            when {
+                snapshot.connState == BridgeState.Connecting -> LoadingState("连接中…")
                 snapshot.connState == BridgeState.Ready && snapshot.bridgeStatus?.hcConnected == false ->
-                    "hc 未连接（到 Mac 上检查 Herdr 是否在运行）"
-                snapshot.connState == BridgeState.Ready -> "暂无 agent（Herdr 里没有在跑的 Claude）"
-                else -> "未连接"
+                    EmptyState("hc 未连接（到 Mac 上检查 Herdr 是否在运行）")
+                snapshot.connState == BridgeState.Ready -> EmptyState("暂无 agent（Herdr 里没有在跑的 Claude）")
+                else -> EmptyState("未连接")
             }
-            EmptyState(text)
         } else {
             // 列表渐隐（android-pad 03 票）：上下缘真 alpha mask，token 刻度见 DESIGN.md
             LazyColumn(

@@ -5,7 +5,10 @@ import dev.local.herdrchat.net.ChatMessage
 import dev.local.herdrchat.net.LiveEvent
 import dev.local.herdrchat.net.LiveEvent.BlockKind
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.ToolResult
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -108,5 +111,58 @@ class LiveBlocksShownTest {
             listOf("b1" to BlockKind.USER_INPUT, "b2" to BlockKind.THINKING, "b3" to BlockKind.TEXT),
             store.shown(),
         )
+    }
+
+    // —— 统一「等待回复…」判定（showWaitingReply） ——
+
+    private fun waiting(
+        working: Boolean = false,
+        hasPendingPrompt: Boolean = false,
+        messages: List<UiMessage> = emptyList(),
+        liveBlocks: List<LiveBlock> = emptyList(),
+        modsConnected: Boolean? = true,
+    ): Boolean {
+        val withLiveTools = messages + listOfNotNull(liveToolMessage(liveBlocks))
+        val blocks = displayBlocks(withLiveTools)
+        val shown = shownLiveBlocks(liveBlocks, messages)
+        return showWaitingReply(working, hasPendingPrompt, blocks, liveBlocks, shown, modsConnected)
+    }
+
+    private fun uiUser(id: String, text: String, sendState: SendState? = null) =
+        UiMessage(id = id, role = "user", ts = "", parts = listOf(Part.Text(text)), sendState = sendState)
+
+    private fun uiAi(id: String, text: String) =
+        UiMessage(id = id, role = "assistant", ts = "", parts = listOf(Part.Text(text)))
+
+    @Test
+    fun `等待回复行：发送在途与工作空档显示 实时内容出现与刚落盘正文均让位`() {
+        // 空闲且末条是 AI 回复：不显示
+        assertFalse(waiting(working = false, messages = listOf(uiAi("a1", "好了"))))
+        // 发送中（Sending）：立刻显示，哪怕会话状态还没翻成 working
+        assertTrue(waiting(working = false, messages = listOf(uiUser("local:1", "你好", SendState.Sending))))
+        // 发送成功（Sent）且装了 Mods：过渡期保持显示
+        assertTrue(waiting(working = false, messages = listOf(uiUser("local:1", "你好", SendState.Sent)), modsConnected = true))
+        // 没装 Mods 且已回到 idle：Sent 不永久挂着
+        assertFalse(waiting(working = false, messages = listOf(uiUser("local:1", "你好", SendState.Sent)), modsConnected = false))
+        // 发送失败：不显示等待（气泡自有红字重试）
+        assertFalse(waiting(working = true, messages = listOf(uiUser("local:1", "你好", SendState.Failed))))
+        // Mac 上刚敲的话（USER_INPUT）：立刻显示等待
+        assertTrue(waiting(working = false, liveBlocks = listOf(LiveBlock("b1", BlockKind.USER_INPUT, "Mac 敲的"))))
+        // 工具全部落盘后仍在 working：显示等待，消除空档
+        val doneTool = UiMessage(
+            id = "t1",
+            role = "assistant",
+            ts = "",
+            parts = listOf(Part.Tool("call1", "Bash", "ls", ToolResult(ok = true))),
+        )
+        assertTrue(waiting(working = true, messages = listOf(doneTool)))
+        // 思考中 / 工具执行中 / 已出字的正文出现后自动让位
+        assertFalse(waiting(working = true, liveBlocks = listOf(LiveBlock("b1", BlockKind.THINKING, ""))))
+        assertFalse(waiting(working = true, liveBlocks = listOf(LiveBlock("b1", BlockKind.TOOL, "", "Read", "a.kt"))))
+        assertFalse(waiting(working = true, liveBlocks = listOf(LiveBlock("b1", BlockKind.TEXT, "好"))))
+        // 刚落盘的 AI 正文底下不蹦等待行（防列表抖动）
+        assertFalse(waiting(working = true, messages = listOf(uiAi("a2", "已落盘的正文"))))
+        // 挂起确认卡时在等用户，不显示等待回复
+        assertFalse(waiting(working = true, hasPendingPrompt = true, messages = listOf(uiUser("u1", "你好"))))
     }
 }
