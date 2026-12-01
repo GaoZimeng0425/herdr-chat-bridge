@@ -51,7 +51,7 @@ public actor HcChatSource: ChatSource {
     // 快照当场算：整读一次会话文件取最后 limit 条（会话或文件还没落盘 = 空快照）。大会话要读
     // 两秒，挪出这个 actor：读的时候发送、打断、别的流不被挡住。读不下去就报错，
     // 不把半截会话当完整快照给出去
-    let seen = await live.switches(terminal: terminal)
+    let seen = await live.lastSwitch(terminal: terminal)
     let read = try await resolveAndRead(row, terminal: terminal)
     let (stream, continuation) = AsyncStream.makeStream(of: Bridge_V1_ChatEvent.OneOf_Kind.self)
     let open = OpenStream(
@@ -60,7 +60,7 @@ public actor HcChatSource: ChatSource {
     // 实时内容：快照读的是文件，文件比 Mods 的上报晚写。订阅是原子的一拍——记下这条流已有哪些编号，
     // 快照里没有的已完成消息和进行中的块在同一拍里排进事件流，之后到的才是增量（服务层先写快照、再转事件）
     var snapshot = read.snapshot(limit: limit)
-    snapshot.modsConnected = await attach(open, to: read, seenSwitches: seen, resending: nil)
+    snapshot.modsConnected = await attach(open, to: read, seenSwitch: seen, resending: nil)
     // 快照与重放之后补推仍挂起的 prompt.shown
     let dropPrompts = await approvals.subscribe(terminal: terminal) { continuation.yield($0) }
     let live = self.live
@@ -97,17 +97,17 @@ public actor HcChatSource: ChatSource {
   }
 
   /// 把这条流挂到实时会话台上「这个终端上的这条会话」（快照、重放、订阅同一拍）。
-  /// `seenSwitches`：读文件之前看到的切换次数（读的期间又切换了，实时会话台会再 reset、再交回来重开）。
+  /// `seenSwitch`：读文件之前看到的换会话序号（读的期间又切换了，实时会话台会再 reset、再交回来重开）。
   /// `resending`：会话切换后重开时给新快照，由实时会话台排在重放前面；首次打开时快照由服务层先写，给 nil。
   /// 返回 Mods 此刻是否已为这条会话报到。
   @discardableResult
   private func attach(
-    _ open: OpenStream, to read: SessionRead, seenSwitches: Int, resending snapshot: Bridge_V1_ChatSnapshot?
+    _ open: OpenStream, to read: SessionRead, seenSwitch: Int, resending snapshot: Bridge_V1_ChatSnapshot?
   ) async -> Bool {
     await live.subscribe(
       sessionId: read.session?.sessionId, terminal: open.terminal, knownIds: read.transcript.messages.map(\.id),
-      snapshot: snapshot, seenSwitches: seenSwitches, id: open.id, continuation: open.continuation,
-      reopen: { [weak self] _ in Task { await self?.reopen(open) } })
+      snapshot: snapshot, seenSwitch: seenSwitch, id: open.id, continuation: open.continuation,
+      reopen: { [weak self] in Task { await self?.reopen(open) } })
   }
 
   /// 会话切换后重开（票 10）：实时会话台已给这条流推了 reset、退了旧会话的订阅；这里照打开时的做法
@@ -122,10 +122,10 @@ public actor HcChatSource: ChatSource {
       open.failure.fail(RPCError(code: .failedPrecondition, message: "not_an_agent: \(open.terminal)"))
       return
     }
-    let seen = await live.switches(terminal: open.terminal)
+    let seen = await live.lastSwitch(terminal: open.terminal)
     do {
       let read = try await resolveAndRead(row, terminal: open.terminal)
-      await attach(open, to: read, seenSwitches: seen, resending: read.snapshot(limit: open.limit))
+      await attach(open, to: read, seenSwitch: seen, resending: read.snapshot(limit: open.limit))
     } catch {
       open.failure.fail(error as? RPCError ?? RPCError(code: .unavailable, message: "read_transcript_failed: \(error)"))
     }

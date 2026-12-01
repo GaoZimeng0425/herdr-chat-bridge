@@ -85,38 +85,38 @@ extension ModsLiveChannelTests {
     let (_, continuation) = AsyncStream.makeStream(of: Bridge_V1_ChatEvent.OneOf_Kind.self)
     continuation.finish()
     await live.subscribe(
-      sessionId: "sess-a", terminal: "t1", knownIds: [], snapshot: .init(), seenSwitches: 0, id: UUID(),
-      continuation: continuation, reopen: { _ in })
+      sessionId: "sess-a", terminal: "t1", knownIds: [], snapshot: .init(), seenSwitch: 0, id: UUID(),
+      continuation: continuation, reopen: {})
     expectEqual(await live.subscriberCount, 0)
     // 正向对照：开着的流照常登记
     let (openStream, open) = AsyncStream.makeStream(of: Bridge_V1_ChatEvent.OneOf_Kind.self)
     await live.subscribe(
-      sessionId: "sess-a", terminal: "t1", knownIds: [], snapshot: .init(), seenSwitches: 0, id: UUID(),
-      continuation: open, reopen: { _ in })
+      sessionId: "sess-a", terminal: "t1", knownIds: [], snapshot: .init(), seenSwitch: 0, id: UUID(),
+      continuation: open, reopen: {})
     expectEqual(await live.subscriberCount, 1)
     withExtendedLifetime(openStream) { open.finish() }
   }
 
   /// 二次切换（A→B→C）：重开读文件的期间终端又换了会话，读到的已不是眼下这个 → 不登记，再推 reset、
-  /// 交回去重读；读之前看到的切换次数没变（或读到的正是眼下的会话）就照常登记。
+  /// 交回去重读；读之前看到的序号没变（或读到的正是眼下的会话）就照常登记。
   @Test func reopenThatReadAStaleSessionResetsAgain() async throws {
     try await withWorld(lines: []) { w in
       await w.ingest([w.hello()])
       let stream = w.open()
       _ = await stream.events(1)
-      let seen = await w.live.switches(terminal: "t1")
+      let seen = await w.live.lastSwitch(terminal: "t1")
       // 读文件的期间：终端换到了新会话，Mods 为它报到
       let newSid = "sess-new-\(UUID().uuidString.prefix(6))"
       try w.makePidFile(pid: w.base.pid, sid: newSid)
       await w.ingest([w.hello(sid: newSid)])
       _ = await stream.events(3)
-      // 带着读之前的切换次数、读到的旧会话号订回来
+      // 带着读之前的序号、读到的旧会话号订回来
       let reopened = LogBox()
       let (events, continuation) = AsyncStream.makeStream(of: Bridge_V1_ChatEvent.OneOf_Kind.self)
       let before = await w.live.subscriberCount
       await w.live.subscribe(
-        sessionId: w.sessionId, terminal: "t1", knownIds: [], snapshot: .init(), seenSwitches: seen, id: UUID(),
-        continuation: continuation, reopen: { _ in reopened.record("reopen") })
+        sessionId: w.sessionId, terminal: "t1", knownIds: [], snapshot: .init(), seenSwitch: seen, id: UUID(),
+        continuation: continuation, reopen: { reopened.record("reopen") })
       continuation.finish()
       var kinds: [String] = []
       for await event in events {
@@ -128,8 +128,8 @@ extension ModsLiveChannelTests {
       // 正向对照：读的是眼下的会话 → 照常登记（快照排在最前）
       let (fresh, open) = AsyncStream.makeStream(of: Bridge_V1_ChatEvent.OneOf_Kind.self)
       await w.live.subscribe(
-        sessionId: newSid, terminal: "t1", knownIds: [], snapshot: .init(), seenSwitches: seen, id: UUID(),
-        continuation: open, reopen: { _ in reopened.record("reopen") })
+        sessionId: newSid, terminal: "t1", knownIds: [], snapshot: .init(), seenSwitch: seen, id: UUID(),
+        continuation: open, reopen: { reopened.record("reopen") })
       expectEqual(await w.live.subscriberCount, before + 1)
       withExtendedLifetime(fresh) { open.finish() }
       stream.close()
@@ -151,7 +151,7 @@ extension ModsLiveChannelTests {
     }
   }
 
-  /// 终端结束了：它的会话记录（换过几次会话）一并清掉，不随终端来去越攒越多。
+  /// 终端结束了：它的会话记录（会话号与换会话的序号）一并清掉，不随终端来去越攒越多。
   @Test func terminalRecordIsDroppedWhenTheTerminalIsGone() async throws {
     let (framesPath, gate) = try writeFrames([
       ["jsonrpc": "2.0", "method": "event", "params": [
@@ -160,10 +160,41 @@ extension ModsLiveChannelTests {
     ])
     try await withWorld(lines: [], hcEnv: gate.env(frames: framesPath)) { w in
       await w.ingest([w.hello()])
-      expectEqual(await w.live.switches(terminal: "t1"), 1)
+      expectEqual(await w.live.lastSwitch(terminal: "t1"), 1)
       gate.open()  // t1 结束
-      let dropped = await awaitUntil { await w.live.switches(terminal: "t1") == 0 }
+      let dropped = await awaitUntil { await w.live.lastSwitch(terminal: "t1") == 0 }
       expectTrue(dropped, "终端没了，它的会话记录应清掉")
+    }
+  }
+
+  /// 只靠 hc 发现的连续两次切换：第一次之后这个终端上没有任何条目（流在重开、旧条目已清），只剩会话记录——
+  /// 第二次 hc 变化照样看得见、序号前进，正在读文件的重开订回来时才拦得下。
+  @Test func secondSwitchSeenOnlyByHcStillAdvancesTheRecord() async throws {
+    let (framesPath, gate) = try writeFrames([
+      ["jsonrpc": "2.0", "method": "event", "params": [
+        "seq": 101, "terminal": "t1", "type": "status",
+        "data": ["status": ["app": "claude-code", "state": "working"]],
+      ]],
+      ["jsonrpc": "2.0", "method": "event", "params": [
+        "seq": 102, "terminal": "t1", "type": "status",
+        "data": ["status": ["app": "claude-code", "state": "idle"]],
+      ]],
+    ])
+    let env = gate.env(frames: framesPath).merging(["FAKE_FRAME_GAP_MS": "1500"]) { _, new in new }
+    try await withWorld(lines: [], hcEnv: env) { w in
+      await w.ingest([w.hello()])
+      try w.makePidFile(pid: w.base.pid, sid: "sess-b")
+      gate.open()
+      let first = await awaitUntil { await w.hc.get("t1")?.status?.state == .working }
+      expectTrue(first, "第一帧没到")
+      let switchedToB = await awaitUntil { await w.live.sessionCount == 0 }
+      expectTrue(switchedToB, "第一次切换应清掉旧会话的条目")
+      let afterB = await w.live.lastSwitch(terminal: "t1")
+      try w.makePidFile(pid: w.base.pid, sid: "sess-c")
+      let second = await awaitUntil { await w.hc.get("t1")?.status?.state == .idle }
+      expectTrue(second, "第二帧没到")
+      let advanced = await awaitUntil { await w.live.lastSwitch(terminal: "t1") > afterB }
+      expectTrue(advanced, "第二次切换只有记录可看，序号也该前进")
     }
   }
 

@@ -83,8 +83,8 @@ public actor LiveSessions {
     let continuation: AsyncStream<Bridge_V1_ChatEvent.OneOf_Kind>.Continuation
     var sentIds: Set<String>
     /// 终端换了会话（票 10）：这条流已收到 reset、已从旧会话退订，交给 Open 那边读新会话的快照、
-    /// 再经 `subscribe(…snapshot:)` 订回来。参数是这条流的订阅 id。
-    let reopen: @Sendable (UUID) -> Void
+    /// 再经 `subscribe(…snapshot:)` 用同一个订阅 id 订回来。
+    let reopen: @Sendable () -> Void
   }
 
   private struct Entry {
@@ -107,13 +107,15 @@ public actor LiveSessions {
   }
 
   private var sessions: [Key: Entry] = [:]
-  /// 每个终端眼下对上的会话号、换过几次（票 10）。重开要读文件、会让出 actor，读的期间终端可能又换了会话
-  /// （A→B→C）：订回来时对一下，换过、且读到的已不是眼下的会话，就再 reset 一次。终端没了时清掉。
+  /// 每个终端眼下对上的会话号、最近一次换会话的序号（票 10）。重开要读文件、会让出 actor，读的期间终端可能
+  /// 又换了会话（A→B→C）：订回来时对一下，换过、且读到的已不是眼下的会话，就再 reset 一次。终端没了时清掉。
   private var terminalSessions: [String: TerminalSession] = [:]
+  /// 换会话的全局序号，只增不减：终端的记录清掉再建也不会撞上某个重开手里的旧值。
+  private var switchSerial = 0
 
   private struct TerminalSession {
     var sessionId: String
-    var switches: Int
+    var lastSwitch: Int
   }
   private var parked: [String: [ParkedItem]] = [:]
   /// 暂存期间因超出上限丢掉的条数（会话号 → 条数），补处理或过期时一并记进日志。
@@ -467,18 +469,18 @@ public actor LiveSessions {
   /// `snapshot`：会话切换后重新订阅时给（首次打开时快照由服务层先写，不经这里）——带上此刻的 Mods 状态，
   /// 排在重放前面；这条流已经关了就不再登记（切换途中手机关流）。返回 Mods 此刻是否已为这条会话报到。
   ///
-  /// `seenSwitches`：读会话文件之前从 ``switches(terminal:)`` 拿到的切换次数。读的期间终端又换了会话、
+  /// `seenSwitch`：读会话文件之前从 ``lastSwitch(terminal:)`` 拿到的序号。读的期间终端又换了会话、
   /// 读到的不是眼下这个 → 不登记，推 reset 交回去重读。
   @discardableResult
   func subscribe(
     sessionId: String?, terminal: String, knownIds: [String], snapshot: Bridge_V1_ChatSnapshot? = nil,
-    seenSwitches: Int, id: UUID, continuation: AsyncStream<Bridge_V1_ChatEvent.OneOf_Kind>.Continuation,
-    reopen: @escaping @Sendable (UUID) -> Void
+    seenSwitch: Int, id: UUID, continuation: AsyncStream<Bridge_V1_ChatEvent.OneOf_Kind>.Continuation,
+    reopen: @escaping @Sendable () -> Void
   ) -> Bool {
-    if let current = terminalSessions[terminal], current.switches != seenSwitches, current.sessionId != sessionId {
+    if let current = terminalSessions[terminal], current.lastSwitch != seenSwitch, current.sessionId != sessionId {
       options.log("mods: 终端 \(terminal) 读会话期间又换到了 \(current.sessionId)，重开")
       continuation.yield(.reset(.init()))
-      reopen(id)
+      reopen()
       return false
     }
     let key = Key(sessionId: sessionId, terminal: terminal)
@@ -509,9 +511,9 @@ public actor LiveSessions {
     return entry.connected
   }
 
-  /// 这个终端换过几次会话（订阅时用来判断读文件期间有没有又换过）。
-  func switches(terminal: String) -> Int {
-    terminalSessions[terminal]?.switches ?? 0
+  /// 这个终端最近一次换会话的序号（0 = 没记录）：订阅时用来判断读文件期间有没有又换过。
+  func lastSwitch(terminal: String) -> Int {
+    terminalSessions[terminal]?.lastSwitch ?? 0
   }
 
   /// 退订：按终端与订阅 id 找（流开着期间可能换过会话，不按打开时的会话号找）。
@@ -534,17 +536,17 @@ public actor LiveSessions {
   /// 被离开的会话迟到的上报对不上这个终端（进程文件已是新会话号），进不来。
   private func switchTerminal(_ terminal: String, to sid: String) {
     if terminalSessions[terminal]?.sessionId != sid {
-      terminalSessions[terminal] = TerminalSession(
-        sessionId: sid, switches: (terminalSessions[terminal]?.switches ?? 0) + 1)
+      switchSerial += 1
+      terminalSessions[terminal] = TerminalSession(sessionId: sid, lastSwitch: switchSerial)
     }
     for key in sessions.keys where key.terminal == terminal && key.sessionId != sid {
       guard let entry = sessions.removeValue(forKey: key) else { continue }
       guard !entry.subscribers.isEmpty else { continue }
       let from = key.sessionId ?? "（未知）"
       options.log("mods: 终端 \(terminal) 的会话从 \(from) 换成了 \(sid)，重开 \(entry.subscribers.count) 条流")
-      for (id, subscriber) in entry.subscribers {
+      for subscriber in entry.subscribers.values {
         subscriber.continuation.yield(.reset(.init()))
-        subscriber.reopen(id)
+        subscriber.reopen()
       }
     }
   }
@@ -578,23 +580,21 @@ public actor LiveSessions {
     // 终端结束了：那份状态整条清掉。还开着这条流的手机先把进行中的块撤掉（终端都没了，这一轮不会再有
     // 下文），再收到「没有 Mods 在为这条会话上报了」，不至于留半截、对着一条再也不会有事件的流干等
     let table = Dictionary(await hc.terminals().map { ($0.address, $0) }, uniquingKeysWith: { _, new in new })
-    for key in sessions.keys {
-      guard kind == .snapshot || changed.contains(key.terminal) else { continue }
-      if let row = table[key.terminal], row.state == .live, let pid = row.foreground?.pid {
+    // 有条目的终端、以及只有会话记录的终端（重开读文件期间流不在任何条目上，切换要靠记录才看得见）
+    let tracked = Set(sessions.keys.map(\.terminal)).union(terminalSessions.keys)
+    for terminal in tracked where kind == .snapshot || changed.contains(terminal) {
+      if let row = table[terminal], row.state == .live, let pid = row.foreground?.pid {
         // pid 文件读不出来（正在改写、还没写出来）时拿不准，当它还在
-        if let current = sessionId(pid: pid, claudeDir: options.claudeDir), current != key.sessionId {
-          switchTerminal(key.terminal, to: current)
-        }
+        if let current = sessionId(pid: pid, claudeDir: options.claudeDir) { switchTerminal(terminal, to: current) }
         continue
       }
-      guard var entry = sessions[key] else { continue }
-      let stale = entry.blocks.map(\.id)
-      if !stale.isEmpty { send(&entry, terminal: key.terminal, .drop(stale)) }
-      if entry.connected { send(&entry, terminal: key.terminal, .modsState(false)) }
-      sessions[key] = nil
-    }
-    for terminal in terminalSessions.keys where kind == .snapshot || changed.contains(terminal) {
-      if table[terminal]?.state != .live { terminalSessions[terminal] = nil }
+      terminalSessions[terminal] = nil
+      for key in sessions.keys where key.terminal == terminal {
+        guard var entry = sessions.removeValue(forKey: key) else { continue }
+        let stale = entry.blocks.map(\.id)
+        if !stale.isEmpty { send(&entry, terminal: terminal, .drop(stale)) }
+        if entry.connected { send(&entry, terminal: terminal, .modsState(false)) }
+      }
     }
   }
 
