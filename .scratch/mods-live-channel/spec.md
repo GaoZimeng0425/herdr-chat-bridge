@@ -4,13 +4,14 @@
 > 现状与用户决定见 `HANDOFF.md`「下一步」首条。术语见 `GLOSSARY.md`（Mods / 会话状态 / 未读）；现行内容通道
 > 的设计见 `docs/技术方案.md` §4（本线落地后要改写）。范围：只做 Android（AGENTS.md）；iOS 只要求仍能编译。
 
-Status: ready-for-agent（2026-11-29；测试缝全用现成的，见 Testing Decisions；同日拆成十张票，用户逐项确认）
+Status: done（2026-12-02 票 09 收官；真机验收清单留用户，见 issues/09）
+原状态：ready-for-agent（2026-11-29；测试缝全用现成的，见 Testing Decisions；同日拆成十张票，用户逐项确认）
 **2026-11-29 票 00 实验后修订**：五个前提实测完毕，修订了七处（都标着「票 00 实测」或「票 00 定」），依据见
 `issues/00-spike-premises.md` 的 Comments 与 `evidence/`。
 
 ## 工单
 
-`.scratch/mods-live-channel/issues/`，01–10 都是 ready-for-agent：
+`.scratch/mods-live-channel/issues/`，00–10 全部 done：
 
 | 票 | 内容 | 压谁 |
 |---|---|---|
@@ -23,7 +24,7 @@ Status: ready-for-agent（2026-11-29；测试缝全用现成的，见 Testing De
 | 06 | **done**（2026-12-01）工具卡片：开始就出现、做完回填；REPL / Poll 外壳不出卡、合成行自成一条消息、截断上限（入参字符串 1000 字、结果 2000 字）；合回 main `006308d` 并部署（Mods 0.4.0），记录见该票 Comments | 05 |
 | 07 | **done**（2026-12-02）光标与「说完了」、被打断时保留半截：半截留到下一轮开始、迟到的合成行原位取代；重放末尾补 turn_done；光标贴正文末尾（用户定）；记录见该票 Comments | 06 |
 | 08 | **done**（2026-11-29）切换：删掉「定时看文件」整套（用户要求提前到现在做） | 无 |
-| 09 | 收尾：文档、性能核对、验收清单 | 08, 10 |
+| 09 | **done**（2026-12-02）收尾：技术方案 §4.5 写新通道、HANDOFF 收官、性能实测（空闲 30 秒 0.03–0.05 秒且开流不增、正在输出约 3–4.5%、RSS 53–64 MB 不涨）、整线真机验收清单留用户；见该票 Comments | 08, 10 |
 | 10 | **done**（2026-12-01）切换之后的两件事：会话切换靠 Mods 发现、没装 Mods 的提示行 | 02, 04 |
 
 流程：整条线共用一个 worktree（`herdr-mods-live-channel` / 分支 `feature/mods-live-channel`，合并后 ff 续用，
@@ -282,7 +283,7 @@ message ChatLive {
 
 **iOS**：共用客户端库与 iOS app 只保证仍能编译；切换后 iOS 上会话页只有历史，没有实时内容。
 
-**文档**：`docs/技术方案.md` §4.3、§4.4 与 §5 随实施改写为新通道；`HANDOFF.md` 同步；新术语（进行中的块、
+**文档**：`docs/技术方案.md` §4.3、§4.4 与 §5 随实施改写为新通道（09 落地：新通道的设计正文在 §4.5）；`HANDOFF.md` 同步；新术语（进行中的块、
 落盘取代、实时会话台）落 `GLOSSARY.md`。
 
 ## Testing Decisions

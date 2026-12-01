@@ -22,7 +22,7 @@ Tailscale 连 `<tailscale-ip>:7790`（明文 h2c）。（zcode 第二来源已�
 | `bridge/` | **（已删，cutover 08）** 能力全部迁入 `HerdrBridgeKit/`（hcClient/ChatHub/transcriptReader/normalize + zcode 全链路）；契约在 proto | 迁移 01-08 票记录在 `.scratch/swift-grpc-bridge/` |
 | 确认流程 | **stateless-bridge 10–12 全 done（2026-11-24）**：PermissionRequest hook 为主（工具权限、选择题 AskUserQuestion，手机/平板/电脑先答者生效），hook 覆盖不到的终端弹框（信任文件夹等）与 hook 失效时**读屏兜底**（屏幕原文 + 解析出的选项，作答服务端重读核对后按键）；`ReadScreen` 已实装；详见技术方案 §6 | 三票各自真机验收过（工单 `.scratch/stateless-bridge/issues/10–12`） |
 | `mac/` | **HerdrChatBridge.app**（SwiftUI MenuBarExtra，LSUIElement）：状态图标（**C·herd 自绘剪影三态** `StatusBarGlyph.swift`：素形=hc 通/感叹号角标=hc 未通/斜杠=未运行）、启停 bridge、SMAppService 登录项开关、打开日志、退出；**「显示配对二维码」小窗**（R9，2026-11-21：`PairQrView` + kit `PairPayload`/`QrCode`）；单进程（05 票收编，多进程体系下线）；`build.sh` 一键构建 | SwiftPM 构建 + 组包脚本 27 项行为测试；换构建链后的部署核对（2026-11-25：进程路径/签名者/登录项/7790 均对上）；菜单栏图标真机验证（2026-11-21）；QR golden+往返测试；**新构建链的真机眼验留用户**（图标三态、配对二维码、登录项开关、手机回连） |
-| `android/` | **UI v2（定稿 B·Grok 风）已装机**：底部三 Tab Inbox/Spaces/设置；Inbox=需要你→置顶→回复中→空闲→完成(折叠)（看板 chips 已于 2026-12-01 删除）；**会话卡片 v2（session-card-v2，2026-12-01）**：左中右三栏全部单行（头像 / 标题 · 空间 `#tab` · 模型 · effort / 时间 · 四态状态标记（兼未读）· 浅橘 tools 角标）+ 底部上下文用量进度条 + 圆角竖折的单层子会话（agent 与普通程序都挂在父卡下，普通程序点开是只读终端画面）；Spaces 一列+空间内列表；会话页 AI 无气泡（secondary 色文本流，弃 CLAUDE 标）+工具段跨消息合成一簇+markdown 样式（码块底/链接 tint）+确认面板覆盖 Composer+加载更早(chat.history)；**首启引导=扫码配对主按钮（手输兜底）+ 设置「重新配对」**（R9：CameraX+zxing，旋转/解码在 `net/QrDecode.kt` 带 6 测试；断开连接=解配对回引导页，两端同语义）；**C·herd 自定义 launcher 图标** | `testDebugUnitTest` 全绿（spotless+截图 verify 机器门槛）；扫码配对真机眼验过（2026-11-21） |
+| `android/` | **UI v2（定稿 B·Grok 风）已装机**：底部三 Tab Inbox/Spaces/设置；Inbox=需要你→置顶→回复中→空闲→完成(折叠)（看板 chips 已于 2026-12-01 删除）；**会话卡片 v2（session-card-v2，2026-12-01）**：左中右三栏全部单行（头像 / 标题 · 空间 `#tab` · 模型 · effort / 时间 · 四态状态标记（兼未读）· 浅橘 tools 角标）+ 底部上下文用量进度条 + 圆角竖折的单层子会话（agent 与普通程序都挂在父卡下，普通程序点开是只读终端画面）；Spaces 一列+空间内列表；会话页 AI 无气泡（secondary 色文本流，弃 CLAUDE 标）+工具段跨消息合成一簇+markdown 样式（码块底/链接 tint）+确认面板覆盖 Composer+加载更早(chat.history)；**实时内容（mods-live-channel，2026-12-02 收官）**：逐段正文、思考中、工具卡开始就出现、你的消息即时显示、打字光标、没装 Mods 的提示行；**首启引导=扫码配对主按钮（手输兜底）+ 设置「重新配对」**（R9：CameraX+zxing，旋转/解码在 `net/QrDecode.kt` 带 6 测试；断开连接=解配对回引导页，两端同语义）；**C·herd 自定义 launcher 图标** | `testDebugUnitTest` 全绿（spotless+截图 verify 机器门槛）；扫码配对真机眼验过（2026-11-21） |
 | `ios/` | xcodegen 工程 + SwiftUI（07 票最小闭环：Inbox/聊天/设置）；**扫码配对 sheet**（R9：AVFoundation，引导/设置双入口；`NSCameraUsageDescription` 已声明；`DEVELOPMENT_TEAM` 收编 project.yml） | xcodebuild BUILD SUCCEEDED；扫码 sheet **真机眼验留用户**（Xcode 连机 Run） |
 | `protocol/` | **（已删，cutover 08）** WS fixtures 体系随旧层退役；Swift 测试输入在 `HerdrBridgeKit/Tests/Fixtures/` | — |
 
@@ -32,8 +32,8 @@ transcript/session 要点：
 
 - `resolveSession(pid)`：`sessions/<pid>.json` → sessionId → `projects/` 目录 glob `<sessionId>.jsonl`（不拼目录名）。每次打开会话、每次翻页现查一遍；**2026-11-29 起不再盯 pid 文件**（`watchSession` 随 mods-live-channel 票 08 删除）：**票 10（2026-12-01）起**：`/clear`、`/resume` 之后 Mods 为新会话报到（或 hc 表变化时读到进程文件已换号）→ 开着的流同流推 `reset` + 新快照 + 重放；两样都没有时重新打开才看到新会话。
 - `normalizeRecords`：assistant 按 `message.id` 合并多行 block，thinking 透传成 reasoning 块（截 2000 字）；user 只认字符串 content（数组里的 text 块是 skill 注入，跳过）；tool_result 按 tool_use_id 挂回；isSidechain 与未知类型（attachment/mode/ai-title/atis-latch/cost-state 等 14 种，实测普查）静默跳过；坏 JSON 行跳过。fixtures 用真实形状+虚构内容：`test/transcript/fixtures/session-sample.jsonl`。
-- **会话文件只在打开和翻页时读**（mods-live-channel 票 08，2026-11-29，用户要求提前删）：打开 = `readWholeTranscript` 一次性整读（按 1MB 分块、一块一池，带每条消息首行的字节偏移）→ 取最后 50 条；翻页 = `TranscriptPager` 从文件末尾倒读。**「定时看文件」整套已删**（跟随器 `TranscriptFollower`、2 秒一拍的轮询、500ms 一次的会话监视、文件写事件监听、增量读取）：会话路径上没有任何定时器，Open 流上只有快照和确认卡事件。实时内容见下一条。解析前按字节预筛行类型（`TranscriptLinePeek`）。设计见 `docs/技术方案.md` §4.3。
-- **实时内容（mods-live-channel 票 02，2026-11-30）**：Claude Code 里的 Mods（`mods/herdr-chat-bridge/`）把正文片段与落盘的行 POST 到 bridge 的 `127.0.0.1` 回环端口（口令 `~/.config/herdr-chat-bridge/mods-token`，地址由 Mac app 每次启动写在 `mods/plugins/herdr-chat-bridge/endpoint.json`）；实时会话台（`LiveSessions`）按「会话号 + 终端」存进行中的块与最近落盘的消息，Open 流在快照后紧跟重放、再是增量（`live` 事件）。没有任何定时器。**Mods 由 Mac app 自动安装（票 04，2026-12-01）**：app 启动时把 Mods 装进 Claude Code（本地 marketplace，`claude plugin list` 可见），之后新开的会话都带 Mods；已经开着、装之前起的会话要用户自己 `/reload-plugins`。bridge 重启后开着的会话靠 Mods 5 秒心跳自己重新报到（部署实测 1–3 秒）。手机界面已在票 03 接上 `live`：装新 APK 后就有实时正文；手机上的 APK 还没重装（旧 APK 仍只有历史）。
+- **会话文件只在打开和翻页时读**（mods-live-channel 票 08，2026-11-29，用户要求提前删）：打开 = `readWholeTranscript` 一次性整读（按 1MB 分块、一块一池，带每条消息首行的字节偏移）→ 取最后 50 条；翻页 = `TranscriptPager` 从文件末尾倒读。**「定时看文件」整套已删**（跟随器 `TranscriptFollower`、2 秒一拍的轮询、500ms 一次的会话监视、文件写事件监听、增量读取）：会话路径上没有任何定时器；Open 流上是快照、实时内容与确认卡事件。实时内容见下一条。解析前按字节预筛行类型（`TranscriptLinePeek`）。设计见 `docs/技术方案.md` §4.3。
+- **实时内容（mods-live-channel，2026-11-29 → 12-02 收官）**：Claude Code 里的 Mods（`mods/herdr-chat-bridge/`，0.4.0）把你的输入、流式正文与思考、工具调用、落盘的行与「说完了」POST 到 bridge 的 `127.0.0.1` 回环端口（口令 `~/.config/herdr-chat-bridge/mods-token`，地址由 Mac app 每次启动写在 `mods/plugins/herdr-chat-bridge/endpoint.json`）；实时会话台（`LiveSessions`）按「会话号 + 终端」存进行中的块与最近落盘的消息，Open 流在快照后紧跟重放、再是增量（`live` 事件）。没有任何定时器。Mods 由 Mac app 启动时自动安装（本地 marketplace，`claude plugin list` 可见）；已经开着、装之前起的会话要用户自己 `/reload-plugins`。bridge 重启后开着的会话靠 Mods 5 秒心跳自己重新报到。手机端（只 Android）：逐段正文、思考中、工具卡、你的消息即时显示、打字光标、被打断留半截、会话切换自动 reset、没装 Mods 的提示行。设计见 `docs/技术方案.md` §4.5（含性能实测）。
 - **2026-11-29 修掉「客户端取消流后服务端不清理」**（merge `bca0b30`）：Open / Watch 流被取消（手机断开、
   或 bridge 停机）即退订，并以 `UNAVAILABLE`（`stream_cancelled`）收尾——两端客户端都把会话流的
   「正常结束」当终态，按 OK 收尾会让 bridge 停机后会话流不再重开。转发与收尾在 `CancellableEventStream.relay`，
@@ -83,61 +83,9 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   **待用户**：手机 / 平板装从 main 出的 APK（`android/app/build/outputs/apk/debug/app-debug.apk`，2026-12-01 23:06 出的包）后按清单眼验。
   旧 APK 配新 bridge 时 Spaces 的会话数会暂时偏多（子终端被算进去），装新包即恢复。**部署租约归 main**——这次部署的包同时含票 06，
   两边的真机眼验都完成后 `zsh mac/build.sh --release`。worktree 与分支已删。
-- **新方向（2026-11-29 用户拍板）：会话的实时内容改走 Claude Code Mods，会话文件只做历史。** bridge 原先
-  靠每 2 秒读会话文件跟进内容（整块出现、没有「说完了」信号）——这套已随票 08 删除；改为 Mods 把用户输入、流式片段、
-  工具调用与结果、「说完了」上报到 bridge 的本机端口，下行仍走 hc `terminal.send`，历史与翻页仍读文件。
-  只做 Android。用词统一叫 Mods（`GLOSSARY.md`）。调研结论与实测事实在记忆 `claude-integration-landscape`、`claude-code-mods-facts`（官方文档
-  `code.claude.com/docs/en/plugins/mods`）。**现状：规格与十一张票在 `.scratch/mods-live-channel/`（spec + `issues/00–10`，用户 2026-11-29
-  逐项确认）。**在共用的 worktree `herdr-mods-live-channel` / 分支 `feature/mods-live-channel` 里逐票 `/implement`（合并后 ff 续用）。**
-  **票 02「bridge 端到端」已收官（2026-11-30，main `21a48fc`，已部署）：Mods 上报 → 回环端口的上报入口 → 实时会话台 → Open 流**
-  整条路打通，只做正文；两轴评审各两轮通过，数字与留给后面几张票的输入都在该票 Comments。**票 03「Android：进行中的正文逐段出现」已收官（2026-12-01，main `18f2382`）**：手机界面接上了实时内容——
-  进行中的正文接在列表末尾、贴着尾部跟随（瞬移）、往上翻不拉回、自己发送回末尾；两轴评审三轮，记录、变异终值
-  （48 个：45 杀）与真机眼验清单在该票 Comments。本票只动 Android，bridge 没变、没有重新部署。
-  **票 04「Mods 自动安装与重新报到、卸载」已收官（2026-12-01，main `3e0e429`，已从 main 部署，Mods 已装进用户的 Claude Code）**：
-  安装器幂等 / 原地更新 / 对称卸载、心跳重新报到（真机：空闲 1.7 秒、正在输出 0.18 秒）、菜单状态与卸载入口；记录在该票 Comments。
-  卸载残留（Claude Code 在 `~/.claude.json` 的 `declinedPlugins` 里记的那条）按用户决定由卸载器去掉（`50bd492`，只删那个元素、其余字节不动）；
-  菜单眼验已过（用户 2026-12-01 确认）；已部署，部署租约已释放。
-  **票 10「会话切换靠 Mods 发现、没装 Mods 的提示行」已收官（2026-12-01，main `2c418c4`，已部署，APK 已装平板）**：
-  切换同流 reset + 新快照 + 重放（含读文件期间又切换的守卫、hc 变化时同样处理）；Android 没装 Mods 时列表末尾提示行。
-  性能探针 `LiveIdleCpuProbeTests`（`CPU_PROBE=1`）：开着的流零事件、不增 CPU，但别的会话在干活时绝对零测不出（数字在票面）。
-  **真机眼验已过**（2026-12-01 用户在协调者 tab 确认：`/clear` 后自动清空显示新会话、没装 Mods 的会话显示提示行）；部署租约已释放。worktree 与分支已删。
-  **票 05「思考过程与你的消息即时显示」已收官（2026-12-01，main `696badb`，已部署，Mods 0.3.0）**：思考块（本机 Opus 5.5 / Sonnet 5.5
-  的思考正文是空的，手机上只有带微光的「思考中」，正文开始时消失）、你发的话（Mac 上敲的、手机上发的）立刻是用户气泡、落盘换成正式消息、
-  手机「发送中」占位还在时不出第二条；回复进行中发的那句（排队）要等这一轮结束才落盘，期间一直挂着。proto 没改。实测证据
-  `.scratch/mods-live-channel/evidence/05-prompt-thinking-queue.md`，记录与真机眼验清单在该票 Comments。**已经开着的会话要 `/reload-plugins`
-  才用上 0.3.0。** 真机眼验已过（2026-12-01 用户在协调者 tab 确认），部署租约已释放。
-  **票 06「工具卡片：开始就出现、做完回填」已收官（2026-12-01，main `006308d`，已部署，Mods 0.4.0）**：工具一开始执行
-  手机上就出卡（真正的工具名 + 与历史同规则的一句话说明），按「跨消息合成一簇」与已落盘的并成一组，做完回填（失败 = ✕ 与错误文本）。
-  实测：用户环境里模型调的是 REPL / Poll 外壳，真正的工具只在 `tool.call` 和引擎补写的「合成行」里（证据
-  `.scratch/mods-live-channel/evidence/06-tool-calls.md`，实验台新场景 `p06`）。**用户定**：外壳不出卡（历史同一口径）；成功卡的预览跟文件一致
-  （REPL 里成功的调用文件里没有输出 → 没有预览）。体积上限：入参每个字符串 1000 字 / 3 层 / 20 项，结果 2000 字；真机一轮 2 MB 输出
-  上报合计 3.4 KB。proto 没改。记录、变异（29 个全杀）与真机眼验清单在该票 Comments。**已经开着的会话要 `/reload-plugins` 才用上 0.4.0；
-  手机要装从 main 出的 APK**（出包时手机没连 adb，留用户装）。**真机眼验用户决定跳过（2026-12-01，在协调者 tab 说「不验，继续做后续任务」）；部署租约已释放。**
-  **票 07「光标与『说完了』、被打断时保留半截」已收官（2026-12-02，已合回 main 并部署；Mods 没改，仍 0.4.0）**：回复进行中末尾有
-  tint 色打字光标，贴在 AI 正文最后一个字后面（用户定「贴正文末尾」：末项是你的话时单独一行，工具卡 / 思考块不画），亮 = 进行中的块开始、
-  灭 = `turn_done`；被打断时已显示的半截（有字的正文 / 思考、工具卡）留到下一轮开始，迟到的合成行原位取代工具卡（实测打断后约 1.1 秒才补写）；
-  重放时一轮已结束则末尾补 `turn_done`。proto 没改。记录、实测、变异（34 个全杀）与真机眼验清单在该票 Comments。**手机要装从 main 出的 APK，
-  真机眼验留用户**。**下一步 = 票 09（收尾）**。票 01「协议铺路」已收官
-  （2026-11-30，main `7ba7749`）：`ChatEvent.live` 六种
-  实时事件、快照的 `mods_connected`、状态码表补 `read_transcript_failed`，三端同一个提交；iOS 共用库对 live 一律跳过，
-  Android 全部映射但界面到票 03 才用；真实现现在不产生 live（要等票 02）。形状以 `bridge.proto` 头部注释为准，
-  测试与评审记录见该票 Comments。票 00「实验与前提核实」已收官（2026-11-29）：
-  结论、证据与给后面几张票的输入都在该票的 Comments（`.scratch/mods-live-channel/issues/00-spike-premises.md`），
-  证据报告在 `.scratch/mods-live-channel/evidence/`，实验台在 `scripts/mods-spike/`（每改一次 Mods 至少重跑
-  `p12` 和 `p5`）；规格已按实测修订，改动处都标着「票 00 实测」或「票 00 定」，动手前读规格即可。
-  **票 08「删掉定时看文件」已按用户要求提前做完（2026-11-29，原话「现在就删除，不要让老逻辑影响代码逻辑」）**：
-  跟随器、轮询、会话监视、增量读取整套删除，Open 流只剩「一次快照 + 确认卡事件」；手机上从这版起只有历史，
-  直到 Mods 通道接上。原 08 里「会话切换靠 Mods 发现、没装 Mods 的提示行」拆到了票 10。记录见该票 Comments。
-  **2026-11-30 已合回 main（`e59a73e`）并按用户指示部署（10:59 的包）；票 01 合并后部署过一次（11:59，`7ba7749`）；
-  票 02 合并后又部署过一次（20:02 的包，`21a48fc`）**——界面已就绪（票 03），装新 APK 后带 Mods 的会话就有实时正文；Mods 自动安装在票 04，在那之前只有用
-  `--plugin-dir` 起的会话带 Mods（命令见票 03 Comments）；手机上的 APK 还没重装（旧 APK 仍只有历史）。
-  **用户已定（2026-11-29）**：① **不做兼容**——不保留「定时看文件」的老路，切换时整套删掉（`TranscriptFollower`
-  及其轮询、重新定位会话、文件变化监听）；没装 Mods 的会话只有历史、没有实时；也不做总开关（原话「这是我一个
-  人的项目」）；② bridge 不自动往运行中的会话敲 `/reload-plugins`，由用户手动；③ 思考过程逐段显示；
-  ④ 加回「正在输入」光标，放第二步；⑤ 接受本机回环端口 + 本地口令。**已对齐的架构**：Mods 常开、对自己
-  所在的会话全量上报，bridge 按会话号只转发手机正开着的那条；每次快照之后重放「快照里没有的已完成消息 +
-  进行中的内容」；已完成的消息按记录 uuid 合并，进行中的内容不进列表的合并。**附带发现（用户 2026-11-30 决定不处理）**（见票 00）：用户的 Claude Code 是 vim 编辑模式，一轮回复从 INSERT 开始时按一次 Esc 只退出 INSERT、不打断，
-  手机「打断」按钮第一次可能没反应（`HcChatSource.swift` 的 `terminal.interrupt` 是单次 Esc；连按两次即可）。
+- **mods-live-channel 已收官（2026-11-29 → 2026-12-02，票 00–10 全 done）**：会话的实时内容改走 Claude Code Mods，「定时看文件」整套已删、会话文件只做历史与翻页；设计在 `docs/技术方案.md` §4.5，规格与逐票记录在 `.scratch/mods-live-channel/`。
+  **待用户**：手机装从 main 出的 APK（`android/app/build/outputs/apk/debug/app-debug.apk`），按票 09 Comments 里的「真机验收清单」走一遍（含票 07 的光标与打断）；确认后 `zsh mac/build.sh --release` 释放部署租约（现归 main，票 07 部署时拿的，session-card-v2 的眼验也挂在这次部署上）。
+  候选（未立票）：票 02 评审留下的四条结构意见与两条 P3（`LiveSessions` 拆值类型、`HTTP1Reply` 与 `HookEndpoint.Response` 合一、`follow()` 多余字段、两个 live 测试 target 重复的辅助代码；`ModsContractTests` 的子串钉子、Mods 报的 `aborted` 没进协议），见票 02 / 09 Comments。
 - **Mac bridge 性能事故的两处 bug 都已修并部署（2026-11-29）**：① poll 全量重跑（merge `7682e71`）；
   ② 客户端取消流后服务端不清理（merge `bca0b30`，两轴评审均过）。部署后对着真实 bridge 实测：空闲 CPU 0；对
   218MB 会话反复开/断流三轮，每轮断开后 CPU 回基线、内存不逐轮上涨。**真机眼验已过（2026-11-29 晚，用户委托 agent 用 adb 在手机 `1bef2518` 上实测）**：进出同一条会话 6 轮，
@@ -145,7 +93,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   bridge 退出再拉起后，手机的会话流以 `UNAVAILABLE` 被切断，channel 重新 READY 后自己重开，会话页无报错。
   部署租约已释放；worktree 与分支已删。顺带查明：Android 退回列表页后不关最后一条会话的连接
   （`AppViewModel.openChat` 只在打开下一条时取消旧的），所以手机停在列表页时 Mac 上仍有一个约 0.7% CPU 的
-  监听（跟随器；已随 mods-live-channel 票 08 删除，开着流不再占 CPU，待票 10 重测）——既有行为，不是这次的
+  监听（跟随器；已随 mods-live-channel 票 08 删除；票 09 实测开着一条空闲会话的流 30 秒 CPU 与不开流相同，见技术方案 §4.5）——既有行为，不是这次的
   bug。曾建议「返回列表即关流」，用户否了（2026-11-29），不改。
 - **未排查**：bridge 日志自 11-27 起偶发「hc 事件解析失败已跳过」（`HcClient.processNotification` 收到的
   `event` 缺 `seq` / `terminal` / `type` 之一；原始事件没落日志，所以还不知道 hc 发来的是什么形状）。
