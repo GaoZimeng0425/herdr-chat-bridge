@@ -82,19 +82,19 @@ fun SessionCard(
                 .fillMaxWidth()
                 .clickable { onOpen(agent) }
                 .padding(
-                    start = 12.dp,
-                    end = 12.dp,
+                    start = cardInnerPadding,
+                    end = cardInnerPadding,
                     top = 10.dp,
                     bottom = if (item.children.isEmpty()) 10.dp else 6.dp,
                 ),
             verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(13.dp),
+            horizontalArrangement = Arrangement.spacedBy(cardInlineGap),
         ) {
             // 左栏：空间头像（不挂点）
             Box(
                 modifier = Modifier
                     .padding(top = 2.dp)
-                    .size(36.dp)
+                    .size(cardAvatarSize)
                     .background(spaceIdentityColor(spacePrefix), S.avatar),
                 contentAlignment = Alignment.Center,
             ) {
@@ -160,12 +160,13 @@ fun SessionCard(
             }
         }
 
-        // 子会话区与父卡主区同级：每行整宽（含连线缩进区）独立点击，避免点连线区误开父会话
+        // 子会话区与父卡主区同级：每行整宽（含连线缩进区）独立点击，避免点连线区误开父会话；
+        // 起点对齐中栏 = 由主区的横向结构推导
         if (item.children.isNotEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 61.dp, end = 12.dp, bottom = 10.dp),
+                    .padding(start = childBlockStart, end = cardInnerPadding, bottom = 10.dp),
             ) {
                 item.children.forEachIndexed { idx, child ->
                     ChildSessionRow(
@@ -256,6 +257,12 @@ private fun ChildSessionRow(
 
 /** 单行小字的紧致行高：首末行的行高余量裁掉、字形居中——行高不随回退字体的行距漂移。 */
 private val tightSingleLine = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)
+
+/** 父卡主区的横向结构（DESIGN.md spacing：row-inner / avatar / gap-inline）。子会话区的起点由它推导，改间距不会漂移。 */
+private val cardInnerPadding = 12.dp
+private val cardAvatarSize = 36.dp
+private val cardInlineGap = 13.dp
+private val childBlockStart = cardInnerPadding + cardAvatarSize + cardInlineGap
 
 /** 四态状态标记：需要你红点 / 回复中黄半环 / 完成未读绿点 / 其余灰空心圆。 */
 @Composable
