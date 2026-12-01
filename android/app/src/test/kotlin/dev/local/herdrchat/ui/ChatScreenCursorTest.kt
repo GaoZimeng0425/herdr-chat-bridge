@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import dev.local.herdrchat.chat.LiveBlock
 import dev.local.herdrchat.chat.UiMessage
@@ -101,6 +102,13 @@ class ChatScreenCursorTest {
             replying = true,
         )
         cursors().assertCountEquals(0)
+    }
+
+    @Test
+    fun `一轮结束后留下的思考不再是思考中`() {
+        show(listOf(user("u1", "问")), listOf(LiveBlock("b1", BlockKind.THINKING, "想到一半")), replying = false)
+        compose.onNodeWithText("已思考").assertIsDisplayed()
+        compose.onAllNodesWithText("思考中").assertCountEquals(0)
     }
 
     @Test
