@@ -3,7 +3,7 @@
 > 2026-12-01 与用户逐条定稿（协调者会话里的设计讨论）。定稿样稿：`prototype/session-card-v2.html`（main `47faca1`）。
 > 范围：只做 Android（AGENTS.md）；协议改动三端同一个 commit，iOS 只要求仍能编译。
 
-Status: ready-for-agent
+Status: done（2026-12-01 做完；merge `6aa4162`；真机眼验留用户——清单见文末「实施记录」）
 
 ## Problem Statement
 
@@ -136,3 +136,70 @@ Status: ready-for-agent
 - 参考：Herdr 官方手机 app 与 Moshi 的列表（`prototype/refs-gallery-v2.html` R11 / R22 / R27）；Herdr 桌面侧栏（子会话挂在父会话下）。
 - 设计讨论中查明的事实：records 在 Claude 跑命令和 subagent 时各出一条、结束即消失（2026-12-01 实测）；Herdr 自己的 `sub_agents` 在 Claude subagent 运行时始终为空，所以 Herdr 的嵌套不是 subagent，推断是 hc 的 parent（开工第一步核实）。
 - 会话文件里每条记录带 `effort`；assistant 消息带 `usage`（输入 / 缓存写 / 缓存读 / 输出）。
+
+## 实施记录（2026-12-01）
+
+提交：`3131379`（主体）+ `9a4d573`（评审返修）+ `81fe65d`（复审 nit），merge `6aa4162`。
+
+**开工核实（规格要求的第一步）**
+
+1. **Herdr 侧栏的嵌套 = hc 的 `parent`**。从一个 Claude 终端里 `hc run --bg --name spike-child -- /bin/sleep 8`：`hc get` 回 `parent: "<父终端地址>"`，同时 `herdr-app ls` 里父终端的 `sub_agents` 立刻出现这个子终端。所以 Herdr 自己的 `sub_agents` 跟的就是 hc 的 parent（与 Claude subagent 无关），规格的推断成立。顺带查明：**hc 起的子终端继承父终端的 `where` 标签**（子会话和父会话多半在同一个空间）。
+2. **上下文窗口与用量口径**（对照本机 `claude` 二进制里的内置模型能力表、真实状态栏、`claude-hud` 状态栏插件三处）：
+   - 已用 = `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`，**不含输出**。实测 `t48` 已用 672,008 → 状态栏 67%，`t1hg` 196,160 → 20%，即窗口 1,000,000。
+   - 窗口表：`opus-5-5` / `opus-5` / `opus-4-7` / `opus-4-8` / `sonnet-5-5` / `sonnet-5` / `haiku-5-5` / `fable-5*` / `mythos-5*` = 1,000,000；`opus-4-6` 及更早、`sonnet-4-6` / `sonnet-4-5` / `sonnet-4` / `haiku-4-5` = 200,000；模型名带 `[1m]` 后缀 = 1,000,000；查不到 = 0。
+   - 会话文件里 **只有 assistant 记录带 `effort`**（宿主合成的行是 `null`），`<synthetic>` 合成行的 `usage` 全 0——都不能当真。
+
+**做了什么**
+
+- **协议**（`bridge.proto`，Swift 产物重生成，三端同一个提交）：`Agent.helpers` 改名 `tools`（编号 12 不变）；新增 `effort`（18）、`context_used_tokens`（19）、`context_window_tokens`（20）、`is_agent`（21）。Watch 的列表额外收进**有 parent 的非 agent 终端**（`is_agent = false`、状态未指定），没有 parent 的仍不收。`ReadScreen` 对非 agent 放开，`Open` 仍只对 agent。`GLOSSARY.md`：「Helper（子会话）」改成「子会话（Sub-session）」，新增「tools」。
+- **bridge**：模型、effort、已用、窗口都在原先那一次倒读里取齐（`deriveTranscriptTail` → `TranscriptTail`），仍受 512KB 回看上限约束，**没有新增读盘、没有定时器**；更新时机同 `model`（hc 事件到来时重算）。入表条件收成 `HcTerminal.isListedInWatch`。非 agent 子终端的名字依次取 hc 终端名 → 终端标题 → 前台程序名，不读会话文件。空间统计（`Space.agents`）仍只数真正的 agent。
+- **Android**：
+  - `SessionCard`（Inbox / 空间详情 / pad 左列共用，替代原 `AgentRow`）：左中右三栏全部单行省略；第二行纯数字 tab 显 `#编号`；第三行「模型 · effort」只取到一个只显那个、都没有不出行；右栏 = 相对时间 / 四态状态标记 / tools 角标（为 0 不出、超过 99 显 `99+`）；底部贴边 3dp 用量条裁进卡片圆角。
+  - 未读的判断规则没变，只是表现从头像白点挪到状态标记的绿点；头像白点与状态短字删掉。
+  - 子会话归拢（`chat/SessionCardModel.kt`，纯函数）：按 `parent` 挂到父卡下，只挂一层（孙辈挂到最近的、在列表里有卡的祖先下面），父会话不在列表里时独立成卡，`parent` 成环时按列表顺序取最靠前的当根。空间详情页对跨空间的孤儿再归拢一次，同一个东西不出现两次。
+  - 点子会话行：agent → 它的会话页；普通程序 → 只读终端画面页（`TerminalScreenView`：`ReadScreen` 读 200 行、手动刷新、不轮询、无输入无按键）。子会话区与父卡主区是同级的点击节点，整行（含连线缩进区）都点得到子会话。
+  - 小部件、未读、写已读、空间汇总一律跳过 `is_agent = false` 的条目。
+  - `DESIGN.md` 与 `Theme.kt` 同步：总规矩 5 改写；新 token `tools-badge-bg/fg`、`ring-track`、`context-bar-track`、`child-connector`、`rounded.child-row`、`rounded.avatar`；新增 `session-card` / `terminal-screen` 两个组件条目；`RowCard` 不再带未读变体。
+- **iOS**：跟着改名与新字段改到能编译（`xcodebuild build` 通过），Inbox 分组跳过非 agent 子终端；没有做新卡片。
+- `docs/技术方案.md` §2.3：`status` 与 `status.records` 两行按新口径改写。
+
+**与规格不同、或有意的决定**
+
+1. **取不到用量时窗口也归 0**。规格只说「窗口为 0 不显示」；有模型名但缺 `usage` 的会话 bridge 会给 `used = 0, window > 0`，客户端就画出一条全空的灰条。现在 bridge 在已用为 0 时把窗口一并置 0，客户端 `used <= 0 || window <= 0` 都不出条（评审 Spec 轴 P1）。
+2. **pad 双栏下点普通程序子会话 = 整页推只读终端画面**（右栏是聊天 pane，装不了终端画面）。规格没规定；评审认可。
+3. **上下文窗口表是硬编码的**（`contextWindowTokens(forModel:)`）。Claude Code 出新模型或用户禁用 1M 上下文（`CLAUDE_CODE_DISABLE_1M_CONTEXT`）时表可能与实际不符；查不到 = 0 = 不显示。
+4. **子会话行高约 22dp**，照定稿样稿的紧凑度，没有按 Material 的 48dp 触达建议放大。
+5. **只读终端画面一次读 200 行历史**，不滚动、不轮询。
+6. 用量条带读屏描述「上下文已用 N%」（规格没要求；评审需要一个能断言的锚点，顺带让读屏软件念得出来）。状态标记的读屏描述是「需要你 / 回复中 / 未读 / 空闲」。
+7. **旧 APK 配新 bridge**：旧 app 把非 agent 子终端也算进 Spaces 的会话数，子终端在跑时会暂时偏多；装新 APK 即恢复。
+
+**测试**（合并后的 main：Swift 455 条、Android 359 条全绿，spotlessCheck 过；iOS `xcodebuild` 通过）
+
+| 测试 | 守什么 |
+|---|---|
+| `SessionCardV2LoopbackTests`（主缝，2 条；fake hc + 会话文件 → 真 gRPC 客户端） | 快照里的 tools / 模型 / effort / 已用 / 窗口；合成行与 sidechain 行不覆盖真实值；未知模型窗口为 0；缺 `usage` 已用与窗口都归 0；有 parent 的非 agent 入表、三种命名兜底、没有 parent 的不入表；空间计数不含子终端；hc 事件后字段跟着更新、子终端 created → updated / finished → gone；`ReadScreen` 对非 agent 放开、`Open` 仍拒绝 |
+| `NormalizeTests` +2、`StateSinceTests` +1 | 窗口表（模型族、`claude-` 前缀、日期后缀、`[1m]`、大小写空白、未知）；effort / usage 的畸形输入、sidechain、合成行；缺 `usage` 窗口归零；回看上限内找不到就留空 |
+| `TerminalTableTests`、`AgentViewTests`、两端 `ProtoMappingTests` | records → tools；非 agent 视图与命名；新字段映射；iOS 分组跳过非 agent |
+| `SessionCardModelTest`（13 条） | 子会话归拢的五种情形（父在挂父、父不在独立、孙辈只挂一层、成环不死循环且根确定、空间详情跨空间孤儿再归拢）；四态标记；用量分档与不显示；`#编号`；「模型 · effort」；tools 的 `99+` 与隐藏；未读 / 写已读 / 小部件 / 空间汇总跳过非 agent；点卡去向 |
+| `SessionCardBehaviorTest`（9 条） | 点父卡 / agent 子行 / 普通程序子行（含连线缩进区）各回对应会话；经 `agentRoute` 进会话页 / 只读终端画面并刷新再读一次屏；子行不另占卡；`#编号`；用量条显隐与读屏描述；未读标记落位、状态短字消失；tools 角标；只读画面三态 |
+| Roborazzi（47 张全过） | 新增 4 张：四态标记 / 两行子会话 + 角标 / 三档用量 / 超长文字（390 宽）；重录 9 张（Inbox 与 pad 左栏）；删 2 张旧的未读白点基线 |
+
+**变异验证**：Android 35 个、Swift 20 个，全部被杀（每条都是被对应用例抓住的）。Android 覆盖四态映射、分档边界、封顶、`#编号`、effort 拼法、tools 门槛、归拢与成环、空间详情重复卡、跳过非 agent 的五处、协议映射五个字段、点卡去向、界面上的标记描述 / 子行点击 / 用量条 / 刷新钮。Swift 覆盖 `isAgent` 与入表条件、命名兜底、effort 与用量提取、用量口径（含不含输出）、窗口表、倒读的停止条件与回看上限、读屏放开、增量推送、records 计数、iOS 分组。过程里脚本的判定把 4 条被杀的误标成「编不过」（把运行时的 `Caught error:` 当成了编译错），人工核对后确认全部被杀。
+
+**评审记录**（项目版 `/code-review` 两轴，各自全新上下文，共两轮）
+
+- 第一轮 **Spec REQUEST-CHANGES**：P1 缺 `usage` 时画全空进度条；P1 空间详情页跨空间孤儿被拆成两张卡；P2 点子会话连线缩进区会误开父会话；P2 行为测试只验回调、没串起路由，`TerminalScreenView.showBack` 是死参。
+- 第一轮 **Standards REQUEST-CHANGES**：P1 子会话行内联 `RoundedCornerShape(6.dp)` 没入 token；P2 `TerminalScreenView` 容器漏裁形；P2 易碎解析（窗口表 / effort / usage / 回看上限）缺独立单测；P2 `helpers` 与 `AgentRow(emphasized)` 在注释与文档里残留；坏味道 4 条（`toAgent` 五个参数该收成 `TranscriptTail`、`tabNo` 重复、用界面文案匹配分组、`SpacesScreen.onOpen` 未消费）。
+- 返修 `9a4d573`。第二轮 **Spec APPROVE**；**Standards APPROVE-WITH-NITS**（子会话区起点写死 61dp → 改成由主区横向结构推导，`81fe65d`）。
+
+**真机眼验（留用户）**。前置：bridge 从 main 部署（状态见 `HANDOFF.md`）；手机 / 平板装从 main 出的 APK（`android/app/build/outputs/apk/debug/app-debug.apk`）。
+
+1. Inbox 卡片：左边头像上没有白点；中间三行（标题 / 空间 · `#tab` / 模型 · effort）；右边时间、状态标记、tools 角标；没有「完成 / 回复中」这类短字。每行只占一行、放不下省略，卡片高度整齐。
+2. 四种标记各找一个：需要你 = 红点；回复中 = 黄色半环；完成且没看过 = 绿点；空闲或看过了 = 灰色空心圆。
+3. tools 角标：Claude 跑命令或起 subagent 时出现浅橘数字，跑完消失；没在并行做事的卡片没有角标。
+4. 底部用量条：不同会话看到绿 / 黄 / 红三档；新开的会话或取不到用量的没有这一条。
+5. 子会话：让 Claude 用 hc 起一个子终端（例如叫它执行 `hc run --bg --name build -- sleep 300`），父卡下面出现带圆角竖折线的子行（普通程序 = 终端图标，agent = 机器人图标），子终端结束后消失。
+6. 点普通程序子行 → 只读终端画面（等宽、可滚动、可选中），点刷新会更新；点 agent 子行 → 它的会话页；点子行最左边的连线区也是打开子会话，不是父会话。
+7. 空间详情页里的卡片和 Inbox 一致；父会话不在列表里时子会话自己成一张卡。
+8. 未读：Mac 上让某个会话完成一轮，手机上它是绿点并排在同组前面；点开后变回空心圆。桌面小部件里不出现普通程序。
+9. pad 双栏：左列卡片相同；点普通程序整页进只读画面，返回键回到双栏。

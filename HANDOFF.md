@@ -22,7 +22,7 @@ Tailscale 连 `<tailscale-ip>:7790`（明文 h2c）。（zcode 第二来源已�
 | `bridge/` | **（已删，cutover 08）** 能力全部迁入 `HerdrBridgeKit/`（hcClient/ChatHub/transcriptReader/normalize + zcode 全链路）；契约在 proto | 迁移 01-08 票记录在 `.scratch/swift-grpc-bridge/` |
 | 确认流程 | **stateless-bridge 10–12 全 done（2026-11-24）**：PermissionRequest hook 为主（工具权限、选择题 AskUserQuestion，手机/平板/电脑先答者生效），hook 覆盖不到的终端弹框（信任文件夹等）与 hook 失效时**读屏兜底**（屏幕原文 + 解析出的选项，作答服务端重读核对后按键）；`ReadScreen` 已实装；详见技术方案 §6 | 三票各自真机验收过（工单 `.scratch/stateless-bridge/issues/10–12`） |
 | `mac/` | **HerdrChatBridge.app**（SwiftUI MenuBarExtra，LSUIElement）：状态图标（**C·herd 自绘剪影三态** `StatusBarGlyph.swift`：素形=hc 通/感叹号角标=hc 未通/斜杠=未运行）、启停 bridge、SMAppService 登录项开关、打开日志、退出；**「显示配对二维码」小窗**（R9，2026-11-21：`PairQrView` + kit `PairPayload`/`QrCode`）；单进程（05 票收编，多进程体系下线）；`build.sh` 一键构建 | SwiftPM 构建 + 组包脚本 27 项行为测试；换构建链后的部署核对（2026-11-25：进程路径/签名者/登录项/7790 均对上）；菜单栏图标真机验证（2026-11-21）；QR golden+往返测试；**新构建链的真机眼验留用户**（图标三态、配对二维码、登录项开关、手机回连） |
-| `android/` | **UI v2（定稿 B·Grok 风）已装机**：底部三 Tab Inbox/Spaces/设置；Inbox=需要你→置顶→回复中→空闲→完成(折叠)（看板 chips 已于 2026-12-01 删除）；Spaces 一列+空间内列表；会话页 AI 无气泡（secondary 色文本流，弃 CLAUDE 标）+工具段跨消息合成一簇+markdown 样式（码块底/链接 tint）+确认面板覆盖 Composer+加载更早(chat.history)；**首启引导=扫码配对主按钮（手输兜底）+ 设置「重新配对」**（R9：CameraX+zxing，旋转/解码在 `net/QrDecode.kt` 带 6 测试；断开连接=解配对回引导页，两端同语义）；**C·herd 自定义 launcher 图标** | `testDebugUnitTest` 全绿（spotless+截图 verify 机器门槛）；扫码配对真机眼验过（2026-11-21） |
+| `android/` | **UI v2（定稿 B·Grok 风）已装机**：底部三 Tab Inbox/Spaces/设置；Inbox=需要你→置顶→回复中→空闲→完成(折叠)（看板 chips 已于 2026-12-01 删除）；**会话卡片 v2（session-card-v2，2026-12-01）**：左中右三栏全部单行（头像 / 标题 · 空间 `#tab` · 模型 · effort / 时间 · 四态状态标记（兼未读）· 浅橘 tools 角标）+ 底部上下文用量进度条 + 圆角竖折的单层子会话（agent 与普通程序都挂在父卡下，普通程序点开是只读终端画面）；Spaces 一列+空间内列表；会话页 AI 无气泡（secondary 色文本流，弃 CLAUDE 标）+工具段跨消息合成一簇+markdown 样式（码块底/链接 tint）+确认面板覆盖 Composer+加载更早(chat.history)；**首启引导=扫码配对主按钮（手输兜底）+ 设置「重新配对」**（R9：CameraX+zxing，旋转/解码在 `net/QrDecode.kt` 带 6 测试；断开连接=解配对回引导页，两端同语义）；**C·herd 自定义 launcher 图标** | `testDebugUnitTest` 全绿（spotless+截图 verify 机器门槛）；扫码配对真机眼验过（2026-11-21） |
 | `ios/` | xcodegen 工程 + SwiftUI（07 票最小闭环：Inbox/聊天/设置）；**扫码配对 sheet**（R9：AVFoundation，引导/设置双入口；`NSCameraUsageDescription` 已声明；`DEVELOPMENT_TEAM` 收编 project.yml） | xcodebuild BUILD SUCCEEDED；扫码 sheet **真机眼验留用户**（Xcode 连机 Run） |
 | `protocol/` | **（已删，cutover 08）** WS fixtures 体系随旧层退役；Swift 测试输入在 `HerdrBridgeKit/Tests/Fixtures/` | — |
 
@@ -73,6 +73,16 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **会话卡片改版 `session-card-v2` 已收官并合回 main（2026-12-01，merge `6aa4162`；主体 `3131379`、评审返修 `9a4d573`、复审 nit `81fe65d`；已从 main 部署 23:07 的包）**：
+  规格与实施记录（核实结论、有意的决定、测试数字、评审记录、**真机眼验清单 9 条**）都在 `.scratch/session-card-v2/spec.md`。
+  协议：`Agent.helpers` 改名 `tools`（编号 12 不变），新增 `effort` / `context_used_tokens` / `context_window_tokens` / `is_agent`；
+  Watch 额外收进**有 parent 的非 agent 终端**（`is_agent = false`），`ReadScreen` 对它们放开、`Open` 仍只对 agent；不新增读盘、不加定时器。
+  核实过两件事：Herdr 侧栏的嵌套 = hc 的 `parent`（子终端继承父终端的 `where`）；上下文窗口表与用量口径（不含输出）对照 `claude` 内置表与真实状态栏。
+  部署后对真实 bridge 核验：四个会话的模型 / effort / 已用 / 窗口都在线上，已用数与直接读会话文件逐个一致；普通程序子终端入表、读屏放开、`Open` 被拒。
+  两轴评审两轮（Spec APPROVE、Standards APPROVE-WITH-NITS）；合并后 Swift 455 / Android 359 全绿；变异 55 个全杀；iOS `xcodebuild` 通过。
+  **待用户**：手机 / 平板装从 main 出的 APK（`android/app/build/outputs/apk/debug/app-debug.apk`，2026-12-01 23:06 出的包）后按清单眼验。
+  旧 APK 配新 bridge 时 Spaces 的会话数会暂时偏多（子终端被算进去），装新包即恢复。**部署租约归 main**——这次部署的包同时含票 06，
+  两边的真机眼验都完成后 `zsh mac/build.sh --release`。worktree 与分支已删。
 - **新方向（2026-11-29 用户拍板）：会话的实时内容改走 Claude Code Mods，会话文件只做历史。** bridge 原先
   靠每 2 秒读会话文件跟进内容（整块出现、没有「说完了」信号）——这套已随票 08 删除；改为 Mods 把用户输入、流式片段、
   工具调用与结果、「说完了」上报到 bridge 的本机端口，下行仍走 hc `terminal.send`，历史与翻页仍读文件。
@@ -205,7 +215,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## Herdr 概念透传（v1.1，2026-11-20 用户拍板）
 
-- Agent 加 `pinned`（herdr.pinned）/`space`（herdr.space id）/`helpers`（status.records 条数）/`seen`（herdr.seen）。~~`index`（自定义看板 label）~~ **2026-12-01 已删**（从没用过，用户定整套删除：proto `reserved 14`，Inbox 筛选 chips 与卡片分类签一并移除；merge 258de3c+e1332b9，已部署；**真机眼验通过**（用户在协调者 tab 确认，经协调者转达）、部署租约已释放）。
+- Agent 加 `pinned`（herdr.pinned）/`space`（herdr.space id）/~~`helpers`~~ **2026-12-01 改名 `tools`**（编号 12 不变；语义 = 正在并行的事，不再是「子 agent 数」）；同批新增 `parent` / `model` / `effort` / `context_used_tokens` / `context_window_tokens` / `is_agent`（session-card-v2）/`seen`（herdr.seen）。~~`index`（自定义看板 label）~~ **2026-12-01 已删**（从没用过，用户定整套删除：proto `reserved 14`，Inbox 筛选 chips 与卡片分类签一并移除；merge 258de3c+e1332b9，已部署；**真机眼验通过**（用户在协调者 tab 确认，经协调者转达）、部署租约已释放）。
 - 新帧 `agent.label`：设置/删除自定义 label（labels 值空串=删除，透传 hc `terminal.label`）。现在手机端只用它写已读游标 `herdr.seen`（看板分类的 `index` 键 2026-12-01 已删）。
 - 手机端三视图（chat/Grouping.kt 纯函数）：Inbox（Pinned 置顶区+状态分组，pinned 条目不重复进状态组）、Spaces（按 where 前缀+tab 号数值序）。
 - herdr-app 手机端的 idea/waiting 概念查无实据（labels/commands/文档均无）——曾用自定义 index label 实现看板，2026-12-01 删除（Herdr 本身没有看板概念）。
