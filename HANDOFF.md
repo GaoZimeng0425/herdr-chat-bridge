@@ -90,7 +90,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   **票 10「会话切换靠 Mods 发现、没装 Mods 的提示行」已收官（2026-12-01，main `2c418c4`，已部署，APK 已装平板）**：
   切换同流 reset + 新快照 + 重放（含读文件期间又切换的守卫、hc 变化时同样处理）；Android 没装 Mods 时列表末尾提示行。
   性能探针 `LiveIdleCpuProbeTests`（`CPU_PROBE=1`）：开着的流零事件、不增 CPU，但别的会话在干活时绝对零测不出（数字在票面）。
-  **真机眼验留用户**（`/clear` 后自动清空显示新会话；没装 Mods 的会话显示提示行）；部署租约归 main，眼验完 `zsh mac/build.sh --release`。
+  **真机眼验已过**（2026-12-01 用户在协调者 tab 确认：`/clear` 后自动清空显示新会话、没装 Mods 的会话显示提示行）；部署租约已释放。worktree 与分支已删。
   **下一步 = 票 05（思考过程与你的消息即时显示）**（并行在 `herdr-mods-live-channel` 进行中）。票 01「协议铺路」已收官
   （2026-11-30，main `7ba7749`）：`ChatEvent.live` 六种
   实时事件、快照的 `mods_connected`、状态码表补 `read_transcript_failed`，三端同一个提交；iOS 共用库对 live 一律跳过，
