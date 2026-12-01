@@ -80,6 +80,7 @@ import dev.local.herdrchat.ui.markdown.MdCodeFrame
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
+import dev.local.herdrchat.ui.theme.Ty
 import kotlinx.coroutines.delay
 
 /**
@@ -343,7 +344,7 @@ internal const val NO_MODS_HINT = "这条会话没有实时内容：在 Claude C
 private fun NoModsHint(modifier: Modifier = Modifier) {
     Text(
         NO_MODS_HINT,
-        fontSize = 11.sp,
+        fontSize = Ty.microSize,
         color = C.T3,
         textAlign = TextAlign.Center,
         modifier = modifier.fillMaxWidth(),

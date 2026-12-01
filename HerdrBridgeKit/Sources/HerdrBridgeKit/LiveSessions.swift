@@ -56,10 +56,10 @@ public actor LiveSessions {
   private let options: Options
 
   /// 一份实时状态的键：哪个会话、在哪个终端上。Open 流按它订阅，上报按它落地。
-  /// `sessionId` 为空串 = 打开时会话号还不知道（进程文件还没写出来）：只挂流、不会有上报落到它上面，
+  /// `sessionId` 为 nil = 打开时会话号还不知道（进程文件还没写出来）：只挂流、不会有上报落到它上面，
   /// 这个终端第一次对上某个会话号就按会话切换处理。
   private struct Key: Hashable {
-    var sessionId: String
+    var sessionId: String?
     var terminal: String
   }
 
@@ -107,6 +107,14 @@ public actor LiveSessions {
   }
 
   private var sessions: [Key: Entry] = [:]
+  /// 每个终端眼下对上的会话号、换过几次（票 10）。重开要读文件、会让出 actor，读的期间终端可能又换了会话
+  /// （A→B→C）：订回来时对一下，换过、且读到的已不是眼下的会话，就再 reset 一次。终端没了时清掉。
+  private var terminalSessions: [String: TerminalSession] = [:]
+
+  private struct TerminalSession {
+    var sessionId: String
+    var switches: Int
+  }
   private var parked: [String: [ParkedItem]] = [:]
   /// 暂存期间因超出上限丢掉的条数（会话号 → 条数），补处理或过期时一并记进日志。
   private var parkedDropped: [String: Int] = [:]
@@ -458,13 +466,22 @@ public actor LiveSessions {
   ///
   /// `snapshot`：会话切换后重新订阅时给（首次打开时快照由服务层先写，不经这里）——带上此刻的 Mods 状态，
   /// 排在重放前面；这条流已经关了就不再登记（切换途中手机关流）。返回 Mods 此刻是否已为这条会话报到。
+  ///
+  /// `seenSwitches`：读会话文件之前从 ``switches(terminal:)`` 拿到的切换次数。读的期间终端又换了会话、
+  /// 读到的不是眼下这个 → 不登记，推 reset 交回去重读。
   @discardableResult
   func subscribe(
     sessionId: String?, terminal: String, knownIds: [String], snapshot: Bridge_V1_ChatSnapshot? = nil,
-    id: UUID, continuation: AsyncStream<Bridge_V1_ChatEvent.OneOf_Kind>.Continuation,
+    seenSwitches: Int, id: UUID, continuation: AsyncStream<Bridge_V1_ChatEvent.OneOf_Kind>.Continuation,
     reopen: @escaping @Sendable (UUID) -> Void
   ) -> Bool {
-    let key = Key(sessionId: sessionId ?? "", terminal: terminal)
+    if let current = terminalSessions[terminal], current.switches != seenSwitches, current.sessionId != sessionId {
+      options.log("mods: 终端 \(terminal) 读会话期间又换到了 \(current.sessionId)，重开")
+      continuation.yield(.reset(.init()))
+      reopen(id)
+      return false
+    }
+    let key = Key(sessionId: sessionId, terminal: terminal)
     var entry = sessions[key] ?? Entry()
     if var snapshot {
       snapshot.modsConnected = entry.connected
@@ -492,6 +509,11 @@ public actor LiveSessions {
     return entry.connected
   }
 
+  /// 这个终端换过几次会话（订阅时用来判断读文件期间有没有又换过）。
+  func switches(terminal: String) -> Int {
+    terminalSessions[terminal]?.switches ?? 0
+  }
+
   /// 退订：按终端与订阅 id 找（流开着期间可能换过会话，不按打开时的会话号找）。
   func unsubscribe(terminal: String, id: UUID) {
     guard let key = sessions.first(where: { $0.key.terminal == terminal && $0.value.subscribers[id] != nil })?.key,
@@ -511,10 +533,14 @@ public actor LiveSessions {
   /// 它上面别的会话的条目都已过时——整条清掉，开着的流各推一个 reset、交回 Open 那边读新快照再订回来。
   /// 被离开的会话迟到的上报对不上这个终端（进程文件已是新会话号），进不来。
   private func switchTerminal(_ terminal: String, to sid: String) {
+    if terminalSessions[terminal]?.sessionId != sid {
+      terminalSessions[terminal] = TerminalSession(
+        sessionId: sid, switches: (terminalSessions[terminal]?.switches ?? 0) + 1)
+    }
     for key in sessions.keys where key.terminal == terminal && key.sessionId != sid {
       guard let entry = sessions.removeValue(forKey: key) else { continue }
       guard !entry.subscribers.isEmpty else { continue }
-      let from = key.sessionId.isEmpty ? "（未知）" : key.sessionId
+      let from = key.sessionId ?? "（未知）"
       options.log("mods: 终端 \(terminal) 的会话从 \(from) 换成了 \(sid)，重开 \(entry.subscribers.count) 条流")
       for (id, subscriber) in entry.subscribers {
         subscriber.continuation.yield(.reset(.init()))
@@ -566,6 +592,9 @@ public actor LiveSessions {
       if !stale.isEmpty { send(&entry, terminal: key.terminal, .drop(stale)) }
       if entry.connected { send(&entry, terminal: key.terminal, .modsState(false)) }
       sessions[key] = nil
+    }
+    for terminal in terminalSessions.keys where kind == .snapshot || changed.contains(terminal) {
+      if table[terminal]?.state != .live { terminalSessions[terminal] = nil }
     }
   }
 
