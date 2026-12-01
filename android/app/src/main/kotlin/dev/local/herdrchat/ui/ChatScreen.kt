@@ -132,9 +132,12 @@ fun ChatScreen(
         is DisplayBlock.Tools -> -1 to last.tools.size
         else -> 0 to 0
     }
-    val contentKey = listOf(blocks.size, lastSig.first, lastSig.second, live.size) + live.map { it.text.length }
-    // 末项下标：有「加载更早」时它占首项，整体后移一位（列表为空时为 -1，建列表状态前钳到 0）
-    val lastIndex = if (snapshot.moreHistory) blocks.size + live.size else blocks.size + live.size - 1
+    // 没装 Mods（mods-live-channel 10）：只有历史，列表末尾挂一行不显眼的提示；快照没到（null）不提示
+    val noMods = snapshot.modsConnected == false
+    val contentKey = listOf(blocks.size, lastSig.first, lastSig.second, live.size, noMods) + live.map { it.text.length }
+    // 末项下标：有「加载更早」时它占首项，整体后移一位；提示行占末项（列表为空时为 -1，建列表状态前钳到 0）
+    val itemCount = blocks.size + live.size + (if (noMods) 1 else 0)
+    val lastIndex = if (snapshot.moreHistory) itemCount else itemCount - 1
     Column(Modifier.fillMaxSize().imePadding()) {
         // 头部单行（2026-11-21 真机反馈拍板）：返回 + 标题；双栏（02 票）不显返回箭头
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
@@ -169,7 +172,10 @@ fun ChatScreen(
                 CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = C.Tint)
             }
             blocks.isEmpty() && live.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("空会话 · 从手机发第一句", fontSize = 13.sp, color = C.T3)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("空会话 · 从手机发第一句", fontSize = 13.sp, color = C.T3)
+                    if (noMods) NoModsHint(Modifier.padding(start = 18.dp, top = 10.dp, end = 18.dp))
+                }
             }
             else -> {
                 // 进入会话首帧就落在末项（2026-11-28 真机反馈：不要从顶部动画滚下来）：
@@ -261,6 +267,9 @@ fun ChatScreen(
                     items(live, key = { liveBlockKey(it.id) }) { block ->
                         Column(Modifier.testTag(blockTestTag(liveBlockKey(block.id)))) { AiStreaming(block.text) }
                     }
+                    if (noMods) {
+                        item(key = "no-mods") { NoModsHint() }
+                    }
                 }
             }
         }
@@ -324,6 +333,21 @@ fun ChatScreen(
             )
         }
     }
+}
+
+/** 没装 Mods 的提示行文案（mods-live-channel 10，票面原文）。 */
+internal const val NO_MODS_HINT = "这条会话没有实时内容：在 Claude Code 里敲 /reload-plugins，或重开会话"
+
+/** 没装 Mods 的提示行：列表末尾一行 micro-label（DESIGN.md），居中，不抢正文。 */
+@Composable
+private fun NoModsHint(modifier: Modifier = Modifier) {
+    Text(
+        NO_MODS_HINT,
+        fontSize = 11.sp,
+        color = C.T3,
+        textAlign = TextAlign.Center,
+        modifier = modifier.fillMaxWidth(),
+    )
 }
 
 /** 消息块的测试标记：行为测试按整块量位置（滚到底时末块是否完整露出渐隐之上）。 */

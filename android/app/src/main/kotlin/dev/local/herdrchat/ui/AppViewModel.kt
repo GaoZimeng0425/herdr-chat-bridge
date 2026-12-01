@@ -61,6 +61,8 @@ data class Snapshot(
     val messages: List<UiMessage> = emptyList(),
     /** 进行中的块（还没落盘的正文），接在消息列表末尾；见 [dev.local.herdrchat.chat.LiveBlock]。 */
     val liveBlocks: List<LiveBlock> = emptyList(),
+    /** Mods 是否在为打开的会话上报；false = 只有历史（会话页底部提示），null = 快照还没到。 */
+    val modsConnected: Boolean? = null,
     /** 当前会话挂起的确认（最新一条）；会话页 blocked 以它为准。 */
     val prompt: Prompt? = null,
     /** 上一次作答失败的提示。 */
@@ -426,6 +428,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             openTerminal = store.openTerminal,
             messages = store.messages,
             liveBlocks = store.liveBlocks,
+            modsConnected = store.modsConnected,
             prompt = store.prompt,
             promptError = store.promptError,
             loading = store.loading,

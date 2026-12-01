@@ -142,8 +142,9 @@ struct HcChatSourceTests {
     }
   }
 
-  /// 票 08：`/clear`、`/resume` 之后，已经开着的这条流不会自己清空重来——会话切换要靠 Mods 的上报
-  /// （票 10）；没装 Mods 的会话重新打开才看到新会话。
+  /// 票 08 / 10：`/clear`、`/resume` 之后，开着的流靠 Mods 为新会话的上报（或 hc 表变化时读到的进程文件）
+  /// 才 reset 到新会话（ModsLiveChannelTests 的会话切换几条）；两样都没有时不会自己发现——没有定时器，
+  /// 重新打开才看到新会话。
   @Test func sessionSwitchIsOnlySeenOnReopen() async throws {
     try await withServer(
       lines: [userMsg("旧1", "0001"), userMsg("旧2", "0002")]

@@ -17,6 +17,7 @@ public struct TranscriptOptions: Sendable {
 /// 查询即算（stateless-bridge 03）：Open 的快照与 History 都是当场读文件、算完即弃。打开时整读一次
 /// 出快照（定时看文件已随 mods-live-channel 票 08 删除）；之后的实时内容来自实时会话台
 /// （``LiveSessions``，mods-live-channel 02）：快照后面紧跟重放，再是增量；这条流上另有确认卡事件。
+/// 会话切换（票 10）时实时会话台推 reset，这里重读新会话的快照接着推（同一条流，客户端无需重开）。
 /// 本类型不持有任何每终端、每订阅的共享状态，只有一个开着的确认卡订阅的计数
 /// （``promptSubscriberCount``，internal，业务逻辑不读）。写路径 send/interrupt 透传 hc；确认卡的
 /// 生命周期与作答归挂起审批表（``PendingApprovals``，stateless-bridge 10）。
@@ -50,34 +51,73 @@ public actor HcChatSource: ChatSource {
     // 快照当场算：整读一次会话文件取最后 limit 条（会话或文件还没落盘 = 空快照）。大会话要读
     // 两秒，挪出这个 actor：读的时候发送、打断、别的流不被挡住。读不下去就报错，
     // 不把半截会话当完整快照给出去
-    let session = resolveSession(pid: row.foreground?.pid ?? 0, claudeDir: options.claudeDir)
-    let all: IndexedTranscript
-    do {
-      all = try await Self.readSnapshot(session: session, terminal: terminal)
-    } catch {
-      throw RPCError(code: .unavailable, message: "read_transcript_failed: \(error)")
-    }
+    let (session, all) = try await read(row, terminal: terminal)
     let (stream, continuation) = AsyncStream.makeStream(of: Bridge_V1_ChatEvent.OneOf_Kind.self)
+    let failure = StreamFailure { continuation.finish() }
     // 实时内容：快照读的是文件，文件比 Mods 的上报晚写。订阅是原子的一拍——记下这条流已有哪些编号，
     // 快照里没有的已完成消息和进行中的块在同一拍里排进事件流，之后到的才是增量（服务层先写快照、再转事件）
     let live = self.live
-    let sessionId = session?.sessionId
-    let (connected, liveId) = await live.subscribe(
-      sessionId: sessionId, terminal: terminal, knownIds: all.messages.map(\.id), continuation: continuation)
-    var snapshot = Self.snapshot(all, session: sessionId ?? "", limit: limit)
+    let liveId = UUID()
+    let connected = await live.subscribe(
+      sessionId: session?.sessionId, terminal: terminal, knownIds: all.messages.map(\.id), id: liveId,
+      continuation: continuation,
+      reopen: reopener(terminal: terminal, limit: limit, continuation: continuation, failure: failure))
+    var snapshot = Self.snapshot(all, session: session?.sessionId ?? "", limit: limit)
     snapshot.modsConnected = connected
     // 快照与重放之后补推仍挂起的 prompt.shown
     let dropPrompts = await approvals.subscribe(terminal: terminal) { continuation.yield($0) }
     continuation.onTermination = { _ in
       Task {
         await dropPrompts()
-        await live.unsubscribe(sessionId: sessionId, terminal: terminal, id: liveId)
+        await live.unsubscribe(terminal: terminal, id: liveId)
       }
     }
     return ChatSubscription(
       snapshot: snapshot,
-      events: CancellableEventStream(stream: stream) { continuation.finish() }
+      events: CancellableEventStream(stream: stream, failure: failure) { continuation.finish() }
     )
+  }
+
+  /// 会话切换后重开（票 10）：实时会话台已给这条流推了 reset、退了旧会话的订阅；这里照打开时的做法
+  /// 读新会话的快照，经实时会话台排进流（快照 + 重放 + 订阅同一拍）。读不下去就以
+  /// `read_transcript_failed` 结束这条流，手机按出错重开；终端已不是 agent 了也结束（重开时得到 NOT_FOUND 等）。
+  private nonisolated func reopener(
+    terminal: String, limit: Int, continuation: AsyncStream<Bridge_V1_ChatEvent.OneOf_Kind>.Continuation,
+    failure: StreamFailure
+  ) -> @Sendable (UUID) -> Void {
+    { [weak self] id in
+      Task { await self?.reopen(terminal: terminal, limit: limit, id: id, continuation: continuation, failure: failure) }
+    }
+  }
+
+  private func reopen(
+    terminal: String, limit: Int, id: UUID, continuation: AsyncStream<Bridge_V1_ChatEvent.OneOf_Kind>.Continuation,
+    failure: StreamFailure
+  ) async {
+    guard let row = await hc.get(terminal), row.isAgent else {
+      failure.fail(RPCError(code: .unavailable, message: "session_switched: 终端 \(terminal) 已不是 agent，请重新打开"))
+      return
+    }
+    do {
+      let (session, all) = try await read(row, terminal: terminal)
+      await live.subscribe(
+        sessionId: session?.sessionId, terminal: terminal, knownIds: all.messages.map(\.id),
+        snapshot: Self.snapshot(all, session: session?.sessionId ?? "", limit: limit), id: id,
+        continuation: continuation,
+        reopen: reopener(terminal: terminal, limit: limit, continuation: continuation, failure: failure))
+    } catch {
+      failure.fail(error as? RPCError ?? RPCError(code: .unavailable, message: "read_transcript_failed: \(error)"))
+    }
+  }
+
+  /// 查这个终端此刻的会话、整读它的会话文件。读不下去 → UNAVAILABLE（`read_transcript_failed`）。
+  private func read(_ row: HcTerminal, terminal: String) async throws -> (ResolvedSession?, IndexedTranscript) {
+    let session = resolveSession(pid: row.foreground?.pid ?? 0, claudeDir: options.claudeDir)
+    do {
+      return (session, try await Self.readSnapshot(session: session, terminal: terminal))
+    } catch {
+      throw RPCError(code: .unavailable, message: "read_transcript_failed: \(error)")
+    }
   }
 
   /// nonisolated async：在并发执行器上跑而不是在这个 actor 上，调用方等它的时候这个 actor 照常处理别的请求。

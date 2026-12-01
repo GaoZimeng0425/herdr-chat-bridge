@@ -10,9 +10,15 @@ import HerdrBridgeKitProto
 public struct CancellableEventStream<Element: Sendable>: Sendable {
   public let stream: AsyncStream<Element>
   private let finish: @Sendable () -> Void
+  private let failure: StreamFailure?
 
-  public init(stream: AsyncStream<Element>, finish: @Sendable @escaping () -> Void) {
+  /// `failure`：生产方中途出错时记下错误再结束流（`StreamFailure.fail`），转发端走完后以它收尾，
+  /// 而不是当成「流正常结束」——Open 流的客户端把正常结束当终态，不会重开。
+  public init(
+    stream: AsyncStream<Element>, failure: StreamFailure? = nil, finish: @Sendable @escaping () -> Void
+  ) {
     self.stream = stream
+    self.failure = failure
     self.finish = finish
   }
 
@@ -45,6 +51,31 @@ extension CancellableEventStream {
     if context.cancellation.isCancelled {
       throw RPCError(code: .unavailable, message: "stream_cancelled: bridge 正在停机，请重连")
     }
+    if let error = failure?.error { throw error }
+  }
+}
+
+/// 事件流的生产方中途出错：记下错误（只认第一个）、结束流；转发端走完后以这个错误收尾。
+public final class StreamFailure: @unchecked Sendable {
+  private let lock = NSLock()
+  private var stored: RPCError?
+  private let finish: @Sendable () -> Void
+
+  public init(finish: @Sendable @escaping () -> Void) {
+    self.finish = finish
+  }
+
+  public var error: RPCError? {
+    lock.lock()
+    defer { lock.unlock() }
+    return stored
+  }
+
+  public func fail(_ error: RPCError) {
+    lock.lock()
+    if stored == nil { stored = error }
+    lock.unlock()
+    finish()
   }
 }
 

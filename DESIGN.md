@@ -40,7 +40,7 @@ typography:
   md-caption: "12sp / 行高 16sp 等宽 foreground-muted（工具输出）"
   md-label: "13sp medium 78% 白（「展开全文 / 收起」行）"
   md-micro: "11sp medium（「已复制」md-success 色）；代码块语言名 = 正文 ×0.9 ×0.85 medium，primary 色 60%"
-  micro-label: "11sp tertiary（微标注：排队/发送中/展开收起/turn 耗时签）"
+  micro-label: "11sp tertiary（微标注：排队/发送中/展开收起/turn 耗时签/会话页末尾「没装 Mods」提示行）"
   thinking: "md-row 刻度（思考块：行头「思考中 / 已思考」；进行中先露至多 4 行思路 + 带微光的「思考中」行；展开后限高 336 内滚）"
 rounded:
   row-card: 16dp

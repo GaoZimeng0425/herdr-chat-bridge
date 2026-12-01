@@ -53,6 +53,13 @@ class ChatStore {
     var prompts: List<Prompt> = emptyList()
         private set
 
+    /**
+     * Mods 是否在为打开的会话上报（mods-live-channel 10）：快照带一次，之后变了才由 mods_state 推。
+     * false = 这条会话只有历史（会话页底部提示怎么开启）；null = 快照还没到，不提示。
+     */
+    var modsConnected: Boolean? = null
+        private set
+
     /** 进行中的块（按开始的先后），接在消息列表末尾；见 [LiveBlock]。 */
     var liveBlocks: List<LiveBlock> = emptyList()
         private set
@@ -86,6 +93,7 @@ class ChatStore {
         openTerminal = terminal
         messages = emptyList()
         liveBlocks = emptyList()
+        modsConnected = null
         prompts = emptyList()
         promptError = null
         loading = true
@@ -151,6 +159,7 @@ class ChatStore {
                 messages = event.messages.map { it.toUi() }
                 // 在途内容随整体替换一起清：服务端在快照后面紧跟重放（落盘消息 + 每个进行中的块）
                 liveBlocks = emptyList()
+                modsConnected = event.modsConnected
                 loading = false
                 openFailed = false
                 moreHistory = event.more
@@ -214,10 +223,10 @@ class ChatStore {
                         )
                     }
                     is LiveEvent.Drop -> liveBlocks = liveBlocks.filterNot { it.id in live.blockIds }
-                    // 这两个本票不动消息列表与进行中区域：块由 drop / commit 撤（bridge 先撤块再推它们）；
-                    // 「说完了」的光标在票 07、没装 Mods 的提示行在票 10
+                    // 这两个不动消息列表与进行中区域：块由 drop / commit 撤（bridge 先撤块再推它们）；
+                    // 「说完了」的光标在票 07
                     LiveEvent.TurnDone -> Unit
-                    is LiveEvent.ModsState -> Unit
+                    is LiveEvent.ModsState -> modsConnected = live.connected
                 }
             }
         }
