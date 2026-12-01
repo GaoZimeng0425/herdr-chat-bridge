@@ -18,7 +18,7 @@ func toolSummary(name: String, input: HcJSON?) -> String {
 }
 
 /// thinking 文本 → 前 2000 字符+…（05 票；折叠卡展开要能看实质内容）。
-private func truncateThinking(_ s: String) -> String {
+func truncateThinking(_ s: String) -> String {
   s.count > 2_000 ? String(s.prefix(2_000)) + "…" : s
 }
 

@@ -12,23 +12,41 @@ public struct ModsStep: Sendable, Hashable {
   }
 }
 
-/// 进行中的块的种类（02 票的 Mods 只报正文；思考留给 05 票）。
+/// 进行中的块的种类：助手的正文与思考（按请求与块下标认）、你发的一句话（按 Mods 给的输入编号认，05 票）。
 public enum ModsBlockKind: String, Sendable, Equatable {
   case text
   case thinking
+  case userInput = "user_input"
 }
 
-/// Mods 手上一块进行中的内容：哪一轮哪次请求的第几块，和它到目前为止的全文。hello 带着它们（04 票）。
+/// 一块进行中的内容是哪一块：助手回复里「哪次请求的第几块」，或「Mods 给的第几句输入」。
+public enum ModsBlockKey: Sendable, Hashable {
+  case response(step: ModsStep, block: Int)
+  case prompt(String)
+
+  /// 助手回复里的块属于哪次请求；用户输入没有。
+  var step: ModsStep? {
+    if case .response(let step, _) = self { return step }
+    return nil
+  }
+}
+
+/// Mods 手上一块进行中的内容和它到目前为止的全文。hello 带着它们（04 票；05 票起也带还在等落盘的用户输入）。
 public struct ModsLiveBlock: Sendable, Hashable {
-  public var step: ModsStep
-  public var block: Int
+  public var key: ModsBlockKey
   public var kind: ModsBlockKind
   public var text: String
 
   public init(step: ModsStep, block: Int, kind: ModsBlockKind, text: String) {
-    self.step = step
-    self.block = block
+    self.key = .response(step: step, block: block)
     self.kind = kind
+    self.text = text
+  }
+
+  /// 一句还在等落盘的用户输入。
+  public init(prompt: String, text: String) {
+    self.key = .prompt(prompt)
+    self.kind = .userInput
     self.text = text
   }
 }
@@ -41,7 +59,9 @@ public struct ModsLiveBlock: Sendable, Hashable {
 /// {"v":1,"ev":"hello","sid":"…","term":"t1mv","t":…,"plugin":{"name":"herdr-chat-bridge","version":"0.1.0"},"blocks":[{"step":{"turn":"<turnId>","index":0},"block":1,"kind":"text","text":"到目前为止的全文"}]}
 /// {"v":1,"ev":"delta","sid":"…","term":"t1mv","t":…,"step":{"turn":"<turnId>","index":0},"block":1,"kind":"text","text":"你"}
 /// {"v":1,"ev":"append","sid":"…","term":"t1mv","t":…,"step":{…},"uuid":"<行 uuid>","message":{"type":"assistant","role":"assistant","content":[{"type":"text","text":"…"}]}}
-/// {"v":1,"ev":"turn_done","sid":"…","term":"t1mv","t":…,"aborted":false}
+/// {"v":1,"ev":"prompt","sid":"…","term":"t1mv","t":…,"prompt":"<输入编号>","text":"你发的原文"}
+/// {"v":1,"ev":"append","sid":"…","term":"t1mv","t":…,"prompt":"<输入编号>","uuid":"<行 uuid>","message":{"type":"user","role":"user","content":[{"type":"text","text":"…"}]}}
+/// {"v":1,"ev":"turn_done","sid":"…","term":"t1mv","t":…,"aborted":false,"prompts":["<输入编号>"]}
 /// ```
 /// - `sid` 必填；`term` 是 Mods 所在 hc 终端的 `HC_TERMINAL_ID`（读不到不带）；`t` 是 Mods 的钟（毫秒）；
 ///   `agentId` 有值 = 子代理的上报（带着主会话号），bridge 丢掉。
@@ -50,10 +70,17 @@ public struct ModsLiveBlock: Sendable, Hashable {
 ///   `blocks`（可省略 = 没有）= Mods 手上进行中的各块的**全文**，bridge 按这个集合对齐自己手上的：有块认不出
 ///   就整条认不出。
 /// - `delta`：一段正文（`kind = text`）或思考（`thinking`），接在 `step` 这一请求第 `block` 块的后面。
-///   `block` 是响应里内容块的下标（有思考块时正文是 1）。
+///   `block` 是响应里内容块的下标（有思考块时正文是 1）。思考片段可以是空串（Opus 5.5 / Sonnet 5.5 实测，05 票）。
+/// - `prompt`（05 票）：你发的一句话（`prompt.submit` 的原文；手机上发的经 hc 敲进终端，与 Mac 上敲的同一条路），
+///   `prompt` = Mods 给它的编号（这条会话里唯一）。比那一行用户记录的落盘早约 120–250 毫秒；回复进行中发的
+///   （排队）要等这一轮结束才落盘。以 `/` 开头的命令 Mods 不报。hello 的 `blocks` 里它是
+///   `{"kind":"user_input","prompt":"<编号>","text":"…"}`。
 /// - `append`：一行助手记录存进会话之前（会话文件要晚 0.1–8.7 秒才真写出它）。`message` 是事件原样给的
 ///   「请求携带的形态」——**没有 `id`**，同一请求的各行靠 `step` 归到一条消息。
-/// - `turn_done`：这一轮结束（含被打断，`aborted = true`）。
+///   用户记录（`message.type = user`，`prompt` 门，05 票）不带 `step`，带 `prompt` = 它落的是哪句输入；
+///   `content` 是块数组（文件里是字符串）。
+/// - `turn_done`：这一轮结束（含被打断，`aborted = true`）。`prompts`（可省略 = 没有）= Mods 手上还在等落盘的
+///   用户输入（这一轮里排队的那几句）：它们的块留着，别的进行中的块都撤。
 /// 同一会话的上报由 Mods 串行发出、按它看到的顺序到达。
 public struct ModsReport: Sendable, Equatable {
 
@@ -63,7 +90,12 @@ public struct ModsReport: Sendable, Equatable {
     case hello(plugin: String?, blocks: [ModsLiveBlock])
     case delta(step: ModsStep, block: Int, kind: ModsBlockKind, text: String)
     case append(step: ModsStep, uuid: String, message: [String: HcJSON])
-    case turnDone(aborted: Bool)
+    /// 你发的一句话（`prompt` = Mods 给的输入编号）。
+    case prompt(id: String, text: String)
+    /// 一行用户记录落盘（`prompt` = 它落的是哪句输入）。
+    case userAppend(prompt: String?, uuid: String, message: [String: HcJSON])
+    /// 一轮结束；`waiting` = 还在等落盘的用户输入编号。
+    case turnDone(aborted: Bool, waiting: [String] = [])
   }
 
   public static let version = 1
@@ -94,10 +126,12 @@ extension ModsReport {
     switch event {
     case .delta(_, _, _, let text): return text.utf8.count
     case .hello(_, let blocks): return blocks.reduce(0) { $0 + $1.text.utf8.count }
-    case .append(_, _, let message):
+    case .append(_, _, let message), .userAppend(_, _, let message):
+      if let text = message["content"]?.string { return text.utf8.count }
       return (message["content"]?.array ?? []).reduce(0) {
         $0 + ($1["text"]?.string ?? $1["thinking"]?.string ?? "").utf8.count
       }
+    case .prompt(_, let text): return text.utf8.count
     case .turnDone: return 0
     }
   }
@@ -139,13 +173,33 @@ extension ModsReport {
       event = .delta(step: step, block: block, kind: kind, text: text)
     case "append":
       guard
-        let step = envelope["step"].flatMap(step),
         let uuid = envelope["uuid"]?.string, !uuid.isEmpty,
         let message = envelope["message"]?.object
       else { return nil }
-      event = .append(step: step, uuid: uuid, message: message)
+      if message["type"]?.string == "user" {
+        event = .userAppend(
+          prompt: envelope["prompt"]?.string.flatMap { $0.isEmpty ? nil : $0 }, uuid: uuid, message: message)
+      } else {
+        guard let step = envelope["step"].flatMap(step) else { return nil }
+        event = .append(step: step, uuid: uuid, message: message)
+      }
+    case "prompt":
+      guard
+        let id = envelope["prompt"]?.string, !id.isEmpty,
+        let text = envelope["text"]?.string
+      else { return nil }
+      event = .prompt(id: id, text: text)
     case "turn_done":
-      event = .turnDone(aborted: envelope["aborted"]?.bool ?? false)
+      // 有一个编号认不出就整条认不出：宁可这一轮的块都留到下一次心跳对齐，也不按残缺的集合去撤
+      var waiting: [String] = []
+      if let carried = envelope["prompts"] {
+        guard let list = carried.array else { return nil }
+        for item in list {
+          guard let id = item.string, !id.isEmpty else { return nil }
+          waiting.append(id)
+        }
+      }
+      event = .turnDone(aborted: envelope["aborted"]?.bool ?? false, waiting: waiting)
     default:
       return nil
     }
@@ -167,6 +221,10 @@ extension ModsReport {
   }
 
   private static func liveBlock(_ json: HcJSON) -> ModsLiveBlock? {
+    if json["kind"]?.string == ModsBlockKind.userInput.rawValue {
+      guard let id = json["prompt"]?.string, !id.isEmpty, let text = json["text"]?.string else { return nil }
+      return ModsLiveBlock(prompt: id, text: text)
+    }
     guard
       let step = json["step"].flatMap(step),
       let block = json["block"]?.intValue, block >= 0,

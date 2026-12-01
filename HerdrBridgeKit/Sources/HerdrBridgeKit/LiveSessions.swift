@@ -63,18 +63,19 @@ public actor LiveSessions {
     var terminal: String
   }
 
-  /// 进行中的块的键：哪一轮的哪一次请求的第几块。`block` 是响应里内容块的下标，一轮里每次请求都从 0 起。
-  private struct BlockKey: Hashable {
-    var step: ModsStep
-    var block: Int
-  }
+  /// 进行中的块的键：助手回复里「哪一轮的哪一次请求的第几块」（`block` 是响应里内容块的下标，一轮里每次
+  /// 请求都从 0 起），或你发的「第几句输入」（Mods 给的编号）。
+  private typealias BlockKey = ModsBlockKey
 
   private struct Block {
     var id: String
     var key: BlockKey
     var kind: ModsBlockKind
-    /// 到目前为止的全文
+    /// 到目前为止的全文（hello 按它对前缀，所以思考也存全文，不截）
     var text: String
+
+    /// 发给手机的那一份：思考沿用历史的显示长度上限（2000 字 + …），其余原样。
+    var shown: String { kind == .thinking ? truncateThinking(text) : text }
   }
 
   /// 一条开着的 Open 流。`sentIds` = 这条流已经有了的消息编号（快照里的 + 落盘取代发过的）：
@@ -304,17 +305,31 @@ public actor LiveSessions {
       }
       alignBlocks(carried, in: &entry, terminal: terminal)
     case .delta(let step, let blockIndex, let kind, let text):
-      let key = BlockKey(step: step, block: blockIndex)
+      let key = BlockKey.response(step: step, block: blockIndex)
       if let i = entry.blocks.firstIndex(where: { $0.key == key }) {
-        entry.blocks[i].text += text
-        let id = entry.blocks[i].id
-        send(&entry, terminal: terminal, .delta(id: id, text: text))
+        grow(&entry, at: i, to: entry.blocks[i].text + text, terminal: terminal)
       } else {
-        let block = Block(id: "b\(entry.nextBlock)", key: key, kind: kind, text: text)
-        entry.nextBlock += 1
-        entry.blocks.append(block)
-        send(&entry, terminal: terminal, .started(id: block.id, kind: kind))
-        send(&entry, terminal: terminal, .delta(id: block.id, text: text))
+        start(&entry, Block(id: "", key: key, kind: kind, text: text), terminal: terminal)
+      }
+    case .prompt(let id, let text):
+      // 与历史同一口径：剥掉系统标签；剥完是空的、或是后台任务通知，就不是你说的话
+      guard !text.contains("<task-notification>") else { break }
+      let said = stripSystemTags(text)
+      let key = BlockKey.prompt(id)
+      guard !said.isEmpty, !entry.blocks.contains(where: { $0.key == key }) else { break }
+      start(&entry, Block(id: "", key: key, kind: .userInput, text: said), terminal: terminal)
+    case .userAppend(let prompt, let uuid, let message):
+      // 落的是哪句输入由 Mods 配好；这一行显示不出来（历史里也不显示它）时没有正式消息可换，块照样撤
+      let replaced = prompt.map { id in entry.blocks.filter { $0.key == .prompt(id) }.map(\.id) } ?? []
+      entry.blocks.removeAll { block in replaced.contains(block.id) }
+      var normalizer = entry.normalizer
+      let touched = normalizer.apply(
+        LiveSessions.userRecord(uuid: uuid, time: report.time, message: message), mark: 0)
+      entry.normalizer = normalizer
+      if let i = touched, i < entry.normalizer.messages.count {
+        send(&entry, terminal: terminal, .commit(drop: replaced, message: entry.normalizer.messages[i]))
+      } else if !replaced.isEmpty {
+        send(&entry, terminal: terminal, .drop(replaced))
       }
     case .append(let step, let uuid, let message):
       var normalizer = entry.normalizer
@@ -322,25 +337,50 @@ public actor LiveSessions {
         LiveSessions.record(step: step, uuid: uuid, time: report.time, message: message), mark: 0)
       entry.normalizer = normalizer
       // 空的思考行（Opus 5.5 实测）开得了消息、出不了消息：没有可显示的内容就不发
+      // 同一请求里排在这一行前面（或与它同类）的进行中的块，都已被这一行取代：思考行落盘时只收
+      // 思考的（正文还在往外流，不能收）；正文行落盘时连思考的一起收——哪怕思考行那一条上报丢了，也不留半截
+      let frontier = LiveSessions.frontier(of: message) ?? -1
+      let covered: (Block) -> Bool = { $0.key.step == step && LiveSessions.order($0.kind) <= frontier }
+      let replaced = entry.blocks.filter(covered).map(\.id)
+      entry.blocks.removeAll(where: covered)
       if let i = touched, i < entry.normalizer.messages.count, !entry.normalizer.messages[i].parts.isEmpty {
-        // 同一请求里排在这一行前面（或与它同类）的进行中的块，都已被这条消息取代：思考行落盘时只收
-        // 思考的（正文还在往外流，不能收）；正文行落盘时连思考的一起收——哪怕思考行那一条上报丢了，也不留半截
-        let frontier = LiveSessions.frontier(of: message) ?? -1
-        let replaced = entry.blocks.filter { $0.key.step == step && LiveSessions.order($0.kind) <= frontier }.map(\.id)
-        entry.blocks.removeAll { $0.key.step == step && LiveSessions.order($0.kind) <= frontier }
         let landed = entry.normalizer.messages[i]
         send(&entry, terminal: terminal, .commit(drop: replaced, message: landed))
+      } else if !replaced.isEmpty {
+        // 空的思考行（Opus 5.5 实测）开得了消息、出不了消息：没有可显示的内容可换，但这一块已经想完了
+        send(&entry, terminal: terminal, .drop(replaced))
       }
-    case .turnDone:
-      // 这一轮结束（含被打断）：没落盘的半截作废——历史里没有它，屏幕上也不留
-      let stale = entry.blocks.map(\.id)
-      finishTurn(&entry)
+    case .turnDone(_, let waiting):
+      // 这一轮结束（含被打断）：没落盘的半截作废——历史里没有它，屏幕上也不留。
+      // 回复进行中发的那几句（排队）要等这一轮结束才落盘：Mods 说还在等的留着
+      let kept = Set(waiting.map { BlockKey.prompt($0) })
+      let stale = entry.blocks.filter { !kept.contains($0.key) }.map(\.id)
+      finishTurn(&entry, keeping: kept)
       if !stale.isEmpty { send(&entry, terminal: terminal, .drop(stale)) }
       send(&entry, terminal: terminal, .turnDone)
     }
   }
 
-  /// 块的种类在响应里的先后：思考在前、正文在后（工具块留给 06 票）。
+  /// 新起一块（id 在这里定）：started，再把全文（有的话）作为第一段追加发下去。
+  private func start(_ entry: inout Entry, _ block: Block, terminal: String) {
+    var block = block
+    block.id = "b\(entry.nextBlock)"
+    entry.nextBlock += 1
+    entry.blocks.append(block)
+    send(&entry, terminal: terminal, .started(id: block.id, kind: block.kind))
+    if !block.shown.isEmpty { send(&entry, terminal: terminal, .delta(id: block.id, text: block.shown)) }
+  }
+
+  /// 一块长到新的全文：手机上那一份多出来的部分发下去（思考过了显示上限就不再多出来；空的片段什么都不发）。
+  private func grow(_ entry: inout Entry, at i: Int, to text: String, terminal: String) {
+    let before = entry.blocks[i].shown
+    entry.blocks[i].text = text
+    let after = entry.blocks[i].shown
+    guard after.count > before.count, after.hasPrefix(before) else { return }
+    send(&entry, terminal: terminal, .delta(id: entry.blocks[i].id, text: String(after.dropFirst(before.count))))
+  }
+
+  /// 块的种类在响应里的先后：思考在前、正文在后（工具块留给 06 票）。用户输入不在响应里，不按它收。
   private static func order(_ kind: ModsBlockKind) -> Int {
     kind == .thinking ? 0 : 1
   }
@@ -349,28 +389,23 @@ public actor LiveSessions {
   /// 同一块 Mods 的全文以手上的为前缀时只把多出来的那段发下去（bridge 重启那几秒里漏掉的片段），
   /// 对不上前缀（Mods 重新起、内容变了）就撤掉旧的按新的重来。
   private func alignBlocks(_ carried: [ModsLiveBlock], in entry: inout Entry, terminal: String) {
-    let kept = Set(carried.map { BlockKey(step: $0.step, block: $0.block) })
+    let kept = Set(carried.map(\.key))
     let stale = entry.blocks.filter { !kept.contains($0.key) }.map(\.id)
     entry.blocks.removeAll { !kept.contains($0.key) }
     if !stale.isEmpty { send(&entry, terminal: terminal, .drop(stale)) }
     for block in carried {
-      let key = BlockKey(step: block.step, block: block.block)
-      if let i = entry.blocks.firstIndex(where: { $0.key == key }) {
-        if block.kind == entry.blocks[i].kind && block.text.hasPrefix(entry.blocks[i].text) {
-          let missed = String(block.text.dropFirst(entry.blocks[i].text.count))
-          entry.blocks[i].text = block.text
-          if !missed.isEmpty { send(&entry, terminal: terminal, .delta(id: entry.blocks[i].id, text: missed)) }
+      // 用户输入块存的是剥过系统标签的正文，Mods 交代的是原文：按同一口径剥了再比
+      let text = block.kind == .userInput ? stripSystemTags(block.text) : block.text
+      if block.kind == .userInput && text.isEmpty { continue }
+      if let i = entry.blocks.firstIndex(where: { $0.key == block.key }) {
+        if block.kind == entry.blocks[i].kind && text.hasPrefix(entry.blocks[i].text) {
+          grow(&entry, at: i, to: text, terminal: terminal)
           continue
         }
         let old = entry.blocks.remove(at: i).id
         send(&entry, terminal: terminal, .drop([old]))
       }
-      let fresh = Block(
-        id: "b\(entry.nextBlock)", key: key, kind: block.kind, text: block.text)
-      entry.nextBlock += 1
-      entry.blocks.append(fresh)
-      send(&entry, terminal: terminal, .started(id: fresh.id, kind: fresh.kind))
-      send(&entry, terminal: terminal, .delta(id: fresh.id, text: fresh.text))
+      start(&entry, Block(id: "", key: block.key, kind: block.kind, text: text), terminal: terminal)
     }
   }
 
@@ -385,12 +420,29 @@ public actor LiveSessions {
     }.map(order).max()
   }
 
-  /// 一轮收尾：已落盘的消息挪进 recent（有界），进行中的块全丢，归一化状态换新的。
-  private func finishTurn(_ entry: inout Entry) {
+  /// 一轮收尾：已落盘的消息挪进 recent（有界），进行中的块除了还在等落盘的用户输入全丢，归一化状态换新的。
+  private func finishTurn(_ entry: inout Entry, keeping kept: Set<BlockKey>) {
     let landed = entry.normalizer.messages.filter { !$0.parts.isEmpty }
     entry.recent = Array((entry.recent + landed).suffix(options.recentLimit))
     entry.normalizer = TranscriptNormalizer(terminal: "")
-    entry.blocks = []
+    entry.blocks.removeAll { !kept.contains($0.key) }
+  }
+
+  /// 上报里的用户记录 → 会话文件那一行的形状。事件给的 content 是「请求携带的形态」（块数组），文件里是
+  /// 字符串：全是文字块时拼成字符串（与文件一致）；带图片等别的块时原样——文件里也不是字符串，历史不显示它。
+  private static func userRecord(uuid: String, time: Date, message: [String: HcJSON]) -> [String: HcJSON] {
+    var row = message
+    if let blocks = message["content"]?.array, !blocks.isEmpty,
+      blocks.allSatisfy({ $0["type"]?.string == "text" && $0["text"]?.string != nil })
+    {
+      row["content"] = .string(blocks.compactMap { $0["text"]?.string }.joined(separator: "\n"))
+    }
+    return [
+      "type": "user",
+      "uuid": .string(uuid),
+      "timestamp": .string(time.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true))),
+      "message": .object(row),
+    ]
   }
 
   /// 上报里的记录 → 会话文件那一行的形状，喂给与读文件同一套归一化。
@@ -449,7 +501,11 @@ public actor LiveSessions {
   }
 
   private static func proto(_ kind: ModsBlockKind) -> Bridge_V1_LiveBlockKind {
-    kind == .thinking ? .thinking : .text
+    switch kind {
+    case .text: return .text
+    case .thinking: return .thinking
+    case .userInput: return .userInput
+    }
   }
 
   private static func started(_ block: Block, terminal: String) -> Bridge_V1_ChatEvent.OneOf_Kind {
@@ -501,9 +557,10 @@ public actor LiveSessions {
     }
     for block in entry.blocks {
       continuation.yield(LiveSessions.started(block, terminal: terminal))
+      guard !block.shown.isEmpty else { continue }
       continuation.yield(.live(.with {
         $0.terminal = terminal
-        $0.kind = .delta(.with { $0.blockID = block.id; $0.text = block.text })
+        $0.kind = .delta(.with { $0.blockID = block.id; $0.text = block.shown })
       }))
     }
     entry.subscribers[id] = Subscriber(continuation: continuation, sentIds: sent, reopen: reopen)

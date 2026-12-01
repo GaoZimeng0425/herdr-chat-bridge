@@ -162,7 +162,8 @@ struct LiveModsEndToEndTests {
     switch report.event {
     case .hello: return "hello"
     case .delta: return "delta"
-    case .append: return "append"
+    case .append, .userAppend: return "append"
+    case .prompt: return "prompt"
     case .turnDone: return "turn_done"
     }
   }
@@ -339,13 +340,18 @@ struct LiveModsEndToEndTests {
 
         // ── 对账 ──
         let rows = await tape.all()
-        let ingestDeltas = rows.filter { $0.src == "ingest" && $0.name == "delta" }.count
-        // 1) 一段一条：客户端收到的 delta 数 == bridge 收到的正文片段数
+        // 空的思考片段（本机 Opus 5.5 / Sonnet 5.5 都是空的，05 票）只开块、不发追加
+        let ingestDeltas = rows.filter { $0.src == "ingest" && $0.name == "delta" && !$0.detail.hasSuffix(" 0字") }.count
+        // 1) 一段一条：客户端收到的 delta 数 == bridge 收到的非空片段数（正文与思考）
         let deltas = all.compactMap { event -> Bridge_V1_LiveTextDelta? in
           guard let live = self.live(event), case .delta(let d) = live.kind else { return nil }
           return d
         }
-        #expect(deltas.count == ingestDeltas, "客户端 delta \(deltas.count) 条，bridge 收到正文片段 \(ingestDeltas) 条")
+        // 你发的那句（prompt）开块时带全文，也是一条 delta
+        let ingestPrompts = rows.filter { $0.src == "ingest" && $0.name == "prompt" }.count
+        #expect(
+          deltas.count == ingestDeltas + ingestPrompts,
+          "客户端 delta \(deltas.count) 条，bridge 收到非空片段 \(ingestDeltas) 条、你发的话 \(ingestPrompts) 条")
         // 2) 顺序：started 在 delta 之前；commit / drop 只撤开着的块；turn_done 最后一条 live
         var open: [String: String] = [:]  // 块 id → 到目前为止的正文
         var streamed: [String: String] = [:]  // 被落盘取代撤掉的块 → 它流出来的全文
@@ -390,6 +396,24 @@ struct LiveModsEndToEndTests {
         } else {
           Issue.record("重开的首条应为快照")
         }
+        // 4b) 你发的那句（05 票）：先以用户输入块出现、排在助手的任何块之前，再被一条正式的用户消息取代
+        var kinds: [String: Bridge_V1_LiveBlockKind] = [:]
+        for event in all { if let live = self.live(event), case .started(let s) = live.kind { kinds[s.blockID] = s.kind } }
+        let firstStarted = all.compactMap { event -> Bridge_V1_LiveBlockStarted? in
+          guard let live = self.live(event), case .started(let s) = live.kind else { return nil }
+          return s
+        }.first
+        #expect(firstStarted?.kind == .userInput, "第一块应是你发的那句（用户输入块），实际 \(String(describing: firstStarted?.kind))")
+        let userCommit = all.compactMap { event -> (drop: [String], message: Bridge_V1_ChatMessage)? in
+          guard let live = self.live(event), case .commit(let c) = live.kind, case .append(let m) = c.change,
+            m.role == .user
+          else { return nil }
+          return (c.dropBlockIds, m)
+        }.first
+        #expect(
+          userCommit.map { $0.drop.contains { kinds[$0] == .userInput } } == true,
+          "你发的那句应被一条正式的用户消息取代（commit 撤掉用户输入块）")
+        let thinkingBlocks = kinds.values.filter { $0 == .thinking }.count
         // 5) 同一条消息没有被 append 两次
         let ids = committed.map(\.id)
         #expect(Set(ids).count == ids.count, "同一条消息被 append 了两次：\(ids)")
@@ -408,7 +432,8 @@ struct LiveModsEndToEndTests {
         let doneMs = rows.first { $0.src == "client" && $0.name == "turn_done" }?.ms ?? 0
         let summary = """
         - 终端 \(address)，会话 \(sid)，run 目录 \(runDir.path)
-        - 客户端事件 \(all.count) 条：正文片段 \(deltas.count) 条、落盘取代 \(committed.count) 次、turn_done 1 次；bridge 收到正文片段 \(ingestDeltas) 条
+        - 客户端事件 \(all.count) 条：非空片段 \(deltas.count) 条、落盘取代 \(committed.count) 次、turn_done 1 次；bridge 收到非空片段 \(ingestDeltas) 条
+        - 块：用户输入 \(kinds.values.filter { $0 == .userInput }.count) 块、思考 \(thinkingBlocks) 块、正文 \(kinds.values.filter { $0 == .text }.count) 块
         - 正文片段：每段中位 \(percentile(sizes, 0.5)) 字、p90 \(percentile(sizes, 0.9)) 字、最长 \(sizes.max() ?? 0) 字；间隔中位 \(percentile(intervals, 0.5)) 毫秒、p90 \(percentile(intervals, 0.9)) 毫秒
         - 从第一段到 turn_done：\(max(0, doneMs - firstDelta)) 毫秒
         - 对照票 00 的 p12：间隔中位 50 毫秒、每段中位 3 字（p90 7）

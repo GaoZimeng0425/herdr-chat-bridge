@@ -1454,7 +1454,27 @@ def scene_esc(rig: Rig, args):
     time.sleep(1.0)
 
 
-SCENES = {"plumbing": scene_plumbing, "p12": scene_p12, "p3": scene_p3, "p4": scene_p4, "p5": scene_p5, "esc": scene_esc}
+def scene_p05(rig: Rig, args):
+    """票 05：思考片段、用户输入（prompt.submit 与 prompt 门的落盘）、回复进行中再发一句（排队）的原始形状。"""
+    rig.receiver_start()
+    s = rig.launch_claude("spike05-think", extra=["--model", args.model] if getattr(args, "model", None) else [])
+    s.wait_hello()
+    s.turn("请先仔细思考，再只回复一个数字：17 乘以 23 再减去 19 等于多少？", "T1-思考")
+    time.sleep(1.5)
+    mark = now_ms() - 1
+    s.turn(PREAMBLE + "从 1 数到 25，每行格式「数字. 一句 12 字左右的中文短句」，直接输出。", "T2-长回复", wait_done=False)
+    rig.wait_for(lambda r: r["src"] == "mod" and r.get("ev") == "turn.step" and r.get("phase") == "chunk"
+                 and (r.get("e") or {}).get("kind") == "text" and r["t_rx"] >= mark, 120, "T2 第一个正文片段")
+    time.sleep(1.0)
+    s.send("排队的第二句：只回复 好")
+    s.wait_turn_done("T2-长回复", mark, 180)
+    time.sleep(8.0)
+    s.snapshot("before-exit")
+    print("退出：", s.exit())
+    time.sleep(1.0)
+
+
+SCENES = {"plumbing": scene_plumbing, "p12": scene_p12, "p3": scene_p3, "p4": scene_p4, "p5": scene_p5, "esc": scene_esc, "p05": scene_p05}
 
 
 def free_port() -> int:
@@ -1546,6 +1566,7 @@ def main():
     run.add_argument("--run-dir", help="证据输出目录（默认 $TMPDIR/herdr-mods-spike-<时间>）")
     run.add_argument("--port", type=int, help="接收端端口（默认随机空闲端口）")
     run.add_argument("--hello-ms", type=int, default=0, help="Mods 心跳间隔（毫秒，0 = 不跳）")
+    run.add_argument("--model", help="p05：给 claude 的 --model")
     run.add_argument("--chunk-mode", choices=["await", "fire"], default="await")
     run.set_defaults(func=cmd_run)
     clean = sub.add_parser("cleanup", help="按会话号清理实验会话文件")

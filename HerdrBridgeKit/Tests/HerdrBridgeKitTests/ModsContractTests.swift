@@ -71,9 +71,9 @@ struct ModsContractTests {
     #expect(heartbeat > 0 && heartbeat <= 15_000, "\(heartbeat)")
   }
 
-  /// 脚本里发出去的四种事件名，bridge 的解析都认得。
+  /// 脚本里发出去的五种事件名，bridge 的解析都认得。
   @Test func everyEventTheModsSendsIsParsed() {
-    let names = ["hello", "delta", "append", "turn_done"]
+    let names = ["hello", "delta", "append", "prompt", "turn_done"]
     for name in names {
       let sent = Self.script.contains("envelope('\(name)'") || Self.script.contains("report($, '\(name)'")
       #expect(sent, "Mods 不再发 \(name) 了？bridge 这边的解析和实时会话台要跟着改")

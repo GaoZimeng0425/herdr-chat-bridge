@@ -164,9 +164,9 @@ struct ModsLiveChannelTests {
     }
 
     /// 上报信封里可空的字符串字段（没带就是 null）。
-    private func str(_ s: String?) -> HcJSON { s.map { .string($0) } ?? .null }
+    func str(_ s: String?) -> HcJSON { s.map { .string($0) } ?? .null }
 
-    private func report(_ json: HcJSON) -> ModsReport {
+    func report(_ json: HcJSON) -> ModsReport {
       guard let report = ModsReport.parse(json) else {
         Issue.record("测试里的上报本身不合法：\(String(decoding: json.encoded(), as: UTF8.self))")
         return ModsReport(sessionId: "bad-report", event: .turnDone(aborted: false))
@@ -277,7 +277,7 @@ struct ModsLiveChannelTests {
         return "snapshot(\(snap.modsConnected ? "mods" : "no-mods"), ids=[\(snap.messages.map(\.id).joined(separator: ","))])"
       case .live(let live):
         switch live.kind {
-        case .started(let s): return "started(\(block(s.blockID)),\(s.kind == .thinking ? "thinking" : "text"))"
+        case .started(let s): return "started(\(block(s.blockID)),\(kindName(s.kind)))"
         case .delta(let d): return "delta(\(block(d.blockID)),\(d.text))"
         case .commit(let c):
           let (verb, message) = commitParts(c)
@@ -294,6 +294,15 @@ struct ModsLiveChannelTests {
       case .resolved: return "resolved"
       case .none: return "none"
       }
+    }
+  }
+
+  func kindName(_ kind: Bridge_V1_LiveBlockKind) -> String {
+    switch kind {
+    case .thinking: return "thinking"
+    case .userInput: return "user_input"
+    case .tool: return "tool"
+    default: return "text"
     }
   }
 

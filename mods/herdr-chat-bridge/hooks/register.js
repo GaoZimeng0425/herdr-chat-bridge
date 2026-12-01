@@ -2,9 +2,10 @@
 //
 // 只订阅、只往本机上报；每个事件原样 next(e) 放行，不改任何内容。手机发消息走另一条路（hc），不在这里。
 // 报出去的只有会话里的内容：报到（hello：会话开始时一次、之后每隔 HEARTBEAT_MS 一次、任何一次上报失败之后的
-// 第一次成功之前也补一声——都带着进行中各块的全文），模型正文逐段（delta），助手记录落盘时
-// （append：正文行与思考行——思考行决定消息编号，必须一起报），一轮结束（turn_done）。
-// 用户输入、思考片段、工具调用这些留给后面的票（05、06）。
+// 第一次成功之前也补一声——都带着进行中各块的全文），模型正文与思考逐段（delta），助手记录落盘时
+// （append：正文行与思考行——思考行决定消息编号，必须一起报），你发的一句话（prompt：prompt.submit 的原文）
+// 与它那一行用户记录落盘时（append，prompt 门），一轮结束（turn_done，带上还在等落盘的输入）。
+// 工具调用留给后面的票（06）。
 //
 // 线上格式（v1）与 bridge 那头的解析在 HerdrBridgeKit/Sources/HerdrBridgeKit/ModsReport.swift 的头注释里。
 // 票 00 实测出来的硬要求（都会让上报悄悄失效，改之前先看 .scratch/mods-live-channel/issues/00-spike-premises.md）：
@@ -18,7 +19,7 @@
 //     开着的会话靠它在一个间隔内重新被认出。
 
 const REPORT_VERSION = 1;
-const PLUGIN_VERSION = '0.2.0';
+const PLUGIN_VERSION = '0.3.0';
 const TOKEN_HEADER = 'X-Herdr-Mods-Token';
 // bridge 的地址与口令：Mac app 写在 Mods 目录里的生成文件
 const CONFIG_FILE = 'endpoint.json';
@@ -45,7 +46,11 @@ let helloTimer = null;
 // bridge 那头有没有这条会话：上一声 hello 发出去了才是 true；任何一次上报没发出去就回到 false——之后每条
 // 上报之前都先排一声 hello，hello 没发成功之前别的上报不发（发了也是白发，还会让 bridge 先看到没有报到的增量）
 let synced = false;
-// 这一轮进行中的各块：「轮 / 请求序号 / 块下标」→ { step, block, kind, 到目前为止的全文 text }。
+// 你发的每句话的编号：会话内递增，带上模块起来的时刻，模块重载后也不和之前的撞
+const PROMPT_EPOCH = Date.now().toString(36);
+let promptSeq = 0;
+// 这一轮进行中的各块：「轮 / 请求序号 / 块下标」→ { step, block, kind, 到目前为止的全文 text }；
+// 你发的还没落盘的话：「prompt/编号」→ { prompt, kind: 'user_input', text, queuedIn（回复进行中发的：那一轮的 turnId）}。
 // 落盘的块从这里剪掉（与 bridge 撤块的规则一致），一轮结束清空。没有 bridge（没配置）时也记着：
 // bridge 中途才起来的话，第一声 hello 就能交出整块
 const liveBlocks = new Map();
@@ -101,12 +106,31 @@ function blockKey(step, block) {
 
 // hello 带的：进行中的各块，按开始的先后
 function carriedBlocks() {
-  return Array.from(liveBlocks.values()).map((b) => ({
-    step: { turn: b.step.turn, index: b.step.index },
-    block: b.block,
-    kind: b.kind,
-    text: b.text,
-  }));
+  return Array.from(liveBlocks.values()).map((b) => (b.kind === 'user_input'
+    ? { kind: 'user_input', prompt: b.prompt, text: b.text }
+    : { step: { turn: b.step.turn, index: b.step.index }, block: b.block, kind: b.kind, text: b.text }));
+}
+
+function promptKey(id) {
+  return 'prompt/' + id;
+}
+
+// 一行用户记录落的是哪句话：原文对得上的那句，对不上（比如带了图片）就是最早还没落盘的那句
+function pendingPromptFor(text) {
+  let oldest = null;
+  for (const b of liveBlocks.values()) {
+    if (b.kind !== 'user_input') continue;
+    if (b.text === text) return b;
+    if (!oldest) oldest = b;
+  }
+  return oldest;
+}
+
+// 用户记录的 content 是块数组（请求携带的形态）：拿文字块拼出原文，用来和 prompt.submit 的原文对
+function contentText(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
 }
 
 function helloPayload($) {
@@ -179,11 +203,12 @@ function forgetLanded(step, message) {
     if (b && (b.type === 'text' || b.type === 'thinking')) frontier = Math.max(frontier, BLOCK_ORDER[b.type]);
   }
   for (const [key, b] of liveBlocks) {
+    if (b.kind === 'user_input') continue;
     if (b.step.turn === step.turn && b.step.index === step.index && BLOCK_ORDER[b.kind] <= frontier) liveBlocks.delete(key);
   }
 }
 
-// 一段正文：先记进进行中的块，再上报入队，不等回包。排着队还没发完的片段有上限：bridge 很慢或积压时多出来的
+// 一段正文或思考（思考片段可以是空串，照样报：块要开起来，手机上显示「思考中」）：先记进进行中的块，再上报入队，不等回包。排着队还没发完的片段有上限：bridge 很慢或积压时多出来的
 // 片段丢掉（这一段落盘后会被正式消息整条取代）。配置没读到（没有 bridge 的地址）就不报，但照记。
 function reportChunk($, chunk) {
   const step = currentStep;
@@ -192,14 +217,14 @@ function reportChunk($, chunk) {
   const key = blockKey(step, chunk.index);
   const prev = liveBlocks.get(key);
   liveBlocks.set(key, {
-    step: { turn: step.turn, index: step.index }, block: chunk.index, kind: 'text', text: (prev ? prev.text : '') + (chunk.text || ''),
+    step: { turn: step.turn, index: step.index }, block: chunk.index, kind: chunk.kind, text: (prev ? prev.text : '') + (chunk.text || ''),
   });
   if (!config || pendingChunks >= PENDING_CHUNKS_MAX) return;
   pendingChunks += 1;
   send($, envelope('delta', {
     step: { turn: step.turn, index: step.index },
     block: chunk.index,
-    kind: 'text',
+    kind: chunk.kind,
     text: chunk.text || '',
   }), false);
   queue.then(() => { pendingChunks -= 1; });
@@ -298,7 +323,7 @@ export function register(on) {
         }
         const chunk = step.value;
         // 上报不等回包；它自己出错也只丢这一条
-        if (main && chunk && chunk.kind === 'text') {
+        if (main && chunk && (chunk.kind === 'text' || chunk.kind === 'thinking')) {
           try {
             reportChunk($, chunk);
           } catch (err) {
@@ -319,15 +344,63 @@ export function register(on) {
     }
   });
 
+  // 你发的一句话（手机上发的经 hc 敲进终端，和 Mac 上敲的是同一条路）。比那一行用户记录落盘早约 120–250 毫秒；
+  // 回复进行中发的（排队，事件带着那一轮的 turnId）要等这一轮结束才落盘。以 / 开头的是命令（不一定落成一句话），不报。
+  on('prompt.submit', async ($, e, next) => {
+    try {
+      const text = typeof e.text === 'string' ? e.text : '';
+      if (!e.agentId && text.trim() && !text.trim().startsWith('/')) {
+        promptSeq += 1;
+        const id = PROMPT_EPOCH + '-' + promptSeq;
+        // 先对会话号（可能是新的），再记块：换了会话号会清掉进行中的块
+        await syncSession($, false);
+        liveBlocks.set(promptKey(id), { prompt: id, kind: 'user_input', text: text, queuedIn: e.turnId || null });
+        if (config) await report($, 'prompt', { prompt: id, text: text }, false);
+      }
+    } catch (err) {
+      // 不挡你的输入
+    }
+    return next(e);
+  });
+
+  // 你那句话的用户记录存进去之前（prompt 门；排队时 queue 门那一条不落进文件，不订）。只报配得上一句话的：
+  // 落的是哪句由这里定（bridge 按编号撤那一块），配不上的（命令等）不报。
+  on('session.append', { door: 'prompt' }, async ($, e, next) => {
+    try {
+      const message = e.message;
+      if (!e.agentId && message && message.type === 'user') {
+        const pending = pendingPromptFor(contentText(message.content));
+        if (pending) {
+          liveBlocks.delete(promptKey(pending.prompt));
+          await report($, 'append', {
+            prompt: pending.prompt,
+            uuid: e.uuid,
+            message: { type: 'user', role: 'user', content: message.content },
+          }, true);
+        }
+      }
+    } catch (err) {
+      // 不挡会话
+    }
+    return next(e);
+  });
+
   on('turn.complete', async ($, e, next) => {
     try {
-      // 还没为任何会话号报过到（比如这一轮早于 session.start）：没有会话号的上报 bridge 认不出，不报
-      if (!e.agentId && lastSid) {
-        // bridge 那头还没有这条会话的话先补一声 hello：bridge 先把进行中的块对齐，再由 turn_done 收掉这一轮
-        if (!synced) send($, helloPayload($), false);
-        await send($, envelope('turn_done', { aborted: !!e.isAborted }), true);
+      if (!e.agentId) {
+        // 这一轮里排队的话要等这一轮结束才落盘：留着；别的（没落盘的半截、没配上记录的输入）都丢
+        const waiting = [];
+        for (const [key, b] of liveBlocks) {
+          if (b.kind === 'user_input' && b.queuedIn && b.queuedIn === e.turnId) waiting.push(b.prompt);
+          else liveBlocks.delete(key);
+        }
+        // 还没为任何会话号报过到（比如这一轮早于 session.start）：没有会话号的上报 bridge 认不出，不报
+        if (lastSid) {
+          // bridge 那头还没有这条会话的话先补一声 hello：bridge 先把进行中的块对齐，再由 turn_done 收掉这一轮
+          if (!synced) send($, helloPayload($), false);
+          await send($, envelope('turn_done', { aborted: !!e.isAborted, prompts: waiting }), true);
+        }
       }
-      if (!e.agentId) liveBlocks.clear();
     } catch (err) {
       // 不挡会话
     }
