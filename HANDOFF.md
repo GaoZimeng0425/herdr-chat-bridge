@@ -95,7 +95,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   的思考正文是空的，手机上只有带微光的「思考中」，正文开始时消失）、你发的话（Mac 上敲的、手机上发的）立刻是用户气泡、落盘换成正式消息、
   手机「发送中」占位还在时不出第二条；回复进行中发的那句（排队）要等这一轮结束才落盘，期间一直挂着。proto 没改。实测证据
   `.scratch/mods-live-channel/evidence/05-prompt-thinking-queue.md`，记录与真机眼验清单在该票 Comments。**已经开着的会话要 `/reload-plugins`
-  才用上 0.3.0。** **待用户**：真机眼验（APK 从 main 出），验完 `zsh mac/build.sh --release` 释放部署租约（现归 main）。
+  才用上 0.3.0。** 真机眼验已过（2026-12-01 用户在协调者 tab 确认），部署租约已释放。
   **下一步 = 票 06（工具卡片）**，压 05。票 01「协议铺路」已收官
   （2026-11-30，main `7ba7749`）：`ChatEvent.live` 六种
   实时事件、快照的 `mods_connected`、状态码表补 `read_transcript_failed`，三端同一个提交；iOS 共用库对 live 一律跳过，
