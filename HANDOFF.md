@@ -198,7 +198,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## Herdr 概念透传（v1.1，2026-11-20 用户拍板）
 
-- Agent 加 `pinned`（herdr.pinned）/`space`（herdr.space id）/`helpers`（status.records 条数）/`seen`（herdr.seen）。~~`index`（自定义看板 label）~~ **2026-12-01 已删**（从没用过，用户定整套删除：proto `reserved 14`，Inbox 筛选 chips 与卡片分类签一并移除）。
+- Agent 加 `pinned`（herdr.pinned）/`space`（herdr.space id）/`helpers`（status.records 条数）/`seen`（herdr.seen）。~~`index`（自定义看板 label）~~ **2026-12-01 已删**（从没用过，用户定整套删除：proto `reserved 14`，Inbox 筛选 chips 与卡片分类签一并移除；merge 258de3c+e1332b9，已部署；**真机眼验通过**（用户在协调者 tab 确认，经协调者转达）、部署租约已释放）。
 - 新帧 `agent.label`：设置/删除自定义 label（labels 值空串=删除，透传 hc `terminal.label`）。现在手机端只用它写已读游标 `herdr.seen`（看板分类的 `index` 键 2026-12-01 已删）。
 - 手机端三视图（chat/Grouping.kt 纯函数）：Inbox（Pinned 置顶区+状态分组，pinned 条目不重复进状态组）、Spaces（按 where 前缀+tab 号数值序）。
 - herdr-app 手机端的 idea/waiting 概念查无实据（labels/commands/文档均无）——曾用自定义 index label 实现看板，2026-12-01 删除（Herdr 本身没有看板概念）。
