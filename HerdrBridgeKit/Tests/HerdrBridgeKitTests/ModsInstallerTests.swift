@@ -395,6 +395,58 @@ struct ModsInstallerTests {
     #expect(!s.callsMade().flatMap { $0 }.contains { $0.contains(secret) }, "口令不该经命令行参数传给任何进程")
   }
 
+  // MARK: - 版本与登记文件的边界
+
+  /// 三段与四段的版本号放在同一个量级上比：「2.1.100.0」低于「2.1.287」，「2.1.287.1」不低于。
+  @Test func versionsOfDifferentLengthCompareByTheirParts() {
+    let minimum = ModsInstaller.versionNumber("2.1.287")
+    #expect(ModsInstaller.versionNumber("2.1.100.0")! < minimum!)
+    #expect(ModsInstaller.versionNumber("2.1.287.1")! >= minimum!)
+    #expect(ModsInstaller.versionNumber("2.2")! > minimum!)
+    #expect(ModsInstaller.versionNumber("2.1.287") == ModsInstaller.versionNumber("2.1.287.0"))
+  }
+
+  @Test func fourPartVersionBelowTheMinimumIsReported() async throws {
+    let s = try Sandbox()
+    let installer = s.installer(environment: ["FAKE_CLAUDE_VERSION": "2.1.100.0"])
+
+    await #expect(throws: ModsInstaller.Failure.self) { _ = try await installer.ensureInstalled() }
+
+    expectEqual(s.callsMade(), [["--version"]])
+  }
+
+  /// 三份登记文件哪一份坏了（不是合法 JSON）：都报错，不交给 CLI 去改写它。
+  @Test(arguments: ["settings.json", "plugins/known_marketplaces.json", "plugins/installed_plugins.json"])
+  func corruptRegistryIsReportedBeforeTheCliTouchesIt(_ relative: String) async throws {
+    let s = try Sandbox()
+    let target = s.claudeDir.appendingPathComponent(relative)
+    try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let garbage = Data("{ not json".utf8)
+    try garbage.write(to: target)
+
+    let failure = await #expect(throws: ModsInstaller.Failure.self) { _ = try await s.installer().ensureInstalled() }
+
+    let name = target.lastPathComponent
+    #expect(String(describing: failure).contains(name), "\(String(describing: failure))")
+    #expect(!s.cliCalls().contains { $0.count > 1 && ($0[1] == "install" || $0[1] == "marketplace") }, "\(s.cliCalls())")
+    expectEqual(s.bytes(target), garbage)
+  }
+
+  /// 登记文件在、却读不了（权限）：报错，不当成「原本没有」去备份、去登记。
+  @Test func unreadableRegistryIsNotMistakenForAMissingOne() async throws {
+    let s = try Sandbox()
+    try Data("{\"model\": \"opus\"}\n".utf8).write(to: s.settings)
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: s.settings.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: s.settings.path) }
+    let installer = s.installer()
+
+    let failure = await #expect(throws: ModsInstaller.Failure.self) { _ = try await installer.ensureInstalled() }
+
+    #expect(String(describing: failure).contains("settings.json"), "\(String(describing: failure))")
+    #expect(!FileManager.default.fileExists(atPath: installer.backupDir.appendingPathComponent("settings.json").path))
+    #expect(!s.cliCalls().contains { $0.count > 1 && $0[1] == "install" }, "\(s.cliCalls())")
+  }
+
   // MARK: - 状态
 
   @Test func statusTellsWhetherInstalledAndWhichVersion() throws {

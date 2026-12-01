@@ -127,11 +127,22 @@ public struct ModsInstaller: Sendable {
 
   // MARK: - 位置
 
-  private static let registryNames = ["settings.json", "known_marketplaces.json", "installed_plugins.json"]
+  /// Claude Code 里登记 Mods 的三份文件。rawValue 是文件名（也是备份的文件名）。
+  enum Registry: String, CaseIterable {
+    case settings = "settings.json"
+    case knownMarketplaces = "known_marketplaces.json"
+    case installedPlugins = "installed_plugins.json"
 
-  private var settingsURL: URL { claudeDir.appendingPathComponent("settings.json") }
-  private var knownURL: URL { claudeDir.appendingPathComponent("plugins/known_marketplaces.json") }
-  private var installedURL: URL { claudeDir.appendingPathComponent("plugins/installed_plugins.json") }
+    func url(in claudeDir: URL) -> URL {
+      switch self {
+      case .settings: return claudeDir.appendingPathComponent(rawValue)
+      case .knownMarketplaces, .installedPlugins: return claudeDir.appendingPathComponent("plugins/\(rawValue)")
+      }
+    }
+  }
+
+  /// `claude plugin …` 每一步的超时。
+  private static let cliTimeout: Duration = .seconds(180)
   private var manifestURL: URL { location.root.appendingPathComponent(".claude-plugin/marketplace.json") }
   private var cacheURL: URL { claudeDir.appendingPathComponent("plugins/cache/\(Self.marketplaceName)") }
 
@@ -140,32 +151,27 @@ public struct ModsInstaller: Sendable {
     location.root.deletingLastPathComponent().appendingPathComponent("mods-install-backup")
   }
 
-  private func registryURL(_ name: String) -> URL {
-    switch name {
-    case "settings.json": return settingsURL
-    case "known_marketplaces.json": return knownURL
-    default: return installedURL
-    }
-  }
+  private func url(_ registry: Registry) -> URL { registry.url(in: claudeDir) }
 
   // MARK: - 状态
 
   public func status() -> Status {
     let files = Self.files(in: source).flatMap(ownedFiles)
-    let installed = isPluginInstalled()
+    // 菜单只读状态：登记文件坏了就显示成没装（真去装时 ensureInstalled 会把原因报出来）
+    let installed = (try? isPluginInstalled()) ?? false
     return Status(
       installed: installed,
-      version: Self.version(ofManifestAt: location.pluginDir.appendingPathComponent(".claude-plugin/plugin.json")),
+      version: materializedVersion,
       filesStale: installed && (files.map { stale($0) } ?? true),
       bundledVersion: Self.version(ofManifestAt: source.appendingPathComponent(".claude-plugin/plugin.json")))
   }
 
-  private func isPluginInstalled() -> Bool {
-    Self.has(try? registry(installedURL), keys: ["plugins", Self.pluginId])
+  private func isPluginInstalled() throws -> Bool {
+    Self.has(try registry(.installedPlugins), keys: ["plugins", Self.pluginId])
   }
 
-  private func isMarketplaceKnown() -> Bool {
-    Self.has(try? registry(knownURL), keys: [Self.marketplaceName])
+  private func isMarketplaceKnown() throws -> Bool {
+    Self.has(try registry(.knownMarketplaces), keys: [Self.marketplaceName])
   }
 
   private static func version(ofManifestAt url: URL) -> String? {
@@ -184,11 +190,22 @@ public struct ModsInstaller: Sendable {
     return true
   }
 
-  /// 读一份登记文件：不存在当空的；不是合法 JSON 就拒绝。
-  private func registry(_ url: URL) throws -> HcJSON {
-    guard let data = try? Data(contentsOf: url) else { return [:] }
-    guard let json = HcJSON.parse(data) else { throw Failure.invalidRegistry(url.path) }
+  /// 读一份登记文件：不存在当空的；在却读不了、或不是合法 JSON，都拒绝（不能当成「原本没有」去备份、去改写）。
+  private func registry(_ registry: Registry) throws -> HcJSON {
+    guard let data = try registryBytes(registry) else { return [:] }
+    guard let json = HcJSON.parse(data) else { throw Failure.invalidRegistry(url(registry).path) }
     return json
+  }
+
+  /// 登记文件的原始字节；不存在为 nil，在却读不了就抛。
+  private func registryBytes(_ registry: Registry) throws -> Data? {
+    let path = url(registry).path
+    guard FileManager.default.fileExists(atPath: path) else { return nil }
+    do {
+      return try Data(contentsOf: url(registry))
+    } catch {
+      throw Failure.io("读 \(path)", error.localizedDescription)
+    }
   }
 
   // MARK: - 安装 / 更新
@@ -196,17 +213,17 @@ public struct ModsInstaller: Sendable {
   /// 让 Claude Code 里装着打进 app 的这份 Mods。每次启动都可以调：装着、文件也已经是最新就什么都不做。
   public func ensureInstalled() async throws -> Outcome {
     _ = try await claudeVersion()
-    let wasInstalled = isPluginInstalled()
+    let wasInstalled = try isPluginInstalled()
     let changed = try materialize()
     if changed {
       let result = try await Self.run(
-        claudeCommand + ["plugin", "validate", location.root.path], environment: environment, timeout: .seconds(180))
+        claudeCommand + ["plugin", "validate", location.root.path], environment: environment, timeout: Self.cliTimeout)
       guard result.code == 0 else {
         throw Failure.validateFailed(detail: result.err.isEmpty ? result.out : result.err)
       }
     }
     let outcome: Outcome
-    if !isPluginInstalled() || !isMarketplaceKnown() {
+    if try !isPluginInstalled() || !isMarketplaceKnown() {
       try await register()
       outcome = wasInstalled ? .updated : .installed
     } else {
@@ -225,24 +242,23 @@ public struct ModsInstaller: Sendable {
   }
 
   private func register() async throws {
+    // 三份都读得了、都是合法 JSON，才交给 CLI 去改
+    for registry in Registry.allCases { _ = try self.registry(registry) }
     // 第一次往登记里写之前留下原样；登记里已经有我们、却没有备份（更早的版本装的），就不假装知道安装前的样子
-    if !isPluginInstalled() && !isMarketplaceKnown() { try backupRegistries() }
-    if !isMarketplaceKnown() {
-      let result = try await Self.run(
-        claudeCommand + ["plugin", "marketplace", "add", location.root.path], environment: environment,
-        timeout: .seconds(180))
-      guard result.code == 0 else {
-        throw Failure.commandFailed("claude plugin marketplace add", exit: result.code, detail: result.err)
-      }
+    if try !isPluginInstalled() && !isMarketplaceKnown() { try backupRegistries() }
+    if try !isMarketplaceKnown() { try await plugin("marketplace add", location.root.path) }
+    if try !isPluginInstalled() { try await plugin("install", Self.pluginId) }
+    guard try isPluginInstalled() && isMarketplaceKnown() else { throw Failure.notRegistered }
+  }
+
+  /// 跑 `claude plugin <子命令> <对象>`（子命令如 "marketplace add"）；退出码不是 0 就抛（带上 stderr）。
+  private func plugin(_ subcommand: String, _ target: String) async throws {
+    let words = subcommand.split(separator: " ").map(String.init)
+    let result = try await Self.run(
+      claudeCommand + ["plugin"] + words + [target], environment: environment, timeout: Self.cliTimeout)
+    guard result.code == 0 else {
+      throw Failure.commandFailed("claude plugin \(subcommand)", exit: result.code, detail: result.err)
     }
-    if !isPluginInstalled() {
-      let result = try await Self.run(
-        claudeCommand + ["plugin", "install", Self.pluginId], environment: environment, timeout: .seconds(180))
-      guard result.code == 0 else {
-        throw Failure.commandFailed("claude plugin install", exit: result.code, detail: result.err)
-      }
-    }
-    guard isPluginInstalled() && isMarketplaceKnown() else { throw Failure.notRegistered }
   }
 
   /// `claude --version` 的版本号；找不到命令、版本过低、认不出都抛。
@@ -268,11 +284,13 @@ public struct ModsInstaller: Sendable {
     return found
   }
 
-  /// 「2.1.332」→ 2 × 10^18 + 1 × 10^12 + 332 × 10^6，好比较大小（末位乘 10^6 留给第四段）；认不出为 nil。
+  /// 「2.1.332」→ 2 × 10^18 + 1 × 10^12 + 332 × 10^6，好比较大小：不足四段的先补 0 到四段，三段与四段的版本号
+  /// 才在同一个量级上（「2.1.100.0」< 「2.1.287」）；认不出为 nil。
   static func versionNumber(_ version: String) -> Int64? {
     let parts = version.split(separator: ".").map { Int64($0.filter(\.isNumber)) ?? -1 }
     guard !parts.isEmpty, parts.count <= 4, parts.allSatisfy({ (0..<1_000_000).contains($0) }) else { return nil }
-    return parts.reduce(0) { $0 * 1_000_000 + $1 }
+    let padded = parts + Array(repeating: 0, count: 4 - parts.count)
+    return padded.reduce(0) { $0 * 1_000_000 + $1 }
   }
 
   // MARK: - 落盘
@@ -351,20 +369,21 @@ public struct ModsInstaller: Sendable {
 
   /// 三份登记文件的安装前原样：原本没有的记成空文件（合法 JSON 不会为空）。
   private func backupRegistries() throws {
-    for name in Self.registryNames {
-      let backup = backupDir.appendingPathComponent(name)
+    for registry in Registry.allCases {
+      let backup = backupDir.appendingPathComponent(registry.rawValue)
       guard !FileManager.default.fileExists(atPath: backup.path) else { continue }
+      let original = try registryBytes(registry) ?? Data()
       do {
         try FileManager.default.createDirectory(at: backupDir, withIntermediateDirectories: true)
-        try ((try? Data(contentsOf: registryURL(name))) ?? Data()).write(to: backup, options: .atomic)
+        try original.write(to: backup, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
       } catch {
-        throw Failure.io("备份 \(registryURL(name).path)", error.localizedDescription)
+        throw Failure.io("备份 \(url(registry).path)", error.localizedDescription)
       }
     }
   }
 
-  /// 登记文件的安装前原样；nil = 没留过。
+  /// 登记文件的安装前原样（`pristine(_:)` 交出 nil = 没留过备份）。
   enum Pristine: Equatable {
     /// 安装前没有这个文件。
     case absent
@@ -378,8 +397,8 @@ public struct ModsInstaller: Sendable {
     }
   }
 
-  private func pristine(_ name: String) -> Pristine? {
-    guard let data = try? Data(contentsOf: backupDir.appendingPathComponent(name)) else { return nil }
+  private func pristine(_ registry: Registry) -> Pristine? {
+    guard let data = try? Data(contentsOf: backupDir.appendingPathComponent(registry.rawValue)) else { return nil }
     return data.isEmpty ? .absent : .bytes(data)
   }
 
@@ -388,21 +407,8 @@ public struct ModsInstaller: Sendable {
   /// 把 Mods 从 Claude Code 里干净地卸掉：先让 CLI 卸（它管登记与启用），再核对三份登记文件里没留下我们的条目、
   /// 能复原的逐字节复原，最后收走 CLI 不当场删的缓存副本与我们自己的文件。bridge 写的 `endpoint.json` 留着。
   public func uninstall() async throws {
-    if isPluginInstalled() {
-      let result = try await Self.run(
-        claudeCommand + ["plugin", "uninstall", Self.pluginId], environment: environment, timeout: .seconds(180))
-      guard result.code == 0 else {
-        throw Failure.commandFailed("claude plugin uninstall", exit: result.code, detail: result.err)
-      }
-    }
-    if isMarketplaceKnown() {
-      let result = try await Self.run(
-        claudeCommand + ["plugin", "marketplace", "remove", Self.marketplaceName], environment: environment,
-        timeout: .seconds(180))
-      guard result.code == 0 else {
-        throw Failure.commandFailed("claude plugin marketplace remove", exit: result.code, detail: result.err)
-      }
-    }
+    if try isPluginInstalled() { try await plugin("uninstall", Self.pluginId) }
+    if try isMarketplaceKnown() { try await plugin("marketplace remove", Self.marketplaceName) }
     try sweepRegistries()
     try remove(cacheURL, what: "收走插件缓存")
     for file in Self.files(in: source) ?? [] {
@@ -420,20 +426,20 @@ public struct ModsInstaller: Sendable {
   }
 
   private func sweepRegistries() throws {
-    let settings = pristine("settings.json")?.json
-    try sweep("settings.json") { fields in
+    let settings = pristine(.settings)?.json
+    try sweep(.settings) { fields in
       var cleaned = Self.removing(key: Self.pluginId, from: "enabledPlugins", in: fields, pristine: settings) ?? fields
       cleaned = Self.removing(key: Self.marketplaceName, from: "extraKnownMarketplaces", in: cleaned, pristine: settings) ?? cleaned
       return cleaned == fields ? nil : cleaned
     }
-    try sweep("known_marketplaces.json") { fields in
+    try sweep(.knownMarketplaces) { fields in
       guard fields[Self.marketplaceName] != nil else { return nil }
       var cleaned = fields
       cleaned.removeValue(forKey: Self.marketplaceName)
       return cleaned
     }
-    let installed = pristine("installed_plugins.json")?.json
-    try sweep("installed_plugins.json") { fields in
+    let installed = pristine(.installedPlugins)?.json
+    try sweep(.installedPlugins) { fields in
       Self.removing(key: Self.pluginId, from: "plugins", in: fields, pristine: installed)
     }
   }
@@ -441,13 +447,14 @@ public struct ModsInstaller: Sendable {
   /// 一份登记文件里不许留下我们的条目。`clean` 交出去掉我们的条目之后的样子（nil = 本来就没有）。之后：
   /// 文件里没有我们的任何痕迹就不动它；与安装前原样一致就写回原样的字节；安装前没有这个文件、现在只剩空壳
   /// （`{}`、`{"plugins": {}}` 这类），就删掉；否则原子写去掉之后的样子。
-  private func sweep(_ name: String, _ clean: ([String: HcJSON]) -> [String: HcJSON]?) throws {
-    let url = registryURL(name)
-    guard let current = try? Data(contentsOf: url) else { return }
+  private func sweep(_ registry: Registry, _ clean: ([String: HcJSON]) -> [String: HcJSON]?) throws {
+    let url = self.url(registry)
+    let name = registry.rawValue
+    guard let current = try registryBytes(registry) else { return }
     guard let json = HcJSON.parse(current), case .object(let fields) = json else {
       throw Failure.invalidRegistry(url.path)
     }
-    let pristine = self.pristine(name)
+    let pristine = self.pristine(registry)
     guard let cleanedFields = clean(fields) else {
       if pristine == .absent, Self.isHollow(json) { try remove(url, what: "删掉 \(name)") }
       return

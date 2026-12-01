@@ -265,12 +265,15 @@ final class BridgeRuntime: ObservableObject {
 
   // MARK: - Mods（mods-live-channel 04）
 
-  /// 菜单里那一行：装没装、哪个版本。
+  /// 菜单里那一行：装没装、落盘的是哪个版本（只报真落在盘上的版本，不拿打进 app 的版本顶替）。
   var modsLabel: String {
-    if let version = modsStatus.installed ? modsStatus.version ?? modsStatus.bundledVersion : nil {
-      return "Mods \(version) · 已装进 Claude Code"
+    if modsBusy { return "Mods 处理中…" }
+    guard modsStatus.installed else { return "Mods 未安装 · 新开的 Claude Code 会话没有实时内容" }
+    guard let version = modsStatus.version else { return "Mods 已登记，但文件缺失 · 重启 app 会补上" }
+    if modsStatus.filesStale {
+      return "Mods \(version) · 已装进 Claude Code（待更新到 \(modsStatus.bundledVersion ?? "?")）"
     }
-    return "Mods 未安装 · 新开的 Claude Code 会话没有实时内容"
+    return "Mods \(version) · 已装进 Claude Code"
   }
 
   func refreshModsStatus() {
