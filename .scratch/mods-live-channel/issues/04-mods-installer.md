@@ -78,3 +78,5 @@
 
 **真机眼验（留用户）**：装新 Mac app（`zsh mac/build.sh`）后——菜单里显示「Mods 0.2.0 · 已装进 Claude Code」；
 新开一个 Claude Code 会话，手机打开它直接有实时正文；菜单「卸载 Mods」后菜单变「未安装」、再「安装 Mods」装回。
+
+**2026-12-01 用户确认**：菜单眼验没问题；部署租约已释放（`zsh mac/build.sh --release`）。卸载残留 `declinedPlugins` 一条仍待定。
