@@ -1,0 +1,356 @@
+package dev.local.herdrchat.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.local.herdrchat.chat.ContextTone
+import dev.local.herdrchat.chat.ContextUsage
+import dev.local.herdrchat.chat.SessionCardItem
+import dev.local.herdrchat.chat.StatusMark
+import dev.local.herdrchat.chat.contextUsageFor
+import dev.local.herdrchat.chat.formatModelEffort
+import dev.local.herdrchat.chat.formatToolsCount
+import dev.local.herdrchat.chat.formatWhere
+import dev.local.herdrchat.chat.statusMarkFor
+import dev.local.herdrchat.net.Agent
+import dev.local.herdrchat.ui.theme.C
+import dev.local.herdrchat.ui.theme.S
+import kotlin.math.roundToInt
+
+/**
+ * 会话卡片 v2（Inbox / 空间详情 / pad 左列共用，session-card-v2）：
+ * - 左：36dp 空间首字母头像（空间身份色，不再挂点）
+ * - 中：第一行 title / 第二行「空间 / tab」（纯数字显 #N）/ 第三行深灰小字「模型 · effort」/
+ *   单层子会话行（圆角竖折连线，每行独立可点）——全部单行省略、绝不折行
+ * - 右：相对时间 / 四态状态标记（未读由绿点表达，无状态短字）/ 浅橘圆形 tools 角标
+ * - 底：贴边 3dp 上下文用量进度条（裁进 16dp 卡片圆角；窗口为 0 不显示）
+ */
+@Composable
+fun SessionCard(
+    item: SessionCardItem,
+    onOpen: (Agent) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val agent = item.agent
+    val spacePrefix = agent.where.substringBefore(" /")
+    val whereText = formatWhere(agent.where)
+    val metaText = formatModelEffort(agent.model, agent.effort)
+    val timeText = relTime(agent.stateSince)
+    val toolsText = formatToolsCount(agent.tools)
+    val usage = contextUsageFor(agent.contextUsedTokens, agent.contextWindowTokens)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 3.dp)
+            .clip(S.rowCard) // 总规矩 7：按压反馈与底部 3dp 进度条都裁进 16dp 圆角
+            .background(C.Surf, S.rowCard),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpen(agent) }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
+        ) {
+            // 左栏：空间头像（不挂点）
+            Box(
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .size(36.dp)
+                    .background(spaceIdentityColor(spacePrefix), S.avatar),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    spacePrefix.take(1).uppercase().ifBlank { "·" },
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = C.T1,
+                    maxLines = 1,
+                )
+            }
+
+            // 中栏：三行文字 + 子会话区（全部单行截断）
+            Column(Modifier.weight(1f)) {
+                Text(
+                    agent.title.ifBlank { agent.cwd.ifBlank { agent.terminal } },
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = C.T1,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (whereText.isNotEmpty()) {
+                    Text(
+                        whereText,
+                        fontSize = 12.sp,
+                        color = C.T2,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
+                if (metaText.isNotEmpty()) {
+                    Text(
+                        metaText,
+                        fontSize = 11.sp,
+                        color = C.T3,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
+                if (item.children.isNotEmpty()) {
+                    Column(Modifier.padding(top = 6.dp)) {
+                        item.children.forEachIndexed { idx, child ->
+                            ChildSessionRow(
+                                child = child,
+                                isLast = idx == item.children.lastIndex,
+                                onClick = { onOpen(child) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 右栏：相对时间 / 状态标记 / tools 角标（左留 8dp：中栏省略号不贴时间）
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.padding(top = 2.dp, start = 8.dp),
+            ) {
+                if (timeText.isNotEmpty()) {
+                    Text(
+                        timeText,
+                        fontSize = 11.sp,
+                        color = C.T3,
+                        maxLines = 1,
+                    )
+                }
+                StatusMarkView(statusMarkFor(agent), compact = false)
+                if (toolsText != null) {
+                    ToolsBadge(toolsText)
+                }
+            }
+        }
+
+        if (usage != null) {
+            ContextUsageBar(usage)
+        }
+    }
+}
+
+/** 子会话行：左侧圆角竖折连线 + 类型图标（agent / 普通程序）+ 单行名 + 小状态点。 */
+@Composable
+private fun ChildSessionRow(
+    child: Agent,
+    isLast: Boolean,
+    onClick: () -> Unit,
+) {
+    val connectorColor = C.ChildConnector
+    val strokeWidth = S.childConnectorStroke
+    val cornerRadius = S.childConnectorRadius
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .drawBehind {
+                val x = 5.dp.toPx()
+                val midY = size.height / 2f
+                val r = cornerRadius.toPx().coerceAtMost(midY)
+                val endX = x + 9.dp.toPx()
+                val stroke = Stroke(width = strokeWidth.toPx(), cap = StrokeCap.Butt)
+
+                // 上半垂直段 + 圆角折向右（连接父行/上一子行）
+                val branch = Path().apply {
+                    moveTo(x, -4.dp.toPx())
+                    lineTo(x, midY - r)
+                    quadraticTo(x, midY, x + r, midY)
+                    lineTo(endX, midY)
+                }
+                drawPath(branch, color = connectorColor, style = stroke)
+
+                // 非末行继续向下延伸竖线，衔接下一个子会话行
+                if (!isLast) {
+                    drawLine(
+                        color = connectorColor,
+                        start = Offset(x, midY - r),
+                        end = Offset(x, size.height + 2.dp.toPx()),
+                        strokeWidth = strokeWidth.toPx(),
+                    )
+                }
+            }
+            .padding(start = S.childRowIndent)
+            .clip(RoundedCornerShape(6.dp)) // 总规矩 7：子会话行独立点击裁形
+            .clickable(onClick = onClick)
+            .padding(horizontal = 2.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = if (child.isAgent) HerdrIcons.SubAgent else HerdrIcons.SubProgram,
+            contentDescription = if (child.isAgent) "子会话" else "终端程序",
+            tint = C.T3,
+            modifier = Modifier.size(12.dp),
+        )
+        Text(
+            child.title.ifBlank { child.terminal },
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            style = LocalTextStyle.current.copy(lineHeightStyle = tightSingleLine),
+            color = C.T2,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        StatusMarkView(statusMarkFor(child), compact = true)
+    }
+}
+
+/** 单行小字的紧致行高：首末行的行高余量裁掉、字形居中——行高不随回退字体的行距漂移。 */
+private val tightSingleLine = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)
+
+/** 四态状态标记：需要你红点 / 回复中黄半环 / 完成未读绿点 / 其余灰空心圆。 */
+@Composable
+fun StatusMarkView(mark: StatusMark, compact: Boolean = false) {
+    val slot = if (compact) 9.dp else S.statusIndicatorBox
+    val label = when (mark) {
+        StatusMark.NeedsYou -> "需要你"
+        StatusMark.Working -> "回复中"
+        StatusMark.DoneUnread -> "未读"
+        StatusMark.Quiet -> "空闲"
+    }
+    Box(
+        modifier = Modifier
+            .size(slot)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(slot)) {
+            when (mark) {
+                StatusMark.NeedsYou -> {
+                    val d = (if (compact) 6.5.dp else 8.dp).toPx()
+                    drawCircle(color = C.Err, radius = d / 2f)
+                }
+                StatusMark.DoneUnread -> {
+                    val d = (if (compact) 6.5.dp else 8.dp).toPx()
+                    drawCircle(color = C.Ok, radius = d / 2f)
+                }
+                StatusMark.Quiet -> {
+                    val d = (if (compact) 7.dp else 9.dp).toPx()
+                    val stroke = (if (compact) 1.25.dp else 1.5.dp).toPx()
+                    drawCircle(
+                        color = C.T3,
+                        radius = (d - stroke) / 2f,
+                        style = Stroke(width = stroke),
+                    )
+                }
+                StatusMark.Working -> {
+                    val d = (if (compact) 8.5.dp else 11.dp).toPx()
+                    val stroke = (if (compact) 1.5.dp else 2.dp).toPx()
+                    val inset = (size.minDimension - d + stroke) / 2f
+                    val arcSize = Size(d - stroke, d - stroke)
+                    drawCircle(
+                        color = C.RingTrack,
+                        radius = (d - stroke) / 2f,
+                        style = Stroke(width = stroke),
+                    )
+                    drawArc(
+                        color = C.Warn,
+                        startAngle = -90f,
+                        sweepAngle = 180f,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 浅橘圆形 tools 角标：只有数字（>99 为 99+），专用色非状态色。 */
+@Composable
+fun ToolsBadge(text: String) {
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minWidth = S.toolsBadgeMin)
+            .height(S.toolsBadgeMin)
+            .background(C.ToolsBadgeBg, CircleShape)
+            .padding(horizontal = 5.dp)
+            .semantics { contentDescription = "并行工具 $text" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            fontSize = 10.5.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            style = LocalTextStyle.current.copy(lineHeightStyle = tightSingleLine),
+            color = C.ToolsBadgeFg,
+            maxLines = 1,
+        )
+    }
+}
+
+/** 卡片底部贴边 3dp 上下文用量进度条：按用量上色（绿/黄/红），由外层卡片 clip 裁进底圆角。 */
+@Composable
+private fun ContextUsageBar(usage: ContextUsage) {
+    val fill = when (usage.tone) {
+        ContextTone.Low -> C.Ok
+        ContextTone.Medium -> C.Warn
+        ContextTone.High -> C.Err
+    }
+    // 读屏念出用量（「上下文已用 N%」）；没有窗口（usage 为 null）时整条不出现
+    val percent = (usage.ratio * 100).roundToInt()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(S.contextBarHeight)
+            .background(C.ContextBarTrack)
+            .semantics { contentDescription = "上下文已用 $percent%" },
+    ) {
+        if (usage.ratio > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(usage.ratio)
+                    .fillMaxHeight()
+                    .background(fill),
+            )
+        }
+    }
+}

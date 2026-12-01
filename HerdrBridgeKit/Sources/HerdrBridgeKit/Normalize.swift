@@ -255,6 +255,57 @@ func assistantModel(_ r: [String: HcJSON]) -> String? {
   return model.hasPrefix("claude-") ? String(model.dropFirst("claude-".count)) : model
 }
 
+/// 一条非 sidechain 记录里带的推理强度（effort，如 "low" / "medium" / "high"）。空串或缺失归 nil。
+func recordEffort(_ r: [String: HcJSON]) -> String? {
+  guard r["isSidechain"]?.bool != true else { return nil }
+  guard let effort = r["effort"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !effort.isEmpty else {
+    return nil
+  }
+  return effort
+}
+
+/// 最近一条真实助手消息的上下文已用 token 数：input_tokens + cache_creation_input_tokens + cache_read_input_tokens
+/// （不含 output_tokens，与 Claude Code 状态栏 / claude-hud 同口径）。跳过 sidechain 与 `<synthetic>` 合成行。
+func assistantContextUsed(_ r: [String: HcJSON]) -> Int64? {
+  guard
+    assistantModel(r) != nil,
+    let usage = r["message"]?["usage"]?.object
+  else { return nil }
+  let input = usage["input_tokens"]?.int64 ?? 0
+  let cacheCreate = usage["cache_creation_input_tokens"]?.int64 ?? 0
+  let cacheRead = usage["cache_read_input_tokens"]?.int64 ?? 0
+  return max(0, input + cacheCreate + cacheRead)
+}
+
+/// 按模型短名（已去掉 `claude-` 前缀）查上下文窗口大小；查不到为 0（客户端不显示进度条）。
+/// 表对照本机 Claude Code 内置模型能力表与真实状态栏核定（2026-12-01）：
+/// - 5.x / opus-4-7 / opus-4-8 / fable-5* / mythos-5* 以及带 `[1m]` 后缀 = 1,000,000
+/// - 4.0–4.6 系默认 = 200,000
+public func contextWindowTokens(forModel model: String) -> Int64 {
+  let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+  guard !trimmed.isEmpty else { return 0 }
+  if trimmed.contains("[1m]") { return 1_000_000 }
+  let strippedPrefix = trimmed.hasPrefix("claude-") ? String(trimmed.dropFirst("claude-".count)) : trimmed
+  // 剥掉日期版本尾巴（如 opus-4-5-20251101 / sonnet-4-5@20250929）
+  let base = strippedPrefix.replacingOccurrences(
+    of: #"[-@]\d{8}$"#, with: "", options: .regularExpression
+  )
+  switch base {
+  case "opus-5-5", "opus-5", "opus-4-8", "opus-4-7",
+    "sonnet-5-5", "sonnet-5",
+    "haiku-5-5",
+    "fable-5", "fable-5-1", "fable-5-2",
+    "mythos-5", "mythos-5-1", "mythos-5-2":
+    return 1_000_000
+  case "opus-4-6", "opus-4-5", "opus-4-1", "opus-4-0", "opus-4",
+    "sonnet-4-6", "sonnet-4-5", "sonnet-4-0", "sonnet-4",
+    "haiku-4-5":
+    return 200_000
+  default:
+    return 0
+  }
+}
+
 /// 剥离系统注入标签块，余下内容 trim。
 public func stripSystemTags(_ text: String) -> String {
   let regex = try? NSRegularExpression(

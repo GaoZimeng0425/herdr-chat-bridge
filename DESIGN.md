@@ -13,6 +13,11 @@ source-of-truth: "android/app/src/main/kotlin/dev/local/herdrchat/ui/theme/Theme
   md-link: "#3B70F1"            # markdown 链接
   md-danger: "#FF6467"          # 失败的工具（图标 40% 透明度、✕）
   md-success: "#34D399"         # 「已复制」
+  tools-badge-bg: "#38FB923C"   # tools 圆形角标淡橘半透明底（专用，非状态色；session-card-v2）
+  tools-badge-fg: "#FDBA74"     # tools 圆形角标浅橘字（专用，非状态色；session-card-v2）
+  ring-track: "#3A3320"         # 回复中黄色半环的暗底轨道（session-card-v2）
+  context-bar-track: "#24242A"  # 会话卡底部 3dp 上下文用量进度条轨道（session-card-v2）
+  child-connector: "#3A3A42"    # 子会话圆角竖折连线（session-card-v2）
 identity-palette:               # space 身份色（识别实体，非状态）：按 space 名 hash 稳定取色
   - "#2E6E7E"                   # 青
   - "#3D5A99"                   # 蓝
@@ -24,10 +29,11 @@ identity-palette:               # space 身份色（识别实体，非状态）�
   - "#6E7A2E"                   # 黄绿
 typography:
   screen-title: "19sp semibold"
-  row-title: "14.5sp medium（行名称，层级靠字重不靠字号）"
-  row-sub: "12sp secondary（位置/统计）"
+  row-title: "14.5sp medium（行名称，层级靠字重不靠字号；单行省略）"
+  row-sub: "12sp secondary（位置「空间 / tab」/ 统计 / 子会话名；单行省略）"
+  row-meta: "11sp tertiary（会话卡第三行「模型 · effort」/ 相对时间；单行省略）"
   section-header: "11.5sp tertiary（分组标题）"
-  tag: "10.5sp（描边小签：helpers）"
+  tag: "10.5sp（描边小签；tools 角标同字号 semibold）"
   chip: "12.5sp（快捷命令胶囊）"
   bubble-user: "按 md-body 走 markdown（primary 色）"
   md-body: "16sp / 行高 23sp（markdown 正文与 AI 文本流，primary 色）"
@@ -57,8 +63,11 @@ spacing:
   row-outer: "16dp 水平 / 3dp 垂直"
   row-inner: "12dp 水平 / 10dp 垂直"
   section-indent: 34dp           # 分组标题左缩进（对齐卡片内文字）
-  avatar: 36dp                   # 方圆角头像
-  unread-dot: "6dp 白点（#F4F4F5，与正文同白）探出头像右上角 2dp"  # 未读标记（parity-1-discover 01）：独立于「会话状态」的一层，不占状态色；右侧状态点照旧
+  avatar: 36dp                   # 方圆角头像（不再挂未读点）
+  context-bar-height: 3dp        # 会话卡底部贴边上下文用量进度条高度（裁进卡片圆角；session-card-v2）
+  status-indicator: 12dp         # 会话卡右侧状态标记占位格（红/绿实心点 8dp、灰空心圆 9dp/1.5dp、黄半环 11dp/2dp）
+  tools-badge-min: 18dp          # tools 圆形角标最小宽高（超过 99 显「99+」）
+  child-connector: "线宽 1.5dp、底左圆角 7dp、缩进 20dp"  # 子会话竖折连线（session-card-v2）
   gap-inline: 13dp               # 头像与内容列
   question-scroll-max: 380dp     # 选择题卡多题内滚上限（stateless-bridge 11），提交键常驻可见
   screen-scroll-max: 160dp       # 读屏兜底卡的屏幕原文限高（stateless-bridge 12），选项键常驻可见
@@ -95,7 +104,9 @@ large-screen:                   # 大屏形态（android-pad 02 票）：单断�
   selection: "选中会话 = shell 内部状态而非路由 push（saveable，旋转/跨 840 断点不丢）；双栏下系统返回键语义不被污染；ChatScreen 双栏不显返回箭头（列表常显），compact push 流保留"
   phone-unchanged: "<840 与现状一致：三 Tab pager + 悬浮胶囊 + push 聊天/返回栈零改动（600 回归有 Roborazzi 基线钉住）"
 components:
-  row-card: "会话行/空间行共用卡壳，见 §Components；unread=true 时头像右上角带未读白点（spacing unread-dot）"
+  row-card: "通用行卡壳（空间行/设置断开行共用），见 §Components"
+  session-card: "会话卡片（Inbox / 空间详情 / pad 左列共用，session-card-v2）：沿用 RowCard 16dp 圆角与 surface-row 底，左中右三栏全部单行省略——左 36dp 空间头像（不挂点）；中 title / 空间 · tab（纯数字显 #N）/ 深灰小字「模型 · effort」+ 圆角竖折连线挂单层子会话行（图标 + 名 + 小状态点，每行独立可点）；右 相对时间 / 四态状态标记（需要你红点 8dp、回复中黄半环 11dp、完成未读绿点 8dp、完成已读与空闲灰空心圆 9dp，无状态短字）/ 浅橘圆形 tools 角标（为 0 隐，>99 显 99+）；底部贴边 3dp 上下文用量进度条（裁进圆角，<50% 绿 / 50–80% 黄 / ≥80% 红，窗口为 0 隐）"
+  terminal-screen: "普通程序子会话只读终端画面页（session-card-v2）：顶栏返回 + 标题 + 手动刷新钮（不自动轮询）；主体等宽小字（md-caption）展示 ReadScreen 原文，支持横纵滚动，无输入与按键交互"
   screen-header: "三屏大标题"
   section-header: "分组小标题（间距单点 18dp）"
   dot-label: "状态点+文案"
@@ -126,9 +137,9 @@ components:
 2. **卡片底色统一 `surface-row`**——不用底色区分强调；强调只靠分组位置 + 状态点。
 3. **不用分割线**——分组靠留白 + SectionHeader。
 4. **tint 只做点缀**（勾/spinner/链接），不大面积铺；大面积动作按钮一律浅底黑字。
-5. 状态色只出现在 ≤7dp 的小点上。会话页消息件有两处例外，照 T3 Code：失败的工具用
-   `md-danger`（图标 40% 透明度 + 11dp 的 ✕）、「已复制」用 `md-success` 文字——它们是 `md-*`
-   token，不是列表状态色。
+5. 状态色只用在 ≤8dp 的小点、回复中的半环、以及会话卡底部的用量进度条上。会话页消息件有两处例外，
+   照 T3 Code：失败的工具用 `md-danger`（图标 40% 透明度 + 11dp 的 ✕）、「已复制」用 `md-success`
+   文字——它们是 `md-*` token，不是列表状态色。`tools-badge-*` 是浅橘专用色，也不占状态色。
 6. **身份色**（identity-palette）只用于 space 头像底——区分实体用的稳定色
    （同名同色，hash 取色），不是状态色；配白字。
 7. **交互态裁形**（2026-11-21 用户拍板）：按压/涟漪/选中的反馈必须裁进组件圆角——
@@ -150,14 +161,12 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
 ## Components
 
 - **RowCard**（`ui/RowCard.kt`）：行卡壳 = surface-row 底 + 16 圆角 + 36dp 头像 +
-  统一内外距。会话行与空间行共用，中间内容与 trailing 各自定义。`dim=true` 置灰
-  （空空间）。**加新列表行先想它。**设置页「断开连接」行同壳消费（`S.rowCard`）；
-  按压反馈裁形已修（总规矩 7 存量清理，ui-press-state 01 票）。
-  **未读变体**（`unread=true`，parity-1-discover 01）：头像右上角一枚 6dp 白点（text-primary 白 `C.T1` /
-  `S.unreadDot`，探出头像角 `S.unreadDotOverhang`），无障碍描述「未读」。未读 = 会话为「完成」且
-  `turn > seen`（与 Mac 桌面共用 `herdr.seen` 游标），只是行上的一层标记——**不另设组、不改分组序**，
-  只在同组内排到前面；白色不占状态色（总规矩 5），右侧状态点不动。Inbox 与空间详情共用 `AgentRow`，
-  两处一致。
+  统一内外距。空间行与设置页「断开连接」行消费（`S.rowCard`）；`dim=true` 置灰（空空间）。
+  **加新列表行先想它。**按压反馈裁形已修（总规矩 7 存量清理，ui-press-state 01 票）。
+- **SessionCard**（`ui/SessionCard.kt`）：会话列表行（Inbox / 空间详情 / pad 左列共用，
+  session-card-v2），同 `S.rowCard` + `C.Surf` 卡壳，内含左中右三栏（每行单行省略）、右侧四态状态标记
+  （未读 = 完成且 `turn > seen`，以 8dp 绿色实心点表达，头像白点与状态短字已移除；不另设组、同组内未读在前）、
+  浅橘圆形 tools 角标、圆角竖折子会话区、以及裁进卡片圆角的底部 3dp 上下文用量进度条。
 - **ScreenHeader / SectionHeader / DotLabel / Tag / EmptyState**（`ui/Common.kt`）：
   见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）。
   （SourceBadge 已随 zcode 支持移除，2026-11-23。）

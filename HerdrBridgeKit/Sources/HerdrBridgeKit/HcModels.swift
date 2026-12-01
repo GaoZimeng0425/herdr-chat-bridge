@@ -282,8 +282,8 @@ public struct HcTerminal: Sendable, Equatable, Codable {
   public var cwd: String?
   public var name: String?
   public var foreground: HcForeground?
-  /// 子 agent 数（status 事件 records 的键数）。
-  public var helpers: Int?
+  /// 正在并行的事（status 事件 records 的键数：subagent 与正在跑的命令）。
+  public var tools: Int?
   /// 父终端地址（这个终端是哪个终端起的；hc 的 parent，启动时定一次，之后不变）。
   /// 空串 = 没有父终端（顶层终端，或 hc 没给）。
   public var parent: String
@@ -304,7 +304,7 @@ public struct HcTerminal: Sendable, Equatable, Codable {
     cwd: String? = nil,
     name: String? = nil,
     foreground: HcForeground? = nil,
-    helpers: Int? = nil,
+    tools: Int? = nil,
     parent: String = "",
     exitCode: Int? = nil,
     finishedMs: Int64? = nil,
@@ -321,7 +321,7 @@ public struct HcTerminal: Sendable, Equatable, Codable {
     self.cwd = cwd
     self.name = name
     self.foreground = foreground
-    self.helpers = helpers
+    self.tools = tools
     self.parent = parent
     self.exitCode = exitCode
     self.finishedMs = finishedMs
@@ -330,7 +330,7 @@ public struct HcTerminal: Sendable, Equatable, Codable {
   }
 
   enum CodingKeys: String, CodingKey {
-    case address, state, status, turn, title, labels, cwd, name, foreground, helpers, parent
+    case address, state, status, turn, title, labels, cwd, name, foreground, tools, parent
     case statusMs = "status_ms"
     case exitCode = "exit_code"
     case finishedMs = "finished_ms"
@@ -359,9 +359,15 @@ public struct HcTerminal: Sendable, Equatable, Codable {
 
 extension HcTerminal {
   /// 「是 agent」的唯一定义：status 上报过、状态可识别、终端仍 live。
-  /// 列表/增量/空间统计/会话打开/写路径权限全部引用它。
+  /// 空间 agent 计数/会话打开/写路径权限全部引用它。
   public var isAgent: Bool {
     state == .live && status?.state.isRecognized == true
+  }
+
+  /// 是否应进入 Watch 会话列表（session-card-v2）：全部 live agent，以及有 parent 的 live 非 agent 子终端。
+  /// 没有 parent 的非 agent 终端仍不进列表。
+  public var isListedInWatch: Bool {
+    isAgent || (state == .live && !parent.isEmpty)
   }
 }
 

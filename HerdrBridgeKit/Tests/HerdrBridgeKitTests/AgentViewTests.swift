@@ -35,7 +35,7 @@ struct AgentViewTests {
     #expect(agent.turn == 3)
     #expect(agent.withTranscript)
     #expect(agent.pinned)
-    #expect(agent.helpers == 0)
+    #expect(agent.tools == 0)
     #expect(agent.seen == 4)
   }
 
@@ -46,7 +46,9 @@ struct AgentViewTests {
       foreground: HcForeground(cwd: "/tmp", name: "claude", pid: 1)
     )
     let agent = toAgent(t, hasTranscript: false, stateSince: 0, model: "")
-    #expect(agent.title == "")
+    // 非 agent 子会话名字：name → title → foreground.name（session-card-v2）
+    #expect(!agent.isAgent)
+    #expect(agent.title == "claude")
     #expect(agent.where == "")
     #expect(agent.cwd == "/tmp")
     // foreground.name == "claude" → app 推成 claude-code
@@ -58,6 +60,9 @@ struct AgentViewTests {
     #expect(agent.model == "")
     #expect(!agent.pinned)
     #expect(agent.seen == 0)
+
+    let nameless = toAgent(HcTerminal(address: "t2"), hasTranscript: false, stateSince: 0, model: "")
+    #expect(nameless.title == "")
   }
 
   // spaceView.test.ts 的两条用例

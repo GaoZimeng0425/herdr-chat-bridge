@@ -81,6 +81,9 @@ data class Snapshot(
     val favorites: List<FavoriteCommand> = emptyList(),
     /** 聊天里显示多少工具调用（对齐 T3 Code 的 ToolCallVisibility；审批/提问不受它影响）。 */
     val toolVisibility: ToolVisibility = ToolVisibility.ShowAll,
+    /** 普通程序子会话只读终端画面（session-card-v2：按需读屏 + 手动刷新，无轮询）。 */
+    val terminalScreenTerminal: String? = null,
+    val terminalScreen: TerminalScreenUi = TerminalScreenUi.Loading,
 )
 
 class AppViewModel(private val context: Context) : ViewModel() {
@@ -127,6 +130,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
     /** 命令清单 UI 态（当前打开会话的）。 */
     private var commandsUi: CommandCatalogUi = CommandCatalogUi.Idle
+    private var terminalScreenTerminal: String? = null
+    private var terminalScreenUi: TerminalScreenUi = TerminalScreenUi.Loading
+    private var screenJob: Job? = null
     private val client = GrpcBridgeClient(
         viewModelScope,
         onEvent = { event ->
@@ -374,6 +380,37 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     }
 
+    /** 打开或手动刷新普通程序子会话的只读终端画面（session-card-v2：不自动轮询）。 */
+    fun loadTerminalScreen(terminal: String) {
+        val previous = terminalScreenUi
+        // 同一终端的刷新：留着上一屏内容、只把刷新钮置灰；换了终端：回到读取中
+        terminalScreenUi =
+            if (terminalScreenTerminal == terminal && previous is TerminalScreenUi.Ready) {
+                previous.copy(refreshing = true)
+            } else {
+                TerminalScreenUi.Loading
+            }
+        terminalScreenTerminal = terminal
+        publish()
+        screenJob?.cancel()
+        screenJob = viewModelScope.launch {
+            try {
+                val text = client.readScreen(terminal)
+                if (terminalScreenTerminal == terminal) {
+                    terminalScreenUi = TerminalScreenUi.Ready(text = text, refreshing = false)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "readScreen 失败: ${e.message}")
+                if (terminalScreenTerminal == terminal) {
+                    terminalScreenUi = TerminalScreenUi.Failed(e.message ?: "读取终端画面失败")
+                }
+            }
+            publish()
+        }
+    }
+
     /** 工具调用可见性：只落盘，由偏好收集器汇入快照。 */
     fun setToolVisibility(visibility: ToolVisibility) {
         viewModelScope.launch {
@@ -440,6 +477,8 @@ class AppViewModel(private val context: Context) : ViewModel() {
             commands = commandsUi,
             favorites = favorites,
             toolVisibility = toolVisibility,
+            terminalScreenTerminal = terminalScreenTerminal,
+            terminalScreen = terminalScreenUi,
         )
     }
 }

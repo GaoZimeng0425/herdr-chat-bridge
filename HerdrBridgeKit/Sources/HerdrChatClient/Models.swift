@@ -20,14 +20,22 @@ public struct Agent: Identifiable, Equatable, Hashable, Sendable {
   public let hasTranscript: Bool
   /// herdr.pinned == "1"
   public let pinned: Bool
-  /// 子 agent 数（hc status.records）
-  public let helpers: Int32
+  /// 正在并行的事（hc status.records 条数，原名 helpers）
+  public let tools: Int32
   /// herdr.seen 已读游标
   public let seen: Int32
   /// 父会话的终端地址（这个会话是哪个会话起的）；空串 = 没有（parity-1-discover 00）
   public let parent: String
   /// 会话记录里最近一条助手消息的模型短名（去掉 claude- 前缀）；空串 = 取不到
   public let model: String
+  /// 推理强度（low / medium / high）；空串 = 取不到
+  public let effort: String
+  /// 上下文已用 token 数；0 = 取不到
+  public let contextUsedTokens: Int64
+  /// 上下文窗口 token 数；0 = 查不到
+  public let contextWindowTokens: Int64
+  /// true = 上报过状态的 agent；false = 有 parent 的非 agent 子终端
+  public let isAgent: Bool
 
   public init(
     terminal: String,
@@ -41,10 +49,14 @@ public struct Agent: Identifiable, Equatable, Hashable, Sendable {
     turn: Int32 = 0,
     hasTranscript: Bool = false,
     pinned: Bool = false,
-    helpers: Int32 = 0,
+    tools: Int32 = 0,
     seen: Int32 = 0,
     parent: String = "",
-    model: String = ""
+    model: String = "",
+    effort: String = "",
+    contextUsedTokens: Int64 = 0,
+    contextWindowTokens: Int64 = 0,
+    isAgent: Bool = true
   ) {
     self.terminal = terminal
     self.title = title
@@ -57,10 +69,14 @@ public struct Agent: Identifiable, Equatable, Hashable, Sendable {
     self.turn = turn
     self.hasTranscript = hasTranscript
     self.pinned = pinned
-    self.helpers = helpers
+    self.tools = tools
     self.seen = seen
     self.parent = parent
     self.model = model
+    self.effort = effort
+    self.contextUsedTokens = contextUsedTokens
+    self.contextWindowTokens = contextWindowTokens
+    self.isAgent = isAgent
   }
 }
 

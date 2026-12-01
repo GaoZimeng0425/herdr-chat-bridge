@@ -19,8 +19,12 @@ class ProtoMappingTest {
             .setTurn(2)
             .setWithTranscript(true)
             .setPinned(true)
-            .setHelpers(3)
+            .setTools(3)
             .setSeen(4)
+            .setEffort("high")
+            .setContextUsedTokens(120_000)
+            .setContextWindowTokens(1_000_000)
+            .setIsAgent(true)
             .build()
 
     @Test
@@ -32,10 +36,24 @@ class ProtoMappingTest {
         assertEquals(2L, mapped.turn)
         assertTrue(mapped.hasTranscript)
         assertTrue(mapped.pinned)
-        assertEquals(3L, mapped.helpers)
+        assertEquals(3L, mapped.tools)
         assertEquals(4L, mapped.seen)
+        assertEquals("high", mapped.effort)
+        assertEquals(120_000L, mapped.contextUsedTokens)
+        assertEquals(1_000_000L, mapped.contextWindowTokens)
+        assertTrue(mapped.isAgent)
         assertNull(ProtoMapping.agent(protoAgent(Bridge.AgentState.AGENT_STATE_UNSPECIFIED)).state)
         assertEquals("blocked", ProtoMapping.agent(protoAgent(Bridge.AgentState.AGENT_STATE_BLOCKED)).state)
+    }
+
+    @Test
+    fun `非 agent 子终端：isAgent 为 false 状态为 null 父会话原样带过`() {
+        val mapped = ProtoMapping.agent(
+            Bridge.Agent.newBuilder().setTerminal("c1").setParent("tA").setIsAgent(false).build(),
+        )
+        assertFalse(mapped.isAgent)
+        assertNull(mapped.state)
+        assertEquals("tA", mapped.parent)
     }
 
     @Test

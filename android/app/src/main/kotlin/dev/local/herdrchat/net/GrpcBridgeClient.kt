@@ -222,6 +222,19 @@ class GrpcBridgeClient(
         )
     }
 
+    /** 读原始终端屏幕（unary，10s deadline；对非 agent 子终端放开，session-card-v2）。 */
+    suspend fun readScreen(terminal: String, lines: Int = 200): String {
+        val ch = requireChannel()
+        val reply = unaryStub(ch).readScreen(
+            Bridge.ReadScreenRequest.newBuilder()
+                .setTerminal(terminal)
+                .setLines(lines)
+                .build(),
+            authMetadata(),
+        )
+        return reply.screen
+    }
+
     /** 命令清单（unary 15s）：服务端按终端 cwd 扫描。以异常冒出，调用方出失败重试态。 */
     suspend fun listCommands(terminal: String): List<Bridge.CommandInfo> {
         val ch = requireChannel()

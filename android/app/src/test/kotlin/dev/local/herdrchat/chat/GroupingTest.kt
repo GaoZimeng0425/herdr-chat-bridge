@@ -14,12 +14,18 @@ class GroupingTest {
         state: String? = "idle",
         pinned: Boolean = false,
         where: String = "MEETING / 1",
-        helpers: Long = 0,
+        tools: Long = 0,
         turn: Long = 0,
         seen: Long = 0,
     ) = Agent(
-        terminal = t, title = t, where = where, state = state, pinned = pinned, helpers = helpers,
-        turn = turn, seen = seen,
+        terminal = t,
+        title = t,
+        where = where,
+        state = state,
+        pinned = pinned,
+        tools = tools,
+        turn = turn,
+        seen = seen,
     )
 
     @Test

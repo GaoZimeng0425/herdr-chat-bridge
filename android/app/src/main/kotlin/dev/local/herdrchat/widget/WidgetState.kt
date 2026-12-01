@@ -24,9 +24,9 @@ data class WidgetState(
     val rows: List<WidgetRow> = emptyList(),
 )
 
-/** 投影 + 排序：复用 Inbox 分组序（需要你置顶，blocked 在 error 前）。 */
+/** 投影 + 排序：复用 Inbox 分组序（需要你置顶，blocked 在 error 前）；跳过非 agent 子终端。 */
 fun widgetRows(agents: List<Agent>): List<WidgetRow> =
-    inboxGroups(agents).flatMap { it.agents }.map { a ->
+    inboxGroups(agents.filter { it.isAgent }).flatMap { it.agents }.map { a ->
         WidgetRow(
             terminal = a.terminal,
             title = a.title.ifBlank { a.where },

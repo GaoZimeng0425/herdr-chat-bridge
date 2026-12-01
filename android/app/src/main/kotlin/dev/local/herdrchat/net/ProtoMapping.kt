@@ -30,10 +30,14 @@ object ProtoMapping {
         turn = a.turn.toLong(),
         hasTranscript = a.withTranscript,
         pinned = a.pinned,
-        helpers = a.helpers.toLong(),
+        tools = a.tools.toLong(),
         seen = a.seen.toLong(),
         parent = a.parent,
         model = a.model,
+        effort = a.effort,
+        contextUsedTokens = a.contextUsedTokens,
+        contextWindowTokens = a.contextWindowTokens,
+        isAgent = a.isAgent,
     )
 
     fun space(s: Bridge.Space): Space = Space(

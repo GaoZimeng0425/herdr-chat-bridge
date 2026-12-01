@@ -39,10 +39,11 @@ public enum InboxGrouping: Sendable {
 
 
   /// 全量分组（空组不返回；组内 stateSince 倒序、同值按 terminal 稳定排序）。
+  /// 不嵌套的客户端（iOS）一律跳过 isAgent == false 的非 agent 子终端。
   public static func groups(agents: [Agent]) -> [(group: InboxGroup, agents: [Agent])] {
     let buckets: [InboxGroup: [Agent]] = {
       var b: [InboxGroup: [Agent]] = [:]
-      for a in agents { b[group(of: a), default: []].append(a) }
+      for a in agents where a.isAgent { b[group(of: a), default: []].append(a) }
       return b
     }()
     return InboxGroup.allCases.compactMap { g in

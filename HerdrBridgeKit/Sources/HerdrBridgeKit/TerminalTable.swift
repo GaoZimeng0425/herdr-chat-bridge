@@ -59,8 +59,8 @@ public struct TerminalTable: Sendable, Equatable {
       if let status = ev.data["status"].flatMap(HcStatus.init(json:)) {
         row.status = status
       }
-      // records = 子 agent 表（键即个数）；没有就是 0（"2 helpers" 的数据源）
-      row.helpers = ev.data["records"]?.object?.count ?? 0
+      // records = 正在并行的事（subagent 与正在跑的命令，键即个数）；没有就是 0
+      row.tools = ev.data["records"]?.object?.count ?? 0
       rows[ev.terminal] = row
       return [ev.terminal]
     case "foreground":

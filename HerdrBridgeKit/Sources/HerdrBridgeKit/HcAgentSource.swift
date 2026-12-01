@@ -137,22 +137,33 @@ public actor HcAgentSource: AgentSource {
 
   // MARK: - 内部
 
-  /// 终端 → 协议 Agent。状态起点与模型名一次读会话 jsonl 末尾同时取（deriveTranscriptTail，
-  /// stateless-bridge 06 服务端不存锚）；blocked 有挂起审批时状态起点改取最早那条的产生时刻
-  /// （10 票），模型名照旧来自会话记录。
+  /// 终端 → 协议 Agent。agent 终端一次倒读会话 jsonl 末尾取齐状态起点、模型、effort 与上下文用量
+  /// （deriveTranscriptTail）；blocked 有挂起审批时状态起点改取最早那条的产生时刻（10 票）。
+  /// 非 agent 子终端不读会话文件。
   private func agentView(_ t: HcTerminal) async -> Bridge_V1_Agent {
+    guard t.isAgent else {
+      return toAgent(t, hasTranscript: false, stateSince: 0, model: "")
+    }
     let tail = deriveTranscriptTail(pid: t.foreground?.pid, state: t.status?.state, claudeDir: claudeDir)
     var stateSince = tail.stateSince
     if t.status?.state == .blocked, let since = await pendingSince(t.address) {
       stateSince = since
     }
-    return toAgent(t, hasTranscript: transcriptOf(t), stateSince: stateSince, model: tail.model)
+    return toAgent(
+      t,
+      hasTranscript: transcriptOf(t),
+      stateSince: stateSince,
+      model: tail.model,
+      effort: tail.effort,
+      contextUsedTokens: tail.contextUsedTokens,
+      contextWindowTokens: tail.contextWindowTokens
+    )
   }
 
-  /// 快照里的 agents：HcTerminal.isAgent。
+  /// 快照里的 agents：live agent 以及有 parent 的非 agent 子终端（HcTerminal.isListedInWatch）。
   private func agentsList(_ terminals: [HcTerminal]) async -> [Bridge_V1_Agent] {
     var agents: [Bridge_V1_Agent] = []
-    for t in terminals where t.isAgent {
+    for t in terminals where t.isListedInWatch {
       agents.append(await agentView(t))
     }
     return agents
@@ -181,10 +192,10 @@ public actor HcAgentSource: AgentSource {
         broadcast(await makeSnapshotEvent(terminals))
       }
       for addr in addrs {
-        if let row = await hc.get(addr), row.isAgent {
+        if let row = await hc.get(addr), row.isListedInWatch {
           broadcast(.updated(await agentView(row)))
         } else {
-          // finished / removed / 不再是 agent → 手机端移出列表
+          // finished / removed / 不再符合入表条件 → 手机端移出列表
           broadcast(.gone(addr))
         }
       }

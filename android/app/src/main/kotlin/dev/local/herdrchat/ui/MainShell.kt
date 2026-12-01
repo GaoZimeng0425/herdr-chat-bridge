@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import dev.local.herdrchat.chat.ToolVisibility
+import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 
@@ -43,14 +44,14 @@ internal fun MainShell(
     snapshot: Snapshot,
     vm: AppViewModel,
     selected: String?,
-    onSelect: (String) -> Unit,
+    onSelect: (Agent) -> Unit,
     leftTab: Int,
     onSelectTab: (Int) -> Unit,
     settingsOpen: Boolean,
     onSetSettings: (Boolean) -> Unit,
     drilledSpace: String?,
     onDrill: (String?) -> Unit,
-    onOpen: (String) -> Unit,
+    onOpen: (Agent) -> Unit,
     onOpenSpace: (String) -> Unit,
     onScanPair: () -> Unit,
 ) {
@@ -144,7 +145,7 @@ private fun PhoneTabs(
     snapshot: Snapshot,
     tab: Int,
     onSelectTab: (Int) -> Unit,
-    onOpen: (String) -> Unit,
+    onOpen: (Agent) -> Unit,
     onOpenSpace: (String) -> Unit,
     onScanPair: () -> Unit,
     onConnect: (String, String) -> Unit,

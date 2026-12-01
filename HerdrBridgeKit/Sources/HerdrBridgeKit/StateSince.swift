@@ -1,19 +1,34 @@
 import Foundation
 
-/// 会话文件末尾要取的两件事：parity-1-discover 00 起由同一次倒序扫描取齐，不新增读盘。
+/// 会话文件末尾要取的几件事：同一次倒序扫描取齐，不新增读盘、不加定时器。
 public struct TranscriptTail: Equatable, Sendable {
   /// 当前状态的起点（epoch 毫秒）；取不到为 0（客户端不显示计时）。
   public var stateSince: Int64
   /// 最近一条 assistant 消息的模型短名（去掉 claude- 前缀）；取不到为空串。
   public var model: String
+  /// 最近一条带 effort 字段的记录值（如 "low" / "medium" / "high"）；取不到为空串。
+  public var effort: String
+  /// 最近一条真实 assistant 消息 usage 的 input + cache_creation + cache_read；取不到为 0。
+  public var contextUsedTokens: Int64
+  /// 按模型短名查表得出的上下文窗口；查不到为 0。
+  public var contextWindowTokens: Int64
 
-  public init(stateSince: Int64 = 0, model: String = "") {
+  public init(
+    stateSince: Int64 = 0,
+    model: String = "",
+    effort: String = "",
+    contextUsedTokens: Int64 = 0,
+    contextWindowTokens: Int64 = 0
+  ) {
     self.stateSince = stateSince
     self.model = model
+    self.effort = effort
+    self.contextUsedTokens = contextUsedTokens
+    self.contextWindowTokens = contextWindowTokens
   }
 }
 
-/// 状态起点 + 模型名，一次倒序扫描取齐：从文件尾按块倒读，两样都命中即停；
+/// 状态起点 + 模型名 + effort + 上下文用量，一次倒序扫描取齐：从文件尾按块倒读，几样都命中即停；
 /// 坏行、半行、未知格式一律跳过，永不抛错。
 ///
 /// 状态起点（stateless-bridge 06：服务端不存锚，bridge 重启不归零）：
@@ -21,10 +36,8 @@ public struct TranscriptTail: Equatable, Sendable {
 /// - 其余状态 → 最后一条记录的时间戳（blocked 有挂起审批时由调用方改取其产生时刻，10 票）
 /// - 会话文件不存在 / 无带时间戳的记录 → 0（客户端不显示计时）
 ///
-/// 模型名是搭状态起点那次读盘的便车：working 的扫描本来就要走回上一条用户输入（不比它更远）；
-/// 其余状态原先扫到末条即停，现在多越过末尾几条非助手记录才停（本机 600 个真实会话实测：
-/// 九成在 13 行 / 22KB 内，仍在首块 64KB 里；约 7% 多读一块）。往回找模型名有上限（见
-/// ``modelLookback``），状态起点的扫描不受它约束。
+/// 模型名、effort、上下文用量都搭状态起点那次读盘的便车，受 ``modelLookback`` 回看上限约束
+/// （超过上限未命中即收手留空/0，绝不为它们读穿几百 MB 的大文件）；状态起点的扫描不受上限约束。
 public func deriveTranscriptTail(
   pid: Int32?, state: HcAgentState?, claudeDir: URL? = nil
 ) -> TranscriptTail {
@@ -36,21 +49,33 @@ public func deriveTranscriptTail(
     state == .working ? { $0.object.flatMap(userInputText) != nil } : { _ in true }
   var stateSince: Int64?
   var model: String?
+  var effort: String?
+  var contextUsed: Int64?
   scanBack(path: path) { record, scanned in
-    if model == nil {
-      // 回看上限之内接着找；越过了就认了（留空），不为它读穿整个文件
-      if scanned <= modelLookback {
-        model = record.object.flatMap(assistantModel)
-      } else {
-        model = ""
+    if scanned <= modelLookback {
+      if let obj = record.object {
+        if model == nil { model = assistantModel(obj) }
+        if effort == nil { effort = recordEffort(obj) }
+        if contextUsed == nil { contextUsed = assistantContextUsed(obj) }
       }
+    } else {
+      if model == nil { model = "" }
+      if effort == nil { effort = "" }
+      if contextUsed == nil { contextUsed = 0 }
     }
     if stateSince == nil, accept(record), let ms = record["timestamp"]?.string.flatMap(parseIsoMs) {
       stateSince = ms
     }
-    return stateSince != nil && model != nil
+    return stateSince != nil && model != nil && effort != nil && contextUsed != nil
   }
-  return TranscriptTail(stateSince: stateSince ?? 0, model: model ?? "")
+  let resolvedModel = model ?? ""
+  return TranscriptTail(
+    stateSince: stateSince ?? 0,
+    model: resolvedModel,
+    effort: effort ?? "",
+    contextUsedTokens: contextUsed ?? 0,
+    contextWindowTokens: contextWindowTokens(forModel: resolvedModel)
+  )
 }
 
 /// 找模型名最多回看的字节数（从文件末尾算）。末条助手消息离文件尾 p99 267KB、最大 320KB

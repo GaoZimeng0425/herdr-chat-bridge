@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Terminal
@@ -80,4 +81,12 @@ object HerdrIcons {
 
     /** 选中标记（设置页单选项、计划工具图标）。 */
     val Check = Icons.Rounded.Check
+
+    // —— 会话卡片 v2 与只读终端画面（session-card-v2） ——
+    /** 子会话类型图标：agent = 机器人 / 普通程序 = 终端。 */
+    val SubAgent = Icons.Rounded.SmartToy
+    val SubProgram = Icons.Rounded.Terminal
+
+    /** 只读终端画面页手动刷新。 */
+    val Refresh = Icons.Rounded.Refresh
 }

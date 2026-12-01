@@ -14,7 +14,7 @@
 //   hc_unavailable / send_failed → UNAVAILABLE（04 票合并档：hc 断线或 JSON-RPC 错误，
 //                                   message 前缀带方法来源，如 "hc send: …"）
 //   bad_request       → INVALID_ARGUMENT（03 票：会话未打开等）
-//   screen.read       → 同 Send 的 NOT_FOUND / FAILED_PRECONDITION / UNAVAILABLE（12 票实装）
+//   screen.read       → NOT_FOUND / UNAVAILABLE（对非 agent 终端放开，session-card-v2）
 //   prompt_resolved   → ABORTED（stateless-bridge 10：确认已被处理或 request_id 未知）
 //   stream_cancelled  → UNAVAILABLE（Open/Watch 流因 RPC 被取消而收尾：客户端断开，或 bridge
 //                                  优雅停机；只有停机时客户端收得到，应退避重开）
@@ -53,7 +53,7 @@ service ChatService {
   // 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT。
   rpc AnswerPrompt(AnswerPromptRequest) returns (google.protobuf.Empty);
 
-  // 读原始终端屏幕（透传 hc terminal.read；12 票）。
+  // 读原始终端屏幕（透传 hc terminal.read；12 票，session-card-v2 起对非 agent 终端放开）。
   rpc ReadScreen(ReadScreenRequest) returns (ReadScreenReply);
 }
 
@@ -62,6 +62,8 @@ service AgentsService {
   // Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
   // 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
   // 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
+  // agents 列表收进全部 live agent，以及有 parent 的非 agent 终端（is_agent=false，状态未指定）；
+  // 没有 parent 的非 agent 终端仍不收。不嵌套的客户端一律跳过 is_agent=false 的条目。
   // 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
   rpc Watch(WatchRequest) returns (stream AgentEvent);
 
@@ -378,7 +380,7 @@ message Agent {
   int32 turn = 9;
   bool with_transcript = 10;
   bool pinned = 11;             // labels["herdr.pinned"] == "1"（Herdr 置顶）
-  int32 helpers = 12;           // 子 agent 数（hc status.records）
+  int32 tools = 12;             // 正在并行的事（subagent 与正在跑的命令；hc status.records 条数，原名 helpers）
   int32 seen = 13;              // labels["herdr.seen"] 计数（已读游标）
   reserved 14; reserved "index";  // 看板分类（labels.index）已删（2026-12-01）
   reserved 15; reserved "source";  // 会话来源字段已删（zcode 移除，2026-11-23）
@@ -386,6 +388,10 @@ message Agent {
                        // 空串 = 没有父会话
   string model = 17;   // 会话记录里最近一条 assistant 消息的模型短名（去掉 claude- 前缀，如 "opus-5-5"）；
                        // 取不到（会话文件不存在、还没有助手消息）为空串
+  string effort = 18;  // 会话记录里最近一条带 effort 字段的值（如 "low" / "medium" / "high"）；取不到为空串
+  int64 context_used_tokens = 19;    // 最近一条真实助手消息 usage 的 input + cache_creation + cache_read；取不到为 0
+  int64 context_window_tokens = 20;  // 按模型短名查表得出的上下文窗口大小；查不到为 0（窗口为 0 时客户端不显示进度条）
+  bool is_agent = 21;                // true = 上报过状态的 agent；false = 有 parent 的非 agent 子终端（普通程序）
 }
 
 enum AgentState {

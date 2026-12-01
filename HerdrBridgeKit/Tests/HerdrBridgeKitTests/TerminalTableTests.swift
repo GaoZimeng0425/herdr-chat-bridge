@@ -149,9 +149,9 @@ struct TerminalTableTests {
     #expect(table.applyEvent(.init(seq: 10_199, terminal: "t47", type: "turn", data: ["turn": 9])) == [])
   }
 
-  // MARK: - helpers（子 agent 数）
+  // MARK: - tools（正在并行的事：records 条数）
 
-  @Test func statusRecordsCountBecomesHelpers() {
+  @Test func statusRecordsCountBecomesTools() {
     var table = TerminalTable()
     table.applySnapshot(seq: 200, terminals: [snapTerm])
     _ = table.applyEvent(
@@ -167,7 +167,7 @@ struct TerminalTableTests {
         ]
       )
     )
-    #expect(table.get("t47")?.helpers == 2)
+    #expect(table.get("t47")?.tools == 2)
     _ = table.applyEvent(
       .init(
         seq: 202, terminal: "t47", type: "status",
@@ -177,7 +177,7 @@ struct TerminalTableTests {
         ]
       )
     )
-    #expect(table.get("t47")?.helpers == 0)
+    #expect(table.get("t47")?.tools == 0)
   }
 
   // MARK: - parent（父会话；parity-1-discover 00）

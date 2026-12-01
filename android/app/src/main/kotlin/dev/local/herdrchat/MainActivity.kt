@@ -34,6 +34,8 @@ import dev.local.herdrchat.ui.OnboardingScreen
 import dev.local.herdrchat.ui.PadLayoutMode
 import dev.local.herdrchat.ui.ScanPairScreen
 import dev.local.herdrchat.ui.SpaceInnerScreen
+import dev.local.herdrchat.ui.TerminalScreenUi
+import dev.local.herdrchat.ui.TerminalScreenView
 import dev.local.herdrchat.ui.padLayoutMode
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
@@ -153,9 +155,14 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
                     snapshot = snapshot,
                     vm = vm,
                     selected = shellSelected,
-                    onSelect = {
-                        shellSelected = it
-                        settingsOpen = false // ⚙ 让位回聊天（02 票）
+                    onSelect = { agent ->
+                        if (agent.isAgent) {
+                            shellSelected = agent.terminal
+                            settingsOpen = false // ⚙ 让位回聊天（02 票）
+                        } else {
+                            // 普通程序子会话：双栏右栏是聊天 pane，装不了终端画面——整页推只读终端画面
+                            nav.navigate(TerminalScreen(agent.terminal))
+                        }
                     },
                     leftTab = leftTab,
                     onSelectTab = { leftTab = it },
@@ -163,7 +170,9 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
                     onSetSettings = { settingsOpen = it },
                     drilledSpace = drilledSpace,
                     onDrill = { drilledSpace = it },
-                    onOpen = { nav.navigate(Chat(it)) },
+                    onOpen = { agent ->
+                        nav.navigate(agentRoute(agent))
+                    },
                     onOpenSpace = { nav.navigate(Space(it)) },
                     onScanPair = { nav.navigate(ScanPair) },
                 )
@@ -178,7 +187,9 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
                     }
                 }
                 Box(Modifier.fillMaxSize()) {
-                    SpaceInnerScreen(snapshot, space = space.name, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Chat(it)) })
+                    SpaceInnerScreen(snapshot, space = space.name, onBack = { nav.popBackStack() }, onOpen = { agent ->
+                        nav.navigate(agentRoute(agent))
+                    })
                 }
             }
             composable<Chat>(enterTransition = noEnter, exitTransition = noExit, popEnterTransition = noEnter, popExitTransition = noExit) { entry ->
@@ -212,6 +223,17 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
                 // 双栏下这个路由马上会被弹掉、由右栏接管（上面的 LaunchedEffect）——可见性只由右栏那份报告，
                 // 否则同一会话两份报告，路由的「不可见」可能晚到一步，把右栏的「可见」清掉
                 if (!twoPane) ChatVisibility(chat.terminal, onVisibleChange = vm::setChatVisible)
+            }
+            composable<TerminalScreen>(enterTransition = noEnter, exitTransition = noExit, popEnterTransition = noEnter, popExitTransition = noExit) { entry ->
+                val route = entry.toRoute<TerminalScreen>()
+                // 进入页面时读一次屏；之后只由「刷新」钮触发（不自动轮询）
+                LaunchedEffect(route.terminal) { vm.loadTerminalScreen(route.terminal) }
+                TerminalScreenView(
+                    title = snapshot.agents.firstOrNull { it.terminal == route.terminal }?.title?.ifBlank { null } ?: route.terminal,
+                    state = if (snapshot.terminalScreenTerminal == route.terminal) snapshot.terminalScreen else TerminalScreenUi.Loading,
+                    onRefresh = { vm.loadTerminalScreen(route.terminal) },
+                    onBack = { nav.popBackStack() },
+                )
             }
         }
     }

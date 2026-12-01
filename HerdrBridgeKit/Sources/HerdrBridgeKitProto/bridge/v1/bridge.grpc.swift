@@ -14,7 +14,7 @@
 ///   hc_unavailable / send_failed → UNAVAILABLE（04 票合并档：hc 断线或 JSON-RPC 错误，
 ///                                   message 前缀带方法来源，如 "hc send: …"）
 ///   bad_request       → INVALID_ARGUMENT（03 票：会话未打开等）
-///   screen.read       → 同 Send 的 NOT_FOUND / FAILED_PRECONDITION / UNAVAILABLE（12 票实装）
+///   screen.read       → NOT_FOUND / UNAVAILABLE（对非 agent 终端放开，session-card-v2）
 ///   prompt_resolved   → ABORTED（stateless-bridge 10：确认已被处理或 request_id 未知）
 ///   stream_cancelled  → UNAVAILABLE（Open/Watch 流因 RPC 被取消而收尾：客户端断开，或 bridge
 ///                                  优雅停机；只有停机时客户端收得到，应退避重开）
@@ -264,7 +264,7 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 读原始终端屏幕（透传 hc terminal.read；12 票）。
+        /// > 读原始终端屏幕（透传 hc terminal.read；12 票，session-card-v2 起对非 agent 终端放开）。
         ///
         /// - Parameters:
         ///   - request: A streaming request of `Bridge_V1_ReadScreenRequest` messages.
@@ -394,7 +394,7 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 读原始终端屏幕（透传 hc terminal.read；12 票）。
+        /// > 读原始终端屏幕（透传 hc terminal.read；12 票，session-card-v2 起对非 agent 终端放开）。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_ReadScreenRequest` message.
@@ -523,7 +523,7 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 读原始终端屏幕（透传 hc terminal.read；12 票）。
+        /// > 读原始终端屏幕（透传 hc terminal.read；12 票，session-card-v2 起对非 agent 终端放开）。
         ///
         /// - Parameters:
         ///   - request: A `Bridge_V1_ReadScreenRequest` message.
@@ -909,7 +909,7 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 读原始终端屏幕（透传 hc terminal.read；12 票）。
+        /// > 读原始终端屏幕（透传 hc terminal.read；12 票，session-card-v2 起对非 agent 终端放开）。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_ReadScreenRequest` message.
@@ -1130,7 +1130,7 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 读原始终端屏幕（透传 hc terminal.read；12 票）。
+        /// > 读原始终端屏幕（透传 hc terminal.read；12 票，session-card-v2 起对非 agent 终端放开）。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_ReadScreenRequest` message.
@@ -1321,7 +1321,7 @@ extension Bridge_V1_ChatService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 读原始终端屏幕（透传 hc terminal.read；12 票）。
+    /// > 读原始终端屏幕（透传 hc terminal.read；12 票，session-card-v2 起对非 agent 终端放开）。
     ///
     /// - Parameters:
     ///   - request: A request containing a single `Bridge_V1_ReadScreenRequest` message.
@@ -1526,7 +1526,7 @@ extension Bridge_V1_ChatService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 读原始终端屏幕（透传 hc terminal.read；12 票）。
+    /// > 读原始终端屏幕（透传 hc terminal.read；12 票，session-card-v2 起对非 agent 终端放开）。
     ///
     /// - Parameters:
     ///   - message: request message to send.
@@ -1632,6 +1632,8 @@ extension Bridge_V1_AgentsService {
         /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
         /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
         /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
+        /// > agents 列表收进全部 live agent，以及有 parent 的非 agent 终端（is_agent=false，状态未指定）；
+        /// > 没有 parent 的非 agent 终端仍不收。不嵌套的客户端一律跳过 is_agent=false 的条目。
         /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
         ///
         /// - Parameters:
@@ -1685,6 +1687,8 @@ extension Bridge_V1_AgentsService {
         /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
         /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
         /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
+        /// > agents 列表收进全部 live agent，以及有 parent 的非 agent 终端（is_agent=false，状态未指定）；
+        /// > 没有 parent 的非 agent 终端仍不收。不嵌套的客户端一律跳过 is_agent=false 的条目。
         /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
         ///
         /// - Parameters:
@@ -1736,6 +1740,8 @@ extension Bridge_V1_AgentsService {
         /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
         /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
         /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
+        /// > agents 列表收进全部 live agent，以及有 parent 的非 agent 终端（is_agent=false，状态未指定）；
+        /// > 没有 parent 的非 agent 终端仍不收。不嵌套的客户端一律跳过 is_agent=false 的条目。
         /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
         ///
         /// - Parameters:
@@ -1881,6 +1887,8 @@ extension Bridge_V1_AgentsService {
         /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
         /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
         /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
+        /// > agents 列表收进全部 live agent，以及有 parent 的非 agent 终端（is_agent=false，状态未指定）；
+        /// > 没有 parent 的非 agent 终端仍不收。不嵌套的客户端一律跳过 is_agent=false 的条目。
         /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
         ///
         /// - Parameters:
@@ -1952,6 +1960,8 @@ extension Bridge_V1_AgentsService {
         /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
         /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
         /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
+        /// > agents 列表收进全部 live agent，以及有 parent 的非 agent 终端（is_agent=false，状态未指定）；
+        /// > 没有 parent 的非 agent 终端仍不收。不嵌套的客户端一律跳过 is_agent=false 的条目。
         /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
         ///
         /// - Parameters:
@@ -2027,6 +2037,8 @@ extension Bridge_V1_AgentsService.ClientProtocol {
     /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
     /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
     /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
+    /// > agents 列表收进全部 live agent，以及有 parent 的非 agent 终端（is_agent=false，状态未指定）；
+    /// > 没有 parent 的非 agent 终端仍不收。不嵌套的客户端一律跳过 is_agent=false 的条目。
     /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
     ///
     /// - Parameters:
@@ -2091,6 +2103,8 @@ extension Bridge_V1_AgentsService.ClientProtocol {
     /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
     /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
     /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
+    /// > agents 列表收进全部 live agent，以及有 parent 的非 agent 终端（is_agent=false，状态未指定）；
+    /// > 没有 parent 的非 agent 终端仍不收。不嵌套的客户端一律跳过 is_agent=false 的条目。
     /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
     ///
     /// - Parameters:

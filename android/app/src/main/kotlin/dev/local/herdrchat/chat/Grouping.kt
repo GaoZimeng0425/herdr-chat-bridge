@@ -17,10 +17,10 @@ private val GROUP_ORDER = listOf(
 
 /**
  * 未读（parity-1-discover 01）：完成了一轮、还没看过。seen 与 Mac 桌面共用 herdr.seen 游标
- * （手机打开会话时经 Label 写回）。它只是会话身上的一层标记（头像角白点），**不参与分组**：
- * 需要你 / 出错 / 回复中 / 空闲一律不算——它们已经在各自的组里有提示。
+ * （手机打开会话时经 Label 写回）。它只是会话身上的一层标记（右侧状态标记绿点），**不参与分组**：
+ * 需要你 / 出错 / 回复中 / 空闲与非 agent 子终端一律不算。
  */
-fun isUnread(a: Agent): Boolean = a.state == "done" && a.turn > a.seen
+fun isUnread(a: Agent): Boolean = a.isAgent && a.state == "done" && a.turn > a.seen
 
 /** 组内未读在前、其余保持原序（稳定排序）。分组与组的顺序不受未读影响。 */
 private fun unreadFirst(list: List<Agent>): List<Agent> = list.sortedBy { if (isUnread(it)) 0 else 1 }
@@ -28,6 +28,7 @@ private fun unreadFirst(list: List<Agent>): List<Agent> = list.sortedBy { if (is
 /**
  * Inbox 分组（定稿 B）：需要你（blocked/error，blocked 在前）→ 置顶 → 回复中 → 空闲 → 完成。
  * 置顶条目只出现在置顶区；空组不出现。组内未读在前（见 [isUnread]）。
+ * 无状态条目（如父会话已消失的孤儿非 agent 子终端）归入「空闲」，避免凭空消失。
  */
 fun inboxGroups(agents: List<Agent>): List<AgentGroup> {
     val groups = mutableListOf<AgentGroup>()
@@ -35,7 +36,9 @@ fun inboxGroups(agents: List<Agent>): List<AgentGroup> {
     if (pinned.isNotEmpty()) groups += AgentGroup("置顶", unreadFirst(pinned))
     for ((title, states) in GROUP_ORDER) {
         if (states == listOf("__pinned__")) continue
-        val inGroup = agents.filter { it.state in states && !it.pinned }
+        val inGroup = agents.filter { a ->
+            !a.pinned && (a.state in states || (title == "空闲" && !a.isAgent && a.state == null))
+        }
         if (inGroup.isEmpty()) continue
         val sorted = if (states.first() == "blocked") {
             inGroup.sortedBy { if (it.state == "blocked") 0 else 1 } // blocked 在 error 前
@@ -58,10 +61,13 @@ fun spaceName(a: Agent): String = a.where.substringBefore(" /").ifBlank { "—" 
 
 private fun tabNo(a: Agent): Int = a.where.substringAfterLast("/", "0").trim().toIntOrNull() ?: 0
 
-/** Spaces 一列：按 space 首次出现序，数会话、取最热状态。 */
+/** Spaces 一列：按 space 首次出现序，只数 agent 会话、取最热状态（跳过非 agent 子终端）。 */
 fun spaceSummaries(agents: List<Agent>): List<SpaceSummary> {
     val byName = linkedMapOf<String, MutableList<Agent>>()
-    for (a in agents) byName.getOrPut(spaceName(a)) { mutableListOf() }.add(a)
+    for (a in agents) {
+        if (!a.isAgent) continue
+        byName.getOrPut(spaceName(a)) { mutableListOf() }.add(a)
+    }
     val hot = listOf("blocked", "working", "idle", "done", "error")
     return byName.map { (name, list) ->
         SpaceSummary(

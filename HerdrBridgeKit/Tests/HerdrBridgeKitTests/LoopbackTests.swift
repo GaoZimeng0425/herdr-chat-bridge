@@ -604,7 +604,7 @@ extension LoopbackContractTests {
       $0.turn = 3
       $0.withTranscript = true
       $0.pinned = false
-      $0.helpers = 1
+      $0.tools = 1
       $0.seen = 0
     }
   }
