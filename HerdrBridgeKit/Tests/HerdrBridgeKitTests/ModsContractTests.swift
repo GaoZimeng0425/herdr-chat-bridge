@@ -29,6 +29,13 @@ struct ModsContractTests {
     return String(value)
   }
 
+  /// 脚本报到时自报的版本与插件清单（安装器、`claude plugin list` 读它）一致——05 票合并后部署才发现只改了脚本那一处。
+  @Test func pluginVersionMatchesTheManifest() throws {
+    let manifest = URL(fileURLWithPath: Self.repoRoot + "/mods/herdr-chat-bridge/.claude-plugin/plugin.json")
+    let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: manifest)) as? [String: Any])
+    #expect(constant("PLUGIN_VERSION") == json["version"] as? String)
+  }
+
   @Test func tokenHeaderIsTheSameOnBothSides() {
     #expect(constant("TOKEN_HEADER") == ModsIngestEndpoint.tokenHeader)
   }

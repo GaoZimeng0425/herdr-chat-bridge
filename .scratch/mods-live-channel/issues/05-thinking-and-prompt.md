@@ -60,6 +60,7 @@ Claude Code ─Mods（prompt.submit → prompt；turn.step 思考片段 → delt
 
 - 第一轮：Standards COMMENT（P2 用户原文口径三处不一致、落盘流程重复；P3 我的编辑工具吃掉了四个文件末尾换行等）；Spec COMMENT（P2 排队几句合成一行时会撤错；P3 命令可能抢走排队输入、后台通知两处口径不一、占位 trim 口径不一）。全部返修（`c59dcf4`）。
 - 第二轮：Standards COMMENT（P2 GLOSSARY「排队」与实测相反；P3 同文本比较两处、别名、死回调、跨语言拼接口径互指）；Spec COMMENT（**P2 我第一轮的实验没做到「同一轮排两句」，而 Mods 只留本轮排队的输入，第二句会在中间那一轮结束时被删**）。补做实测 `p05q2`（--gap 0 / 4），改成排队输入一律留到落盘，其余全部返修（`65a0310`）。两轮均无 P0/P1。
+- 合并部署后发现：只改了脚本里的 `PLUGIN_VERSION`，插件清单 `plugin.json` 还是 0.2.0（安装器与 `claude plugin list` 读它）。补改并加契约测试 `pluginVersionMatchesTheManifest`（变异过：清单不跟就红），重新合并部署。
 - 未改（判断题）：输入编号用裸 String（只在 `ModsReport` / `LiveSessions` 流转）；`register.js` 的空 catch（文件既有「不挡会话」惯例）。
 
 **真机眼验（留用户）**：前置——bridge 从 main 部署后 Mods 自动更新到 0.3.0，**已经开着的会话要 `/reload-plugins`**（或新开）；手机装从 main 出的 APK。
