@@ -82,7 +82,7 @@ struct InboxScreen: View {
   }
 }
 
-/// 列表行：状态点 + 标题 + where/turn 副行 + 徽章（helpers）。
+/// 列表行：状态点 + 标题 + where/turn 副行 + 徽章（tools）。
 struct AgentRow: View {
   let agent: Agent
 
@@ -100,8 +100,8 @@ struct AgentRow: View {
           }
           Text(agent.title.isEmpty ? agent.terminal : agent.title)
             .lineLimit(1)
-          if agent.helpers > 0 {
-            Text("\(agent.helpers) helpers")
+          if agent.tools > 0 {
+            Text("\(agent.tools) tools")
               .font(.caption2)
               .foregroundStyle(Theme.textTertiary)
           }

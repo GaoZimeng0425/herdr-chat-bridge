@@ -222,7 +222,22 @@ struct StateSinceTests {
     let dir = try makeClaudeDir(lines: lines)
     let agent = try await view(state: "working", claudeDir: dir)
     #expect(agent?.model == "")
+    #expect(agent?.effort == "")
+    #expect(agent?.contextUsedTokens == 0)
+    #expect(agent?.contextWindowTokens == 0)
     #expect(agent?.stateSince == epochMs("2026-11-23T06:00:00.000Z"))
+  }
+
+  @Test func missingUsageZeroesContextWindowEvenWhenModelKnown() async throws {
+    // 助手有模型名但缺 usage：取不到用量 → contextUsed 与 contextWindow 均为 0（不给客户端画全空进度条）
+    let dir = try makeClaudeDir(lines: [
+      userInput("你好", "2026-11-23T03:00:00.000Z"),
+      assistant("收到", "2026-11-23T03:00:03.000Z", model: "claude-opus-5-5"),
+    ])
+    let agent = try await view(state: "done", claudeDir: dir)
+    #expect(agent?.model == "opus-5-5")
+    #expect(agent?.contextUsedTokens == 0)
+    #expect(agent?.contextWindowTokens == 0)
   }
 
   @Test func modelStaysWhenBlockedUsesPendingSince() async throws {

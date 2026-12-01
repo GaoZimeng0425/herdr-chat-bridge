@@ -204,7 +204,8 @@ public actor HcChatSource: ChatSource {
   }
 
   public func readScreen(terminal: String, lines: Int) async throws -> String {
-    try await requireAgent(terminal)
+    // session-card-v2：读屏对非 agent 子终端放开（只要求终端存在）；Open 仍只对 agent
+    guard await hc.get(terminal) != nil else { throw ChatSourceError.noSuchTerminal(terminal) }
     return try await hc.readScreen(terminal: terminal, lines: lines)
   }
 

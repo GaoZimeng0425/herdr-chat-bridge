@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.local.herdrchat.chat.SessionCardItem
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
@@ -134,41 +135,115 @@ internal fun RowCardLongTextPreview() {
     }
 }
 
-/** 未读变体（parity-1-discover 01）：上行未读（头像右上角白点）、下行看过；右侧状态点照旧。 */
+// —— 会话卡片 v2（session-card-v2）截图回归：四态状态标记 / 两行子会话 + tools 角标 / 三档用量条 /
+// 超长文字单行截断。相对时间取 now − 89s（恒显「1 分钟前」，保截图确定性） ——
+
+private fun cardAgent(
+    t: String,
+    title: String,
+    state: String?,
+    turn: Long = 0,
+    seen: Long = 0,
+    model: String = "",
+    effort: String = "",
+    used: Long = 0,
+    window: Long = 0,
+    tools: Long = 0,
+    parent: String = "",
+    isAgent: Boolean = true,
+    where: String = "herdr-chat-bridge / 1",
+) = Agent(
+    terminal = t, title = title, where = where, state = state,
+    stateSince = System.currentTimeMillis() - 89_000,
+    turn = turn, seen = seen, model = model, effort = effort,
+    contextUsedTokens = used, contextWindowTokens = window, tools = tools,
+    parent = parent, isAgent = isAgent,
+)
+
+/** 四态状态标记（无状态短字、头像不挂点）：需要你红点 / 回复中黄半环 / 完成未读绿点 / 空闲灰空心圆。 */
+@Preview(widthDp = 600, heightDp = 400)
 @Composable
-private fun unreadRows() {
-    val now = System.currentTimeMillis()
-    val unread = Agent(
-        terminal = "u1",
-        title = "把登录页改成深色",
-        where = "Vela / 1",
-        state = "done",
-        stateSince = now - 7 * 60_000,
-        turn = 15,
-        seen = 14,
-    )
-    val read = Agent(
-        terminal = "u2",
-        title = "修扫码配对的旋转",
-        where = "Vela / 2",
-        state = "done",
-        stateSince = now - 3_600_000,
-        turn = 5,
-        seen = 5,
-    )
+internal fun SessionCardStatusMarks600Preview() {
     HerdrTheme {
         Column(Modifier.background(C.Bg)) {
-            AgentRow(unread, onClick = {})
-            AgentRow(read, onClick = {})
+            SessionCard(SessionCardItem(cardAgent("s1", "mods-05 执行", "blocked")), onOpen = {})
+            SessionCard(SessionCardItem(cardAgent("s2", "Mobile 端 Expo 项目", "working")), onOpen = {})
+            SessionCard(SessionCardItem(cardAgent("s3", "Curator 同步与收藏整理", "done", turn = 5, seen = 4)), onOpen = {})
+            SessionCard(SessionCardItem(cardAgent("s4", "整理 fixtures", "idle")), onOpen = {})
         }
     }
 }
 
-// 未读变体的截图回归按 spec 走 600 与 840 两档；高度留足两行（行高随文字刻度约 66dp，140 会裁掉第二行）
-@Preview(widthDp = 600, heightDp = 180)
+/** 两行子会话（agent 黄半环 / 普通程序灰空心圆）+ tools 角标；下一张钉「99+」与父会话不在时的孤儿卡。 */
+@Preview(widthDp = 600, heightDp = 440)
 @Composable
-internal fun RowCardUnread600Preview() = unreadRows()
+internal fun SessionCardChildren600Preview() {
+    HerdrTheme {
+        Column(Modifier.background(C.Bg)) {
+            SessionCard(
+                SessionCardItem(
+                    cardAgent("p1", "mods-05-thinking.md 执行", "blocked", model = "opus-5-5", effort = "medium", tools = 2),
+                    children = listOf(
+                        cardAgent("c1", "build · swift build -c release", null, parent = "p1", isAgent = false, where = ""),
+                        cardAgent("c2", "reviewer · 两轴评审", "working", parent = "p1"),
+                    ),
+                ),
+                onOpen = {},
+            )
+            SessionCard(
+                SessionCardItem(
+                    cardAgent("p2", "Mobile 端 React Native/Expo 项目", "working", model = "opus-5-5", effort = "high", tools = 140),
+                    children = listOf(cardAgent("c3", "aaa-12459-variants", "working", parent = "p2")),
+                ),
+                onOpen = {},
+            )
+            SessionCard(
+                SessionCardItem(cardAgent("c9", "orphan · 父会话已结束的普通程序", null, parent = "gone", isAgent = false)),
+                onOpen = {},
+            )
+        }
+    }
+}
 
-@Preview(widthDp = 840, heightDp = 180)
+/** 三档用量条（<50% 绿 / 50–80% 黄 / ≥80% 红）+ 第三行「模型 · effort」；窗口为 0 不出条、两项都空不出行。 */
+@Preview(widthDp = 600, heightDp = 500)
 @Composable
-internal fun RowCardUnread840Preview() = unreadRows()
+internal fun SessionCardContextTiers600Preview() {
+    HerdrTheme {
+        Column(Modifier.background(C.Bg)) {
+            SessionCard(SessionCardItem(cardAgent("k1", "低用量", "idle", model = "sonnet-5-5", effort = "low", used = 180_000, window = 1_000_000)), onOpen = {})
+            SessionCard(SessionCardItem(cardAgent("k2", "过半", "working", model = "opus-5-5", effort = "high", used = 650_000, window = 1_000_000)), onOpen = {})
+            SessionCard(SessionCardItem(cardAgent("k3", "快满了", "working", model = "opus-5-5", effort = "medium", used = 900_000, window = 1_000_000)), onOpen = {})
+            SessionCard(SessionCardItem(cardAgent("k4", "未知模型只有 effort", "done", turn = 2, seen = 2, model = "", effort = "medium", used = 1_500, window = 0)), onOpen = {})
+            SessionCard(SessionCardItem(cardAgent("k5", "都没有", "idle")), onOpen = {})
+        }
+    }
+}
+
+/** 超长文字全部单行截断（390 宽）：title / 空间 · tab / 模型 · effort / 子会话名。 */
+@Preview(widthDp = 390, heightDp = 260)
+@Composable
+internal fun SessionCardLongText390Preview() {
+    HerdrTheme {
+        Column(Modifier.background(C.Bg)) {
+            SessionCard(
+                SessionCardItem(
+                    cardAgent(
+                        "L1",
+                        "AAA-12224、AAA-12039、AAA-12225 问题分析与三张票修法核查的漫长标题截断表现",
+                        "working",
+                        model = "opus-5-5-very-long-suffix-for-truncation-check",
+                        effort = "max-reasoning-effort-long-label",
+                        where = "herdr-chat-bridge-with-a-very-long-space-name / 票05 思考与消息即时显示的超长 tab 名",
+                        tools = 3,
+                    ),
+                    children = listOf(
+                        cardAgent("L2", "一个名字特别特别长的子会话用来验证单行截断而不是把卡片撑高", "working", parent = "L1"),
+                        cardAgent("L3", "cargo test --all-features --release -- --nocapture && swift build -c release", null, parent = "L1", isAgent = false),
+                    ),
+                ),
+                onOpen = {},
+            )
+        }
+    }
+}

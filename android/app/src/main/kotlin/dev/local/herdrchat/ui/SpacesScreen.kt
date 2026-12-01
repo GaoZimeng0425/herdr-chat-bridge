@@ -23,12 +23,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.local.herdrchat.chat.spaceInnerGroups
+import dev.local.herdrchat.chat.spaceSessionGroups
+import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.ui.theme.C
 
 /** Spaces 一列（定稿 B）：空间行 = 首字母 + 名 + 会话数/最热状态 + ›。 */
 @Composable
-fun SpacesScreen(snapshot: Snapshot, onOpen: (String) -> Unit, onOpenSpace: (String) -> Unit) {
+fun SpacesScreen(snapshot: Snapshot, onOpenSpace: (String) -> Unit) {
     val spaces = snapshot.spaces.sortedByDescending { it.agents }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Spaces") { Text("macbook-pro", fontSize = 11.5.sp, color = C.T2) }
@@ -77,10 +78,10 @@ fun SpacesScreen(snapshot: Snapshot, onOpen: (String) -> Unit, onOpenSpace: (Str
     }
 }
 
-/** 空间内会话列表：复用 Inbox 分组（+ tab 号序）。 */
+/** 空间内会话列表：复用 Inbox 分组（+ tab 号序），顶层卡带单层子会话。 */
 @Composable
-fun SpaceInnerScreen(snapshot: Snapshot, space: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
-    val groups = spaceInnerGroups(snapshot.agents, space)
+fun SpaceInnerScreen(snapshot: Snapshot, space: String, onBack: () -> Unit, onOpen: (Agent) -> Unit) {
+    val groups = spaceSessionGroups(snapshot.agents, space)
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
             IconButton(onClick = onBack) {
@@ -93,14 +94,7 @@ fun SpaceInnerScreen(snapshot: Snapshot, space: String, onBack: () -> Unit, onOp
             // 悬浮胶囊留隙（glass.list-clearance，pad 05 票）
             contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp),
         ) {
-            for (group in groups) {
-                item(key = "h:${group.title}") {
-                    SectionHeader(group.title)
-                }
-                items(group.agents, key = { it.terminal }) { agent ->
-                    AgentRow(agent, emphasized = group.title == "需要你" || group.title == "回复中" || group.title == "置顶", onClick = { onOpen(agent.terminal) })
-                }
-            }
+            sessionCardItems(groups, onOpen)
         }
     }
 }

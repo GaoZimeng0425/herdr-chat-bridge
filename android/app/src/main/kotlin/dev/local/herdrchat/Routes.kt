@@ -21,3 +21,11 @@ data class Space(val name: String)
 
 @Serializable
 data class Chat(val terminal: String)
+
+/** 普通程序子会话只读终端画面页（session-card-v2）。 */
+@Serializable
+data class TerminalScreen(val terminal: String)
+
+/** 点一张会话卡 / 一个子会话后的去向：agent 进会话页，普通程序进只读终端画面（session-card-v2）。 */
+fun agentRoute(agent: dev.local.herdrchat.net.Agent): Any =
+    if (agent.isAgent) Chat(agent.terminal) else TerminalScreen(agent.terminal)

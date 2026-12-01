@@ -39,8 +39,9 @@ class SeenMarker {
         visibleTerminal = if (visible) terminal else visibleTerminal.takeIf { it != terminal }
     }
 
-    /** 返回 true = 该为 [openTerminal] 发一次写已读，值取 [Agent.turn]。 */
+    /** 返回 true = 该为 [openTerminal] 发一次写已读，值取 [Agent.turn]。非 agent 子终端跳过。 */
     fun shouldMark(openTerminal: String, agent: Agent): Boolean {
+        if (!agent.isAgent) return false
         val turn = agent.turn
         if (visibleTerminal != openTerminal || turn <= 0 || agent.seen >= turn || sentTurn == turn) return false
         sentTurn = turn

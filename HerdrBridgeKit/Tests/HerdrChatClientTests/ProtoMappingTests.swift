@@ -67,8 +67,12 @@ import Testing
           $0.turn = 2
           $0.withTranscript = true
           $0.pinned = true
-          $0.helpers = 1
+          $0.tools = 1
           $0.seen = 3
+          $0.effort = "high"
+          $0.contextUsedTokens = 123_000
+          $0.contextWindowTokens = 1_000_000
+          $0.isAgent = true
         },
         Bridge_V1_Agent.with {
           $0.terminal = "t2"  // 全缺省：UNSPECIFIED 状态
@@ -93,8 +97,18 @@ import Testing
     #expect(agents[0].seen == 3)
     #expect(agents[0].pinned)
     #expect(agents[0].where_ == "MEETING / 1")
+    #expect(agents[0].tools == 1)
+    #expect(agents[0].effort == "high")
+    #expect(agents[0].contextUsedTokens == 123_000)
+    #expect(agents[0].contextWindowTokens == 1_000_000)
+    #expect(agents[0].isAgent)
     #expect(agents[1].state == nil)
+    #expect(!agents[1].isAgent)
     #expect(spaces == [Space(name: "MEETING", terminals: 3, agents: 2, hottest: .blocked)])
+
+    // iOS 分组一律跳过非 agent 子终端
+    let grouped = InboxGrouping.groups(agents: agents)
+    #expect(grouped.flatMap(\.agents).map(\.terminal) == ["t1"])
   }
 
   @Test func questionPromptMaps() {

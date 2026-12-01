@@ -2,27 +2,40 @@ import Foundation
 import HerdrBridgeKitProto
 
 /// hc 终端 → 协议 Agent 视图（移植 bridge/src/ws/agentView.ts；技术方案 §3：
-/// status 为 null 的终端不进聊天列表，由调用方过滤；这里只做字段映射）。
-/// stateSince / model：调用方（HcAgentSource）一次读会话 jsonl 末尾推导后传入（deriveTranscriptTail）。
+/// 列表过滤由调用方定，这里只做字段映射）。
+/// tail：调用方（HcAgentSource）一次倒读会话 jsonl 末尾推导后传入（deriveTranscriptTail）。
 public func toAgent(
-  _ t: HcTerminal, hasTranscript: Bool, stateSince: Int64, model: String
+  _ t: HcTerminal,
+  hasTranscript: Bool,
+  tail: TranscriptTail = TranscriptTail()
 ) -> Bridge_V1_Agent {
   let labels = t.labels
+  // 非 agent 子会话名字：hc 终端名 → 终端标题 → 前台程序名（session-card-v2）
+  let displayTitle: String =
+    if t.isAgent {
+      t.title ?? ""
+    } else {
+      [t.name, t.title, t.foreground?.name].compactMap { $0 }.first { !$0.isEmpty } ?? ""
+    }
   return .with {
     $0.terminal = t.address
-    $0.title = t.title ?? ""
+    $0.title = displayTitle
     $0.parent = t.parent
-    $0.model = model
+    $0.model = tail.model
+    $0.effort = tail.effort
+    $0.contextUsedTokens = tail.contextUsedTokens
+    $0.contextWindowTokens = tail.contextWindowTokens
+    $0.isAgent = t.isAgent
     $0.where = labels["where"] ?? ""
     $0.space = labels["herdr.space"] ?? ""
     $0.cwd = t.cwd ?? t.foreground?.cwd ?? ""
     $0.app = t.status?.app ?? (t.foreground?.name == "claude" ? "claude-code" : (t.foreground?.name ?? ""))
-    $0.state = mapAgentState(t.status?.state)
-    $0.stateSince = stateSince
+    $0.state = t.isAgent ? mapAgentState(t.status?.state) : .unspecified
+    $0.stateSince = tail.stateSince
     $0.turn = Int32(t.turn)
     $0.withTranscript = hasTranscript
     $0.pinned = labels["herdr.pinned"] == "1"
-    $0.helpers = Int32(t.helpers ?? 0)
+    $0.tools = Int32(t.tools ?? 0)
     $0.seen = labels["herdr.seen"].flatMap { Int32($0) } ?? 0
   }
 }

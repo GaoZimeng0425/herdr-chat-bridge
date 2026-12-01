@@ -41,10 +41,14 @@ public enum ProtoMapping {
       turn: a.turn,
       hasTranscript: a.withTranscript,
       pinned: a.pinned,
-      helpers: a.helpers,
+      tools: a.tools,
       seen: a.seen,
       parent: a.parent,
-      model: a.model
+      model: a.model,
+      effort: a.effort,
+      contextUsedTokens: a.contextUsedTokens,
+      contextWindowTokens: a.contextWindowTokens,
+      isAgent: a.isAgent
     )
   }
 

@@ -22,14 +22,22 @@ data class Agent(
     val hasTranscript: Boolean = false,
     // herdr.pinned == "1"
     val pinned: Boolean = false,
-    // 子 agent 数（hc status.records）
-    val helpers: Long = 0,
+    // 正在并行的事（subagent 与正在跑的命令；hc status.records 条数，原名 helpers）
+    val tools: Long = 0,
     // herdr.seen 已读游标
     val seen: Long = 0,
     // 父会话的终端地址（这个会话是哪个会话起的）；空串 = 没有（parity-1-discover 00）
     val parent: String = "",
     // 会话记录里最近一条助手消息的模型短名（去掉 claude- 前缀，如 "opus-5-5"）；空串 = 取不到
     val model: String = "",
+    // 推理强度（low / medium / high）；空串 = 取不到
+    val effort: String = "",
+    // 上下文已用 token 数；0 = 取不到
+    val contextUsedTokens: Long = 0,
+    // 上下文窗口 token 数；0 = 查不到（客户端不显示进度条）
+    val contextWindowTokens: Long = 0,
+    // true = 上报过状态的 agent；false = 有 parent 的非 agent 子终端（普通程序）
+    val isAgent: Boolean = true,
 )
 
 data class ChatMessage(

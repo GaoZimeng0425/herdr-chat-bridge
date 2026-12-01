@@ -24,7 +24,7 @@
 ///   hc_unavailable / send_failed → UNAVAILABLE（04 票合并档：hc 断线或 JSON-RPC 错误，
 ///                                   message 前缀带方法来源，如 "hc send: …"）
 ///   bad_request       → INVALID_ARGUMENT（03 票：会话未打开等）
-///   screen.read       → 同 Send 的 NOT_FOUND / FAILED_PRECONDITION / UNAVAILABLE（12 票实装）
+///   screen.read       → NOT_FOUND / UNAVAILABLE（对非 agent 终端放开，session-card-v2）
 ///   prompt_resolved   → ABORTED（stateless-bridge 10：确认已被处理或 request_id 未知）
 ///   stream_cancelled  → UNAVAILABLE（Open/Watch 流因 RPC 被取消而收尾：客户端断开，或 bridge
 ///                                  优雅停机；只有停机时客户端收得到，应退避重开）
@@ -1157,59 +1157,130 @@ public nonisolated struct Bridge_V1_Space: Sendable {
   public init() {}
 }
 
-public nonisolated struct Bridge_V1_Agent: Sendable {
+public nonisolated struct Bridge_V1_Agent: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var terminal: String = String()
+  public var terminal: String {
+    get {_storage._terminal}
+    set {_uniqueStorage()._terminal = newValue}
+  }
 
-  public var title: String = String()
+  public var title: String {
+    get {_storage._title}
+    set {_uniqueStorage()._title = newValue}
+  }
 
   /// labels.where，如 "MEETING / 2"（space 名 / tab 号）
-  public var `where`: String = String()
+  public var `where`: String {
+    get {_storage._where}
+    set {_uniqueStorage()._where = newValue}
+  }
 
   /// labels["herdr.space"]（space id，分组用，重名也稳）
-  public var space: String = String()
+  public var space: String {
+    get {_storage._space}
+    set {_uniqueStorage()._space = newValue}
+  }
 
-  public var cwd: String = String()
+  public var cwd: String {
+    get {_storage._cwd}
+    set {_uniqueStorage()._cwd = newValue}
+  }
 
   /// 如 "claude-code"
-  public var app: String = String()
+  public var app: String {
+    get {_storage._app}
+    set {_uniqueStorage()._app = newValue}
+  }
 
   /// UNSPECIFIED = 无状态（WS 的 null）
-  public var state: Bridge_V1_AgentState = .unspecified
+  public var state: Bridge_V1_AgentState {
+    get {_storage._state}
+    set {_uniqueStorage()._state = newValue}
+  }
 
   /// 当前状态的起点（epoch 毫秒），从 Claude 会话 jsonl 推导、
-  public var stateSince: Int64 = 0
+  public var stateSince: Int64 {
+    get {_storage._stateSince}
+    set {_uniqueStorage()._stateSince = newValue}
+  }
 
   /// 服务端不存锚（bridge 重启不归零不跳变；stateless-bridge 06）：
   /// WORKING=当前轮最后一条用户输入的时间；其余状态=最后一条记录的
   /// 时间；BLOCKED=最早一条挂起审批的产生时刻（无挂起时同其余
   /// 状态）。会话文件不存在时为 0，客户端不显示计时。
   /// Inbox 相对时间与「已工作 Xs」计时共用此值
-  public var turn: Int32 = 0
+  public var turn: Int32 {
+    get {_storage._turn}
+    set {_uniqueStorage()._turn = newValue}
+  }
 
-  public var withTranscript: Bool = false
+  public var withTranscript: Bool {
+    get {_storage._withTranscript}
+    set {_uniqueStorage()._withTranscript = newValue}
+  }
 
   /// labels["herdr.pinned"] == "1"（Herdr 置顶）
-  public var pinned: Bool = false
+  public var pinned: Bool {
+    get {_storage._pinned}
+    set {_uniqueStorage()._pinned = newValue}
+  }
 
-  /// 子 agent 数（hc status.records）
-  public var helpers: Int32 = 0
+  /// 正在并行的事（subagent 与正在跑的命令；hc status.records 条数，原名 helpers）
+  public var tools: Int32 {
+    get {_storage._tools}
+    set {_uniqueStorage()._tools = newValue}
+  }
 
   /// labels["herdr.seen"] 计数（已读游标）
-  public var seen: Int32 = 0
+  public var seen: Int32 {
+    get {_storage._seen}
+    set {_uniqueStorage()._seen = newValue}
+  }
 
   /// 父会话的终端地址（这个会话是哪个会话起的；hc 终端的 parent，启动时定一次）；
-  public var parent: String = String()
+  public var parent: String {
+    get {_storage._parent}
+    set {_uniqueStorage()._parent = newValue}
+  }
 
   /// 空串 = 没有父会话
-  public var model: String = String()
+  public var model: String {
+    get {_storage._model}
+    set {_uniqueStorage()._model = newValue}
+  }
+
+  /// 取不到（会话文件不存在、还没有助手消息）为空串
+  public var effort: String {
+    get {_storage._effort}
+    set {_uniqueStorage()._effort = newValue}
+  }
+
+  /// 最近一条真实助手消息 usage 的 input + cache_creation + cache_read；取不到为 0
+  public var contextUsedTokens: Int64 {
+    get {_storage._contextUsedTokens}
+    set {_uniqueStorage()._contextUsedTokens = newValue}
+  }
+
+  /// 按模型短名查表得出的上下文窗口大小；查不到为 0（窗口为 0 时客户端不显示进度条）
+  public var contextWindowTokens: Int64 {
+    get {_storage._contextWindowTokens}
+    set {_uniqueStorage()._contextWindowTokens = newValue}
+  }
+
+  /// true = 上报过状态的 agent；false = 有 parent 的非 agent 子终端（普通程序）
+  public var isAgent: Bool {
+    get {_storage._isAgent}
+    set {_uniqueStorage()._isAgent = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct Bridge_V1_ChatMessage: Sendable {
@@ -3213,99 +3284,191 @@ nonisolated extension Bridge_V1_Space: SwiftProtobuf.Message, SwiftProtobuf._Mes
 
 nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Agent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}title\0\u{1}where\0\u{1}space\0\u{1}cwd\0\u{1}app\0\u{1}state\0\u{3}state_since\0\u{1}turn\0\u{3}with_transcript\0\u{1}pinned\0\u{1}helpers\0\u{1}seen\0\u{2}\u{3}parent\0\u{1}model\0\u{b}index\0\u{b}source\0\u{c}\u{e}\u{1}\u{c}\u{f}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}title\0\u{1}where\0\u{1}space\0\u{1}cwd\0\u{1}app\0\u{1}state\0\u{3}state_since\0\u{1}turn\0\u{3}with_transcript\0\u{1}pinned\0\u{1}tools\0\u{1}seen\0\u{2}\u{3}parent\0\u{1}model\0\u{1}effort\0\u{3}context_used_tokens\0\u{3}context_window_tokens\0\u{3}is_agent\0\u{b}index\0\u{b}source\0\u{c}\u{e}\u{1}\u{c}\u{f}\u{1}")
+
+  fileprivate class _StorageClass {
+    var _terminal: String = String()
+    var _title: String = String()
+    var _where: String = String()
+    var _space: String = String()
+    var _cwd: String = String()
+    var _app: String = String()
+    var _state: Bridge_V1_AgentState = .unspecified
+    var _stateSince: Int64 = 0
+    var _turn: Int32 = 0
+    var _withTranscript: Bool = false
+    var _pinned: Bool = false
+    var _tools: Int32 = 0
+    var _seen: Int32 = 0
+    var _parent: String = String()
+    var _model: String = String()
+    var _effort: String = String()
+    var _contextUsedTokens: Int64 = 0
+    var _contextWindowTokens: Int64 = 0
+    var _isAgent: Bool = false
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _terminal = source._terminal
+      _title = source._title
+      _where = source._where
+      _space = source._space
+      _cwd = source._cwd
+      _app = source._app
+      _state = source._state
+      _stateSince = source._stateSince
+      _turn = source._turn
+      _withTranscript = source._withTranscript
+      _pinned = source._pinned
+      _tools = source._tools
+      _seen = source._seen
+      _parent = source._parent
+      _model = source._model
+      _effort = source._effort
+      _contextUsedTokens = source._contextUsedTokens
+      _contextWindowTokens = source._contextWindowTokens
+      _isAgent = source._isAgent
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.terminal) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.title) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.`where`) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.space) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.cwd) }()
-      case 6: try { try decoder.decodeSingularStringField(value: &self.app) }()
-      case 7: try { try decoder.decodeSingularEnumField(value: &self.state) }()
-      case 8: try { try decoder.decodeSingularInt64Field(value: &self.stateSince) }()
-      case 9: try { try decoder.decodeSingularInt32Field(value: &self.turn) }()
-      case 10: try { try decoder.decodeSingularBoolField(value: &self.withTranscript) }()
-      case 11: try { try decoder.decodeSingularBoolField(value: &self.pinned) }()
-      case 12: try { try decoder.decodeSingularInt32Field(value: &self.helpers) }()
-      case 13: try { try decoder.decodeSingularInt32Field(value: &self.seen) }()
-      case 16: try { try decoder.decodeSingularStringField(value: &self.parent) }()
-      case 17: try { try decoder.decodeSingularStringField(value: &self.model) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._terminal) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._title) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._where) }()
+        case 4: try { try decoder.decodeSingularStringField(value: &_storage._space) }()
+        case 5: try { try decoder.decodeSingularStringField(value: &_storage._cwd) }()
+        case 6: try { try decoder.decodeSingularStringField(value: &_storage._app) }()
+        case 7: try { try decoder.decodeSingularEnumField(value: &_storage._state) }()
+        case 8: try { try decoder.decodeSingularInt64Field(value: &_storage._stateSince) }()
+        case 9: try { try decoder.decodeSingularInt32Field(value: &_storage._turn) }()
+        case 10: try { try decoder.decodeSingularBoolField(value: &_storage._withTranscript) }()
+        case 11: try { try decoder.decodeSingularBoolField(value: &_storage._pinned) }()
+        case 12: try { try decoder.decodeSingularInt32Field(value: &_storage._tools) }()
+        case 13: try { try decoder.decodeSingularInt32Field(value: &_storage._seen) }()
+        case 16: try { try decoder.decodeSingularStringField(value: &_storage._parent) }()
+        case 17: try { try decoder.decodeSingularStringField(value: &_storage._model) }()
+        case 18: try { try decoder.decodeSingularStringField(value: &_storage._effort) }()
+        case 19: try { try decoder.decodeSingularInt64Field(value: &_storage._contextUsedTokens) }()
+        case 20: try { try decoder.decodeSingularInt64Field(value: &_storage._contextWindowTokens) }()
+        case 21: try { try decoder.decodeSingularBoolField(value: &_storage._isAgent) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if !self.terminal.isEmpty {
-      try visitor.visitSingularStringField(value: self.terminal, fieldNumber: 1)
-    }
-    if !self.title.isEmpty {
-      try visitor.visitSingularStringField(value: self.title, fieldNumber: 2)
-    }
-    if !self.`where`.isEmpty {
-      try visitor.visitSingularStringField(value: self.`where`, fieldNumber: 3)
-    }
-    if !self.space.isEmpty {
-      try visitor.visitSingularStringField(value: self.space, fieldNumber: 4)
-    }
-    if !self.cwd.isEmpty {
-      try visitor.visitSingularStringField(value: self.cwd, fieldNumber: 5)
-    }
-    if !self.app.isEmpty {
-      try visitor.visitSingularStringField(value: self.app, fieldNumber: 6)
-    }
-    if self.state != .unspecified {
-      try visitor.visitSingularEnumField(value: self.state, fieldNumber: 7)
-    }
-    if self.stateSince != 0 {
-      try visitor.visitSingularInt64Field(value: self.stateSince, fieldNumber: 8)
-    }
-    if self.turn != 0 {
-      try visitor.visitSingularInt32Field(value: self.turn, fieldNumber: 9)
-    }
-    if self.withTranscript != false {
-      try visitor.visitSingularBoolField(value: self.withTranscript, fieldNumber: 10)
-    }
-    if self.pinned != false {
-      try visitor.visitSingularBoolField(value: self.pinned, fieldNumber: 11)
-    }
-    if self.helpers != 0 {
-      try visitor.visitSingularInt32Field(value: self.helpers, fieldNumber: 12)
-    }
-    if self.seen != 0 {
-      try visitor.visitSingularInt32Field(value: self.seen, fieldNumber: 13)
-    }
-    if !self.parent.isEmpty {
-      try visitor.visitSingularStringField(value: self.parent, fieldNumber: 16)
-    }
-    if !self.model.isEmpty {
-      try visitor.visitSingularStringField(value: self.model, fieldNumber: 17)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      if !_storage._terminal.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._terminal, fieldNumber: 1)
+      }
+      if !_storage._title.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._title, fieldNumber: 2)
+      }
+      if !_storage._where.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._where, fieldNumber: 3)
+      }
+      if !_storage._space.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._space, fieldNumber: 4)
+      }
+      if !_storage._cwd.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._cwd, fieldNumber: 5)
+      }
+      if !_storage._app.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._app, fieldNumber: 6)
+      }
+      if _storage._state != .unspecified {
+        try visitor.visitSingularEnumField(value: _storage._state, fieldNumber: 7)
+      }
+      if _storage._stateSince != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._stateSince, fieldNumber: 8)
+      }
+      if _storage._turn != 0 {
+        try visitor.visitSingularInt32Field(value: _storage._turn, fieldNumber: 9)
+      }
+      if _storage._withTranscript != false {
+        try visitor.visitSingularBoolField(value: _storage._withTranscript, fieldNumber: 10)
+      }
+      if _storage._pinned != false {
+        try visitor.visitSingularBoolField(value: _storage._pinned, fieldNumber: 11)
+      }
+      if _storage._tools != 0 {
+        try visitor.visitSingularInt32Field(value: _storage._tools, fieldNumber: 12)
+      }
+      if _storage._seen != 0 {
+        try visitor.visitSingularInt32Field(value: _storage._seen, fieldNumber: 13)
+      }
+      if !_storage._parent.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._parent, fieldNumber: 16)
+      }
+      if !_storage._model.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._model, fieldNumber: 17)
+      }
+      if !_storage._effort.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._effort, fieldNumber: 18)
+      }
+      if _storage._contextUsedTokens != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._contextUsedTokens, fieldNumber: 19)
+      }
+      if _storage._contextWindowTokens != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._contextWindowTokens, fieldNumber: 20)
+      }
+      if _storage._isAgent != false {
+        try visitor.visitSingularBoolField(value: _storage._isAgent, fieldNumber: 21)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Bridge_V1_Agent, rhs: Bridge_V1_Agent) -> Bool {
-    if lhs.terminal != rhs.terminal {return false}
-    if lhs.title != rhs.title {return false}
-    if lhs.`where` != rhs.`where` {return false}
-    if lhs.space != rhs.space {return false}
-    if lhs.cwd != rhs.cwd {return false}
-    if lhs.app != rhs.app {return false}
-    if lhs.state != rhs.state {return false}
-    if lhs.stateSince != rhs.stateSince {return false}
-    if lhs.turn != rhs.turn {return false}
-    if lhs.withTranscript != rhs.withTranscript {return false}
-    if lhs.pinned != rhs.pinned {return false}
-    if lhs.helpers != rhs.helpers {return false}
-    if lhs.seen != rhs.seen {return false}
-    if lhs.parent != rhs.parent {return false}
-    if lhs.model != rhs.model {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._terminal != rhs_storage._terminal {return false}
+        if _storage._title != rhs_storage._title {return false}
+        if _storage._where != rhs_storage._where {return false}
+        if _storage._space != rhs_storage._space {return false}
+        if _storage._cwd != rhs_storage._cwd {return false}
+        if _storage._app != rhs_storage._app {return false}
+        if _storage._state != rhs_storage._state {return false}
+        if _storage._stateSince != rhs_storage._stateSince {return false}
+        if _storage._turn != rhs_storage._turn {return false}
+        if _storage._withTranscript != rhs_storage._withTranscript {return false}
+        if _storage._pinned != rhs_storage._pinned {return false}
+        if _storage._tools != rhs_storage._tools {return false}
+        if _storage._seen != rhs_storage._seen {return false}
+        if _storage._parent != rhs_storage._parent {return false}
+        if _storage._model != rhs_storage._model {return false}
+        if _storage._effort != rhs_storage._effort {return false}
+        if _storage._contextUsedTokens != rhs_storage._contextUsedTokens {return false}
+        if _storage._contextWindowTokens != rhs_storage._contextWindowTokens {return false}
+        if _storage._isAgent != rhs_storage._isAgent {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

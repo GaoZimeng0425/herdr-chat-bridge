@@ -51,7 +51,7 @@ fun PadShell(
     snapshot: Snapshot,
     info: WindowAdaptiveInfo,
     selected: String?,
-    onSelect: (String) -> Unit,
+    onSelect: (Agent) -> Unit,
     leftTab: Int,
     onSelectTab: (Int) -> Unit,
     settingsOpen: Boolean,
@@ -103,7 +103,7 @@ private fun PadListPane(
     onSelectTab: (Int) -> Unit,
     drilledSpace: String?,
     onDrill: (String?) -> Unit,
-    onSelect: (String) -> Unit,
+    onSelect: (Agent) -> Unit,
     settingsOpen: Boolean,
     onToggleSettings: () -> Unit,
     hazeState: HazeState?,
@@ -119,7 +119,7 @@ private fun PadListPane(
                     0 -> InboxScreen(snapshot, onOpen = onSelect)
                     else ->
                         if (drilledSpace == null) {
-                            SpacesScreen(snapshot, onOpen = onSelect, onOpenSpace = onDrill)
+                            SpacesScreen(snapshot, onOpenSpace = onDrill)
                         } else {
                             SpaceInnerScreen(
                                 snapshot,
@@ -280,7 +280,7 @@ internal fun padPreviewSnapshot(selected: String? = null): Snapshot {
             Agent(terminal = "t1", title = "重构签名体系", where = "MEETING / 2", space = "MEETING", state = "idle", stateSince = now - 190 * 60_000, pinned = true),
             Agent(terminal = "t2", title = "处理登录弹窗", where = "MEETING / 1", space = "MEETING", state = "blocked", stateSince = now - 24 * 60_000),
             Agent(terminal = "t3", title = "整理 fixtures", where = "LAB / 3", space = "LAB", state = "done", stateSince = now - 2880 * 60_000),
-            Agent(terminal = "t4", title = "调研 grpc-swift-2", where = "LAB / 1", space = "LAB", state = "working", stateSince = now - 65 * 60_000, helpers = 1),
+            Agent(terminal = "t4", title = "调研 grpc-swift-2", where = "LAB / 1", space = "LAB", state = "working", stateSince = now - 65 * 60_000, tools = 1),
             Agent(terminal = "t5", title = "weekly report", where = "DOCS / 1", space = "DOCS", state = "idle", stateSince = now - 300 * 60_000),
         ),
         spaces = listOf(

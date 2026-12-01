@@ -41,15 +41,23 @@ object C {
     val Link = Color(0xFF3B70F1) // md.link
     val Danger = Color(0xFFFF6467) // md.danger：失败的工具、退出码
     val Success = Color(0xFF34D399) // md.success：「已复制」
+
+    // 会话卡片 v2 专用色（session-card-v2；DESIGN.md 同步）
+    val ToolsBadgeBg = Color(0x38FB923C) // tools-badge-bg：淡橘半透明底（专用、非状态色）
+    val ToolsBadgeFg = Color(0xFFFDBA74) // tools-badge-fg：浅橘字（专用、非状态色）
+    val RingTrack = Color(0xFF3A3320) // ring-track：回复中黄色半环轨道
+    val ContextBarTrack = Color(0xFF24242A) // context-bar-track：底部 3dp 用量进度条轨道
+    val ChildConnector = Color(0xFF3A3A42) // child-connector：子会话圆角竖折连线
 }
 
 /**
  * 形状 token（DESIGN.md rounded 表的收编起点，ui-press-state 01 票）：
- * 逐票收编中——已收 row-card；chip 18dp/avatar 12dp 等仍内联（DESIGN.md 已知偏差
- * 段记账，动到时迁入）。改圆角=本对象+DESIGN.md rounded 表同一个 commit。
+ * 逐票收编中——改圆角=本对象+DESIGN.md rounded 表同一个 commit。
  */
 object S {
     val rowCard = RoundedCornerShape(16.dp) // rounded.row-card（行卡壳：会话行/空间行/断开行；面板行交互裁形同用）
+    val avatar = RoundedCornerShape(12.dp) // rounded.avatar（36dp 方圆角头像）
+    val childRow = RoundedCornerShape(6.dp) // rounded.child-row（子会话行点击裁形；session-card-v2）
     val chip = RoundedCornerShape(18.dp) // rounded.chip（chips 18dp——cmdpal 02 起从内联迁入第一处）
     val confirmPanelTop = RoundedCornerShape(26.dp, 26.dp, 0.dp, 0.dp) // rounded.confirm-panel-top（底部停靠卡：确认卡/命令面板；cmdpal 02 起收编）
     val confirmChoice = RoundedCornerShape(14.dp) // rounded.confirm-choice（确认卡内的作答键 / 选择题选项行与文本框；stateless-bridge 11 收编）
@@ -60,8 +68,12 @@ object S {
     val fadeListBottom = 28.dp // fade.list-bottom：列表下缘渐隐（fadingEdges 的刻度；聊天列表底部预留要盖过它）
     val chatListBottom = fadeListBottom + 6.dp // spacing.chat-list-bottom：聊天列表底部预留（渐隐高度 + 余量 6，滚到底时末块完整露出渐隐之上）
     val followSlack = 32.dp // spacing.follow-slack：会话页跟随列表末尾——一次滚动停下来时末项底下藏着不超过这么多就继续跟（TailFollow）
-    val unreadDot = 6.dp // spacing.unread-dot：未读白点（RowCard 头像右上角）
-    val unreadDotOverhang = 2.dp // 未读白点探出头像角的量
+    val contextBarHeight = 3.dp // spacing.context-bar-height：会话卡底部贴边用量进度条高度（session-card-v2）
+    val statusIndicatorBox = 12.dp // spacing.status-indicator：会话卡右侧状态标记占位格
+    val toolsBadgeMin = 18.dp // spacing.tools-badge-min：tools 圆形角标最小宽高
+    val childConnectorRadius = 7.dp // spacing.child-connector：子会话竖折底左圆角
+    val childConnectorStroke = 1.5.dp // spacing.child-connector：子会话竖折线宽
+    val childRowIndent = 20.dp // spacing.child-connector：子会话行左侧竖折缩进
 
     // 会话页消息样式尺寸（DESIGN.md md 尺寸表；数值取自 T3 Code 手机端）
     val codeFrame = RoundedCornerShape(8.dp) // rounded.md-code-frame：代码块 / 表格外框
