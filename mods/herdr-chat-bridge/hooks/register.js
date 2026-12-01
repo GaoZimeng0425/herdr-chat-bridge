@@ -42,8 +42,9 @@ let lastSid = null;
 let lastTerm = null;
 // 心跳定时器；session.start（含模块重载）时重起
 let helloTimer = null;
-// 上一次上报没发出去（bridge 不在）：下一条发得出去的上报之前先补一声 hello，bridge 那头整块对齐
-let needHello = false;
+// bridge 那头有没有这条会话：上一声 hello 发出去了才是 true；任何一次上报没发出去就回到 false——之后每条
+// 上报之前都先排一声 hello，hello 没发成功之前别的上报不发（发了也是白发，还会让 bridge 先看到没有报到的增量）
+let synced = false;
 // 这一轮进行中的各块：「轮 / 请求序号 / 块下标」→ { step, block, kind, 到目前为止的全文 text }。
 // 落盘的块从这里剪掉（与 bridge 撤块的规则一致），一轮结束清空。没有 bridge（没配置）时也记着：
 // bridge 中途才起来的话，第一声 hello 就能交出整块
@@ -127,17 +128,23 @@ async function post($, payload) {
   }
 }
 
-// 发一条，并记下成没成：没发出去，下一次成功之前要先补一声 hello（bridge 可能刚重启，手上没有这条会话）
+// 发一条：hello 发出去 = bridge 那头有了这条会话；任何一条没发出去 = 没有了。bridge 重启会换端口，
+// 发失败了就顺手把配置重读一遍（不等它）——否则正在输出的会话要到下一次心跳才换到新端口。
+// 排在失败的 hello 后面的上报不发（队列是串行的，轮到它时 synced 还是 false）。
 async function deliver($, payload) {
+  if (payload.ev !== 'hello' && !synced) return false;
   const ok = await post($, payload);
-  if (!ok) needHello = true;
+  if (ok) {
+    if (payload.ev === 'hello') synced = true;
+  } else {
+    synced = false;
+    refreshConfig($).catch(() => {});
+  }
   return ok;
 }
 
-// 入队。hello 入队就算补过到了（它自己要是发不出去，deliver 会把 needHello 重新立起来）。
-// wait = 等它发完再返回（最多 SEND_WAIT_MS 毫秒）——块落盘、一轮结束这类少量上报可以等，正文片段不等。
+// 入队。wait = 等它发完再返回（最多 SEND_WAIT_MS 毫秒）——块落盘、一轮结束这类少量上报可以等，正文片段不等。
 function send($, payload, wait) {
-  if (payload.ev === 'hello') needHello = false;
   const run = queue.then(() => deliver($, payload));
   queue = run.catch(() => {});
   if (!wait) return null;
@@ -149,17 +156,18 @@ function send($, payload, wait) {
 // 那里不等；先后次序由串行队列保证，不靠等。
 async function syncSession($, wait) {
   const sid = await currentSessionId($);
-  if (!sid || sid === lastSid) return;
+  if (!sid || sid === lastSid) return false;
   lastSid = sid;
   lastTerm = await currentTerminal($);
   liveBlocks.clear();
+  synced = false;
   await send($, helloPayload($), wait);
+  return true;
 }
 
-// 入队一条事件上报：上一次没发出去的话，先补一声 hello 排在它前面
+// 入队一条事件上报：bridge 那头还没有这条会话的话，先补一声 hello 排在它前面
 async function report($, ev, extra, wait) {
-  await syncSession($, false);
-  if (needHello) send($, helloPayload($), false);
+  if (!(await syncSession($, false)) && !synced) send($, helloPayload($), false);
   return send($, envelope(ev, extra), wait);
 }
 
@@ -180,7 +188,7 @@ function forgetLanded(step, message) {
 function reportChunk($, chunk) {
   const step = currentStep;
   // 要补 hello 的话，它带的全文不含这一段（这一段后面单独报），否则 bridge 会把这一段发两遍
-  if (config && needHello) send($, helloPayload($), false);
+  if (config && !synced) send($, helloPayload($), false);
   const key = blockKey(step, chunk.index);
   const prev = liveBlocks.get(key);
   liveBlocks.set(key, {
@@ -210,6 +218,7 @@ function startHeartbeat($) {
         lastSid = sid;
         lastTerm = await currentTerminal($);
         liveBlocks.clear();
+        synced = false;
       }
       send($, helloPayload($), false);
     } catch (err) {
@@ -314,8 +323,8 @@ export function register(on) {
     try {
       // 还没为任何会话号报过到（比如这一轮早于 session.start）：没有会话号的上报 bridge 认不出，不报
       if (!e.agentId && lastSid) {
-        // 要补 hello 的话它排在前面：bridge 先把进行中的块对齐，再由 turn_done 把这一轮收掉
-        if (needHello) send($, helloPayload($), false);
+        // bridge 那头还没有这条会话的话先补一声 hello：bridge 先把进行中的块对齐，再由 turn_done 收掉这一轮
+        if (!synced) send($, helloPayload($), false);
         await send($, envelope('turn_done', { aborted: !!e.isAborted }), true);
       }
       if (!e.agentId) liveBlocks.clear();

@@ -43,6 +43,9 @@ struct LiveModsEndToEndTests {
 
     func all() -> [Row] { rows }
 
+    /// 此刻相对开始过了多少毫秒（与 Row.ms 同一个钟）。
+    func now() -> Int { Int(Date().timeIntervalSince(started) * 1000) }
+
     func write(to url: URL) throws {
       let encoder = JSONEncoder()
       let lines = rows.map { String(decoding: try! encoder.encode($0), as: UTF8.self) }.joined(separator: "\n")
@@ -430,5 +433,214 @@ struct LiveModsEndToEndTests {
     await dropFollow()
     server.stop()
     await agents.stop()
+  }
+
+  /// 一代 bridge：实时会话台 + gRPC 服务端 + 上报入口（每代换端口）。重启 = 换一代，上一代的东西全停掉。
+  final class Slot: @unchecked Sendable {
+    var live: LiveSessions?
+    var server: BridgeServer?
+    var endpoint: ModsIngestEndpoint?
+    var drop: (@Sendable () async -> Void)?
+
+    func stop() async {
+      if let endpoint { await endpoint.stop() }
+      if let server { server.stop() }
+      if let drop { await drop() }
+      live = nil
+      server = nil
+      endpoint = nil
+      drop = nil
+    }
+  }
+
+  /// 04 票验收：bridge 重启（换端口、手上什么都没了）之后，已经开着的会话靠 Mods 自己重新报到——空闲的会话最迟
+  /// 一个心跳间隔；正在输出的会话先补一声 hello（带进行中的全文），新 bridge 的流上不缺口。时长写进票面。
+  /// Mods 这里仍用 `--plugin-dir` 起：重新报到与怎么加载无关（自动安装在 LiveModsInstallerTests 里验）。
+  @Test func openSessionsReReportAfterTheBridgeRestarts() async throws {
+    let fm = FileManager.default
+    let stamp = Int(Date().timeIntervalSince1970)
+    let runDir = fm.temporaryDirectory.appendingPathComponent("herdr-mods-restart-\(stamp)")
+    try fm.createDirectory(at: runDir, withIntermediateDirectories: true)
+    let modsCopy = runDir.appendingPathComponent("mod")
+    try fm.copyItem(at: URL(fileURLWithPath: Self.repoRoot + "/mods/herdr-chat-bridge"), to: modsCopy)
+    try fm.createDirectory(atPath: Self.workDir, withIntermediateDirectories: true)
+    let startedMs = Int(Date().timeIntervalSince1970 * 1000)
+    let tape = Tape()
+    let sids = Box()
+    let hcClient = HcClient(options: .init(
+      command: [Self.hcBin, "connect"], heartbeatTimeout: .seconds(20),
+      backoffBase: .milliseconds(500), backoffMax: .seconds(2)))
+    let agents = HcAgentSource(
+      hc: hcClient, bridgeVersion: "e2e", hasTranscript: { resolveSession(pid: $0)?.transcriptPath != nil })
+    await agents.launch()
+    let token = try ModsToken.ensure(at: runDir.appendingPathComponent("mods-token"))
+    let slot = Slot()
+
+    /// 起新的一代：上一代先停掉。时间线里这一代的上报记成 `ingest#<代>`。
+    func restartBridge() async throws -> LiveSessions {
+      await slot.stop()
+      let generation = await tape.all().filter { $0.name == "restart" }.count + 1
+      await tape.add("drv", "restart", "第 \(generation) 代")
+      let approvals = PendingApprovals()
+      let live = LiveSessions(hc: hcClient, options: .init(log: { line in Task { await tape.add("stage", "log", line) } }))
+      let chat = HcChatSource(hc: hcClient, approvals: approvals, live: live)
+      let drop = await live.follow()
+      let server = try await BridgeServer.start(agents: agents, chat: chat, config: .init(host: "127.0.0.1", port: 0))
+      let endpoint = try await ModsIngestEndpoint.start(
+        token: { token }, log: { line in Task { await tape.add("ingest#\(generation)", "log", line) } },
+        sink: { report in
+          sids.insert(report.sessionId)
+          var detail = ""
+          if case .hello(_, let blocks) = report.event { detail = "blocks=\(blocks.map(\.text.count))" }
+          await tape.add("ingest#\(generation)", self.eventKind(report), detail)
+          await live.ingest(report)
+        })
+      try ModsEndpointConfig(port: endpoint.port, token: token).write(to: modsCopy.appendingPathComponent("endpoint.json"))
+      slot.live = live
+      slot.server = server
+      slot.endpoint = endpoint
+      slot.drop = drop
+      return live
+    }
+
+    // hc 的终端名只许小写字母、数字和 - _ .
+    let name = "mods04-restart-\(UUID().uuidString.prefix(6).lowercased())"
+    let launched = try run(Self.hcBin, [
+      "run", "--bg", "--json", "--no-parent", "--no-notify", "--name", name, "--cwd", Self.workDir, "--",
+      Self.claudeBin, "--plugin-dir", modsCopy.path,
+    ])
+    var launchedAddress: String?
+    if let json = try? JSONSerialization.jsonObject(with: Data(launched.out.utf8)) {
+      launchedAddress = findAddress(json)
+    }
+
+    func finish() async {
+      if let launchedAddress {
+        _ = try? run(Self.hcBin, ["send", "--json", launchedAddress, "/exit"])
+        _ = await awaitUntil(timeout: .seconds(15)) { await hcClient.get(launchedAddress)?.state == .finished }
+        _ = try? run(Self.hcBin, ["kill", "--json", launchedAddress])
+        _ = try? run(Self.hcBin, ["rm", "--json", launchedAddress])
+      }
+      await slot.stop()
+      if let data = try? JSONSerialization.data(
+        withJSONObject: ["cwd": Self.workDir, "sids": sids.all, "started_ms": startedMs])
+      {
+        try? data.write(to: runDir.appendingPathComponent("sids.json"))
+      }
+      try? await tape.write(to: runDir.appendingPathComponent("timeline.jsonl"))
+      try? FileManager.default.removeItem(at: modsCopy)
+    }
+
+    var report: [String] = []
+    do {
+      let address = try #require(
+        launchedAddress,
+        "hc run（退出码 \(launched.code)）没给出终端地址：out=\(launched.out) err=\(launched.err)")
+      let first = try await restartBridge()
+      // 就绪：Mods 报过到
+      let seen = Box()
+      let ready = await awaitUntil(timeout: .seconds(120)) {
+        guard let row = await hcClient.get(address), row.isAgent, let pid = row.foreground?.pid,
+          let sid = sessionId(pid: pid)
+        else { return false }
+        seen.insert(sid)
+        return await first.modsConnected(sessionId: sid)
+      }
+      let readyNames = await tape.all().map(\.name)
+      try #require(ready, "120 秒内没就绪。时间线：\(readyNames)")
+      let sid = seen.all.first!
+
+      // ── 空闲的会话：bridge 停 8 秒再起来（换端口），多久重新认出 ──
+      await slot.endpoint?.stop()
+      slot.endpoint = nil  // 上一代只停入口：它的流与会话台还开着，重新认出看的是新的一代
+      try await Task.sleep(for: .seconds(8))
+      let restartAt = await tape.now()
+      let second = try await restartBridge()
+      let idleRecovered = await awaitUntil(timeout: .seconds(30)) { await second.modsConnected(sessionId: sid) }
+      let idleNames = await tape.all().map(\.name)
+      try #require(idleRecovered, "30 秒内没重新认出空闲的会话。时间线：\(idleNames)")
+      let idleHello = await tape.all().first { $0.src == "ingest#2" && $0.name == "hello" }?.ms ?? -1
+      report.append("空闲会话：bridge 停 8 秒、换端口重启 → \(max(0, idleHello - restartAt)) 毫秒后重新报到（上限 = 一个心跳间隔 5 秒）")
+
+      // ── 正在输出的会话：第一段到了之后 bridge 立刻换端口重启 ──
+      var sendOptions = CallOptions.defaults
+      sendOptions.timeout = .seconds(30)
+      try await withGRPCClient(
+        transport: .http2NIOPosix(target: .ipv4(host: slot.server!.host, port: slot.server!.port), transportSecurity: .plaintext)
+      ) { grpc in
+        try await Bridge_V1_ChatService.Client(wrapping: grpc).send(
+          .with { $0.terminal = address; $0.text = Self.prompt }, options: sendOptions)
+      }
+      let streaming = await awaitUntil(timeout: .seconds(60)) {
+        await tape.all().contains { $0.src == "ingest#2" && $0.name == "delta" }
+      }
+      try #require(streaming, "60 秒内正文没开始流")
+      let restartAt2 = await tape.now()
+      let third = try await restartBridge()
+      let reReported = await awaitUntil(timeout: .seconds(30)) { await third.modsConnected(sessionId: sid) }
+      let midNames = await tape.all().map(\.name)
+      try #require(reReported, "30 秒内正在输出的会话没重新报到。时间线：\(midNames)")
+      let midHello = await tape.all().first { $0.src == "ingest#3" && $0.name == "hello" }?.ms ?? -1
+      let midBlocks = await tape.all().first { $0.src == "ingest#3" && $0.name == "hello" }?.detail ?? ""
+      report.append("正在输出的会话：第一段之后立刻换端口重启 → \(max(0, midHello - restartAt2)) 毫秒后重新报到（\(midBlocks)）")
+
+      // 新 bridge 的流：快照之后重放进行中的全文，然后接增量；说完了落盘的那条 == 流出来的全文
+      let events = EventBox()
+      let server = slot.server!
+      let stream = Task {
+        do {
+          try await withGRPCClient(
+            transport: .http2NIOPosix(target: .ipv4(host: server.host, port: server.port), transportSecurity: .plaintext)
+          ) { grpc in
+            try await Bridge_V1_ChatService.Client(wrapping: grpc).open(
+              request: .init(message: .with { $0.terminal = address }), options: CallOptions.defaults
+            ) { s in
+              for try await event in s.messages { await events.add(event) }
+            }
+          }
+        } catch {
+          // 关流、断线：到此为止
+        }
+      }
+      let done = await awaitUntil(timeout: .seconds(180)) { await events.sawTurnDone() }
+      stream.cancel()
+      let all = await events.all()
+      var open: [String: String] = [:]
+      var streamed: [String: String] = [:]  // 被落盘取代撤掉的块 → 它流出来的全文
+      for event in all {
+        guard let live = self.live(event) else { continue }
+        switch live.kind {
+        case .started(let s): open[s.blockID] = ""
+        case .delta(let d): if open[d.blockID] != nil { open[d.blockID]! += d.text }
+        case .commit(let c): for id in c.dropBlockIds { streamed[id] = open.removeValue(forKey: id) }
+        default: break
+        }
+      }
+      var matched = false
+      for event in all {
+        guard let live = self.live(event), case .commit(let c) = live.kind, case .append(let message) = c.change,
+              let dropped = c.dropBlockIds.first, let full = streamed[dropped]
+        else { continue }
+        matched = true
+        #expect(
+          self.text(message) == full,
+          "流出来的「\(full.prefix(40))…」≠ 落盘的「\(self.text(message).prefix(40))…」（缺口或重复）")
+      }
+      #expect(done, "180 秒内没等到 turn_done")
+      #expect(matched, "没等到落盘取代：\(all.map(self.label))")
+      report.append("新 bridge 的流上：客户端事件 \(all.count) 条，落盘取代 \(self.appended(all).count) 次，流出来的正文与落盘的一致")
+    } catch {
+      await finish()
+      try? report.joined(separator: "\n").write(
+        to: runDir.appendingPathComponent("summary.md"), atomically: true, encoding: .utf8)
+      throw error
+    }
+    await finish()
+    let text = """
+      - run 目录 \(runDir.path)（时间线 timeline.jsonl，清实验会话：python3 scripts/mods-spike/spike.py cleanup <目录> --yes）
+      \(report.joined(separator: "\n"))
+      """
+    print("── 真机记录（openSessionsReReportAfterTheBridgeRestarts）──\n" + text)
+    try text.write(to: runDir.appendingPathComponent("summary.md"), atomically: true, encoding: .utf8)
   }
 }
