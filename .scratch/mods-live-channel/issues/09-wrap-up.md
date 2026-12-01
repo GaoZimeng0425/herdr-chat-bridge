@@ -13,7 +13,7 @@
 - [x] 交接文档：现状、待用户眼验清单、下一步。
 - [x] 性能数字写进票面：空闲、开着会话但没输出、Claude 正在输出三种情形下 bridge 的 CPU 与内存。
 - [x] 真机验收清单（留用户）：逐段出现、思考、工具卡片、你的消息即时显示、光标、被打断、重连、会话切换、没装 Mods 的提示。
-- [ ] 全线收官后删 worktree 与分支（部署租约：本票没部署，现由票 07 的部署持有，等用户眼验后 `--release`）。
+- [ ] 全线收官后删 worktree 与分支（部署租约：本票没部署，现由票 07 的部署持有，等用户眼验后 `--release`）。**暂缓（2026-12-02）**：票 07 的 tab（t1q1）工作目录就是这个 worktree，还要在里面跑 `zsh mac/build.sh --release`；它 release 之后再删 `herdr-mods-live-channel` 与 `feature/mods-live-channel`（已全部合回 main，`git worktree remove` + `git branch -d` 即可）。
 
 ## Comments
 

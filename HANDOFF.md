@@ -84,7 +84,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   旧 APK 配新 bridge 时 Spaces 的会话数会暂时偏多（子终端被算进去），装新包即恢复。**部署租约归 main**——这次部署的包同时含票 06，
   两边的真机眼验都完成后 `zsh mac/build.sh --release`。worktree 与分支已删。
 - **mods-live-channel 已收官（2026-11-29 → 2026-12-02，票 00–10 全 done）**：会话的实时内容改走 Claude Code Mods，「定时看文件」整套已删、会话文件只做历史与翻页；设计在 `docs/技术方案.md` §4.5，规格与逐票记录在 `.scratch/mods-live-channel/`。
-  **待用户**：手机装从 main 出的 APK（`android/app/build/outputs/apk/debug/app-debug.apk`），按票 09 Comments 里的「真机验收清单」走一遍（含票 07 的光标与打断）；确认后 `zsh mac/build.sh --release` 释放部署租约（现归 main，票 07 部署时拿的，session-card-v2 的眼验也挂在这次部署上）。
+  **待用户**：手机装从 main 出的 APK（`android/app/build/outputs/apk/debug/app-debug.apk`），按票 09 Comments 里的「真机验收清单」走一遍（含票 07 的光标与打断）；确认后 `zsh mac/build.sh --release` 释放部署租约（现归 main，票 07 部署时拿的，session-card-v2 的眼验也挂在这次部署上）；release 之后删 worktree `herdr-mods-live-channel` 与分支 `feature/mods-live-channel`（票 07 的 tab 还在用它当工作目录，所以暂留；已全部合回 main）。
   候选（未立票）：票 02 评审留下的四条结构意见与两条 P3（`LiveSessions` 拆值类型、`HTTP1Reply` 与 `HookEndpoint.Response` 合一、`follow()` 多余字段、两个 live 测试 target 重复的辅助代码；`ModsContractTests` 的子串钉子、Mods 报的 `aborted` 没进协议），见票 02 / 09 Comments。
 - **Mac bridge 性能事故的两处 bug 都已修并部署（2026-11-29）**：① poll 全量重跑（merge `7682e71`）；
   ② 客户端取消流后服务端不清理（merge `bca0b30`，两轴评审均过）。部署后对着真实 bridge 实测：空闲 CPU 0；对
