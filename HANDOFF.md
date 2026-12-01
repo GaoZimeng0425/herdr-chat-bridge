@@ -91,7 +91,12 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   切换同流 reset + 新快照 + 重放（含读文件期间又切换的守卫、hc 变化时同样处理）；Android 没装 Mods 时列表末尾提示行。
   性能探针 `LiveIdleCpuProbeTests`（`CPU_PROBE=1`）：开着的流零事件、不增 CPU，但别的会话在干活时绝对零测不出（数字在票面）。
   **真机眼验已过**（2026-12-01 用户在协调者 tab 确认：`/clear` 后自动清空显示新会话、没装 Mods 的会话显示提示行）；部署租约已释放。worktree 与分支已删。
-  **下一步 = 票 05（思考过程与你的消息即时显示）**（并行在 `herdr-mods-live-channel` 进行中）。票 01「协议铺路」已收官
+  **票 05「思考过程与你的消息即时显示」已收官（2026-12-01，main `696badb`，已部署，Mods 0.3.0）**：思考块（本机 Opus 5.5 / Sonnet 5.5
+  的思考正文是空的，手机上只有带微光的「思考中」，正文开始时消失）、你发的话（Mac 上敲的、手机上发的）立刻是用户气泡、落盘换成正式消息、
+  手机「发送中」占位还在时不出第二条；回复进行中发的那句（排队）要等这一轮结束才落盘，期间一直挂着。proto 没改。实测证据
+  `.scratch/mods-live-channel/evidence/05-prompt-thinking-queue.md`，记录与真机眼验清单在该票 Comments。**已经开着的会话要 `/reload-plugins`
+  才用上 0.3.0。** **待用户**：真机眼验（APK 从 main 出），验完 `zsh mac/build.sh --release` 释放部署租约（现归 main）。
+  **下一步 = 票 06（工具卡片）**，压 05。票 01「协议铺路」已收官
   （2026-11-30，main `7ba7749`）：`ChatEvent.live` 六种
   实时事件、快照的 `mods_connected`、状态码表补 `read_transcript_failed`，三端同一个提交；iOS 共用库对 live 一律跳过，
   Android 全部映射但界面到票 03 才用；真实现现在不产生 live（要等票 02）。形状以 `bridge.proto` 头部注释为准，
