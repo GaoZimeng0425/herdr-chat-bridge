@@ -70,12 +70,11 @@ fun showWaitingReply(
     hasPendingPrompt: Boolean,
     blocks: List<DisplayBlock>,
     liveBlocks: List<LiveBlock>,
-    shownLive: List<LiveBlock>,
     modsConnected: Boolean?,
 ): Boolean {
     if (hasPendingPrompt) return false
     if (liveBlocks.any { it.kind == BlockKind.THINKING || it.kind == BlockKind.TOOL }) return false
-    if (shownLive.any { it.kind == BlockKind.TEXT }) return false
+    if (liveBlocks.any { it.kind == BlockKind.TEXT && it.text.isNotEmpty() }) return false
     val lastBlock = blocks.lastOrNull()
     if (working && lastBlock is DisplayBlock.Tools && lastBlock.tools.any { it.result == null }) return false
     if (working && lastBlock is DisplayBlock.Reasoning) return false
@@ -85,6 +84,6 @@ fun showWaitingReply(
     val hasSentAwaitingEcho = modsConnected != false &&
         blocks.any { it is DisplayBlock.User && it.message.sendState == SendState.Sent }
     if (hasSentAwaitingEcho) return true
-    if (shownLive.any { it.kind == BlockKind.USER_INPUT }) return true
+    if (liveBlocks.any { it.kind == BlockKind.USER_INPUT && it.text.isNotBlank() }) return true
     return working && lastBlock !is DisplayBlock.Rich
 }

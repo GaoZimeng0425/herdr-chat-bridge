@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
@@ -48,8 +49,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -153,15 +156,19 @@ fun ChatScreen(
     }
     // 打字光标（mods-live-channel 07）：回复进行中，贴在末项 AI 正文的最后一个字后面；末项是你的话时单独一行
     val cursorAt = remember(snapshot.replying, blocks, live) { cursorPlacement(snapshot.replying, blocks, live) }
-    val waitingReply = remember(working, snapshot.prompt, blocks, snapshot.liveBlocks, live, snapshot.modsConnected) {
+    val waitingReply = remember(working, snapshot.prompt, blocks, snapshot.liveBlocks, snapshot.modsConnected) {
         showWaitingReply(
             working = working,
             hasPendingPrompt = snapshot.prompt != null,
             blocks = blocks,
             liveBlocks = snapshot.liveBlocks,
-            shownLive = live,
             modsConnected = snapshot.modsConnected,
         )
+    }
+    // 经 rememberUpdatedState 捕获最新收起回调：双栏切 openTerminal 重建 paletteForcedOpen 时绝不写旧会话状态
+    val dismissOnTap = rememberUpdatedState {
+        dismissInput(focusManager, keyboardController)
+        paletteForcedOpen = false
     }
     // 自动滚动触发条件=「行数与末行长度」（纯文本态测量便宜，等长更新不触发的问题随之解决）；
     // Tools 仍按工具数。再加进行中的块与等待行：块数与各块的累计长度（每来一段就变）
@@ -183,7 +190,7 @@ fun ChatScreen(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .clearFocusOnTap(focusManager, keyboardController) { paletteForcedOpen = false }
+                .clearFocusOnTap(dismissOnTap)
                 .padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
             if (showBack) {
@@ -206,7 +213,7 @@ fun ChatScreen(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .clearFocusOnTap(focusManager, keyboardController) { paletteForcedOpen = false },
+                .clearFocusOnTap(dismissOnTap),
         ) {
             when {
                 snapshot.openFailed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -403,7 +410,11 @@ fun ChatScreen(
             val elapsed = if (working) workingElapsed(nowMs, agent?.stateSince ?: 0L) else null
             ComposerBar(
                 draft = draft,
-                onDraftChange = onDraftChange,
+                onDraftChange = { nextDraft ->
+                    // 用户继续编辑草稿时结束强制展开态（若仍为 `/prefix` 则由 paletteQuery 自然接管，防止闭合命令后粘连）
+                    if (paletteForcedOpen) paletteForcedOpen = false
+                    onDraftChange(nextDraft)
+                },
                 working = working,
                 failed = snapshot.messages.lastOrNull { it.sendState == SendState.Failed } != null,
                 elapsed = elapsed,
@@ -426,22 +437,25 @@ internal const val WAITING_REPLY_KEY = "waiting-reply"
 /** 输入框的测试标记：行为测试用来聚焦并验证 blur。 */
 internal const val COMPOSER_INPUT_TAG = "composer:input"
 
+/** 统一清除输入框焦点并收起软键盘。 */
+private fun dismissInput(
+    focusManager: FocusManager,
+    keyboardController: SoftwareKeyboardController?,
+) {
+    focusManager.clearFocus()
+    keyboardController?.hide()
+}
+
 /**
  * 在不消费手势的前提下检测轻触（[PointerEventPass.Initial]），用于点击消息区或顶栏时收起
  * 输入框焦点与软键盘，同时不干扰子元素的点击、长按复制与列表滚动。
  */
-private fun Modifier.clearFocusOnTap(
-    focusManager: FocusManager,
-    keyboardController: SoftwareKeyboardController?,
-    onCleared: () -> Unit,
-): Modifier = pointerInput(focusManager, keyboardController) {
+private fun Modifier.clearFocusOnTap(onTap: State<() -> Unit>): Modifier = pointerInput(onTap) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
         if (up != null && (up.position - down.position).getDistance() <= viewConfiguration.touchSlop) {
-            focusManager.clearFocus()
-            keyboardController?.hide()
-            onCleared()
+            onTap.value()
         }
     }
 }
@@ -554,6 +568,12 @@ internal fun ComposerBar(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    // 用 TextFieldValue 托管选区：外部写入（点 `+` 填 `/`、点选 skill 补全、切换会话恢复草稿）时
+    // 将光标置到末尾，避免聚焦态点 `+` 后继续打字插到 `/` 前面；普通键入与手动移动光标完全保留。
+    var fieldValue by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
+    if (fieldValue.text != draft) {
+        fieldValue = TextFieldValue(draft, TextRange(draft.length))
+    }
     // 一体化容器（b4d90b5 形 + chatv2 01 行为结合）：+/输入/发送嵌同一个 24 圆角容器，
     // 多行生长时两侧按键贴底（Alignment.Bottom）；三态路由/排队/计时占位全保留
     Row(
@@ -581,8 +601,11 @@ internal fun ComposerBar(
             )
         }
         BasicTextField(
-            value = draft,
-            onValueChange = onDraftChange,
+            value = fieldValue,
+            onValueChange = { next ->
+                fieldValue = next
+                if (next.text != draft) onDraftChange(next.text)
+            },
             modifier = Modifier.weight(1f).testTag(COMPOSER_INPUT_TAG),
             cursorBrush = SolidColor(C.Tint),
             textStyle = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, color = C.T1),
@@ -610,16 +633,14 @@ internal fun ComposerBar(
                 when {
                     // 有草稿可发就发（working 时=排队），发送后立刻失焦收起软键盘
                     button == ComposerButton.Send && draft.isNotBlank() -> {
-                        focusManager.clearFocus()
-                        keyboardController?.hide()
+                        dismissInput(focusManager, keyboardController)
                         onSend(draft.trim())
                     }
                     button == ComposerButton.Stop -> onInterrupt { msg ->
                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     }
                     failed -> {
-                        focusManager.clearFocus()
-                        keyboardController?.hide()
+                        dismissInput(focusManager, keyboardController)
                         onRetry()
                     }
                 }

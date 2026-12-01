@@ -113,7 +113,7 @@ private fun ScreenChoices(
         Text(
             "提交中…",
             fontSize = 11.sp,
-            color = C.FgMuted,
+            color = C.T3,
             modifier = Modifier.padding(bottom = 10.dp).mdShimmer(),
         )
     }

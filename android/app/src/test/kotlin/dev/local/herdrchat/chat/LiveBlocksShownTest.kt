@@ -124,8 +124,7 @@ class LiveBlocksShownTest {
     ): Boolean {
         val withLiveTools = messages + listOfNotNull(liveToolMessage(liveBlocks))
         val blocks = displayBlocks(withLiveTools)
-        val shown = shownLiveBlocks(liveBlocks, messages)
-        return showWaitingReply(working, hasPendingPrompt, blocks, liveBlocks, shown, modsConnected)
+        return showWaitingReply(working, hasPendingPrompt, blocks, liveBlocks, modsConnected)
     }
 
     private fun uiUser(id: String, text: String, sendState: SendState? = null) =
