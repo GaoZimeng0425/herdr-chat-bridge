@@ -119,7 +119,7 @@ private fun PadListPane(
                     0 -> InboxScreen(snapshot, onOpen = onSelect)
                     else ->
                         if (drilledSpace == null) {
-                            SpacesScreen(snapshot, onOpen = onSelect, onOpenSpace = onDrill)
+                            SpacesScreen(snapshot, onOpenSpace = onDrill)
                         } else {
                             SpaceInnerScreen(
                                 snapshot,

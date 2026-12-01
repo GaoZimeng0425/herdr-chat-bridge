@@ -69,12 +69,15 @@ public func deriveTranscriptTail(
     return stateSince != nil && model != nil && effort != nil && contextUsed != nil
   }
   let resolvedModel = model ?? ""
+  let resolvedUsed = contextUsed ?? 0
+  // 取不到用量（没有真实 usage 或为 0）时窗口一并置 0，避免客户端画出全空进度条
+  let resolvedWindow = resolvedUsed > 0 ? contextWindowTokens(forModel: resolvedModel) : 0
   return TranscriptTail(
     stateSince: stateSince ?? 0,
     model: resolvedModel,
     effort: effort ?? "",
-    contextUsedTokens: contextUsed ?? 0,
-    contextWindowTokens: contextWindowTokens(forModel: resolvedModel)
+    contextUsedTokens: resolvedUsed,
+    contextWindowTokens: resolvedWindow
   )
 }
 

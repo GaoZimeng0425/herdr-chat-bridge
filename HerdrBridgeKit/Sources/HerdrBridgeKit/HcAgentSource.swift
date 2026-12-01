@@ -142,22 +142,13 @@ public actor HcAgentSource: AgentSource {
   /// 非 agent 子终端不读会话文件。
   private func agentView(_ t: HcTerminal) async -> Bridge_V1_Agent {
     guard t.isAgent else {
-      return toAgent(t, hasTranscript: false, stateSince: 0, model: "")
+      return toAgent(t, hasTranscript: false)
     }
-    let tail = deriveTranscriptTail(pid: t.foreground?.pid, state: t.status?.state, claudeDir: claudeDir)
-    var stateSince = tail.stateSince
+    var tail = deriveTranscriptTail(pid: t.foreground?.pid, state: t.status?.state, claudeDir: claudeDir)
     if t.status?.state == .blocked, let since = await pendingSince(t.address) {
-      stateSince = since
+      tail.stateSince = since
     }
-    return toAgent(
-      t,
-      hasTranscript: transcriptOf(t),
-      stateSince: stateSince,
-      model: tail.model,
-      effort: tail.effort,
-      contextUsedTokens: tail.contextUsedTokens,
-      contextWindowTokens: tail.contextWindowTokens
-    )
+    return toAgent(t, hasTranscript: transcriptOf(t), tail: tail)
   }
 
   /// 快照里的 agents：live agent 以及有 parent 的非 agent 子终端（HcTerminal.isListedInWatch）。

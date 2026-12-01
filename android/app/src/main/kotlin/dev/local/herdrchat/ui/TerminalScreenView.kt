@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,7 +40,7 @@ sealed interface TerminalScreenUi {
 
 /**
  * 普通程序子会话只读终端画面页（session-card-v2）：
- * - 顶栏：可选返回钮 + 标题（单行省略）+ 手动刷新钮
+ * - 顶栏：返回钮 + 标题（单行省略）+ 手动刷新钮
  * - 主体：等宽只读文本，支持横纵滚动与选中复制；不自动轮询、无输入框、无按键
  */
 @Composable
@@ -48,7 +49,6 @@ fun TerminalScreenView(
     state: TerminalScreenUi,
     onRefresh: () -> Unit,
     onBack: () -> Unit,
-    showBack: Boolean = true,
 ) {
     val refreshing = state is TerminalScreenUi.Loading || (state is TerminalScreenUi.Ready && state.refreshing)
     Column(Modifier.fillMaxSize().background(C.Bg)) {
@@ -58,10 +58,8 @@ fun TerminalScreenView(
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (showBack) {
-                IconButton(onClick = onBack) {
-                    Icon(HerdrIcons.Back, contentDescription = "返回", tint = C.T2)
-                }
+            IconButton(onClick = onBack) {
+                Icon(HerdrIcons.Back, contentDescription = "返回", tint = C.T2)
             }
             Text(
                 title,
@@ -70,9 +68,7 @@ fun TerminalScreenView(
                 color = C.T1,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = if (showBack) 0.dp else 14.dp),
+                modifier = Modifier.weight(1f),
             )
             IconButton(onClick = onRefresh, enabled = !refreshing) {
                 Icon(
@@ -117,6 +113,7 @@ fun TerminalScreenView(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .clip(S.codeFrame)
                                 .background(C.Card, S.codeFrame)
                                 .border(1.dp, C.Border, S.codeFrame)
                                 .verticalScroll(rememberScrollState())

@@ -163,7 +163,7 @@ private fun PhoneTabs(
         ) { page ->
             when (MainTab.entries[page]) {
                 MainTab.Inbox -> InboxScreen(snapshot, onOpen = onOpen)
-                MainTab.Spaces -> SpacesScreen(snapshot, onOpen = onOpen, onOpenSpace = onOpenSpace)
+                MainTab.Spaces -> SpacesScreen(snapshot, onOpenSpace = onOpenSpace)
                 MainTab.Settings -> SettingsScreen(
                     snapshot,
                     onConnect = onConnect,

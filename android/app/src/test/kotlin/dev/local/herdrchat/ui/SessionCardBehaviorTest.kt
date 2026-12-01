@@ -4,10 +4,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -15,6 +17,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import dev.local.herdrchat.Chat
+import dev.local.herdrchat.TerminalScreen
+import dev.local.herdrchat.agentRoute
 import dev.local.herdrchat.chat.SessionCardItem
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.ui.theme.HerdrTheme
@@ -86,13 +92,86 @@ class SessionCardBehaviorTest {
             onOpen = { opened += it.terminal },
         )
 
-        // 父卡的 clickable 行合并了子节点语义：合并树上的「父会话」是整张卡，中心压着子会话行。
-        // 按用户真实点法点标题文字本身（未合并树）
-        compose.onNodeWithText("父会话", useUnmergedTree = true).performClick()
-        compose.onNodeWithText("reviewer · 两轴评审").performClick()
-        compose.onNodeWithText("build · swift build").performClick()
+        // 父卡主区与子会话区为同级点击节点：直接点父卡标题不压子行，点子行最左缘（连线缩进区）也只开子会话
+        compose.onNodeWithText("父会话").performClick()
+        compose.onNodeWithText("reviewer · 两轴评审").performTouchInput { click(Offset(2f, centerY)) }
+        compose.onNodeWithText("build · swift build").performTouchInput { click(Offset(2f, centerY)) }
 
         assertEquals(listOf("p1", "c1", "c2"), opened)
+    }
+
+    @Test
+    fun `点 agent 子会话经路由进会话页 点普通程序子会话进只读终端画面并可手动刷新再读一次屏`() {
+        val agents = listOf(
+            agent("p1", "父会话", "working"),
+            agent("c1", "reviewer · 两轴评审", "working", parent = "p1"),
+            agent("c2", "build · swift build", null, parent = "p1", isAgent = false),
+        )
+        var route by mutableStateOf<Any?>(null)
+        var screenState by mutableStateOf<TerminalScreenUi>(TerminalScreenUi.Loading)
+        val screenReads = mutableListOf<String>()
+
+        fun readOnce(terminal: String) {
+            screenReads += terminal
+            screenState = TerminalScreenUi.Ready(text = "screen #$terminal #${screenReads.size}")
+        }
+
+        compose.setContent {
+            HerdrTheme {
+                when (val r = route) {
+                    null -> InboxScreen(
+                        Snapshot(agents = agents),
+                        onOpen = {
+                            val next = agentRoute(it)
+                            route = next
+                            if (next is TerminalScreen) readOnce(next.terminal)
+                        },
+                    )
+                    is Chat -> ChatScreen(
+                        snapshot = Snapshot(agents = agents, openTerminal = r.terminal),
+                        draft = "",
+                        onDraftChange = {},
+                        onBack = { route = null },
+                        onSend = {},
+                        onRetry = {},
+                        onReopen = {},
+                        onInterrupt = {},
+                        onAnswer = { _, _ -> },
+                        onAnswerQuestion = { _, _ -> },
+                        onAnswerScreen = { _, _ -> },
+                        onLoadEarlier = {},
+                    )
+                    is TerminalScreen -> TerminalScreenView(
+                        title = agents.first { it.terminal == r.terminal }.title,
+                        state = screenState,
+                        onRefresh = { readOnce(r.terminal) },
+                        onBack = { route = null },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        // 1. 点 agent 子会话 → 进它的会话页
+        compose.onNodeWithText("reviewer · 两轴评审").performClick()
+        compose.waitForIdle()
+        assertEquals(Chat("c1"), route)
+        compose.onNodeWithText("空会话 · 从手机发第一句").assertIsDisplayed()
+
+        // 2. 返回列表，点普通程序子会话 → 进只读终端画面并读一次屏
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("build · swift build").performClick()
+        compose.waitForIdle()
+        assertEquals(TerminalScreen("c2"), route)
+        assertEquals(listOf("c2"), screenReads)
+        compose.onNodeWithText("screen #c2 #1").assertIsDisplayed()
+
+        // 3. 点手动刷新 → 再读一次屏并更新内容
+        compose.onNodeWithContentDescription("刷新").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("c2", "c2"), screenReads)
+        compose.onNodeWithText("screen #c2 #2").assertIsDisplayed()
     }
 
     @Test

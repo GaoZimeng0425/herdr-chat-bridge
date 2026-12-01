@@ -127,6 +127,20 @@ class SessionCardModelTest {
         assertEquals(listOf("c1", "c2"), done.first().children.map { it.terminal })
     }
 
+    @Test
+    fun `空间详情页：父卡在别的空间时 跨空间孤儿再次归拢孙辈（含无 where 孙辈）不拆成两张卡`() {
+        val list = listOf(
+            a("pA", state = "working", where = "SpaceA / 1"),
+            a("cB", state = "working", where = "SpaceB / 1", parent = "pA"),
+            a("gB", state = "done", where = "SpaceB / 2", parent = "cB"),
+            a("gNoWhere", state = null, where = "", parent = "cB", isAgent = false),
+        )
+        val groups = spaceSessionGroups(list, "SpaceB")
+        val cards = groups.flatMap { it.cards }
+        assertEquals(listOf("cB"), cards.map { it.agent.terminal })
+        assertEquals(listOf("gB", "gNoWhere"), cards.single().children.map { it.terminal })
+    }
+
     // —— 2. 状态标记四态 ——
 
     @Test
@@ -144,15 +158,13 @@ class SessionCardModelTest {
     // —— 3. 上下文用量分档 ——
 
     @Test
-    fun `上下文用量分档：窗口为 0 不显示 小于 50 绿 50 到 80 黄 大于等于 80 红`() {
+    fun `上下文用量分档：取不到用量或窗口为 0 不显示 小于 50 绿 50 到 80 黄 大于等于 80 红`() {
         assertNull(contextUsageFor(used = 100_000, window = 0))
         assertNull(contextUsageFor(used = 0, window = -1))
-
-        val zero = contextUsageFor(used = 0, window = 1_000_000)!!
-        assertEquals(0f, zero.ratio, 0.0001f)
-        assertEquals(ContextTone.Low, zero.tone)
+        assertNull(contextUsageFor(used = 0, window = 1_000_000))
 
         val low = contextUsageFor(used = 499_999, window = 1_000_000)!!
+        assertEquals(0.499999f, low.ratio, 0.0001f)
         assertEquals(ContextTone.Low, low.tone)
 
         val midAt50 = contextUsageFor(used = 500_000, window = 1_000_000)!!

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
@@ -82,7 +81,12 @@ fun SessionCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable { onOpen(agent) }
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = 10.dp,
+                    bottom = if (item.children.isEmpty()) 10.dp else 6.dp,
+                ),
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(13.dp),
         ) {
@@ -103,7 +107,7 @@ fun SessionCard(
                 )
             }
 
-            // 中栏：三行文字 + 子会话区（全部单行截断）
+            // 中栏：三行文字（全部单行截断）
             Column(Modifier.weight(1f)) {
                 Text(
                     agent.title.ifBlank { agent.cwd.ifBlank { agent.terminal } },
@@ -133,17 +137,6 @@ fun SessionCard(
                         modifier = Modifier.padding(top = 3.dp),
                     )
                 }
-                if (item.children.isNotEmpty()) {
-                    Column(Modifier.padding(top = 6.dp)) {
-                        item.children.forEachIndexed { idx, child ->
-                            ChildSessionRow(
-                                child = child,
-                                isLast = idx == item.children.lastIndex,
-                                onClick = { onOpen(child) },
-                            )
-                        }
-                    }
-                }
             }
 
             // 右栏：相对时间 / 状态标记 / tools 角标（左留 8dp：中栏省略号不贴时间）
@@ -167,13 +160,30 @@ fun SessionCard(
             }
         }
 
+        // 子会话区与父卡主区同级：每行整宽（含连线缩进区）独立点击，避免点连线区误开父会话
+        if (item.children.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 61.dp, end = 12.dp, bottom = 10.dp),
+            ) {
+                item.children.forEachIndexed { idx, child ->
+                    ChildSessionRow(
+                        child = child,
+                        isLast = idx == item.children.lastIndex,
+                        onClick = { onOpen(child) },
+                    )
+                }
+            }
+        }
+
         if (usage != null) {
             ContextUsageBar(usage)
         }
     }
 }
 
-/** 子会话行：左侧圆角竖折连线 + 类型图标（agent / 普通程序）+ 单行名 + 小状态点。 */
+/** 子会话行：外层画圆角竖折连线（不裁断上下衔接），内层整宽独立点击（裁进 S.childRow）。 */
 @Composable
 private fun ChildSessionRow(
     child: Agent,
@@ -184,7 +194,7 @@ private fun ChildSessionRow(
     val strokeWidth = S.childConnectorStroke
     val cornerRadius = S.childConnectorRadius
 
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .drawBehind {
@@ -212,31 +222,35 @@ private fun ChildSessionRow(
                         strokeWidth = strokeWidth.toPx(),
                     )
                 }
-            }
-            .padding(start = S.childRowIndent)
-            .clip(RoundedCornerShape(6.dp)) // 总规矩 7：子会话行独立点击裁形
-            .clickable(onClick = onClick)
-            .padding(horizontal = 2.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            },
     ) {
-        Icon(
-            imageVector = if (child.isAgent) HerdrIcons.SubAgent else HerdrIcons.SubProgram,
-            contentDescription = if (child.isAgent) "子会话" else "终端程序",
-            tint = C.T3,
-            modifier = Modifier.size(12.dp),
-        )
-        Text(
-            child.title.ifBlank { child.terminal },
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            style = LocalTextStyle.current.copy(lineHeightStyle = tightSingleLine),
-            color = C.T2,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        StatusMarkView(statusMarkFor(child), compact = true)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(S.childRow) // 总规矩 7：子会话行整宽独立点击裁形
+                .clickable(onClick = onClick)
+                .padding(start = S.childRowIndent, end = 2.dp, top = 3.dp, bottom = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = if (child.isAgent) HerdrIcons.SubAgent else HerdrIcons.SubProgram,
+                contentDescription = if (child.isAgent) "子会话" else "终端程序",
+                tint = C.T3,
+                modifier = Modifier.size(12.dp),
+            )
+            Text(
+                child.title.ifBlank { child.terminal },
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                style = LocalTextStyle.current.copy(lineHeightStyle = tightSingleLine),
+                color = C.T2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            StatusMarkView(statusMarkFor(child), compact = true)
+        }
     }
 }
 

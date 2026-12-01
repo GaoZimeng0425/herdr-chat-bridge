@@ -29,7 +29,7 @@ import dev.local.herdrchat.ui.theme.C
 
 /** Spaces 一列（定稿 B）：空间行 = 首字母 + 名 + 会话数/最热状态 + ›。 */
 @Composable
-fun SpacesScreen(snapshot: Snapshot, onOpen: (Agent) -> Unit, onOpenSpace: (String) -> Unit) {
+fun SpacesScreen(snapshot: Snapshot, onOpenSpace: (String) -> Unit) {
     val spaces = snapshot.spaces.sortedByDescending { it.agents }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Spaces") { Text("macbook-pro", fontSize = 11.5.sp, color = C.T2) }

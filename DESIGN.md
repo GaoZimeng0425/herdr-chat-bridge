@@ -57,6 +57,7 @@ rounded:
   user-bubble: 20dp                # 用户气泡，四角同圆
   md-code-frame: 8dp             # 代码块 / 表格外框
   md-tool-row: 5.25dp            # rounded.md-tool-row：工具行 / 「展开全文 / 收起」行的按下底（rounded-md）
+  child-row: 6dp                 # 子会话行点击裁形（session-card-v2）
   input-field: 24dp
   chip: 18dp
 spacing:
@@ -106,7 +107,7 @@ large-screen:                   # 大屏形态（android-pad 02 票）：单断�
 components:
   row-card: "通用行卡壳（空间行/设置断开行共用），见 §Components"
   session-card: "会话卡片（Inbox / 空间详情 / pad 左列共用，session-card-v2）：沿用 RowCard 16dp 圆角与 surface-row 底，左中右三栏全部单行省略——左 36dp 空间头像（不挂点）；中 title / 空间 · tab（纯数字显 #N）/ 深灰小字「模型 · effort」+ 圆角竖折连线挂单层子会话行（图标 + 名 + 小状态点，每行独立可点）；右 相对时间 / 四态状态标记（需要你红点 8dp、回复中黄半环 11dp、完成未读绿点 8dp、完成已读与空闲灰空心圆 9dp，无状态短字）/ 浅橘圆形 tools 角标（为 0 隐，>99 显 99+）；底部贴边 3dp 上下文用量进度条（裁进圆角，<50% 绿 / 50–80% 黄 / ≥80% 红，窗口为 0 隐）"
-  terminal-screen: "普通程序子会话只读终端画面页（session-card-v2）：顶栏返回 + 标题 + 手动刷新钮（不自动轮询）；主体等宽小字（md-caption）展示 ReadScreen 原文，支持横纵滚动，无输入与按键交互"
+  terminal-screen: "普通程序子会话只读终端画面页（session-card-v2）：顶栏返回 + 标题 + 手动刷新钮（不自动轮询）；主体用 md-card 底 + md-code-frame 圆角裁形 + 发丝边框，等宽 text-primary（md-caption 字号/行高）展示 ReadScreen 原文，支持横纵滚动与选中复制，无输入与按键交互"
   screen-header: "三屏大标题"
   section-header: "分组小标题（间距单点 18dp）"
   dot-label: "状态点+文案"
@@ -277,10 +278,9 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 
 ## 已知偏差（重构时收编，不新增）
 
-- `AgentRow(emphasized)` 参数已无视觉作用（底色统一后），待删
 - BridgeClient.State→色 的 when 映射在 InboxScreen 与 SettingsScreen 各一份（2026-11-21 review 发现，重构时收 Common.kt）
 - Tag 边框 `0xFF303036` 未走 token 表（2026-11-21 review 发现，收编时机：下次动到时；RowCard 头像白字已于 parity-1-discover 01 收编为 `C.T1`）
-- rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、chip 18dp、confirm-panel-top 26dp（cmdpal 02，ConfirmPanel 存量同引）、confirm-choice 14dp 与 tag 7dp（stateless-bridge 11）；avatar 12dp、CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
+- rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、avatar 12dp、child-row 6dp、chip 18dp、confirm-panel-top 26dp（cmdpal 02，ConfirmPanel 存量同引）、confirm-choice 14dp 与 tag 7dp（stateless-bridge 11）；CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
 - `EmptyState` 内多余的一层 Column（无害，顺手清）
 - 会话页「点『↑ 加载更早』后被拉回底部」只剩短列表一种场合：跟随改为只在贴着底部时进行之后
   （mods-live-channel 03），用户先翻到顶再点已不再被拉回；列表短到同时露出顶部入口与底部时本来就

@@ -56,33 +56,47 @@ fun inboxSessionGroups(agents: List<Agent>): List<SessionCardGroup> {
 /**
  * 空间详情页的分组卡片列表：
  * - 先把全量列表归拢成父子关系；
- * - 顶层卡按该空间过滤并按 tab 号 + Inbox 规则分组，父卡带出其全部子会话（哪怕子终端没设 where）；
- * - 若某子会话自己在该空间、但其父卡不在该空间，该子会话在这个空间列表里独立成卡。
+ * - 顶层卡按该空间过滤并带出其全部子会话（哪怕子终端没设 where）；
+ * - 若有跨空间孤儿（父卡不在这个空间，但子会话及其后代在这个空间或挂在它们下面），
+ *   对这批孤儿集合再跑一次归拢，使孙辈挂回最近在这个空间成卡的祖先下面、不拆成多张卡。
  */
 fun spaceSessionGroups(allAgents: List<Agent>, space: String): List<SessionCardGroup> {
     val (allRoots, allChildren) = nestSessions(allAgents)
     val rootsInSpace = allRoots.filter { spaceName(it) == space }
-    val rootIdsInSpace = rootsInSpace.map { it.terminal }.toSet()
-    // 找出属于该空间、但父卡不在这个空间的孤儿（独立成卡）
-    val orphanInSpace = allAgents.filter { a ->
-        spaceName(a) == space && a.terminal !in rootIdsInSpace && !isOwnedByAny(a, rootIdsInSpace, allChildren)
+    val ownedBySpaceRoots = HashSet<String>(rootsInSpace.size * 2).apply {
+        for (root in rootsInSpace) {
+            add(root.terminal)
+            for (child in allChildren[root.terminal].orEmpty()) add(child.terminal)
+        }
     }
-    val combinedRoots = (rootsInSpace + orphanInSpace).sortedBy { tabNoOf(it) }
+
+    // 找出不在空间顶层子树里的候选：自身在该空间的，以及挂在它们下面的后代（哪怕后代没写 where）
+    val remaining = allAgents.filter { it.terminal !in ownedBySpaceRoots }
+    val remainingById = remaining.associateBy { it.terminal }
+    val orphanPool = remaining.filter { candidate ->
+        var cur: Agent? = candidate
+        val visited = HashSet<String>()
+        var belongs = false
+        while (cur != null && visited.add(cur.terminal)) {
+            if (spaceName(cur) == space) {
+                belongs = true
+                break
+            }
+            cur = cur.parent.takeIf { it.isNotEmpty() }?.let { remainingById[it] }
+        }
+        belongs
+    }
+    val (orphanRoots, orphanChildren) = nestSessions(orphanPool)
+
+    val combinedRoots = (rootsInSpace + orphanRoots).sortedBy { tabNo(it) }
+    val combinedChildren = allChildren + orphanChildren
     return inboxGroups(combinedRoots).map { g ->
         SessionCardGroup(
             title = g.title,
-            cards = g.agents.map { root -> SessionCardItem(root, allChildren[root.terminal].orEmpty()) },
+            cards = g.agents.map { root -> SessionCardItem(root, combinedChildren[root.terminal].orEmpty()) },
         )
     }
 }
-
-private fun isOwnedByAny(
-    candidate: Agent,
-    rootIds: Set<String>,
-    childrenByRoot: Map<String, List<Agent>>,
-): Boolean = rootIds.any { id -> childrenByRoot[id].orEmpty().any { it.terminal == candidate.terminal } }
-
-private fun tabNoOf(a: Agent): Int = a.where.substringAfterLast("/", "0").trim().toIntOrNull() ?: 0
 
 /**
  * 纯归拢算法：把列表拆成顶层卡（roots）和每个顶层卡名下的单层子会话表。
@@ -151,9 +165,9 @@ fun statusMarkFor(agent: Agent): StatusMark = when {
     else -> StatusMark.Quiet
 }
 
-/** 上下文用量比例与颜色分档：窗口 <= 0 返回 null（不显示）；<50% 绿 / 50–80% 黄 / ≥80% 红。 */
+/** 上下文用量比例与颜色分档：已用 <= 0 或窗口 <= 0 返回 null（不显示空条）；<50% 绿 / 50–80% 黄 / ≥80% 红。 */
 fun contextUsageFor(used: Long, window: Long): ContextUsage? {
-    if (window <= 0) return null
+    if (used <= 0 || window <= 0) return null
     val ratio = (used.toDouble() / window.toDouble()).coerceIn(0.0, 1.0).toFloat()
     val tone = when {
         ratio < 0.5f -> ContextTone.Low

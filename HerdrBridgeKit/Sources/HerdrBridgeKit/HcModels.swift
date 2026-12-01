@@ -270,7 +270,7 @@ public struct HcForeground: Sendable, Equatable, Codable {
 /// 有意不保留（下游不消费，03+ 票读路径需要时再补）：快照行里的退出字段
 /// （exit_code/finished_ms/reason/signal——由 finished 事件归约进 row）、
 /// status 事件的 reported、foreground 事件里四已知键之外的附加键（bun 是扁平合并任意键）。
-/// helpers/退出字段是 bridge 归约产物，非 hc 原生。
+/// tools/退出字段是 bridge 归约产物，非 hc 原生。
 public struct HcTerminal: Sendable, Equatable, Codable {
   public var address: String
   public var state: HcTerminalState

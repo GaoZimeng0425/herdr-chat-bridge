@@ -106,6 +106,12 @@ struct SessionCardV2LoopbackTests {
           assistantLine(model: "custom-future-9", effort: nil, input: 500, cacheCreate: 0, cacheRead: 1000, output: 50),
         ]
       ),
+      (
+        pid: 203,
+        lines: [
+          #"{"type":"assistant","timestamp":"2026-12-01T10:00:00.000Z","isSidechain":false,"effort":"medium","message":{"id":"m-nousage","role":"assistant","model":"claude-opus-5-5","content":[{"type":"text","text":"ok"}]}}"#,
+        ]
+      ),
     ])
     let screenFile = FileManager.default.temporaryDirectory
       .appendingPathComponent("screen-\(UUID().uuidString).txt")
@@ -117,6 +123,7 @@ struct SessionCardV2LoopbackTests {
         agentTerm("t1", pid: 201),
         agentTerm("t2", pid: 202),
         agentTerm("t3", pid: 299),  // 无会话文件
+        agentTerm("t4", pid: 203),  // 有已知模型但缺 usage
         plainTerm("c1", parent: "t1", name: "build", title: "swift build", fgName: "swift"),
         plainTerm("c2", parent: "t1", name: nil, title: "vite dev", fgName: "node"),
         plainTerm("c3", parent: "t1", name: "", title: "", fgName: "python3"),
@@ -156,12 +163,12 @@ struct SessionCardV2LoopbackTests {
 
         // 无 parent 的非 agent 不入表；有 parent 的非 agent 入表
         let ids = snap.agents.map(\.terminal)
-        #expect(ids == ["t1", "t2", "t3", "c1", "c2", "c3"])
+        #expect(ids == ["t1", "t2", "t3", "t4", "c1", "c2", "c3"])
 
-        // 空间统计里 agents 仍只算真正的 agent（3），不含非 agent 子终端
+        // 空间统计里 agents 仍只算真正的 agent（4），不含非 agent 子终端
         let bridgeSpace = snap.spaces.first { $0.name == "BRIDGE" }
-        #expect(bridgeSpace?.agents == 3)
-        #expect(bridgeSpace?.terminals == 7)
+        #expect(bridgeSpace?.agents == 4)
+        #expect(bridgeSpace?.terminals == 8)
 
         // t1：完整模型、effort、上下文已用（不含 output）与 1M 窗口
         let t1 = snap.agents.first { $0.terminal == "t1" }
@@ -184,6 +191,13 @@ struct SessionCardV2LoopbackTests {
         #expect(t3?.effort == "")
         #expect(t3?.contextUsedTokens == 0)
         #expect(t3?.contextWindowTokens == 0)
+
+        // t4：有模型名但缺 usage → 取不到用量，窗口也归 0（不给客户端画全空进度条）
+        let t4 = snap.agents.first { $0.terminal == "t4" }
+        #expect(t4?.model == "opus-5-5")
+        #expect(t4?.effort == "medium")
+        #expect(t4?.contextUsedTokens == 0)
+        #expect(t4?.contextWindowTokens == 0)
 
         // 非 agent 子终端命名兜底：hc 终端名 → 标题 → 前台程序名；isAgent = false，状态未指定
         let c1 = snap.agents.first { $0.terminal == "c1" }

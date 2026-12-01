@@ -37,7 +37,7 @@ fun inboxGroups(agents: List<Agent>): List<AgentGroup> {
     for ((title, states) in GROUP_ORDER) {
         if (states == listOf("__pinned__")) continue
         val inGroup = agents.filter { a ->
-            !a.pinned && (a.state in states || (title == "空闲" && !a.isAgent && a.state == null))
+            !a.pinned && (a.state in states || ("idle" in states && !a.isAgent && a.state == null))
         }
         if (inGroup.isEmpty()) continue
         val sorted = if (states.first() == "blocked") {
@@ -59,7 +59,7 @@ fun inboxGroups(agents: List<Agent>): List<AgentGroup> {
 
 fun spaceName(a: Agent): String = a.where.substringBefore(" /").ifBlank { "—" }
 
-private fun tabNo(a: Agent): Int = a.where.substringAfterLast("/", "0").trim().toIntOrNull() ?: 0
+internal fun tabNo(a: Agent): Int = a.where.substringAfterLast("/", "0").trim().toIntOrNull() ?: 0
 
 /** Spaces 一列：按 space 首次出现序，只数 agent 会话、取最热状态（跳过非 agent 子终端）。 */
 fun spaceSummaries(agents: List<Agent>): List<SpaceSummary> {

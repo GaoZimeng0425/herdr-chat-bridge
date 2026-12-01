@@ -233,4 +233,82 @@ struct NormalizeTests {
       .taskStatus(.with { $0.id = 3; $0.status = "completed" }), nil, nil, nil,
     ])
   }
+
+  // MARK: - 上下文窗口表 / effort / usage 易碎解析（session-card-v2）
+
+  @Test func contextWindowTableCoversFamiliesSuffixesAndUnknown() {
+    let cases: [(String, Int64)] = [
+      ("opus-5-5", 1_000_000),
+      ("claude-opus-5-5", 1_000_000),
+      ("sonnet-5-5", 1_000_000),
+      ("haiku-5-5", 1_000_000),
+      ("opus-4-7", 1_000_000),
+      ("opus-4-8", 1_000_000),
+      ("fable-5-2", 1_000_000),
+      ("mythos-5-1", 1_000_000),
+      ("opus-4-6", 200_000),
+      ("sonnet-4-6", 200_000),
+      ("opus-4-5-20251101", 200_000),
+      ("sonnet-4-5@20250929", 200_000),
+      ("haiku-4-5-20251001", 200_000),
+      ("sonnet-4-6[1m]", 1_000_000),
+      ("  OPUS-4-6[1M] ", 1_000_000),
+      ("custom-unknown-9", 0),
+      ("", 0),
+      ("   ", 0),
+    ]
+    for (model, expected) in cases {
+      #expect(contextWindowTokens(forModel: model) == expected, "model=\(model)")
+    }
+  }
+
+  @Test func effortAndUsageSkipMalformedSyntheticAndSidechain() {
+    let valid: [String: HcJSON] = [
+      "type": "assistant",
+      "isSidechain": false,
+      "effort": "  high ",
+      "message": [
+        "model": "claude-opus-5-5",
+        "usage": [
+          "input_tokens": 10,
+          "cache_creation_input_tokens": 200,
+          "cache_read_input_tokens": 3_000,
+          "output_tokens": 999,
+        ],
+      ],
+    ]
+    #expect(recordEffort(valid) == "high")
+    #expect(assistantContextUsed(valid) == 3_210)
+
+    // sidechain 跳过
+    let sidechain: [String: HcJSON] = [
+      "type": "assistant", "isSidechain": true, "effort": "low",
+      "message": ["model": "claude-opus-5-5", "usage": ["input_tokens": 50]],
+    ]
+    #expect(recordEffort(sidechain) == nil)
+    #expect(assistantContextUsed(sidechain) == nil)
+
+    // <synthetic> 跳过 usage；effort 空白 / 非字符串跳过
+    let synthetic: [String: HcJSON] = [
+      "type": "assistant", "effort": "   ",
+      "message": ["model": "<synthetic>", "usage": ["input_tokens": 50]],
+    ]
+    #expect(recordEffort(synthetic) == nil)
+    #expect(assistantContextUsed(synthetic) == nil)
+
+    let malformed: [String: HcJSON] = [
+      "type": "assistant", "effort": 123,
+      "message": [
+        "model": "claude-opus-5-5",
+        "usage": ["input_tokens": "bad", "cache_creation_input_tokens": -50, "cache_read_input_tokens": 10],
+      ],
+    ]
+    #expect(recordEffort(malformed) == nil)
+    #expect(assistantContextUsed(malformed) == 0)  // 负和钳到 0
+
+    let missingUsage: [String: HcJSON] = [
+      "type": "assistant", "message": ["model": "claude-opus-5-5"],
+    ]
+    #expect(assistantContextUsed(missingUsage) == nil)
+  }
 }
