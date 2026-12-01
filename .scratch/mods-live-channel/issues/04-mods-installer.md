@@ -6,7 +6,7 @@
 
 **Touches:** Mac app 的安装器（幂等安装、更新、对称卸载；写 Claude Code 设置时先整份备份、原子写，沿用权限确认那一路的纪律）；启动接线；口令与配置的生成（写进 Mods 目录里的生成文件）；Mods 读取配置与重新报到；菜单项与失败提示。
 
-**Status:** done（2026-12-01；验收清单除「卸载残留」一条待用户定、真机眼验留用户外全过）
+**Status:** done（2026-12-01；验收清单全过，菜单眼验用户已确认）
 
 - [x] 安装器测试：首次安装；重复执行不变；版本落后时更新；卸载后 Claude Code 配置里无残留；目标不可写或 Claude Code 版本过低时报错，不静默。
 - [x] 生成的 Mods 目录通过官方的 `claude plugin validate`。
@@ -80,3 +80,15 @@
 新开一个 Claude Code 会话，手机打开它直接有实时正文；菜单「卸载 Mods」后菜单变「未安装」、再「安装 Mods」装回。
 
 **2026-12-01 用户确认**：菜单眼验没问题；部署租约已释放（`zsh mac/build.sh --release`）。卸载残留 `declinedPlugins` 一条仍待定。
+
+### 2026-12-01 卸载残留按用户决定去掉
+
+用户定「让安装器删」。卸载最后一步去掉 `~/.claude.json` 的 `declinedPlugins` 里我们那一条（`ModsInstaller+Decline.swift`）：
+这个文件约 400KB、运行中的每个会话都在写，所以不整份重写——只在原文里去掉那个元素（原来分行照缩进分行、只剩空写 `[]`），
+其余字节与权限不动；写前核对「结果 == 原文去掉这一条」，并再读一次确认这期间没人改过（改过重来，最多 3 次，仍不行报错）。
+测试：假 claude 照真机行为在卸载时记这一条、装回时去掉；`uninstallAlsoForgetsTheDeclineClaudeCodeRecords`（逐字节 + 权限 600）、
+`declineIsRemovedFromTheTextWithoutTouchingAnythingElse`（单行 / 多行 / 只剩它 / 删中间 / 没有它）。真 claude
+（`MODS_LIVE=1 LiveModsInstallerTests`）：卸载后配置目录里提到我们的文件 = []，`declinedPlugins` 空，装回照常。
+变异 4 个：初版 1 杀 3 活——活下来的两处是多余代码（Foundation 原子写本就保留权限、合法 JSON 不会有空元素），已删；
+分隔符那处补了「删中间」用例后被杀。「再读一次」与「等价核对」是防竞争 / 防认错格式的保险，没有构造测试。
+全量 `swift test` 327 + 70 条全过。

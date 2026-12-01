@@ -260,6 +260,43 @@ struct ModsInstallerTests {
     #expect(s.json(s.settings)?["enabledPlugins"] == nil)
   }
 
+  /// Claude Code 卸载时在它的全局状态文件（`.claude.json`）的 `declinedPlugins` 里记一条；卸载器把这一条去掉，
+  /// 文件其余部分逐字节不变（键的顺序、缩进、权限都是 Claude Code 自己的）。
+  @Test func uninstallAlsoForgetsTheDeclineClaudeCodeRecords() async throws {
+    let s = try Sandbox()
+    let state = s.claudeDir.appendingPathComponent(".claude.json")
+    // 与假 claude（Python json.dump indent=2）写出来的格式一致，好逐字节比
+    let original = Data("{\n  \"numStartups\": 3,\n  \"declinedPlugins\": [\n    \"other@x\"\n  ],\n  \"theme\": \"dark\"\n}\n".utf8)
+    try original.write(to: state)
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: state.path)
+    let installer = s.installer()
+    _ = try await installer.ensureInstalled()
+
+    try await installer.uninstall()
+
+    expectEqual(s.bytes(state), original)
+    #expect(try FileManager.default.attributesOfItem(atPath: state.path)[.posixPermissions] as? Int == 0o600)
+  }
+
+  /// 只在原文里去掉那一个元素：单行、多行、只剩它一个、根本没有它，各自的结果。
+  @Test func declineIsRemovedFromTheTextWithoutTouchingAnythingElse() {
+    let id = "\"\(Self.id)\""
+    expectEqual(
+      ModsInstaller.removingDecline(from: "{\"a\": 1, \"declinedPlugins\": [\"x@y\", \(id)], \"b\": [2]}"),
+      "{\"a\": 1, \"declinedPlugins\": [\"x@y\"], \"b\": [2]}")
+    expectEqual(
+      ModsInstaller.removingDecline(from: "{\n  \"declinedPlugins\": [\n    \(id),\n    \"x@y\"\n  ]\n}\n"),
+      "{\n  \"declinedPlugins\": [\n    \"x@y\"\n  ]\n}\n")
+    expectEqual(
+      ModsInstaller.removingDecline(from: "{\n  \"declinedPlugins\": [\n    \(id)\n  ],\n  \"z\": 0\n}"),
+      "{\n  \"declinedPlugins\": [],\n  \"z\": 0\n}")
+    expectEqual(
+      ModsInstaller.removingDecline(from: "{\"declinedPlugins\": [\"a@b\", \(id), \"c@d\"]}"),
+      "{\"declinedPlugins\": [\"a@b\", \"c@d\"]}")
+    expectEqual(ModsInstaller.removingDecline(from: "{\"declinedPlugins\": [\"x@y\"]}"), nil)
+    expectEqual(ModsInstaller.removingDecline(from: "{\"other\": [\(id)]}"), nil)
+  }
+
   @Test func uninstallWhenNotInstalledOnlySweepsOurOwnFiles() async throws {
     let s = try Sandbox()
     let original = Data("{\"model\": \"opus\"}\n".utf8)

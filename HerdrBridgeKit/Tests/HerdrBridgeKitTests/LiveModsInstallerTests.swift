@@ -82,9 +82,8 @@ struct LiveModsInstallerTests {
     #expect(!after.contains(ModsInstaller.pluginId), "卸载后 Claude Code 的清单里还有它：\(after)")
     let residue = filesMentioningUs(s.claudeDir).sorted()
     report.append("卸载后配置目录里还提到我们的文件：\(residue)")
-    // Claude Code 自己在卸载时往它的全局状态文件里记一条「用户拒装过」（declinedPlugins）——那是它对运行中的
-    // 会话也在随时改写的文件，安装器不手改；除此之外不许有任何残留
-    #expect(residue == [".claude.json"], "卸载后 Claude Code 配置里留了东西：\(residue)")
+    // Claude Code 自己在卸载时往它的全局状态文件里记的那条「用户拒装过」（declinedPlugins）也由卸载器去掉：不许有任何残留
+    #expect(residue == [], "卸载后 Claude Code 配置里留了东西：\(residue)")
     report.append("卸载后 .claude.json 里的 declinedPlugins：\(try declined(s))")
     #expect(!installer.status().installed)
 

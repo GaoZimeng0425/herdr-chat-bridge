@@ -34,18 +34,22 @@ public struct ModsInstaller: Sendable {
   public var claudeCommand: [String]
   /// Claude Code 的配置目录（默认 `~/.claude`）：三份登记文件与插件缓存都在它下面。
   public var claudeDir: URL
+  /// Claude Code 的全局状态文件（默认 `~/.claude.json`；设了 `CLAUDE_CONFIG_DIR` 时在那个目录下）：卸载时它在这里
+  /// 记一条 `declinedPlugins`，卸载器去掉（见 `ModsInstaller+Decline.swift`）。
+  public var globalStateURL: URL
   /// 跑 `claude` 时额外给的环境变量。
   public var environment: [String: String]
   public var log: @Sendable (String) -> Void
 
   public init(
-    location: ModsLocation, source: URL, claudeCommand: [String], claudeDir: URL,
+    location: ModsLocation, source: URL, claudeCommand: [String], claudeDir: URL, globalState: URL? = nil,
     environment: [String: String] = [:], log: @escaping @Sendable (String) -> Void = { _ in }
   ) {
     self.location = location
     self.source = source
     self.claudeCommand = claudeCommand
     self.claudeDir = claudeDir
+    self.globalStateURL = globalState ?? claudeDir.appendingPathComponent(".claude.json")
     self.environment = environment
     self.log = log
   }
@@ -56,7 +60,7 @@ public struct ModsInstaller: Sendable {
     let home = FileManager.default.homeDirectoryForCurrentUser
     return ModsInstaller(
       location: .standard(), source: source, claudeCommand: claudeCommand,
-      claudeDir: home.appendingPathComponent(".claude"), log: log)
+      claudeDir: home.appendingPathComponent(".claude"), globalState: home.appendingPathComponent(".claude.json"), log: log)
   }
 
   /// 这一次 `ensureInstalled` 做了什么。
@@ -410,6 +414,7 @@ public struct ModsInstaller: Sendable {
     if try isPluginInstalled() { try await plugin("uninstall", Self.pluginId) }
     if try isMarketplaceKnown() { try await plugin("marketplace remove", Self.marketplaceName) }
     try sweepRegistries()
+    try forgetDecline()
     try remove(cacheURL, what: "收走插件缓存")
     for file in Self.files(in: source) ?? [] {
       let url = location.pluginDir.appendingPathComponent(file)

@@ -3,7 +3,8 @@
 Claude Code。登记文件的位置与写法照票 00 实测（.scratch/mods-live-channel/issues/00-spike-premises.md）：
   install    → plugins/installed_plugins.json 多一项、settings.json 多 enabledPlugins 与 extraKnownMarketplaces 各一条、
                plugins/cache/<marketplace>/<插件>/<版本>/ 放一份副本
-  uninstall  → 登记与 enabledPlugins 的那一条去掉；cache 里的副本不删，只多一个 .orphaned_at
+  uninstall  → 登记与 enabledPlugins 的那一条去掉；cache 里的副本不删，只多一个 .orphaned_at；全局状态文件
+               .claude.json 的 declinedPlugins 里记一条（真 Claude Code 实测如此；install 时再去掉）
   marketplace remove → known_marketplaces.json 与 extraKnownMarketplaces 的那一条去掉
 环境变量：
   FAKE_CLAUDE_DIR           登记文件所在目录（相当于 CLAUDE_CONFIG_DIR），必给
@@ -29,6 +30,7 @@ SETTINGS = os.path.join(DIR, "settings.json")
 PLUGINS = os.path.join(DIR, "plugins")
 KNOWN = os.path.join(PLUGINS, "known_marketplaces.json")
 INSTALLED = os.path.join(PLUGINS, "installed_plugins.json")
+STATE = os.path.join(DIR, ".claude.json")
 
 
 def read(path, default):
@@ -45,6 +47,8 @@ def write(path, data):
     with open(tmp, "w", encoding="utf8") as f:
         json.dump(data, f, indent=2)
         f.write("\n")
+    if os.path.exists(path):
+        os.chmod(tmp, os.stat(path).st_mode & 0o777)
     os.replace(tmp, path)
 
 
@@ -129,6 +133,10 @@ def main(argv):
             if os.path.isdir(cache):
                 shutil.rmtree(cache)
             shutil.copytree(source, cache)
+            state = read(STATE, None)
+            if state is not None and plugin_id in state.get("declinedPlugins", []):
+                state["declinedPlugins"].remove(plugin_id)
+                write(STATE, state)
             emit({"success": True, "plugin": plugin_id, "version": version})
             return 0
         if "uninstall" in FAIL or plugin_id not in installed.get("plugins", {}):
@@ -139,6 +147,9 @@ def main(argv):
         if "enabledPlugins" in settings and not settings["enabledPlugins"]:
             del settings["enabledPlugins"]
         write(SETTINGS, settings)
+        state = read(STATE, {})
+        state.setdefault("declinedPlugins", []).append(plugin_id)
+        write(STATE, state)
         orphan = os.path.join(PLUGINS, "cache", market, plugin, version)
         if os.path.isdir(orphan):
             with open(os.path.join(orphan, ".orphaned_at"), "w", encoding="utf8") as f:
