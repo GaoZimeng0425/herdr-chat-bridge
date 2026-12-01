@@ -17,10 +17,10 @@ func toolSummary(name: String, input: HcJSON?) -> String {
   return name
 }
 
-/// Code Mode 的外壳工具：模型调 REPL 跑一段脚本、调 Poll 等它的结果，脚本里真正的工具调用由引擎补写成
-/// 「合成行」（`message.model` 是 `<synthetic>`）。外壳本身不出卡——卡片上只有真正的工具（mods-live-channel 06，
+/// REPL 模式的外壳工具（GLOSSARY「外壳工具与合成行」）：模型调 REPL 跑一段脚本、调 Poll 等它的结果，脚本里真正的
+/// 工具调用由引擎补写成「合成行」（`message.model` 是 `<synthetic>`）。外壳本身不出卡——卡片上只有真正的工具（mods-live-channel 06，
 /// 用户 2026-12-01 定；历史与实时同一口径）。外壳的结果因此也挂不上任何卡。
-let codeModeShellTools: Set<String> = ["REPL", "Poll"]
+let replShellTools: Set<String> = ["REPL", "Poll"]
 
 /// thinking 文本 → 前 2000 字符+…（05 票；折叠卡展开要能看实质内容）。
 func truncateThinking(_ s: String) -> String {
@@ -186,7 +186,7 @@ struct TranscriptNormalizer {
           }
         } else if blockType == "tool_use" {
           let name = block["name"]?.string ?? "?"
-          if codeModeShellTools.contains(name) { continue }
+          if replShellTools.contains(name) { continue }
           let call = ChatToolCall(
             toolUseId: block["id"]?.string ?? UUID().uuidString,
             name: name,

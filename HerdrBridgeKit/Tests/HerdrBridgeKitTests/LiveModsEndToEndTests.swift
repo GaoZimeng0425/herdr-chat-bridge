@@ -225,8 +225,8 @@ struct LiveModsEndToEndTests {
       for part in message.parts { if case .tool(let call) = part.kind { calls[call.toolUseID] = call } }
     }
     #expect(cards.contains { $0.toolName == "Bash" }, "没出 Bash 的工具卡：\(cards.map(\.toolName))")
-    #expect(!cards.contains { codeModeShellTools.contains($0.toolName) }, "外壳工具出了卡：\(cards.map(\.toolName))")
-    #expect(!calls.values.contains { codeModeShellTools.contains($0.name) }, "正式消息里出现了外壳工具")
+    #expect(!cards.contains { replShellTools.contains($0.toolName) }, "外壳工具出了卡：\(cards.map(\.toolName))")
+    #expect(!calls.values.contains { replShellTools.contains($0.name) }, "正式消息里出现了外壳工具")
     #expect(cards.allSatisfy { replaced.contains($0.blockID) }, "有工具卡没被正式消息取代")
     #expect(
       calls.values.contains { $0.name == "Bash" && $0.hasResult && !$0.result.ok },

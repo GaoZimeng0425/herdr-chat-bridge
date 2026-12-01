@@ -30,6 +30,10 @@ const MB = 'x'.repeat(2 * 1024 * 1024);
 await fire('session.start', {});
 // 一次真正的工具调用：入参里有一个 2 MB 的字段
 await fire('tool.call', { tool: 'Bash', tool_use_id: 'repl_1', command: 'seq 1 300000', description: '很长的输出', blob: MB });
+// 键很多的入参：对象也只留前 20 项
+const wide = {};
+for (let i = 0; i < 5000; i++) wide['k' + i] = 'v'.repeat(100);
+await fire('tool.call', { tool: 'mcp__x__y', tool_use_id: 'repl_w', nested: wide });
 // 同一个调用号再来几次：只报一次
 await fire('tool.call', { tool: 'Read', tool_use_id: 'repl_2', file_path: '/tmp/out.txt' });
 await fire('tool.call', { tool: 'Read', tool_use_id: 'repl_2', file_path: '/tmp/out.txt', offset: 1000 });
@@ -49,9 +53,10 @@ await settle();
 const reports = posted.map((body) => ({ body, json: JSON.parse(body) }));
 for (const r of reports) console.log(r.json.ev.padEnd(9), String(r.body.length).padStart(6), 'B');
 const tools = reports.filter((r) => r.json.ev === 'tool');
-assert.deepEqual(tools.map((r) => r.json.tool.id), ['repl_1', 'repl_2'], '同一个调用号只报一次、已落盘的不再报');
+assert.deepEqual(tools.map((r) => r.json.tool.id), ['repl_1', 'repl_w', 'repl_2'], '同一个调用号只报一次、已落盘的不再报');
+assert.equal(Object.keys(tools[1].json.tool.input.nested).length, 20, '对象只留前 20 项');
 const beat = reports.filter((r) => r.json.ev === 'hello').pop();
-assert.deepEqual(beat.json.blocks.map((b) => b.kind + ':' + b.tool.id), ['tool:repl_2'], '心跳只带还在跑的工具');
+assert.deepEqual(beat.json.blocks.map((b) => b.kind + ':' + b.tool.id), ['tool:repl_w', 'tool:repl_2'], '心跳只带还在跑的工具');
 assert.equal(tools[0].json.tool.name, 'Bash');
 assert.equal(tools[0].json.tool.input.description, '很长的输出');
 assert.equal(tools[0].json.tool.input.blob.length, 1000, '入参的字符串截到 1000 字');

@@ -99,10 +99,11 @@ public struct ModsLiveBlock: Sendable, Hashable {
 ///   `content` 是块数组（文件里是字符串）。
 /// - `tool`（06 票）：一次工具调用开始执行（Mods 的 `tool.call`）。`name` 是真正的工具名——用户环境里模型调的是
 ///   REPL 外壳，里面的每次调用各报一条；同一个调用号可能报好几次（REPL 读超长输出时连着十几次 Read，实测），
-///   只算一次。`input` 是 Mods 截断过的入参（每个字符串字段至多 1000 字），bridge 拿它按历史同一套规则算一句话说明。
+///   只算一次。`input` 是 Mods 截断过的入参（每个字符串字段至多 1000 字；往下至多 3 层，更深的值成 null；数组与对象
+///   各至多 20 项，多出的丢掉），bridge 拿它按历史同一套规则算一句话说明。
 ///   hello 的 `blocks` 里它是 `{"kind":"tool","tool":{…同上…}}`。
 /// - `append` 的工具行（06 票）：助手记录里可以有 `tool_use` 块（入参截断过）；用户记录可以是工具结果
-///   （`tool_result` 块，结果截断到至多 2000 字，不带 `prompts`）。引擎补写的「合成行」（REPL 层里真正的工具调用，
+///   （`tool_result` 块，结果截断到至多 2000 字，`prompts` 为空数组——它不落任何一句输入）。引擎补写的「合成行」（REPL 层里真正的工具调用，
 ///   落盘时 `origin.model` 是 `<synthetic>`）带 `"synthetic": true`、不带 `step`：它在文件里自成一条消息。
 /// - `turn_done`：这一轮结束（含被打断，`aborted = true`）。`prompts`（可省略 = 没有）= Mods 手上还在等落盘的
 ///   用户输入（这一轮里排队的那几句）：它们的块留着，别的进行中的块都撤。

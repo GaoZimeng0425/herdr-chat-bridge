@@ -39,7 +39,7 @@ const BLOCK_ORDER = { thinking: 0, text: 1, tool_use: 2 };
 const INPUT_TEXT_MAX = 1000;
 // 工具结果最多带多少字（手机上的预览是 500 字）
 const RESULT_TEXT_MAX = 2000;
-// 入参往下截几层、数组留几项（入参是模型写的 JSON，形状不定）
+// 入参往下截几层、数组与对象各留几项（入参是模型写的 JSON，形状不定）
 const INPUT_DEPTH_MAX = 3;
 const INPUT_ITEMS_MAX = 20;
 
@@ -131,7 +131,7 @@ function toolKey(id) {
   return 'tool/' + id;
 }
 
-// 截断过的入参：字符串截到 INPUT_TEXT_MAX 字，往下至多 INPUT_DEPTH_MAX 层、数组至多 INPUT_ITEMS_MAX 项
+// 截断过的入参：字符串截到 INPUT_TEXT_MAX 字，往下至多 INPUT_DEPTH_MAX 层（更深的成 null）、数组与对象各至多 INPUT_ITEMS_MAX 项
 function clipInput(value, depth) {
   const level = depth || 0;
   if (typeof value === 'string') return value.length > INPUT_TEXT_MAX ? value.slice(0, INPUT_TEXT_MAX) : value;
@@ -139,7 +139,7 @@ function clipInput(value, depth) {
   if (typeof value !== 'object' || level >= INPUT_DEPTH_MAX) return null;
   if (Array.isArray(value)) return value.slice(0, INPUT_ITEMS_MAX).map((item) => clipInput(item, level + 1));
   const out = {};
-  for (const key of Object.keys(value)) out[key] = clipInput(value[key], level + 1);
+  for (const key of Object.keys(value).slice(0, INPUT_ITEMS_MAX)) out[key] = clipInput(value[key], level + 1);
   return out;
 }
 
@@ -149,9 +149,8 @@ function clipResult(content) {
   return text.length > RESULT_TEXT_MAX ? text.slice(0, RESULT_TEXT_MAX) : text;
 }
 
-// tool.call 的入参：实测事件里入参字段与 tool / tool_use_id 平铺在一起（2.1.332）；带 input 对象时用它
+// tool.call 的入参：实测事件里入参字段与 tool / tool_use_id 平铺在一起（2.1.332，evidence/06-tool-calls.md）
 function toolInput(e) {
-  if (e.input && typeof e.input === 'object' && !Array.isArray(e.input)) return e.input;
   const input = {};
   for (const key of Object.keys(e)) {
     if (key !== 'tool' && key !== 'tool_use_id' && key !== 'agentId' && key !== 'turnId') input[key] = e[key];
@@ -357,11 +356,13 @@ export function register(on) {
         const content = message.content.map(reportedBlock);
         if (content.every((b) => b !== null)) {
           const step = synthetic ? null : { turn: currentStep.turn, index: currentStep.index };
-          // 要补 hello 的话它排在这一行前面、带着这一块（这一行落盘后 bridge 才撤它），与平时的先后一致
+          // 要补 hello 的话它排在这一行前面、带着这一块（这一行落盘后 bridge 才撤它），与平时的先后一致。
+          // 带工具调用的行不等回包：等的话每次调用都要多等一个往返（bridge 慢时最多 SEND_WAIT_MS）才开始执行
+          const calls = content.some((b) => b.type === 'tool_use');
           await report($, 'append', Object.assign(
             synthetic ? { synthetic: true } : { step: step },
             { uuid: e.uuid, message: { type: 'assistant', role: 'assistant', content: content } }
-          ), true);
+          ), !calls);
           forgetLanded(step, message);
         }
       }
