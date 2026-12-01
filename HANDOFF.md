@@ -112,7 +112,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   `.scratch/mods-live-channel/evidence/06-tool-calls.md`，实验台新场景 `p06`）。**用户定**：外壳不出卡（历史同一口径）；成功卡的预览跟文件一致
   （REPL 里成功的调用文件里没有输出 → 没有预览）。体积上限：入参每个字符串 1000 字 / 3 层 / 20 项，结果 2000 字；真机一轮 2 MB 输出
   上报合计 3.4 KB。proto 没改。记录、变异（29 个全杀）与真机眼验清单在该票 Comments。**已经开着的会话要 `/reload-plugins` 才用上 0.4.0；
-  手机要装从 main 出的 APK**（出包时手机没连 adb，留用户装）。**真机眼验留用户，部署租约归 main，验完 `zsh mac/build.sh --release`。**
+  手机要装从 main 出的 APK**（出包时手机没连 adb，留用户装）。**真机眼验用户决定跳过（2026-12-01，在协调者 tab 说「不验，继续做后续任务」）；部署租约已释放。**
   **下一步 = 票 07（光标与「说完了」）**，压 06。票 01「协议铺路」已收官
   （2026-11-30，main `7ba7749`）：`ChatEvent.live` 六种
   实时事件、快照的 `mods_connected`、状态码表补 `read_transcript_failed`，三端同一个提交；iOS 共用库对 live 一律跳过，
