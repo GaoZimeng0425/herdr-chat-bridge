@@ -91,6 +91,14 @@ class LiveBlocksShownTest {
     }
 
     @Test
+    fun `早先说过同样的话 不挡这次 Mac 上敲的`() {
+        val store = opened()
+        store.onEvent(BridgeEvent.ChatAppended("tA", msg("u1", "user", "好")))
+        store.block("b1", BlockKind.USER_INPUT, "好")
+        assertEquals(listOf("b1" to BlockKind.USER_INPUT), store.shown())
+    }
+
+    @Test
     fun `进行中的块按开始的先后上屏`() {
         val store = opened()
         store.block("b1", BlockKind.USER_INPUT, "问一句")

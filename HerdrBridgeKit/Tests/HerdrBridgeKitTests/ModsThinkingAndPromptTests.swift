@@ -144,7 +144,7 @@ extension ModsLiveChannelTests {
       _ = await stream.events(1)
       await w.ingest([
         w.prompt("p1", "<system-reminder>别管</system-reminder>"),
-        w.prompt("p2", "<task-notification>任务完成</task-notification>"),
+        w.prompt("p2", "[SYSTEM NOTIFICATION - NOT USER INPUT]\n<task-notification>任务完成</task-notification>"),
         w.prompt("p3", "看这里<system-reminder>注入</system-reminder>"),
       ])
       expectEqual(trace(await stream.events(3)), [
@@ -213,6 +213,51 @@ extension ModsLiveChannelTests {
       await w.ingest([w.hello(blocks: carried), w.userRow("u1", prompt: "p1", .string("还在等的一句"))])
       expectEqual(Array(trace(await stream.events(6)).dropFirst(5)), [
         "commit(append u1 [还在等的一句], drop=[b1])",
+      ])
+      stream.close()
+    }
+  }
+}
+
+extension ModsLiveChannelTests {
+
+  /// Mods 补报 hello 时，它带的块里已经有这句话，紧跟着的 prompt 上报又报一次同一个编号：只出一块。
+  @Test func promptAlreadyCarriedByHelloIsNotShownTwice() async throws {
+    try await withWorld(lines: [base.userMsg("第1句", "0001")]) { w in
+      let stream = w.open()
+      _ = await stream.events(1)
+      await w.ingest([w.hello(blocks: [w.promptBlock("p1", "就这一句")]), w.prompt("p1", "就这一句")])
+      try? await Task.sleep(for: .milliseconds(300))
+      expectEqual(trace(await stream.box.all()), [
+        "snapshot(no-mods, ids=[u0001])", "mods_state(true)", "started(b1,user_input)", "delta(b1,就这一句)",
+      ])
+      stream.close()
+    }
+  }
+
+  /// 打开时思考块还是空的（本机常态）：重放只有 started，不带空追加。
+  @Test func emptyThinkingIsReplayedWithoutAnEmptyDelta() async throws {
+    try await withWorld(lines: [base.userMsg("第1句", "0001")]) { w in
+      await w.ingest([w.hello(), w.delta("", block: 0, kind: .thinking)])
+      let stream = w.open()
+      _ = await stream.events(2)
+      try? await Task.sleep(for: .milliseconds(300))
+      expectEqual(trace(await stream.box.all()), ["snapshot(mods, ids=[u0001])", "started(b1,thinking)"])
+      stream.close()
+    }
+  }
+
+  /// 心跳 hello 带的是原文（含系统标签），bridge 存的是剥过的：按同一口径比，心跳不让这句话闪一下。
+  @Test func heartbeatWithTaggedPromptDoesNotFlicker() async throws {
+    try await withWorld(lines: [base.userMsg("第1句", "0001")]) { w in
+      let carried = [w.promptBlock("p1", "看这里<system-reminder>注入</system-reminder>")]
+      await w.ingest([w.hello(blocks: carried)])
+      let stream = w.open()
+      _ = await stream.events(3)
+      await w.ingest([w.hello(blocks: carried)])
+      try? await Task.sleep(for: .milliseconds(300))
+      expectEqual(trace(await stream.box.all()), [
+        "snapshot(mods, ids=[u0001])", "started(b1,user_input)", "delta(b1,看这里)",
       ])
       stream.close()
     }

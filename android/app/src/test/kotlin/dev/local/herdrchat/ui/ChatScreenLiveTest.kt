@@ -193,18 +193,20 @@ class ChatScreenLiveTest {
         show(
             screen(
                 4,
-                live("b1", "Mac 上敲的一句").copy(kind = BlockKind.USER_INPUT),
+                live("b1", "短句").copy(kind = BlockKind.USER_INPUT),
                 live("b2", "回复的开头"),
             ),
         )
         compose.waitForIdle()
 
-        compose.onNodeWithText("Mac 上敲的一句").assertIsDisplayed()
+        compose.onNodeWithText("短句").assertIsDisplayed()
         val said = compose.onNodeWithTag(blockTestTag("live:b1")).fetchSemanticsNode().boundsInRoot
         val reply = compose.onNodeWithTag(blockTestTag("live:b2")).fetchSemanticsNode().boundsInRoot
         assertTrue("你发的话在回复之前", said.bottom <= reply.top)
-        // 用户气泡靠右：右边缘贴着列表右侧内边距，左边留空
-        assertTrue("用户气泡靠右", said.left > 0f)
+        // 用户气泡靠右（正文靠左）：短句的字落在右半边
+        val words = compose.onNodeWithText("短句").fetchSemanticsNode().boundsInRoot
+        val width = list().fetchSemanticsNode().boundsInRoot.width
+        assertTrue("用户气泡靠右：字的左边 ${words.left} 应过半宽 ${width / 2}", words.left > width / 2)
     }
 
     @Test
