@@ -607,8 +607,11 @@ internal fun ComposerBar(
         BasicTextField(
             value = fieldValue,
             onValueChange = { next ->
+                // 跟「上一次显示的文本」比，而不是跟 draft 比：draft 回流前同帧「键入又退格回旧值」
+                // 时 next.text == draft，按 draft 比会漏掉这次回调，VM 的草稿就停在中间那版
+                val textChanged = next.text != fieldValue.text
                 fieldValue = next
-                if (next.text != draft) onDraftChange(next.text)
+                if (textChanged) onDraftChange(next.text)
             },
             modifier = Modifier.weight(1f).testTag(COMPOSER_INPUT_TAG),
             cursorBrush = SolidColor(C.Tint),

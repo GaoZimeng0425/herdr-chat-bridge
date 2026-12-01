@@ -246,6 +246,29 @@ class ChatScreenComposerAndWaitingTest {
     }
 
     @Test
+    fun `草稿回流前同帧键入再退格回原值 上报的是最终文本而不是漏掉回调`() {
+        val h = showAsyncDraft(baseSnapshot(), initialDraft = "ab")
+        val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
+
+        input.performClick()
+        compose.waitForIdle()
+
+        // 回流到达前：键入一个字符、立刻退格——文本回到 ab，与还没回流的 draft 相同。
+        // 这次变化仍要上报，否则 VM 的草稿会停在中间那版（abX）
+        input.performTextInput("X")
+        compose.waitForIdle()
+        assertEquals("abX", h.pendingDraft)
+        input.performTextReplacement("ab")
+        compose.waitForIdle()
+        assertEquals("ab", inputText())
+        assertEquals("退格回原值也要上报最终文本", "ab", h.pendingDraft)
+
+        h.flushDraft()
+        compose.waitForIdle()
+        assertEquals("ab", h.draft.value)
+    }
+
+    @Test
     fun `点发送后输入框失去焦点`() {
         val h = show(baseSnapshot(), initialDraft = "帮我看下")
         val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
