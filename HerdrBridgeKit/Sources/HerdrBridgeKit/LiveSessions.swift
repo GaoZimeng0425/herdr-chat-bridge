@@ -72,6 +72,10 @@ public actor LiveSessions {
     /// 工具块：真正的工具名与一句话说明（06 票）；别的块为空。
     var toolName = ""
     var summary = ""
+    /// 上一轮留下的半截（07 票）：一轮结束（含被打断）时已经显示、却还没落盘的——有字的正文 / 思考、工具卡。
+    /// 不撤，留到下一轮开始；期间迟到的落盘行照常取代它（打断后引擎补写合成行，实测晚约 1.1 秒）。
+    /// Mods 不再交代它（心跳对齐时不按「Mods 手上已没有」撤）。
+    var leftover = false
 
     /// 发给手机的那一份：思考沿用历史的显示长度上限（2000 字 + …），其余原样。
     var shown: String { kind == .thinking ? truncateThinking(text) : text }
@@ -89,6 +93,9 @@ public actor LiveSessions {
 
   private struct Entry {
     var connected = false
+    /// 这一轮还在进行（07 票）：重放完进行中的块，一轮已经结束的补一条 turn_done——手机的光标跟着 started 亮、
+    /// turn_done 灭，打开空闲会话（只挂着上一轮的半截或排队的话）时不该亮。
+    var turnActive = false
     var blocks: [Block] = []
     /// 临时块 id：每份状态一个递增计数，一轮之内必不重复。
     var nextBlock = 1
@@ -302,14 +309,18 @@ public actor LiveSessions {
           "mods: 会话 \(report.sessionId) 在终端 \(terminal) 上的 Mods 已报到" + (plugin.map { "（\($0)）" } ?? ""))
         send(&entry, terminal: terminal, .modsState(true))
       }
+      // bridge 在一轮中途重启：Mods 补报时手上有回复的块（不只是排队的话），这一轮还在说
+      if carried.contains(where: { $0.kind != .userInput }) { entry.turnActive = true }
       alignBlocks(carried, in: &entry, terminal: terminal)
     case .tool(let id, let name, let summary):
+      beginTurn(&entry, terminal: terminal)
       // 一次工具调用开始执行：开一张卡。同一个调用号只开一次（REPL 读超长输出时一个调用号下连着十几次 tool.call）；
       // 调用那一行已经落盘的（不经 REPL 的环境里它先于 tool.call）已是正式卡片，不再开
       let key = ModsBlockKey.tool(id)
       guard !entry.blocks.contains(where: { $0.key == key }), !entry.normalizer.hasTool(id) else { break }
       start(&entry, key: key, kind: .tool, text: "", toolName: name, summary: summary, terminal: terminal)
     case .delta(let step, let blockIndex, let kind, let text):
+      beginTurn(&entry, terminal: terminal)
       let key = ModsBlockKey.response(step: step, block: blockIndex)
       if let i = entry.blocks.firstIndex(where: { $0.key == key }) {
         grow(&entry, at: i, to: entry.blocks[i].text + text, terminal: terminal)
@@ -317,11 +328,15 @@ public actor LiveSessions {
         start(&entry, key: key, kind: kind, text: text, terminal: terminal)
       }
     case .prompt(let id, let text):
+      beginTurn(&entry, terminal: terminal)
       // 与历史同一口径（spokenText）：剥掉系统标签后是空的、或是后台任务通知，就不是你说的话
       let key = ModsBlockKey.prompt(id)
       guard let said = spokenText(text), !entry.blocks.contains(where: { $0.key == key }) else { break }
       start(&entry, key: key, kind: .userInput, text: said, terminal: terminal)
     case .userAppend(let prompts, let uuid, let message):
+      // 落的是你说的话（排队的那句）才算下一轮开始；工具结果行、打断提示这类不带你的话的用户行属于上一轮
+      // （07 实测：打断后它们排在迟到的合成行前面到）
+      if !prompts.isEmpty { beginTurn(&entry, terminal: terminal) }
       // 落的是哪几句输入由 Mods 配好（排队的几句被合成一行落盘时是几句）
       let ids = Set(prompts.map { ModsBlockKey.prompt($0) })
       land(
@@ -342,10 +357,11 @@ public actor LiveSessions {
         },
         in: &entry, terminal: terminal)
     case .turnDone(_, let waiting):
-      // 这一轮结束（含被打断）：没落盘的半截作废——历史里没有它，屏幕上也不留。
-      // 回复进行中发的那几句（排队）要等这一轮结束才落盘：Mods 说还在等的留着
+      // 这一轮结束（含被打断，07 票）：已经显示出来的半截留在屏幕上，到下一轮开始才撤（beginTurn）；
+      // 没有可显示的（空的思考、没被等着的用户输入）现在就撤。
+      // 回复进行中发的那几句（排队）要等这一轮结束才落盘：Mods 说还在等的照常留着
       let kept = Set(waiting.map { ModsBlockKey.prompt($0) })
-      let stale = entry.blocks.filter { !kept.contains($0.key) }.map(\.id)
+      let stale = entry.blocks.filter { !kept.contains($0.key) && !LiveSessions.lingers($0) }.map(\.id)
       finishTurn(&entry, keeping: kept)
       if !stale.isEmpty { send(&entry, terminal: terminal, .drop(stale)) }
       send(&entry, terminal: terminal, .turnDone)
@@ -409,10 +425,11 @@ public actor LiveSessions {
   /// 把进行中的块对齐成 Mods 交代的那一份（按「哪次请求的第几块」认同一块）：Mods 不再有的撤掉、新的建起来；
   /// 同一块 Mods 的全文以手上的为前缀时只把多出来的那段发下去（bridge 重启那几秒里漏掉的片段），
   /// 对不上前缀（Mods 重新起、内容变了）就撤掉旧的按新的重来。
+  /// 上一轮留下的半截不参与对齐（Mods 一轮结束就不再交代它们）。
   private func alignBlocks(_ carried: [ModsLiveBlock], in entry: inout Entry, terminal: String) {
     let kept = Set(carried.map(\.key))
-    let stale = entry.blocks.filter { !kept.contains($0.key) }.map(\.id)
-    entry.blocks.removeAll { !kept.contains($0.key) }
+    let stale = entry.blocks.filter { !$0.leftover && !kept.contains($0.key) }.map(\.id)
+    entry.blocks.removeAll { !$0.leftover && !kept.contains($0.key) }
     if !stale.isEmpty { send(&entry, terminal: terminal, .drop(stale)) }
     for block in carried {
       // 用户输入块存的是按历史口径剥过的正文，Mods 交代的是原文：同一口径（spokenText）处理了再比
@@ -420,7 +437,7 @@ public actor LiveSessions {
       guard let text = spoken else { continue }
       // 调用那一行已经落盘（hello 排在落盘之前发出、之后才到）：已是正式卡片
       if case .tool(let id) = block.key, entry.normalizer.hasTool(id) { continue }
-      if let i = entry.blocks.firstIndex(where: { $0.key == block.key }) {
+      if let i = entry.blocks.firstIndex(where: { !$0.leftover && $0.key == block.key }) {
         if block.kind == entry.blocks[i].kind && text.hasPrefix(entry.blocks[i].text) {
           grow(&entry, at: i, to: text, terminal: terminal)
           continue
@@ -446,12 +463,40 @@ public actor LiveSessions {
     }.map(order).max()
   }
 
-  /// 一轮收尾：已落盘的消息挪进 recent（有界），进行中的块除了还在等落盘的用户输入全丢，归一化状态换新的。
+  /// 一轮收尾：已落盘的消息挪进 recent（有界），归一化状态换新的。进行中的块：还在等落盘的用户输入照旧留着，
+  /// 显示得出来的半截标成「上一轮留下的」留到下一轮开始，其余丢掉。
   private func finishTurn(_ entry: inout Entry, keeping kept: Set<ModsBlockKey>) {
     let landed = entry.normalizer.messages.filter { !$0.parts.isEmpty }
     entry.recent = Array((entry.recent + landed).suffix(options.recentLimit))
     entry.normalizer = TranscriptNormalizer(terminal: "")
-    entry.blocks.removeAll { !kept.contains($0.key) }
+    entry.turnActive = false
+    entry.blocks = entry.blocks.compactMap { block in
+      if kept.contains(block.key) { return block }
+      guard LiveSessions.lingers(block) else { return nil }
+      var left = block
+      left.leftover = true
+      return left
+    }
+  }
+
+  /// 一轮结束时这一块留不留在屏幕上（07 票）：工具卡留（打断后合成行迟到）；正文、思考有字才留。
+  private static func lingers(_ block: Block) -> Bool {
+    switch block.kind {
+    case .tool: return true
+    case .text, .thinking: return !block.text.isEmpty
+    case .userInput: return false
+    }
+  }
+
+  /// 下一轮开始（你的一句、新的片段、工具开始、排队的那句落盘）：上一轮留下的半截撤掉。
+  /// 迟到的落盘行不算——助手行（打断后补写的合成行）、不带你的话的用户行（工具结果）都属于上一轮，
+  /// 合成行照常原位取代半截。
+  private func beginTurn(_ entry: inout Entry, terminal: String) {
+    entry.turnActive = true
+    let stale = entry.blocks.filter(\.leftover).map(\.id)
+    guard !stale.isEmpty else { return }
+    entry.blocks.removeAll(where: \.leftover)
+    send(&entry, terminal: terminal, .drop(stale))
   }
 
   /// 上报里的用户记录 → 会话文件那一行的形状。事件给的 content 是「请求携带的形态」（块数组），文件里是
@@ -602,6 +647,10 @@ public actor LiveSessions {
         $0.terminal = terminal
         $0.kind = .delta(.with { $0.blockID = block.id; $0.text = block.shown })
       }))
+    }
+    // 一轮已经结束（只挂着上一轮的半截、排队的话）：补一条 turn_done，手机上的光标不亮（07 票）
+    if !entry.blocks.isEmpty && !entry.turnActive {
+      continuation.yield(.live(.with { $0.terminal = terminal; $0.kind = .turnDone(.init()) }))
     }
     entry.subscribers[id] = Subscriber(continuation: continuation, sentIds: sent, reopen: reopen)
     sessions[key] = entry

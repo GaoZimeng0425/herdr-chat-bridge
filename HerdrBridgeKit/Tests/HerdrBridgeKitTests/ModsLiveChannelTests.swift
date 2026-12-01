@@ -487,7 +487,8 @@ struct ModsLiveChannelTests {
 
   // MARK: - 一轮结束
 
-  @Test func turnDoneDropsWhatNeverLandedAndTheStageEmpties() async throws {
+  /// 没落盘的半截留到下一轮开始（07 票）；下一轮一开始就撤，那一轮说完，实时会话台里这条会话的进行中内容归零。
+  @Test func theHalfGoesWhenTheNextTurnStartsAndTheStageEmpties() async throws {
     try await withWorld(lines: []) { w in
       await w.ingest([w.hello()])
       let stream = w.open()
@@ -495,11 +496,14 @@ struct ModsLiveChannelTests {
       await w.ingest([w.delta("没落盘的半截")])
       _ = await stream.events(3)
       await w.ingest([w.turnDone()])
-      expectEqual(Array(trace(await stream.events(5)).dropFirst()),
+      let step2 = ModsStep(turn: "turn-2", index: 0)
+      await w.ingest([w.delta("下一轮", step: step2), w.row("a2", [w.text("下一轮")], step: step2), w.turnDone()])
+      expectEqual(Array(trace(await stream.events(9)).dropFirst()),
                 [
-        "started(b1,text)", "delta(b1,没落盘的半截)", "drop([b1])", "turn_done",
+        "started(b1,text)", "delta(b1,没落盘的半截)", "turn_done",
+        "drop([b1])", "started(b2,text)", "delta(b2,下一轮)", "commit(append a2 [下一轮], drop=[b2])", "turn_done",
       ])
-      // 一轮结束：实时会话台里这条会话的进行中内容归零（用计数断言，不看全进程内存）
+      // 用计数断言，不看全进程内存
       expectEqual(await w.live.inProgress(sessionId: w.sessionId),
                 LiveSessions.Progress(blocks: 0, parked: 0))
       stream.close()

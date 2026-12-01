@@ -229,15 +229,18 @@ extension ModsLiveChannelTests {
     }
   }
 
-  /// 一轮结束（含被打断）时还没落盘的工具卡作废，与正文同一条规则。
-  @Test func aToolThatNeverLandedIsDroppedAtTurnEnd() async throws {
+  /// 一轮结束（含被打断）时还没落盘的工具卡留到下一轮开始（07 票改：原先当场作废），与正文同一条规则；
+  /// 下一轮开始时撤掉，实时会话台归零。
+  @Test func aToolThatNeverLandedLingersUntilTheNextTurn() async throws {
     try await withWorld(lines: []) { w in
       await w.ingest([w.hello()])
       let stream = w.open()
       _ = await stream.events(1)
       await w.ingest([w.tool("repl_8", "Bash", ["command": "sleep 99"]), w.turnDone(aborted: true)])
-      expectEqual(Array(trace(await stream.events(4)).dropFirst()), [
-        "started(b1,tool,Bash,sleep 99)", "drop([b1])", "turn_done",
+      expectEqual(Array(trace(await stream.events(3)).dropFirst()), ["started(b1,tool,Bash,sleep 99)", "turn_done"])
+      await w.ingest([w.prompt("p1", "继续"), w.turnDone(waiting: [])])
+      expectEqual(Array(trace(await stream.events(8)).dropFirst(3)), [
+        "drop([b1])", "started(b2,user_input)", "delta(b2,继续)", "drop([b2])", "turn_done",
       ])
       expectEqual(await w.live.inProgress(sessionId: w.sessionId).blocks, 0)
       stream.close()

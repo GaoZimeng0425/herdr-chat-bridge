@@ -247,6 +247,132 @@ struct LiveModsEndToEndTests {
     try (before + "\n" + summary + "\n").write(to: summaryFile, atomically: true, encoding: .utf8)
   }
 
+
+  /// 07 票：打断。A 说到一半打断（正文流出若干段之后按两次 esc）；B 工具跑到一半打断（sleep 30 跑起来之后）。
+  /// 记录：被打断的半截是由落盘取代并入、还是被撤掉；会话文件里有没有它。A 断言「已显示的文字不丢」。
+  func exerciseInterrupt(
+    client: Bridge_V1_ChatService.Client<HTTP2ClientTransport.Posix>, address: String, tape: Tape, runDir: URL,
+    transcriptPath: URL?
+  ) async throws {
+    var notes: [String] = []
+    var sendOptions = CallOptions.defaults
+    sendOptions.timeout = .seconds(30)
+
+    /// 开一条流、发提示、等 `ready` 成立后按两次 esc、等 turn_done；交出这条流收到的全部事件。
+    func interruptedTurn(
+      _ prompt: String, ready: @escaping @Sendable ([Bridge_V1_ChatEvent]) -> Bool, settle: Duration
+    ) async throws -> (events: [Bridge_V1_ChatEvent], doneAfterEsc: Bool) {
+      let events = EventBox()
+      let stream = Task {
+        do {
+          try await client.open(
+            request: .init(message: .with { $0.terminal = address }), options: CallOptions.defaults
+          ) { s in
+            for try await event in s.messages {
+              await events.add(event)
+              await tape.add("client", self.label(event))
+            }
+          }
+        } catch {}
+      }
+      _ = await awaitUntil { await events.count >= 1 }
+      _ = try await client.send(.with { $0.terminal = address; $0.text = prompt }, options: sendOptions)
+      let started = await awaitUntil(timeout: .seconds(120)) { ready(await events.all()) }
+      let soFar = await events.all()
+      try #require(started, "120 秒内没等到可以打断的时刻：\(soFar.map(self.label))")
+      try await Task.sleep(for: settle)
+      await tape.add("drv", "interrupt")
+      _ = try run(Self.hcBin, ["keys", "--json", address, "esc", "esc"])
+      let done = await awaitUntil(timeout: .seconds(60)) { await events.sawTurnDone() }
+      // turn_done 之后再等一会儿：看有没有迟到的落盘
+      try await Task.sleep(for: .seconds(2))
+      stream.cancel()
+      return (await events.all(), done)
+    }
+
+    /// 块的去向：started 的块 id → 种类、流出来的全文、被什么撤掉（commit / drop / 留着）。
+    func fates(_ all: [Bridge_V1_ChatEvent]) -> [(
+      id: String, kind: Bridge_V1_LiveBlockKind, text: String, fate: String, landed: String?
+    )] {
+      var order: [String] = []
+      var kinds: [String: Bridge_V1_LiveBlockKind] = [:]
+      var texts: [String: String] = [:]
+      var fate: [String: String] = [:]
+      var landed: [String: String] = [:]  // 被落盘取代的块 → 取代它的那条消息的正文
+      for event in all {
+        guard let live = self.live(event) else { continue }
+        switch live.kind {
+        case .started(let s):
+          order.append(s.blockID)
+          kinds[s.blockID] = s.kind
+          texts[s.blockID] = ""
+        case .delta(let d): texts[d.blockID, default: ""] += d.text
+        case .commit(let c):
+          let m: Bridge_V1_ChatMessage
+          if case .append(let appended) = c.change { m = appended } else { m = c.update }
+          for id in c.dropBlockIds {
+            fate[id] = "commit(\(m.id): \(self.text(m).count)字)"
+            landed[id] = self.text(m)
+          }
+        case .drop(let d): for id in d.blockIds { fate[id] = "drop" }
+        default: break
+        }
+      }
+      return order.map { ($0, kinds[$0] ?? .unspecified, texts[$0] ?? "", fate[$0] ?? "留着", landed[$0]) }
+    }
+
+    func describe(_ all: [Bridge_V1_ChatEvent]) -> String {
+      fates(all).map { "\($0.id)/\($0.kind)/\($0.text.count)字→\($0.fate)" }.joined(separator: "; ")
+    }
+
+    // ── A：说到一半 ──
+    let a = try await interruptedTurn(
+      Self.prompt,
+      ready: { events in
+        events.reduce(0) { n, e in
+          if case .live(let l) = e.kind, case .delta(let d) = l.kind, !d.text.isEmpty { return n + 1 }
+          return n
+        } >= 15
+      }, settle: .milliseconds(800))
+    let textBlocks = fates(a.events).filter { $0.kind == .text }
+    let shown = textBlocks.map(\.text).joined()
+    var inFile = "（没有会话文件路径）"
+    if let path = transcriptPath, let id = self.appended(a.events).last?.id {
+      let landed = await awaitUntil(timeout: .seconds(30)) {
+        (try? String(contentsOf: path, encoding: .utf8))?.contains(id) == true
+      }
+      inFile = landed ? "文件里有 \(id)" : "30 秒内文件里没出现 \(id)"
+    }
+    notes.append("- 打断 A（说到一半）：turn_done \(a.doneAfterEsc ? "到了" : "没到")；块：\(describe(a.events))；\(inFile)")
+    #expect(a.doneAfterEsc, "打断后 60 秒内没等到 turn_done")
+    #expect(!shown.isEmpty, "打断前没流出正文")
+    #expect(textBlocks.allSatisfy { $0.fate.hasPrefix("commit") }, "被打断的正文块没被落盘取代：\(describe(a.events))")
+    #expect(
+      textBlocks.allSatisfy { ($0.landed ?? "").hasPrefix($0.text) }, "落盘的正文不以已显示的为前缀（显示过的文字丢了）")
+
+    // ── B：工具跑到一半 ──
+    let b = try await interruptedTurn(
+      "这是一次打断测试：不要用任何技能、不要派子代理。用一次 Bash 调用执行 sleep 30，然后回复「完成」。",
+      ready: { events in
+        events.contains { e in
+          if case .live(let l) = e.kind, case .started(let s) = l.kind { return s.kind == .tool }
+          return false
+        }
+      }, settle: .seconds(2))
+    notes.append("- 打断 B（工具跑到一半）：turn_done \(b.doneAfterEsc ? "到了" : "没到")；块：\(describe(b.events))")
+    #expect(b.doneAfterEsc, "打断后 60 秒内没等到 turn_done")
+    // turn_done 时工具卡不撤（07 票）；引擎随后补写的合成行原位取代它
+    let toolCards = fates(b.events).filter { $0.kind == .tool }
+    #expect(!toolCards.isEmpty, "没出工具卡：\(describe(b.events))")
+    #expect(toolCards.allSatisfy { $0.fate.hasPrefix("commit") }, "被打断的工具卡没被迟到的合成行取代：\(describe(b.events))")
+
+    let summary = notes.joined(separator: "\n")
+    print(summary)
+    let summaryFile = runDir.appendingPathComponent("summary.md")
+    let before = (try? String(contentsOf: summaryFile, encoding: .utf8)) ?? ""
+    try (before + "\n" + summary + "\n").write(to: summaryFile, atomically: true, encoding: .utf8)
+  }
+
   func percentile(_ values: [Int], _ p: Double) -> Int {
     let sorted = values.sorted()
     guard !sorted.isEmpty else { return 0 }
@@ -524,6 +650,10 @@ struct LiveModsEndToEndTests {
 
         // ── 06 票：工具卡片 ──
         try await self.exerciseToolCards(client: client, address: address, tape: tape, runDir: runDir)
+
+        // ── 07 票：打断 ──
+        try await self.exerciseInterrupt(
+          client: client, address: address, tape: tape, runDir: runDir, transcriptPath: transcriptPath)
       }
     }
 

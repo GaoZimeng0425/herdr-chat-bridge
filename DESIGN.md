@@ -88,6 +88,7 @@ spacing:
   user-show-more-min: 38.5dp      # 「展开全文 / 收起」行最小高（min-h-11），上距 5.25（mt-1.5）；整行可点，文字靠右 78% 白
   user-bubble-padding: "12.25dp 横 / 8.75dp 纵"  # 用户气泡内边距（px-3.5 py-2.5）
   chat-list-bottom: 34dp         # 聊天列表底部预留（fade.list-bottom 28 + 余量 6——滚到底时末块完整露出在渐隐之上；2026-11-28 真机反馈）
+  streaming-cursor-width: 2dp    # 打字光标竖条宽（mods-live-channel 07，components.streaming-cursor）
   follow-slack: 32dp             # 会话页跟随列表末尾：一次滚动停下来时末项底下藏着不超过这么多就继续跟（mods-live-channel 03，TailFollow）
 fade:
   list-top: 20dp                 # 列表上缘渐隐（android-pad 03 票；真 alpha mask 标准件）
@@ -118,6 +119,7 @@ components:
   markdown: "会话页 markdown 渲染器（ui/markdown）：commonmark 同步解析 + 自己逐块渲染，首帧即有真实高度；不用 compose-richtext（它的解析在副作用里异步做，首帧为空，「列表初值即末块」的落点会偏到更早的消息；且不公开语法树）"
   md-code-frame: "代码块：头部栏（语言名 + 自动换行开关 + 复制）+ 等宽正文；单遍线性扫描语法高亮（GitHub Dark 配色：注释/字符串/数字/关键字/函数调用五类）"
   tool-log: "工具调用的工作日志（T3 Code 三层）：单次调用 = 一行；多次调用默认收成一行组头——进行中显示当前在跑的那件事、「图标 + 标签」整体带微光（一道 72dp 宽的亮带从图标扫到文字末尾，扫 1.35s 停 1.45s），结束后是整组汇总（按种类计数，按优先级取前两类的描述，其余并成「另有 N 个操作」，最多三段）；组头图标 = 全组同一种工具时用该种图标，混合组用统一的锤子图标，组头不带失败标记。点开是逐行列表（限高 256 内滚，只在溢出的那一侧有 12 的边缘渐隐），再点某行看输出（md-caption，限高 210）。行 = 21dp 图标格（图标 14，种类：命令=终端 / 读取=眼睛 / 修改=铅笔 / 搜索=放大镜 / 联网=地球 / 子任务=机器人 / 计划=对勾 / 提问=对话 / 技能=闪电 / 其它=扳手）+ 单行标签（服务端给的调用摘要，空白折叠、上限 200 字）+ 右侧「已复制」（1.2 秒后消失）/ 失败 ✕ / 展开箭头（均 11dp，占 14dp 格）；最小高 28、行距 1、按下裁 6dp；长按复制"
+  streaming-cursor: "打字光标（mods-live-channel 07，2026-12-02 用户定「贴正文末尾」）：tint 色竖条（与输入框光标同色）、宽 streaming-cursor-width、高 1em，1 秒一闪（亮 500ms / 灭 500ms 硬切）。只在回复进行中画——亮 = 进行中的块开始，灭 = turn_done（Mods 的「说完了」，不看会话状态）。落点看列表末项：AI 正文（进行中的、或这一轮刚落盘的）→ 贴在最后一个字后面（行内占位 0.5em）；你的话（Claude 还没出字）→ 在 AI 的位置单独一行（行高同正文）；末块是未闭合代码块 → 另起一行；工具卡、思考块 → 不画（它们自带微光）"
   thinking-block: "思考块（T3 的 thought 行与 reasoning 组）：进行中且还没展开时，行头直接显示至多 4 行思路（大脑图标顶对齐、弱化色），下面跟一行带微光的「思考中」，点一下展开；展开后思考全文按 markdown 渲染（正文刻度），限高 336 内滚；结束后默认收起，行头是「已思考」。与 T3 的结构差：T3 把思考和紧随的工具调用放进同一组、思路预览挂在工具组头上；这里思考与工具是两种独立的块"
   confirm-panel: "挂起确认时的底部确认卡（盖住 Composer，会话页私有；chatv2 04 票起，stateless-bridge 11 改盖住）。工具权限（stateless-bridge 10）= ⚠ 标题「Claude 想执行 <工具>」+ 说明（text-primary，可空）+ 入参摘要（等宽 text-secondary）+ 作答失败提示（warn 行）+ 等宽两键「拒绝 | 批准」（Surf2 `confirm-choice` 圆角，批准字色 tint）；选择题见 `question-panel` 行；读屏兜底（stateless-bridge 12）= ⚠「终端在等你选择」+ 屏幕原文（等宽 10.5sp text-secondary，超 `screen-scroll-max` 内滚、默认贴底）+ 作答失败提示 + 竖排全宽选项键（Surf2 `confirm-choice` 圆角，字色 text-primary；认不出选项则只显「认不出选项 · 去 Mac 处理」）；认不出的内容只显「去 Mac 处理」（zcode 只通知变体已随 zcode 支持移除 2026-11-23）"
   question-panel: "选择题卡（stateless-bridge 11，AskUserQuestion）：确认卡同停靠位同外形（Sheet 底 + confirm-panel-top），⚠ 标题「Claude 在问你」；每题 = header 用 Tag 小签（多选加 11sp tertiary「可多选」）+ 问题（13sp text-primary）+ 选项行（Surf2 `confirm-choice` 圆角全宽，单选 ○/● 多选 ☐/☑，label 13.5sp semibold + 说明 11.5sp secondary；选中 = 记号与 label 转 tint）+ 自由文本框（Surf2 `confirm-choice`，占位「或者直接输入…」）；选项与文字互斥；分页一次一题（2026-11-24 真机验收用户拍板），多题时标题行右端「‹ 1/2 ›」翻页（12sp secondary 页码，箭头两端置灰，按压裁进 `confirm-choice`）；单题超 `question-scroll-max` 内滚；底部全宽键（Surf2 `confirm-choice`）非末题 =「下一题」（本题答了 tint 才可点），末题 =「提交」（每题都答了 tint 才可点，否则 tertiary）；作答失败提示同 confirm-panel"
@@ -204,9 +206,9 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 - **Inbox 分组序**：需要你（blocked/error，blocked 在前）→ 置顶 → 回复中 → 空闲 → 完成
   （全部直显，不折叠）。置顶条目不重复进状态组。
 - **会话页**（消息样式对齐 T3 Code 手机端）：AI = 无气泡、全文宽文字流，primary 色
-  16sp；块级流（working 末条为进行中的纯文本，两段式渲染）；**无流式光标**（2026-11-28
-  撤：原先单独占一行、不贴文字末尾，消失时机只能挂会话状态——协议不带「消息写完」信号；
-  参照的 T3 Code markdown 同样没有流式光标，进行中由工具行的微光表示）。用户消息 = 靠右
+  16sp；块级流（working 末条为进行中的纯文本，两段式渲染）；**打字光标**见 `components.streaming-cursor`
+  （mods-live-channel 07 加回：2026-11-28 撤掉旧光标是因为它单独占一行、不贴文字末尾，消失时机只能挂会话状态；
+  现在亮灭跟着 Mods 的 turn_done，贴在最后一个字后面）。用户消息 = 靠右
   气泡（md-user-bubble 底、20 圆角、最大宽 85%），文字按 markdown 渲染（保留换行），总高达到 352dp 才
   折叠（露 176dp、底部渐隐 +「展开全文」行；展开后下面是「收起」）。工具调用 = 工作日志（`components.tool-log`）；
   思考 = 思考块；工具调用按「聊天里的工具调用」设置过滤。「↑ 加载更早」= chat.history。
@@ -230,6 +232,9 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   标签是与历史同一套规则的一句话说明），按「跨消息合成一簇」与同一次回复里已落盘的工具并成一组；进行中的卡
   即「在跑」（不看会话状态），单张时整行带微光、成组时组头显示它；落盘后换成正式的那张（同一行、同一组），结果
   回填（失败 = ✕ 与错误文本；REPL 里成功的调用文件里没有输出，就没有预览）。模型调的 REPL / Poll 外壳不出卡。
+  **说完了与被打断**（mods-live-channel 07，2026-12-02）：回复进行中末尾有打字光标（`components.streaming-cursor`），
+  turn_done 就停。被打断时已经显示的半截（正文、思考、工具卡）留在原处，直到下一轮开始（你的下一句、新的回复）
+  才撤；其间迟到落盘的正式消息原位换掉它（打断后的工具卡约 1 秒后换成「失败」的正式卡）。留下的思考显示「已思考」。
 - **聊天里的工具调用**（设置页，对齐 T3 Code 的 ToolCallVisibility，默认全部显示）：
   全部显示 / 隐藏成功的（逐条隐藏，只留进行中与失败的）/ 全部隐藏（只藏工具调用，思考
   保留）/ 仅最终回答（每一轮只留该轮最后一次工具调用之后的 AI 文本，用户消息照常）。

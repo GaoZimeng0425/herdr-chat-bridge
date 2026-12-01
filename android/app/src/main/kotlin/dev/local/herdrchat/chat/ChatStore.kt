@@ -67,6 +67,14 @@ class ChatStore {
     var liveBlocks: List<LiveBlock> = emptyList()
         private set
 
+    /**
+     * 回复进行中（mods-live-channel 07，打字光标亮着）：进行中的块一开始就亮、turn_done 灭；落盘取代不灭（一轮里
+     * 块与块之间）。快照、reset、换会话、Mods 掉线清掉——快照后紧跟的重放会把它点回来，一轮已结束的重放末尾带
+     * turn_done。一轮结束时已显示的半截不随 turn_done 撤（[liveBlocks] 留着），等下一轮开始时 bridge 推 drop。
+     */
+    var replying: Boolean = false
+        private set
+
     /** 卡片上显示的那一条：最新到达的（较早的多半是电脑上已答、tool_result 还没落盘的）。 */
     val prompt: Prompt? get() = prompts.lastOrNull()
 
@@ -96,6 +104,7 @@ class ChatStore {
         openTerminal = terminal
         messages = emptyList()
         liveBlocks = emptyList()
+        replying = false
         modsConnected = null
         prompts = emptyList()
         promptError = null
@@ -162,6 +171,7 @@ class ChatStore {
                 messages = event.messages.map { it.toUi() }
                 // 在途内容随整体替换一起清：服务端在快照后面紧跟重放（落盘消息 + 每个进行中的块）
                 liveBlocks = emptyList()
+                replying = false
                 modsConnected = event.modsConnected
                 loading = false
                 openFailed = false
@@ -199,6 +209,7 @@ class ChatStore {
             is BridgeEvent.ChatReset -> if (event.terminal == openTerminal) {
                 messages = emptyList()
                 liveBlocks = emptyList()
+                replying = false
                 moreHistory = false
                 cursor = ""
             }
@@ -211,9 +222,11 @@ class ChatStore {
             }
             is BridgeEvent.ChatLive -> if (event.terminal == openTerminal) {
                 when (val live = event.live) {
-                    is LiveEvent.Started ->
+                    is LiveEvent.Started -> {
                         liveBlocks = liveBlocks +
                             LiveBlock(live.blockId, live.kind, text = "", toolName = live.toolName, summary = live.summary)
+                        replying = true
+                    }
                     is LiveEvent.Delta -> liveBlocks = liveBlocks.map {
                         if (it.id == live.blockId) it.copy(text = it.text + live.text) else it
                     }
@@ -229,10 +242,12 @@ class ChatStore {
                         )
                     }
                     is LiveEvent.Drop -> liveBlocks = liveBlocks.filterNot { it.id in live.blockIds }
-                    // 这两个不动消息列表与进行中区域：块由 drop / commit 撤（bridge 先撤块再推它们）；
-                    // 「说完了」的光标在票 07
-                    LiveEvent.TurnDone -> Unit
-                    is LiveEvent.ModsState -> modsConnected = live.connected
+                    // 这两个不动消息列表与进行中区域：块由 drop / commit 撤（一轮结束时已显示的半截留到下一轮开始，07 票）
+                    LiveEvent.TurnDone -> replying = false
+                    is LiveEvent.ModsState -> {
+                        modsConnected = live.connected
+                        if (!live.connected) replying = false
+                    }
                 }
             }
         }

@@ -214,7 +214,8 @@ class ChatScreenLiveTest {
 
     @Test
     fun `思考块按现有样式显示思考中 空的也显示 接在列表末尾`() {
-        show(screen(4, live("b1", "").copy(kind = BlockKind.THINKING)))
+        // 一轮进行中（07 票起「思考中」跟着回复进行中走，一轮结束后留下的思考不再是「思考中」）
+        show(screen(4, live("b1", "").copy(kind = BlockKind.THINKING)).copy(replying = true))
         compose.waitForIdle()
 
         compose.onNodeWithText("思考中").assertIsDisplayed()
@@ -225,11 +226,11 @@ class ChatScreenLiveTest {
 
     @Test
     fun `思考有正文时逐段变长 先给几行思路`() {
-        val snapshot = show(screen(4, live("b1", "先想").copy(kind = BlockKind.THINKING)))
+        val snapshot = show(screen(4, live("b1", "先想").copy(kind = BlockKind.THINKING)).copy(replying = true))
         compose.waitForIdle()
         compose.onNodeWithText("先想").assertIsDisplayed()
 
-        snapshot.value = screen(4, live("b1", "先想一想").copy(kind = BlockKind.THINKING))
+        snapshot.value = screen(4, live("b1", "先想一想").copy(kind = BlockKind.THINKING)).copy(replying = true)
         compose.waitForIdle()
         compose.onNodeWithText("先想一想").assertIsDisplayed()
         compose.onNodeWithText("思考中").assertIsDisplayed()

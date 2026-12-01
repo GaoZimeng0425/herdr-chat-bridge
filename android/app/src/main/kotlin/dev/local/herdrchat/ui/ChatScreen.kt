@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import dev.local.herdrchat.chat.ComposerButton
+import dev.local.herdrchat.chat.CursorAt
 import dev.local.herdrchat.chat.DisplayBlock
 import dev.local.herdrchat.chat.LiveBlock
 import dev.local.herdrchat.chat.SendState
@@ -57,6 +58,7 @@ import dev.local.herdrchat.chat.applyCommand
 import dev.local.herdrchat.chat.chipsFor
 import dev.local.herdrchat.chat.composerButton
 import dev.local.herdrchat.chat.composerPlaceholder
+import dev.local.herdrchat.chat.cursorPlacement
 import dev.local.herdrchat.chat.displayBlocks
 import dev.local.herdrchat.chat.isLiveTool
 import dev.local.herdrchat.chat.liveToolMessage
@@ -74,6 +76,8 @@ import dev.local.herdrchat.net.PromptContent
 import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.ToolResult
 import dev.local.herdrchat.ui.chat.FollowListTail
+import dev.local.herdrchat.ui.chat.StreamingCursorLine
+import dev.local.herdrchat.ui.chat.TextWithCursor
 import dev.local.herdrchat.ui.chat.ThinkingBlock
 import dev.local.herdrchat.ui.chat.ToolLogGroup
 import dev.local.herdrchat.ui.chat.UserBubble
@@ -93,7 +97,7 @@ import kotlinx.coroutines.delay
  * 详情）；思考是 [ThinkingBlock]。有挂起确认时确认卡盖住输入栏；输入栏 = + / 输入框 / 发送
  * 三态；顶部「加载更早」。工具与思考按 [Snapshot.toolVisibility] 过滤。
  * pad 双栏（android-pad 02 票）：showBack=false。进入即落在最新一块：列表初值就是末块，
- * 不从顶部动画滚下来。无流式光标。进行中的正文（mods-live-channel 03）接在列表末尾，
+ * 不从顶部动画滚下来。回复进行中有打字光标（mods-live-channel 07，落点见 [cursorPlacement]）。进行中的正文（mods-live-channel 03）接在列表末尾，
  * 高过视口时贴着它的尾部（[FollowListTail]），用户往上翻时不拉回、自己发消息时回到末尾。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -132,6 +136,8 @@ fun ChatScreen(
     val live = remember(snapshot.liveBlocks, snapshot.messages) {
         shownLiveBlocks(snapshot.liveBlocks, snapshot.messages)
     }
+    // 打字光标（mods-live-channel 07）：回复进行中，贴在末项 AI 正文的最后一个字后面；末项是你的话时单独一行
+    val cursorAt = remember(snapshot.replying, blocks, live) { cursorPlacement(snapshot.replying, blocks, live) }
     // 自动滚动触发条件=「行数与末行长度」（纯文本态测量便宜，等长更新不触发的问题随之解决）；
     // Tools 仍按工具数。再加进行中的块：块数与各块的累计长度（每来一段就变）
     val lastSig = when (val last = blocks.lastOrNull()) {
@@ -141,9 +147,9 @@ fun ChatScreen(
     }
     // 没装 Mods（mods-live-channel 10）：只有历史，列表末尾挂一行不显眼的提示；快照没到（null）不提示
     val noMods = snapshot.modsConnected == false
-    val contentKey = listOf(blocks.size, lastSig.first, lastSig.second, live.size, noMods) + live.map { it.text.length }
+    val contentKey = listOf(blocks.size, lastSig.first, lastSig.second, live.size, noMods, cursorAt) + live.map { it.text.length }
     // 末项下标：有「加载更早」时它占首项，整体后移一位；提示行占末项（列表为空时为 -1，建列表状态前钳到 0）
-    val itemCount = blocks.size + live.size + (if (noMods) 1 else 0)
+    val itemCount = blocks.size + live.size + (if (cursorAt == CursorAt.Alone) 1 else 0) + (if (noMods) 1 else 0)
     val lastIndex = if (snapshot.moreHistory) itemCount else itemCount - 1
     Column(Modifier.fillMaxSize().imePadding()) {
         // 头部单行（2026-11-21 真机反馈拍板）：返回 + 标题；双栏（02 票）不显返回箭头
@@ -237,10 +243,15 @@ fun ChatScreen(
                                     showQueued = block.message.queued && working,
                                     onRetry = onRetry,
                                 )
-                                is DisplayBlock.Rich -> AiRich(
-                                    text = block.text,
-                                    streaming = block.messageId == lastAssistantId && working,
-                                )
+                                is DisplayBlock.Rich -> {
+                                    val cursorHere = cursorAt == CursorAt.Message(block.key)
+                                    AiRich(
+                                        text = block.text,
+                                        // 光标贴着它时也按流式画（末块纯文本，光标才贴得到字后面）
+                                        streaming = (block.messageId == lastAssistantId && working) || cursorHere,
+                                        cursor = cursorHere,
+                                    )
+                                }
                                 is DisplayBlock.Reasoning -> ThinkingBlock(
                                     text = block.text,
                                     // 「思考中」只标流式末块：同消息被正文隔开的较早思考块仍显「已思考」
@@ -276,7 +287,13 @@ fun ChatScreen(
                     // 进行中的块：各自和落盘后的正式消息同一个组件（正文两段式、思考折叠卡、你的话用户气泡），
                     // 落盘后换成正式消息时同一个下标、一样高（只是换了 key），列表不动
                     items(live, key = { liveBlockKey(it.id) }) { block ->
-                        Column(Modifier.testTag(blockTestTag(liveBlockKey(block.id)))) { LiveBlockItem(block) }
+                        Column(Modifier.testTag(blockTestTag(liveBlockKey(block.id)))) {
+                            LiveBlockItem(block, cursor = cursorAt == CursorAt.LiveText(block.id), replying = snapshot.replying)
+                        }
+                    }
+                    // Claude 还没出字：光标在 AI 的位置单独一行
+                    if (cursorAt == CursorAt.Alone) {
+                        item(key = "cursor") { StreamingCursorLine() }
                     }
                     if (noMods) {
                         item(key = "no-mods") { NoModsHint() }
@@ -369,16 +386,17 @@ internal fun blockTestTag(key: String): String = "block:$key"
  * [UiMessage]（没有时间、没有发送状态——它不是本地占位）。工具块不会到这里：它随正式消息一起分组（liveToolMessage）。
  */
 @Composable
-private fun LiveBlockItem(block: LiveBlock) {
+private fun LiveBlockItem(block: LiveBlock, cursor: Boolean, replying: Boolean) {
     when (block.kind) {
-        BlockKind.THINKING -> ThinkingBlock(text = block.text, streaming = true)
+        // 一轮结束后留下的思考（07 票：被打断的半截留到下一轮开始）不再是「思考中」
+        BlockKind.THINKING -> ThinkingBlock(text = block.text, streaming = replying)
         BlockKind.USER_INPUT -> UserBubble(
             UiMessage(id = liveBlockKey(block.id), role = "user", ts = "", parts = listOf(Part.Text(block.text))),
             showQueued = false,
             // 没有发送状态，不会出「重试」
             onRetry = {},
         )
-        BlockKind.TEXT, BlockKind.TOOL -> AiStreaming(block.text)
+        BlockKind.TEXT, BlockKind.TOOL -> AiStreaming(block.text, cursor = cursor)
     }
 }
 
@@ -392,17 +410,17 @@ internal fun liveBlockKey(blockId: String): String = "live:$blockId"
 private const val LIVE_TAIL_OFFSET = 1 shl 20
 
 /** AI = 无容器全文宽文字流。流式态走两段式（AiStreaming，02 票），完成态 / 历史消息整条 markdown。
- *  无流式光标（2026-11-28）：原先单独占一行、不贴文字末尾；消失时机只能挂在会话状态上，
- *  后台任务没跑完就一直闪——协议不带「消息写完」信号，贴末尾后时机仍做不准。 */
+ *  打字光标（mods-live-channel 07）：亮灭跟着 Mods 的「说完了」（turn_done），不再挂会话状态——2026-11-28 撤掉
+ *  旧光标正是因为它单独占一行、消失时机做不准；现在贴在最后一个字后面，只在 [cursor] 时画。 */
 @Composable
-private fun AiRich(text: String, streaming: Boolean) {
-    if (streaming) AiStreaming(text) else MarkdownContent(text)
+private fun AiRich(text: String, streaming: Boolean, cursor: Boolean = false) {
+    if (streaming) AiStreaming(text, cursor) else MarkdownContent(text)
 }
 
 /** 流式两段式（02 票）：已闭合块各自 Markdown——未变块靠 key(index, block) 整体 skip
  *  不重解析；末块纯文本，未闭合围栏不进 Markdown 消除反复开合闪烁。 */
 @Composable
-private fun AiStreaming(text: String) {
+private fun AiStreaming(text: String, cursor: Boolean = false) {
     val blocks = remember(text) { streamingBlocks(text) }
     Column {
         blocks.forEachIndexed { index, block ->
@@ -418,10 +436,13 @@ private fun AiStreaming(text: String) {
                             Text(block.content, style = MdCode)
                         }
                     }
-                    is StreamBlock.OpenText -> Text(block.text, style = MdBody)
+                    is StreamBlock.OpenText ->
+                        if (cursor && index == blocks.lastIndex) TextWithCursor(block.text, MdBody) else Text(block.text, style = MdBody)
                 }
             }
         }
+        // 末块不是纯文本（代码块）或还没字：光标另起一行
+        if (cursor && blocks.lastOrNull() !is StreamBlock.OpenText) StreamingCursorLine()
     }
 }
 
@@ -564,7 +585,12 @@ private val LIVE_TEXT = "已补上 `ChatStore.liveBlocks`：\n\n" +
     "接下来跑变异验证，把每条被守的行为逐个改坏，看测试会不会"
 
 @Composable
-private fun chatScreenPreview(agent: Agent, vararg messages: UiMessage, liveBlocks: List<LiveBlock> = emptyList()) {
+private fun chatScreenPreview(
+    agent: Agent,
+    vararg messages: UiMessage,
+    liveBlocks: List<LiveBlock> = emptyList(),
+    replying: Boolean = false,
+) {
     HerdrTheme {
         ChatScreen(
             snapshot = Snapshot(
@@ -572,6 +598,7 @@ private fun chatScreenPreview(agent: Agent, vararg messages: UiMessage, liveBloc
                 openTerminal = agent.terminal,
                 messages = messages.toList(),
                 liveBlocks = liveBlocks,
+                replying = replying,
             ),
             draft = "",
             onDraftChange = {},
@@ -594,12 +621,26 @@ private fun previewUser(text: String) = UiMessage(id = "u-" + text.hashCode(), r
 
 private fun previewAi(id: String, text: String) = UiMessage(id = id, role = "assistant", ts = "", parts = listOf(Part.Text(text)))
 
-/** 进行中有内容：上一条回复收尾，进行中的正文接在列表末尾（两段式：已闭合块 Markdown、末块纯文本）。 */
+/** 进行中有内容：上一条回复收尾，进行中的正文接在列表末尾（两段式：已闭合块 Markdown、末块纯文本），
+ *  打字光标贴在最后一个字后面（mods-live-channel 07「亮」）。 */
 @Preview(widthDp = 360, heightDp = 640)
 @Composable
 internal fun ChatLiveTextPreview() {
     chatScreenPreview(
         previewAgent("working"),
+        previewUser("把 ChatStore 里的实时事件归约补上"),
+        previewAi("m2", "好，先写失败的测试，再补实现。"),
+        liveBlocks = listOf(LiveBlock("b1", BlockKind.TEXT, LIVE_TEXT)),
+        replying = true,
+    )
+}
+
+/** 说完了 / 被打断（mods-live-channel 07「灭」）：光标没了，打断前已经显示的半截留在原处，直到下一轮开始。 */
+@Preview(widthDp = 360, heightDp = 640)
+@Composable
+internal fun ChatLiveInterruptedPreview() {
+    chatScreenPreview(
+        previewAgent("idle"),
         previewUser("把 ChatStore 里的实时事件归约补上"),
         previewAi("m2", "好，先写失败的测试，再补实现。"),
         liveBlocks = listOf(LiveBlock("b1", BlockKind.TEXT, LIVE_TEXT)),
@@ -619,6 +660,7 @@ internal fun ChatLiveThinkingAndInputPreview() {
             LiveBlock("b2", BlockKind.THINKING, ""),
             LiveBlock("b3", BlockKind.TEXT, "好，思考块沿用现有的折叠样式"),
         ),
+        replying = true,
     )
 }
 
@@ -642,6 +684,7 @@ internal fun ChatLiveToolCardsPreview() {
         UiMessage(id = "s1", role = "assistant", ts = "", parts = listOf(Part.Tool("repl_1", "Bash", "跑单元测试", ToolResult(ok = true)))),
         UiMessage(id = "s2", role = "assistant", ts = "", parts = listOf(Part.Tool("repl_2", "Bash", "编译", ToolResult(ok = false, preview = "error")))),
         liveBlocks = listOf(LiveBlock("b1", BlockKind.TOOL, "", toolName = "Read", summary = "settings.json")),
+        replying = true,
     )
 }
 

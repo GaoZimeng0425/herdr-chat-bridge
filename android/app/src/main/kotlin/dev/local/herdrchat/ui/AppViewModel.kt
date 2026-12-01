@@ -63,6 +63,8 @@ data class Snapshot(
     val liveBlocks: List<LiveBlock> = emptyList(),
     /** Mods 是否在为打开的会话上报；false = 只有历史（会话页底部提示），null = 快照还没到。 */
     val modsConnected: Boolean? = null,
+    /** 回复进行中（mods-live-channel 07）：会话页的打字光标亮着；见 [dev.local.herdrchat.chat.ChatStore.replying]。 */
+    val replying: Boolean = false,
     /** 当前会话挂起的确认（最新一条）；会话页 blocked 以它为准。 */
     val prompt: Prompt? = null,
     /** 上一次作答失败的提示。 */
@@ -466,6 +468,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             messages = store.messages,
             liveBlocks = store.liveBlocks,
             modsConnected = store.modsConnected,
+            replying = store.replying,
             prompt = store.prompt,
             promptError = store.promptError,
             loading = store.loading,
