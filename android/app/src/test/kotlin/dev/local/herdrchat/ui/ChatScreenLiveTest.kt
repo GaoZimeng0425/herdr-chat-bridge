@@ -23,6 +23,7 @@ import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.LiveEvent.BlockKind
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.ToolResult
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
 import org.junit.Assert.assertEquals
@@ -148,19 +149,65 @@ class ChatScreenLiveTest {
     }
 
     @Test
-    fun `还没出字的块和还不画的种类不占位`() {
-        show(
-            screen(
-                4,
-                live("b1", ""),
-                live("b2", "Bash").copy(kind = BlockKind.TOOL),
-            ),
-        )
+    fun `还没出字的块不占位`() {
+        show(screen(4, live("b1", "")))
         compose.waitForIdle()
 
         compose.onNodeWithTag(blockTestTag("live:b1")).assertDoesNotExist()
-        compose.onNodeWithTag(blockTestTag("live:b2")).assertDoesNotExist()
         compose.onNodeWithText("上一条回复的结尾").assertIsDisplayed()
+    }
+
+    // —— mods-live-channel 06：工具卡片 ——
+
+    private fun toolBlock(id: String, name: String, summary: String) =
+        LiveBlock(id = id, kind = BlockKind.TOOL, text = "", toolName = name, summary = summary)
+
+    private fun toolMessage(id: String, vararg tools: Part.Tool) = UiMessage(id = id, role = "assistant", ts = "", parts = tools.toList())
+
+    private fun call(id: String, name: String, summary: String, ok: Boolean?) =
+        Part.Tool(toolUseId = id, name = name, summary = summary, result = ok?.let { ToolResult(ok = it, preview = "没有这个文件") })
+
+    @Test
+    fun `工具一开始就出卡片 落盘后同一张卡还在 只有一张`() {
+        val snapshot = show(screen(4, toolBlock("b1", "Bash", "等两秒再打招呼")))
+        compose.waitForIdle()
+        compose.onNodeWithText("等两秒再打招呼").assertIsDisplayed()
+
+        val landed = screen(4)
+        snapshot.value = landed.copy(messages = landed.messages + toolMessage("s1", call("repl_1", "Bash", "等两秒再打招呼", ok = true)))
+        compose.waitForIdle()
+        compose.onAllNodesWithText("等两秒再打招呼").assertCountEquals(1)
+        compose.onNodeWithText("等两秒再打招呼").assertIsDisplayed()
+    }
+
+    @Test
+    fun `同一次回复里进行中的工具与已落盘的合成一组 组头是正在跑的那件 跑完是整组汇总`() {
+        val before = screen(4)
+        val done = toolMessage("s1", call("repl_1", "Bash", "编译", ok = true))
+        val snapshot = show(before.copy(messages = before.messages + done, liveBlocks = listOf(toolBlock("b1", "Read", "hosts"))))
+        compose.waitForIdle()
+        compose.onNodeWithText("hosts").assertIsDisplayed()
+        compose.onAllNodesWithText("编译").assertCountEquals(0)
+
+        snapshot.value = before.copy(
+            messages = before.messages + done + toolMessage("s2", call("repl_2", "Read", "hosts", ok = true)),
+        )
+        compose.waitForIdle()
+        compose.onNodeWithText("跑 1 条命令、读 1 个文件").assertIsDisplayed()
+    }
+
+    @Test
+    fun `会话状态还没跟上 有进行中的工具卡就当它在跑 组头仍是正在跑的那件`() {
+        val before = screen(4)
+        val idle = before.copy(agents = listOf(Agent(terminal = "t1", title = "会话", state = "idle")))
+        show(
+            idle.copy(
+                messages = before.messages + toolMessage("s1", call("repl_1", "Bash", "编译", ok = true)),
+                liveBlocks = listOf(toolBlock("b1", "Read", "hosts")),
+            ),
+        )
+        compose.waitForIdle()
+        compose.onNodeWithText("hosts").assertIsDisplayed()
     }
 
     // —— mods-live-channel 05：思考与你发的话 ——

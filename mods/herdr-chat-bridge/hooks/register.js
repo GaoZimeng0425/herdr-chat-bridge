@@ -4,8 +4,12 @@
 // 报出去的只有会话里的内容：报到（hello：会话开始时一次、之后每隔 HEARTBEAT_MS 一次、任何一次上报失败之后的
 // 第一次成功之前也补一声——都带着进行中各块的全文），模型正文与思考逐段（delta），助手记录落盘时
 // （append：正文行与思考行——思考行决定消息编号，必须一起报），你发的一句话（prompt：prompt.submit 的原文）
-// 与它那一行用户记录落盘时（append，prompt 门），一轮结束（turn_done，带上还在等落盘的输入）。
-// 工具调用留给后面的票（06）。
+// 与它那一行用户记录落盘时（append，prompt 门），一轮结束（turn_done，带上还在等落盘的输入），
+// 一次工具调用开始执行（tool：tool.call 的真正工具名与截断过的入参——用户环境里模型调的是 REPL 外壳，
+// 里面每次调用各报一条），工具调用那一行与工具结果那一行落盘时（append：response 门的 tool_use、
+// tool-result 门的 tool_result；引擎补写的合成行带 synthetic，06）。
+// 体积（06 定）：入参里每个字符串至多 INPUT_TEXT_MAX 字、结果至多 RESULT_TEXT_MAX 字——手机上只用得到预览，
+// 完整内容走会话文件这条历史通道，MB 级的工具输出永远不经过这里。
 //
 // 线上格式（v1）与 bridge 那头的解析在 HerdrBridgeKit/Sources/HerdrBridgeKit/ModsReport.swift 的头注释里。
 // 票 00 实测出来的硬要求（都会让上报悄悄失效，改之前先看 .scratch/mods-live-channel/issues/00-spike-premises.md）：
@@ -19,7 +23,7 @@
 //     开着的会话靠它在一个间隔内重新被认出。
 
 const REPORT_VERSION = 1;
-const PLUGIN_VERSION = '0.3.0';
+const PLUGIN_VERSION = '0.4.0';
 const TOKEN_HEADER = 'X-Herdr-Mods-Token';
 // bridge 的地址与口令：Mac app 写在 Mods 目录里的生成文件
 const CONFIG_FILE = 'endpoint.json';
@@ -29,8 +33,15 @@ const HEARTBEAT_MS = 5000;
 const PENDING_CHUNKS_MAX = 300;
 // 等一条上报发完的最长时间：记录落盘、一轮结束不能被 bridge 拖住
 const SEND_WAIT_MS = 2000;
-// 块的种类在响应里的先后（与 bridge 同一条规则）：思考在前、正文在后
-const BLOCK_ORDER = { thinking: 0, text: 1 };
+// 块的种类在响应里的先后（与 bridge 同一条规则）：思考、正文、工具调用
+const BLOCK_ORDER = { thinking: 0, text: 1, tool_use: 2 };
+// 工具入参里每个字符串字段最多带多少字（一句话说明只用描述、命令或文件名，80 字以内）
+const INPUT_TEXT_MAX = 1000;
+// 工具结果最多带多少字（手机上的预览是 500 字）
+const RESULT_TEXT_MAX = 2000;
+// 入参往下截几层、数组留几项（入参是模型写的 JSON，形状不定）
+const INPUT_DEPTH_MAX = 3;
+const INPUT_ITEMS_MAX = 20;
 
 // 模块级状态：同一会话的各个 hook 共享，模块重载时归零
 let config = null;
@@ -51,9 +62,12 @@ const PROMPT_EPOCH = Date.now().toString(36);
 let promptSeq = 0;
 // 这一轮进行中的各块：「轮 / 请求序号 / 块下标」→ { step, block, kind, 到目前为止的全文 text }；
 // 你发的还没落盘的话：「prompt/编号」→ { prompt, kind: 'user_input', text, queuedIn（回复进行中发的：那一轮的 turnId）}。
+// 还在跑的工具：「tool/调用号」→ { kind: 'tool', tool: { id, name, input（截断过）} }。
 // 落盘的块从这里剪掉（与 bridge 撤块的规则一致），一轮结束清空。没有 bridge（没配置）时也记着：
 // bridge 中途才起来的话，第一声 hello 就能交出整块
 const liveBlocks = new Map();
+// 这一轮里调用那一行已经落盘的调用号：不经 REPL 的环境里它先于 tool.call，之后来的 tool.call 不再开卡。一轮结束清空
+const landedTools = new Set();
 
 async function readConfig($) {
   try {
@@ -106,9 +120,55 @@ function blockKey(step, block) {
 
 // hello 带的：进行中的各块，按开始的先后
 function carriedBlocks() {
-  return Array.from(liveBlocks.values()).map((b) => (b.kind === 'user_input'
-    ? { kind: 'user_input', prompt: b.prompt, text: b.text }
-    : { step: { turn: b.step.turn, index: b.step.index }, block: b.block, kind: b.kind, text: b.text }));
+  return Array.from(liveBlocks.values()).map((b) => {
+    if (b.kind === 'user_input') return { kind: 'user_input', prompt: b.prompt, text: b.text };
+    if (b.kind === 'tool') return { kind: 'tool', tool: b.tool };
+    return { step: { turn: b.step.turn, index: b.step.index }, block: b.block, kind: b.kind, text: b.text };
+  });
+}
+
+function toolKey(id) {
+  return 'tool/' + id;
+}
+
+// 截断过的入参：字符串截到 INPUT_TEXT_MAX 字，往下至多 INPUT_DEPTH_MAX 层、数组至多 INPUT_ITEMS_MAX 项
+function clipInput(value, depth) {
+  const level = depth || 0;
+  if (typeof value === 'string') return value.length > INPUT_TEXT_MAX ? value.slice(0, INPUT_TEXT_MAX) : value;
+  if (value === null || typeof value === 'number' || typeof value === 'boolean') return value;
+  if (typeof value !== 'object' || level >= INPUT_DEPTH_MAX) return null;
+  if (Array.isArray(value)) return value.slice(0, INPUT_ITEMS_MAX).map((item) => clipInput(item, level + 1));
+  const out = {};
+  for (const key of Object.keys(value)) out[key] = clipInput(value[key], level + 1);
+  return out;
+}
+
+// 截断过的结果：字符串原样截；块数组取文字块用换行拼（与 bridge 的 resultText 同一条规则），图片等丢掉
+function clipResult(content) {
+  const text = typeof content === 'string' ? content : contentText(content);
+  return text.length > RESULT_TEXT_MAX ? text.slice(0, RESULT_TEXT_MAX) : text;
+}
+
+// tool.call 的入参：实测事件里入参字段与 tool / tool_use_id 平铺在一起（2.1.332）；带 input 对象时用它
+function toolInput(e) {
+  if (e.input && typeof e.input === 'object' && !Array.isArray(e.input)) return e.input;
+  const input = {};
+  for (const key of Object.keys(e)) {
+    if (key !== 'tool' && key !== 'tool_use_id' && key !== 'agentId' && key !== 'turnId') input[key] = e[key];
+  }
+  return input;
+}
+
+// 助手记录里要报的块：正文、思考（签名不带）、加密的思考（只报类型）、工具调用（入参截断）。别的块认不出，整行不报
+function reportedBlock(b) {
+  if (!b) return null;
+  if (b.type === 'thinking') return { type: 'thinking', thinking: b.thinking || '' };
+  if (b.type === 'redacted_thinking') return { type: 'redacted_thinking' };
+  if (b.type === 'text') return { type: 'text', text: b.text || '' };
+  if (b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string') {
+    return { type: 'tool_use', id: b.id, name: b.name, input: clipInput(b.input || {}) };
+  }
+  return null;
 }
 
 function promptKey(id) {
@@ -204,14 +264,20 @@ async function report($, ev, extra, wait) {
 }
 
 // 落盘的块从进行中的集合里剪掉：与 bridge 撤块同一条规则——思考行落盘只收思考的（正文还在往外流），
-// 正文行落盘连思考的一起收。不剪的话下一次心跳会把已经落盘的内容又报成新的块
+// 正文行落盘连思考的一起收，工具调用那一行连正文一起收；行里的每个工具调用收掉同一调用号的工具块。
+// 合成行（step 为 null）只收它自己的工具块。不剪的话下一次心跳会把已经落盘的内容又报成新的块
 function forgetLanded(step, message) {
   let frontier = -1;
   for (const b of message.content) {
-    if (b && (b.type === 'text' || b.type === 'thinking')) frontier = Math.max(frontier, BLOCK_ORDER[b.type]);
+    if (b && BLOCK_ORDER[b.type] !== undefined) frontier = Math.max(frontier, BLOCK_ORDER[b.type]);
+    if (b && b.type === 'tool_use' && typeof b.id === 'string') {
+      landedTools.add(b.id);
+      liveBlocks.delete(toolKey(b.id));
+    }
   }
+  if (!step) return;
   for (const [key, b] of liveBlocks) {
-    if (b.kind === 'user_input') continue;
+    if (b.kind === 'user_input' || b.kind === 'tool') continue;
     if (b.step.turn === step.turn && b.step.index === step.index && BLOCK_ORDER[b.kind] <= frontier) liveBlocks.delete(key);
   }
 }
@@ -277,30 +343,67 @@ export function register(on) {
     return next(e);
   });
 
-  // 一行记录存进去之前。只订 response 这一门，且只报助手记录里的正文块、思考块与加密的思考块（redacted_thinking）：
-  // 思考行先于正文落盘，消息编号取的是它的 uuid，不报的话手机上这条消息的编号会与文件对不上；
+  // 一行记录存进去之前。只订 response 这一门，报助手记录里的正文块、思考块、加密的思考块（redacted_thinking）
+  // 与工具调用（06）：思考行先于正文落盘，消息编号取的是它的 uuid，不报的话手机上这条消息的编号会与文件对不上；
   // redacted_thinking 同理（它可能是一行的头一种块），内容是加密的数据，bridge 用不上，只报个类型。
+  // 引擎补写的合成行（REPL 层里真正的工具调用，origin.model 是 <synthetic>）在文件里自成一条消息：带 synthetic、
+  // 不带 step（它不属于哪次请求）。REPL / Poll 外壳那一行照报——不出卡是 bridge 的归一化规则，与历史同一口径。
   on('session.append', { door: 'response' }, async ($, e, next) => {
     try {
       const message = e.message;
-      if (!e.agentId && currentStep && message && message.type === 'assistant' && Array.isArray(message.content)
-          && message.content.every((b) => b && (b.type === 'text' || b.type === 'thinking' || b.type === 'redacted_thinking'))) {
-        // signature 是一长串不透明的签名，bridge 用不上，不带
-        const content = message.content.map((b) => {
-          if (b.type === 'thinking') return { type: 'thinking', thinking: b.thinking || '' };
-          if (b.type === 'redacted_thinking') return { type: 'redacted_thinking' };
-          return { type: 'text', text: b.text || '' };
-        });
-        // 要补 hello 的话它排在这一行前面、带着这一块（这一行落盘后 bridge 才撤它），与平时的先后一致
-        await report($, 'append', {
-          step: { turn: currentStep.turn, index: currentStep.index },
-          uuid: e.uuid,
-          message: { type: 'assistant', role: message.role, content: content },
-        }, true);
-        forgetLanded(currentStep, message);
+      const synthetic = !!(e.origin && e.origin.model === '<synthetic>');
+      if (!e.agentId && (currentStep || synthetic) && message && message.type === 'assistant'
+          && Array.isArray(message.content)) {
+        const content = message.content.map(reportedBlock);
+        if (content.every((b) => b !== null)) {
+          const step = synthetic ? null : { turn: currentStep.turn, index: currentStep.index };
+          // 要补 hello 的话它排在这一行前面、带着这一块（这一行落盘后 bridge 才撤它），与平时的先后一致
+          await report($, 'append', Object.assign(
+            synthetic ? { synthetic: true } : { step: step },
+            { uuid: e.uuid, message: { type: 'assistant', role: 'assistant', content: content } }
+          ), true);
+          forgetLanded(step, message);
+        }
       }
     } catch (err) {
       // 同上：不挡会话
+    }
+    return next(e);
+  });
+
+  // 一次工具调用开始执行（06）。用户环境里模型调的是 REPL 外壳，tool.call 报的是脚本里每一次真正的调用
+  // （外壳本身不触发它，实测）；同一个调用号会来好几次（REPL 读超长输出时连着十几次 Read），只报第一次。
+  // 不等回包：工具不能被 bridge 的快慢拖住。
+  on('tool.call', async ($, e, next) => {
+    try {
+      const id = e && typeof e.tool_use_id === 'string' ? e.tool_use_id : '';
+      const name = e && typeof e.tool === 'string' ? e.tool : '';
+      if (!e.agentId && id && name && !liveBlocks.has(toolKey(id)) && !landedTools.has(id)) {
+        const tool = { id: id, name: name, input: clipInput(toolInput(e)) };
+        liveBlocks.set(toolKey(id), { kind: 'tool', tool: tool });
+        if (config) await report($, 'tool', { tool: tool }, false);
+      }
+    } catch (err) {
+      // 不挡工具
+    }
+    return next(e);
+  });
+
+  // 工具结果那一行存进去之前（tool-result 门，06）：只报 tool_result 块，结果截到 RESULT_TEXT_MAX 字。
+  // 不等回包（一轮里可能有很多次）。认不出调用号的结果（REPL 外壳、脚本的汇总）bridge 挂不上，照报无妨
+  on('session.append', { door: 'tool-result' }, async ($, e, next) => {
+    try {
+      const message = e.message;
+      if (!e.agentId && message && message.type === 'user' && Array.isArray(message.content)) {
+        const content = message.content
+          .filter((b) => b && b.type === 'tool_result' && typeof b.tool_use_id === 'string')
+          .map((b) => ({ type: 'tool_result', tool_use_id: b.tool_use_id, content: clipResult(b.content), is_error: b.is_error === true }));
+        if (content.length > 0) {
+          await report($, 'append', { prompts: [], uuid: e.uuid, message: { type: 'user', role: 'user', content: content } }, false);
+        }
+      }
+    } catch (err) {
+      // 不挡会话
     }
     return next(e);
   });
@@ -401,6 +504,7 @@ export function register(on) {
         // 回复进行中发的话（排队）要等它前面的几轮都结束才落盘：一律留着，直到落盘——同一轮里排了两句时，
         // 第二句要跨过第一句那一轮（05 评审指出，p05q2 实测）。别的（没落盘的半截、没排队却没配上记录的输入）都丢
         const waiting = [];
+        landedTools.clear();
         for (const [key, b] of liveBlocks) {
           if (b.kind === 'user_input' && b.queuedIn) waiting.push(b.prompt);
           else liveBlocks.delete(key);

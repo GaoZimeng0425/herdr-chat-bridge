@@ -251,7 +251,9 @@ struct ModsLiveChannelTests {
       switch part.kind {
       case .text(let t): return t
       case .reasoning(let r): return r.text
-      case .tool(let tool): return "[tool \(tool.name)]"
+      case .tool(let tool):
+        guard tool.hasResult else { return "[tool \(tool.name)]" }
+        return "[tool \(tool.name)=\(tool.result.ok ? "ok" : "error"):\(tool.result.preview)]"
       case .none: return ""
       }
     }.joined(separator: "|")
@@ -277,7 +279,10 @@ struct ModsLiveChannelTests {
         return "snapshot(\(snap.modsConnected ? "mods" : "no-mods"), ids=[\(snap.messages.map(\.id).joined(separator: ","))])"
       case .live(let live):
         switch live.kind {
-        case .started(let s): return "started(\(block(s.blockID)),\(kindName(s.kind)))"
+        case .started(let s):
+          // 工具块带名称与一句话说明（06 票）；别的块这两个字段是空的
+          let tool = s.kind == .tool ? ",\(s.toolName),\(s.summary)" : ""
+          return "started(\(block(s.blockID)),\(kindName(s.kind))\(tool))"
         case .delta(let d): return "delta(\(block(d.blockID)),\(d.text))"
         case .commit(let c):
           let (verb, message) = commitParts(c)
@@ -850,7 +855,7 @@ struct ModsLiveChannelTests {
       let events = await stream.events(3)
       expectEqual(
         trace(events).dropFirst(),
-        ["commit(append m1 [[tool Bash]], drop=[])", "commit(update m1 [[tool Bash]], drop=[])"])
+        ["commit(append m1 [[tool Bash]], drop=[])", "commit(update m1 [[tool Bash=ok:a.txt]], drop=[])"])
       var previews: [String?] = []
       for event in events.dropFirst() {
         if case .live(let live) = event.kind, case .commit(let c) = live.kind {

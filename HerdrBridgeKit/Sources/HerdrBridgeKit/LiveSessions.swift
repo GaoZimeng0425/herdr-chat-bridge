@@ -69,6 +69,9 @@ public actor LiveSessions {
     var kind: ModsBlockKind
     /// 到目前为止的全文（hello 按它对前缀，所以思考也存全文，不截）
     var text: String
+    /// 工具块：真正的工具名与一句话说明（06 票）；别的块为空。
+    var toolName = ""
+    var summary = ""
 
     /// 发给手机的那一份：思考沿用历史的显示长度上限（2000 字 + …），其余原样。
     var shown: String { kind == .thinking ? truncateThinking(text) : text }
@@ -300,6 +303,12 @@ public actor LiveSessions {
         send(&entry, terminal: terminal, .modsState(true))
       }
       alignBlocks(carried, in: &entry, terminal: terminal)
+    case .tool(let id, let name, let summary):
+      // 一次工具调用开始执行：开一张卡。同一个调用号只开一次（REPL 读超长输出时一个调用号下连着十几次 tool.call）；
+      // 调用那一行已经落盘的（不经 REPL 的环境里它先于 tool.call）已是正式卡片，不再开
+      let key = ModsBlockKey.tool(id)
+      guard !entry.blocks.contains(where: { $0.key == key }), !entry.normalizer.hasTool(id) else { break }
+      start(&entry, key: key, kind: .tool, text: "", toolName: name, summary: summary, terminal: terminal)
     case .delta(let step, let blockIndex, let kind, let text):
       let key = ModsBlockKey.response(step: step, block: blockIndex)
       if let i = entry.blocks.firstIndex(where: { $0.key == key }) {
@@ -320,11 +329,17 @@ public actor LiveSessions {
         replacing: { ids.contains($0.key) }, in: &entry, terminal: terminal)
     case .append(let step, let uuid, let message):
       // 同一请求里排在这一行前面（或与它同类）的进行中的块，都已被这一行取代：思考行落盘时只收
-      // 思考的（正文还在往外流，不能收）；正文行落盘时连思考的一起收——哪怕思考行那一条上报丢了，也不留半截
+      // 思考的（正文还在往外流，不能收）；正文行落盘时连思考的一起收——哪怕思考行那一条上报丢了，也不留半截；
+      // 工具调用那一行落盘时正文也必然写完了（06 票）。这一行里的工具调用各自取代同一调用号的工具卡。
+      // 合成行（step 为 nil）不属于哪次请求，只取代它自己的工具卡
       let frontier = LiveSessions.frontier(of: message) ?? -1
+      let calls = LiveSessions.toolUseIds(in: message)
       land(
         LiveSessions.record(step: step, uuid: uuid, time: report.time, message: message),
-        replacing: { $0.key.step == step && LiveSessions.order($0.kind) <= frontier },
+        replacing: { block in
+          if case .tool(let id) = block.key { return calls.contains(id) }
+          return step != nil && block.key.step == step && LiveSessions.order(block.kind) <= frontier
+        },
         in: &entry, terminal: terminal)
     case .turnDone(_, let waiting):
       // 这一轮结束（含被打断）：没落盘的半截作废——历史里没有它，屏幕上也不留。
@@ -354,12 +369,15 @@ public actor LiveSessions {
     }
   }
 
-  /// 新起一块（id 在这里定）：started，再把全文（有的话）作为第一段追加发下去。
-  private func start(_ entry: inout Entry, key: ModsBlockKey, kind: ModsBlockKind, text: String, terminal: String) {
-    let block = Block(id: "b\(entry.nextBlock)", key: key, kind: kind, text: text)
+  /// 新起一块（id 在这里定）：started（工具块带名称与说明），再把全文（有的话）作为第一段追加发下去。
+  private func start(
+    _ entry: inout Entry, key: ModsBlockKey, kind: ModsBlockKind, text: String,
+    toolName: String = "", summary: String = "", terminal: String
+  ) {
+    let block = Block(id: "b\(entry.nextBlock)", key: key, kind: kind, text: text, toolName: toolName, summary: summary)
     entry.nextBlock += 1
     entry.blocks.append(block)
-    send(&entry, terminal: terminal, .started(id: block.id, kind: block.kind))
+    send(&entry, terminal: terminal, .started(block))
     if !block.shown.isEmpty { send(&entry, terminal: terminal, .delta(id: block.id, text: block.shown)) }
   }
 
@@ -372,9 +390,20 @@ public actor LiveSessions {
     send(&entry, terminal: terminal, .delta(id: entry.blocks[i].id, text: String(after.dropFirst(before.count))))
   }
 
-  /// 块的种类在响应里的先后：思考在前、正文在后（工具块留给 06 票）。用户输入不在响应里，不按它收。
+  /// 块的种类在响应里的先后：思考、正文、工具调用。用户输入不在响应里、工具卡按调用号认，都不按它收。
   private static func order(_ kind: ModsBlockKind) -> Int {
-    kind == .thinking ? 0 : 1
+    switch kind {
+    case .thinking: return 0
+    case .text, .userInput: return 1
+    case .tool: return 2
+    }
+  }
+
+  /// 一行助手记录里的工具调用号（外壳工具也算：它们不出卡，取代不到什么）。
+  private static func toolUseIds(in message: [String: HcJSON]) -> Set<String> {
+    Set((message["content"]?.array ?? []).compactMap { block in
+      block["type"]?.string == "tool_use" ? block["id"]?.string : nil
+    })
   }
 
   /// 把进行中的块对齐成 Mods 交代的那一份（按「哪次请求的第几块」认同一块）：Mods 不再有的撤掉、新的建起来；
@@ -389,6 +418,8 @@ public actor LiveSessions {
       // 用户输入块存的是按历史口径剥过的正文，Mods 交代的是原文：同一口径（spokenText）处理了再比
       let spoken = block.kind == .userInput ? spokenText(block.text) : block.text
       guard let text = spoken else { continue }
+      // 调用那一行已经落盘（hello 排在落盘之前发出、之后才到）：已是正式卡片
+      if case .tool(let id) = block.key, entry.normalizer.hasTool(id) { continue }
       if let i = entry.blocks.firstIndex(where: { $0.key == block.key }) {
         if block.kind == entry.blocks[i].kind && text.hasPrefix(entry.blocks[i].text) {
           grow(&entry, at: i, to: text, terminal: terminal)
@@ -397,16 +428,19 @@ public actor LiveSessions {
         let old = entry.blocks.remove(at: i).id
         send(&entry, terminal: terminal, .drop([old]))
       }
-      start(&entry, key: block.key, kind: block.kind, text: text, terminal: terminal)
+      start(
+        &entry, key: block.key, kind: block.kind, text: text, toolName: block.toolName, summary: block.summary,
+        terminal: terminal)
     }
   }
 
-  /// 一行助手记录里最靠后的那种块（思考、正文）排在响应的第几位。没有可对应的块（只有工具调用）为 nil。
+  /// 一行助手记录里最靠后的那种块（思考、正文、工具调用）排在响应的第几位。没有可对应的块为 nil。
   private static func frontier(of message: [String: HcJSON]) -> Int? {
     (message["content"]?.array ?? []).compactMap { block -> ModsBlockKind? in
       switch block["type"]?.string {
       case "text": return .text
       case "thinking": return .thinking
+      case "tool_use": return .tool
       default: return nil
       }
     }.map(order).max()
@@ -442,10 +476,13 @@ public actor LiveSessions {
   /// 事件原样给的 `message` 没有 `id`，而文件按 `message.id` 把同一请求的各行归成一条消息
   /// （消息编号 = 首行的 uuid）：这里用请求（turnId + 序号）顶替，分组结果与文件一致——一条请求一条消息。
   private static func record(
-    step: ModsStep, uuid: String, time: Date, message: [String: HcJSON]
+    step: ModsStep?, uuid: String, time: Date, message: [String: HcJSON]
   ) -> [String: HcJSON] {
     var row = message
-    if message["type"]?.string == "assistant" { row["id"] = .string("live:\(step.turn)/\(step.index)") }
+    // 合成行没有所属请求：它在文件里自成一条消息（message.id 是一个 UUID），这里用行 uuid 顶替
+    if message["type"]?.string == "assistant" {
+      row["id"] = .string(step.map { "live:\($0.turn)/\($0.index)" } ?? "live-synthetic:\(uuid)")
+    }
     return [
       "type": message["type"] ?? "assistant",
       "uuid": .string(uuid),
@@ -457,7 +494,7 @@ public actor LiveSessions {
   // MARK: - 发给开着的流
 
   private enum Out {
-    case started(id: String, kind: ModsBlockKind)
+    case started(Block)
     case delta(id: String, text: String)
     /// 落盘取代：先撤掉这些临时块，再并入正式消息。
     case commit(drop: [String], message: ChatMsg)
@@ -471,8 +508,8 @@ public actor LiveSessions {
       var subscriber = subscriber
       let kind: Bridge_V1_ChatLive.OneOf_Kind
       switch out {
-      case .started(let blockId, let blockKind):
-        kind = .started(.with { $0.blockID = blockId; $0.kind = LiveSessions.proto(blockKind) })
+      case .started(let block):
+        kind = LiveSessions.startedKind(block)
       case .delta(let blockId, let text):
         kind = .delta(.with { $0.blockID = blockId; $0.text = text })
       case .drop(let ids): kind = .drop(.with { $0.blockIds = ids })
@@ -498,13 +535,23 @@ public actor LiveSessions {
     case .text: return .text
     case .thinking: return .thinking
     case .userInput: return .userInput
+    case .tool: return .tool
     }
+  }
+
+  private static func startedKind(_ block: Block) -> Bridge_V1_ChatLive.OneOf_Kind {
+    .started(.with {
+      $0.blockID = block.id
+      $0.kind = proto(block.kind)
+      $0.toolName = block.toolName
+      $0.summary = block.summary
+    })
   }
 
   private static func started(_ block: Block, terminal: String) -> Bridge_V1_ChatEvent.OneOf_Kind {
     .live(.with {
       $0.terminal = terminal
-      $0.kind = .started(.with { $0.blockID = block.id; $0.kind = proto(block.kind) })
+      $0.kind = startedKind(block)
     })
   }
 

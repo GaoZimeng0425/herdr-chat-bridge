@@ -10,7 +10,7 @@ import dev.local.herdrchat.net.Part
  *   是空的，只有那一行「思考中」）；
  * - 你发的话：立刻显示为用户消息。手机上刚发的那句已经有本地占位（发送中 / 已发出），同文本的用户输入块
  *   不再出第二条——一个占位只挡一句；落盘后由既有规则（同文本替换最早一条占位）换成正式的；
- * - 工具：票 06 再画。
+ * - 工具：不在这里画，见 [liveToolMessage]（票 06）。
  */
 fun shownLiveBlocks(liveBlocks: List<LiveBlock>, messages: List<UiMessage>): List<LiveBlock> {
     // 还没被挡掉的占位正文；挡掉一句就从这里划掉一份（按块的先后逐个判，所以 filter 里带这个副作用是有意的）
@@ -27,6 +27,28 @@ fun shownLiveBlocks(liveBlocks: List<LiveBlock>, messages: List<UiMessage>): Lis
         }
     }
 }
+
+/** 进行中的工具调用的调用号前缀：临时块 id 前面加上它，与正式调用号（`toolu_…` / `repl_…`）分开。 */
+private const val LIVE_TOOL_PREFIX = "live:"
+
+/** 进行中的工具卡拼成的那条消息的编号（只用于分组，不进消息列表）。 */
+private const val LIVE_TOOLS_MESSAGE_ID = "live:tools"
+
+/**
+ * 进行中的工具卡（mods-live-channel 06）：按开始的先后拼成一条「还没落盘」的助手消息，接在正式消息后面一起分组——
+ * 同一次回复里连续的工具调用照「跨消息合成一簇」规则与已落盘的并成一组（[displayBlocks]）；正文隔开就另起一组。
+ * 卡片上是名称与一句话说明、没有结果（进行中）；落盘后由 commit 撤块、正式的那张接上，结果随工具结果那一行回填。
+ * 没有工具块时为 null。
+ */
+fun liveToolMessage(liveBlocks: List<LiveBlock>): UiMessage? {
+    val tools = liveBlocks.filter { it.kind == BlockKind.TOOL }.map {
+        Part.Tool(toolUseId = LIVE_TOOL_PREFIX + it.id, name = it.toolName, summary = it.summary)
+    }
+    return if (tools.isEmpty()) null else UiMessage(id = LIVE_TOOLS_MESSAGE_ID, role = "assistant", ts = "", parts = tools)
+}
+
+/** 这次工具调用还在跑（来自 [liveToolMessage]，不是已落盘的）。 */
+fun isLiveTool(tool: Part.Tool): Boolean = tool.toolUseId.startsWith(LIVE_TOOL_PREFIX)
 
 /**
  * 一条用户消息说的话：文字段拼起来、去掉首尾空白。「同文本」一律按它比——挡住重复的用户输入块（这里）与

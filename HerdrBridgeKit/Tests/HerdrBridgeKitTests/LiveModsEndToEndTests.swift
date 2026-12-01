@@ -24,6 +24,9 @@ struct LiveModsEndToEndTests {
   /// 与票 00 的 p12 场景同一个提示，片段的数量级可以直接对照。
   static let prompt =
     "这是一次通道测试：不要读写任何文件、不要用任何技能、不要派子代理。请用中文分 6 条要点介绍「终端复用器」是什么，每条 30 到 50 个字，直接输出要点。"
+  /// 06 票：一次 MB 级输出、一次失败（与票 06 的实测场景 p06 同形）。
+  static let toolPrompt =
+    "这是一次工具卡片测试：不要用任何技能、不要派子代理。依次做两件事，每件单独一次 Bash 调用：1) 执行 seq 1 300000（输出很长，正常）；2) 执行 ls /definitely-not-here-06（会失败，正常）。做完只回复「完成」。"
 
   /// 时间线：bridge 收到的上报、客户端收到的事件，按到达时刻排成一条线。
   actor Tape {
@@ -164,8 +167,84 @@ struct LiveModsEndToEndTests {
     case .delta: return "delta"
     case .append, .userAppend: return "append"
     case .prompt: return "prompt"
+    case .tool: return "tool"
     case .turnDone: return "turn_done"
     }
+  }
+
+  /// 一条上报带的内容有多少字节（落盘行按事件里那份 message 编码后的大小）。
+  func reportBytes(_ report: ModsReport) -> Int {
+    switch report.event {
+    case .append(_, _, let message), .userAppend(_, _, let message): return HcJSON.object(message).encoded().count
+    case .delta(_, _, _, let text), .prompt(_, let text): return text.utf8.count
+    case .tool(_, let name, let summary): return name.utf8.count + summary.utf8.count
+    case .hello(_, let blocks): return blocks.reduce(0) { $0 + $1.text.utf8.count }
+    case .turnDone: return 0
+    }
+  }
+
+  /// 06 票：再跑一轮带工具的——卡片上是真正的工具名（REPL / Poll 外壳不出卡）、每张卡都被正式消息取代、
+  /// 失败的那次回填成失败、MB 级的输出不经过上报通道。
+  func exerciseToolCards(
+    client: Bridge_V1_ChatService.Client<HTTP2ClientTransport.Posix>, address: String, tape: Tape, runDir: URL
+  ) async throws {
+    let mark = await tape.now()
+    let events = EventBox()
+    let stream = Task {
+      do {
+        try await client.open(
+          request: .init(message: .with { $0.terminal = address }), options: CallOptions.defaults
+        ) { s in
+          for try await event in s.messages {
+            await events.add(event)
+            await tape.add("client", self.label(event))
+          }
+        }
+      } catch {}
+    }
+    _ = await awaitUntil { await events.count >= 1 }
+    var sendOptions = CallOptions.defaults
+    sendOptions.timeout = .seconds(30)
+    _ = try await client.send(.with { $0.terminal = address; $0.text = Self.toolPrompt }, options: sendOptions)
+    let done = await awaitUntil(timeout: .seconds(300)) { await events.sawTurnDone() }
+    stream.cancel()
+    let all = await events.all()
+    try #require(done, "300 秒内没等到工具那一轮的 turn_done。事件：\(all.map(self.label))")
+
+    let cards = all.compactMap { event -> Bridge_V1_LiveBlockStarted? in
+      guard let live = self.live(event), case .started(let s) = live.kind, s.kind == .tool else { return nil }
+      return s
+    }
+    var calls: [String: Bridge_V1_ToolCall] = [:]  // 正式消息里的工具调用（按调用号，后到的覆盖）
+    var replaced = Set<String>()
+    for event in all {
+      guard let live = self.live(event), case .commit(let c) = live.kind else { continue }
+      replaced.formUnion(c.dropBlockIds)
+      let message: Bridge_V1_ChatMessage
+      if case .append(let m) = c.change { message = m } else { message = c.update }
+      for part in message.parts { if case .tool(let call) = part.kind { calls[call.toolUseID] = call } }
+    }
+    #expect(cards.contains { $0.toolName == "Bash" }, "没出 Bash 的工具卡：\(cards.map(\.toolName))")
+    #expect(!cards.contains { codeModeShellTools.contains($0.toolName) }, "外壳工具出了卡：\(cards.map(\.toolName))")
+    #expect(!calls.values.contains { codeModeShellTools.contains($0.name) }, "正式消息里出现了外壳工具")
+    #expect(cards.allSatisfy { replaced.contains($0.blockID) }, "有工具卡没被正式消息取代")
+    #expect(
+      calls.values.contains { $0.name == "Bash" && $0.hasResult && !$0.result.ok },
+      "失败的那次 Bash 没回填成失败：\(calls.values.map { "\($0.name) \($0.hasResult) \($0.result.ok)" })")
+    let sizes = await tape.all().filter { $0.src == "size" && $0.ms >= mark }.compactMap { Int($0.detail) }
+    let biggest = sizes.max() ?? 0
+    let total = sizes.reduce(0, +)
+    // seq 1 300000 的输出约 2 MB；截断后每条上报至多几 KB
+    #expect(biggest < 16 * 1024, "最大一条上报 \(biggest) 字节")
+    #expect(total < 512 * 1024, "这一轮上报合计 \(total) 字节")
+    let summary = """
+    - 工具那一轮：工具卡 \(cards.count) 张（\(cards.map(\.toolName).joined(separator: ","))），正式消息里的工具调用 \(calls.count) 次
+    - 上报 \(sizes.count) 条，最大一条 \(biggest) 字节、合计 \(total) 字节（seq 1 300000 的输出约 2 MB）
+    """
+    print(summary)
+    let summaryFile = runDir.appendingPathComponent("summary.md")
+    let before = (try? String(contentsOf: summaryFile, encoding: .utf8)) ?? ""
+    try (before + "\n" + summary + "\n").write(to: summaryFile, atomically: true, encoding: .utf8)
   }
 
   func percentile(_ values: [Int], _ p: Double) -> Int {
@@ -228,6 +307,8 @@ struct LiveModsEndToEndTests {
         default: break
         }
         await tape.add("ingest", eventKind(report), detail)
+        // 06 票：每条上报带了多少内容（MB 级的工具输出不该经过这里）
+        await tape.add("size", eventKind(report), "\(reportBytes(report))")
         await live.ingest(report)
       })
     try ModsEndpointConfig(port: endpoint.port, token: token).write(to: modsCopy.appendingPathComponent("endpoint.json"))
@@ -440,6 +521,9 @@ struct LiveModsEndToEndTests {
         """
         print(summary)
         try summary.write(to: runDir.appendingPathComponent("summary.md"), atomically: true, encoding: .utf8)
+
+        // ── 06 票：工具卡片 ──
+        try await self.exerciseToolCards(client: client, address: address, tape: tape, runDir: runDir)
       }
     }
 

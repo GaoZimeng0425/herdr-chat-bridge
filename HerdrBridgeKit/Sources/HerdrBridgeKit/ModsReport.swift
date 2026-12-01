@@ -12,17 +12,21 @@ public struct ModsStep: Sendable, Hashable {
   }
 }
 
-/// 进行中的块的种类：助手的正文与思考（按请求与块下标认）、你发的一句话（按 Mods 给的输入编号认，05 票）。
+/// 进行中的块的种类：助手的正文与思考（按请求与块下标认）、你发的一句话（按 Mods 给的输入编号认，05 票）、
+/// 一次工具调用（按调用号认，06 票）。
 public enum ModsBlockKind: String, Sendable, Equatable {
   case text
   case thinking
   case userInput = "user_input"
+  case tool
 }
 
-/// 一块进行中的内容是哪一块：助手回复里「哪次请求的第几块」，或「Mods 给的第几句输入」。
+/// 一块进行中的内容是哪一块：助手回复里「哪次请求的第几块」、「Mods 给的第几句输入」，或「哪一次工具调用」
+/// （`tool_use_id`：REPL 层里是 `repl_…`，直接调用时是 `toolu_…`）。
 public enum ModsBlockKey: Sendable, Hashable {
   case response(step: ModsStep, block: Int)
   case prompt(String)
+  case tool(String)
 
   /// 助手回复里的块属于哪次请求；用户输入没有。
   var step: ModsStep? {
@@ -36,6 +40,9 @@ public struct ModsLiveBlock: Sendable, Hashable {
   public var key: ModsBlockKey
   public var kind: ModsBlockKind
   public var text: String
+  /// 工具块：真正的工具名与一句话说明（与历史同一套规则从入参算出）；别的块为空。
+  public var toolName = ""
+  public var summary = ""
 
   public init(step: ModsStep, block: Int, kind: ModsBlockKind, text: String) {
     self.key = .response(step: step, block: block)
@@ -48,6 +55,15 @@ public struct ModsLiveBlock: Sendable, Hashable {
     self.key = .prompt(prompt)
     self.kind = .userInput
     self.text = text
+  }
+
+  /// 一次还在跑的工具调用（06 票）。
+  public init(tool id: String, name: String, summary: String) {
+    self.key = .tool(id)
+    self.kind = .tool
+    self.text = ""
+    self.toolName = name
+    self.summary = summary
   }
 }
 
@@ -62,6 +78,8 @@ public struct ModsLiveBlock: Sendable, Hashable {
 /// {"v":1,"ev":"prompt","sid":"…","term":"t1mv","t":…,"prompt":"<输入编号>","text":"你发的原文"}
 /// {"v":1,"ev":"append","sid":"…","term":"t1mv","t":…,"prompts":["<输入编号>"],"uuid":"<行 uuid>","message":{"type":"user","role":"user","content":[{"type":"text","text":"…"}]}}
 /// {"v":1,"ev":"turn_done","sid":"…","term":"t1mv","t":…,"aborted":false,"prompts":["<输入编号>"]}
+/// {"v":1,"ev":"tool","sid":"…","term":"t1mv","t":…,"tool":{"id":"<tool_use_id>","name":"Bash","input":{…截断过…}}}
+/// {"v":1,"ev":"append","sid":"…","term":"t1mv","t":…,"synthetic":true,"uuid":"<行 uuid>","message":{"type":"assistant","content":[{"type":"tool_use",…}]}}
 /// ```
 /// - `sid` 必填；`term` 是 Mods 所在 hc 终端的 `HC_TERMINAL_ID`（读不到不带）；`t` 是 Mods 的钟（毫秒）；
 ///   `agentId` 有值 = 子代理的上报（带着主会话号），bridge 丢掉。
@@ -79,6 +97,13 @@ public struct ModsLiveBlock: Sendable, Hashable {
 ///   「请求携带的形态」——**没有 `id`**，同一请求的各行靠 `step` 归到一条消息。
 ///   用户记录（`message.type = user`，`prompt` 门，05 票）不带 `step`，带 `prompts` = 它落的是哪几句输入；
 ///   `content` 是块数组（文件里是字符串）。
+/// - `tool`（06 票）：一次工具调用开始执行（Mods 的 `tool.call`）。`name` 是真正的工具名——用户环境里模型调的是
+///   REPL 外壳，里面的每次调用各报一条；同一个调用号可能报好几次（REPL 读超长输出时连着十几次 Read，实测），
+///   只算一次。`input` 是 Mods 截断过的入参（每个字符串字段至多 1000 字），bridge 拿它按历史同一套规则算一句话说明。
+///   hello 的 `blocks` 里它是 `{"kind":"tool","tool":{…同上…}}`。
+/// - `append` 的工具行（06 票）：助手记录里可以有 `tool_use` 块（入参截断过）；用户记录可以是工具结果
+///   （`tool_result` 块，结果截断到至多 2000 字，不带 `prompts`）。引擎补写的「合成行」（REPL 层里真正的工具调用，
+///   落盘时 `origin.model` 是 `<synthetic>`）带 `"synthetic": true`、不带 `step`：它在文件里自成一条消息。
 /// - `turn_done`：这一轮结束（含被打断，`aborted = true`）。`prompts`（可省略 = 没有）= Mods 手上还在等落盘的
 ///   用户输入（这一轮里排队的那几句）：它们的块留着，别的进行中的块都撤。
 /// 同一会话的上报由 Mods 串行发出、按它看到的顺序到达。
@@ -89,7 +114,10 @@ public struct ModsReport: Sendable, Equatable {
     /// `blocks` = Mods 手上进行中的各块的全文。
     case hello(plugin: String?, blocks: [ModsLiveBlock])
     case delta(step: ModsStep, block: Int, kind: ModsBlockKind, text: String)
-    case append(step: ModsStep, uuid: String, message: [String: HcJSON])
+    /// 一行助手记录落盘。`step` = 它属于哪次请求（同一请求的各行归一条消息）；nil = 引擎补写的合成行，自成一条。
+    case append(step: ModsStep?, uuid: String, message: [String: HcJSON])
+    /// 一次工具调用开始执行（`id` = 调用号，`name` = 真正的工具名，`summary` = 按历史规则算的一句话说明）。
+    case tool(id: String, name: String, summary: String)
     /// 你发的一句话（`prompt` = Mods 给的输入编号）。
     case prompt(id: String, text: String)
     /// 一行用户记录落盘（`prompts` = 它落的是哪几句输入：通常一句，排队的几句被合成一行落盘时是几句）。
@@ -132,6 +160,7 @@ extension ModsReport {
         $0 + ($1["text"]?.string ?? $1["thinking"]?.string ?? "").utf8.count
       }
     case .prompt(_, let text): return text.utf8.count
+    case .tool(_, let name, let summary): return name.utf8.count + summary.utf8.count
     case .turnDone: return 0
     }
   }
@@ -167,7 +196,7 @@ extension ModsReport {
       guard
         let step = envelope["step"].flatMap(step),
         let block = envelope["block"]?.intValue, block >= 0,
-        let kind = envelope["kind"]?.string.flatMap(ModsBlockKind.init(rawValue:)),
+        let kind = envelope["kind"]?.string.flatMap(ModsBlockKind.init(rawValue:)), kind != .tool,
         let text = envelope["text"]?.string
       else { return nil }
       event = .delta(step: step, block: block, kind: kind, text: text)
@@ -179,10 +208,15 @@ extension ModsReport {
       if message["type"]?.string == "user" {
         guard let prompts = ids(envelope["prompts"]) else { return nil }
         event = .userAppend(prompts: prompts, uuid: uuid, message: message)
+      } else if envelope["synthetic"]?.bool == true {
+        event = .append(step: nil, uuid: uuid, message: message)
       } else {
         guard let step = envelope["step"].flatMap(step) else { return nil }
         event = .append(step: step, uuid: uuid, message: message)
       }
+    case "tool":
+      guard let call = envelope["tool"].flatMap(toolCall) else { return nil }
+      event = .tool(id: call.id, name: call.name, summary: call.summary)
     case "prompt":
       guard
         let id = envelope["prompt"]?.string, !id.isEmpty,
@@ -225,7 +259,20 @@ extension ModsReport {
     return ids
   }
 
+  /// tool 上报与 hello 里的工具块共用：调用号、工具名都得有；入参缺省按空对象算。
+  private static func toolCall(_ json: HcJSON) -> (id: String, name: String, summary: String)? {
+    guard
+      let id = json["id"]?.string, !id.isEmpty,
+      let name = json["name"]?.string, !name.isEmpty
+    else { return nil }
+    return (id, name, toolSummary(name: name, input: json["input"]))
+  }
+
   private static func liveBlock(_ json: HcJSON) -> ModsLiveBlock? {
+    if json["kind"]?.string == ModsBlockKind.tool.rawValue {
+      guard let call = json["tool"].flatMap(toolCall) else { return nil }
+      return ModsLiveBlock(tool: call.id, name: call.name, summary: call.summary)
+    }
     if json["kind"]?.string == ModsBlockKind.userInput.rawValue {
       guard let id = json["prompt"]?.string, !id.isEmpty, let text = json["text"]?.string else { return nil }
       return ModsLiveBlock(prompt: id, text: text)

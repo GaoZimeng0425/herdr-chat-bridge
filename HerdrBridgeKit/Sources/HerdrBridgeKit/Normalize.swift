@@ -17,6 +17,11 @@ func toolSummary(name: String, input: HcJSON?) -> String {
   return name
 }
 
+/// Code Mode 的外壳工具：模型调 REPL 跑一段脚本、调 Poll 等它的结果，脚本里真正的工具调用由引擎补写成
+/// 「合成行」（`message.model` 是 `<synthetic>`）。外壳本身不出卡——卡片上只有真正的工具（mods-live-channel 06，
+/// 用户 2026-12-01 定；历史与实时同一口径）。外壳的结果因此也挂不上任何卡。
+let codeModeShellTools: Set<String> = ["REPL", "Poll"]
+
 /// thinking 文本 → 前 2000 字符+…（05 票；折叠卡展开要能看实质内容）。
 func truncateThinking(_ s: String) -> String {
   s.count > 2_000 ? String(s.prefix(2_000)) + "…" : s
@@ -106,6 +111,11 @@ struct TranscriptNormalizer {
     self.terminal = terminal
   }
 
+  /// 这个调用号的工具调用已经在某条消息里了（那一行已落盘）。
+  func hasTool(_ toolUseId: String) -> Bool {
+    partIndexByToolUseId[toolUseId] != nil
+  }
+
   /// 喂一条完整记录（一行的 UTF-8 字节）。无关类型的行（请求体、文件快照…）在解析前就筛掉，
   /// 坏行解析失败同样跳过——两者都不会动到消息。
   mutating func feed(_ bytes: some Collection<UInt8>, mark: Int) {
@@ -176,6 +186,7 @@ struct TranscriptNormalizer {
           }
         } else if blockType == "tool_use" {
           let name = block["name"]?.string ?? "?"
+          if codeModeShellTools.contains(name) { continue }
           let call = ChatToolCall(
             toolUseId: block["id"]?.string ?? UUID().uuidString,
             name: name,

@@ -27,6 +27,9 @@ data class LiveBlock(
     val kind: LiveEvent.BlockKind,
     // 到目前为止的全文
     val text: String,
+    // 工具块（mods-live-channel 06）：真正的工具名与一句话说明；别的块为空
+    val toolName: String = "",
+    val summary: String = "",
 )
 
 /**
@@ -208,7 +211,9 @@ class ChatStore {
             }
             is BridgeEvent.ChatLive -> if (event.terminal == openTerminal) {
                 when (val live = event.live) {
-                    is LiveEvent.Started -> liveBlocks = liveBlocks + LiveBlock(live.blockId, live.kind, text = "")
+                    is LiveEvent.Started ->
+                        liveBlocks = liveBlocks +
+                            LiveBlock(live.blockId, live.kind, text = "", toolName = live.toolName, summary = live.summary)
                     is LiveEvent.Delta -> liveBlocks = liveBlocks.map {
                         if (it.id == live.blockId) it.copy(text = it.text + live.text) else it
                     }

@@ -1513,7 +1513,24 @@ def scene_p05q2(rig: Rig, args):
     time.sleep(1.0)
 
 
-SCENES = {"plumbing": scene_plumbing, "p12": scene_p12, "p3": scene_p3, "p4": scene_p4, "p5": scene_p5, "esc": scene_esc, "p05": scene_p05, "p05q": scene_p05q, "p05q2": scene_p05q2}
+def scene_p06(rig: Rig, args):
+    """票 06：工具调用的原始形状——tool.call 前后、turn.step 的 tool/input 片段、session.append 各门（含 REPL 层的合成行）、
+    失败的工具、MB 级结果。"""
+    rig.receiver_start()
+    s = rig.launch_claude("spike06-tools")
+    s.wait_hello()
+    s.turn("这是一次工具卡片测试：不要用任何技能、不要派子代理。依次做三件事，每件单独一次 Bash 调用：" +
+           "1) 执行 sleep 2; echo hello；2) 执行 ls /definitely-not-here-06（会失败，正常）；" +
+           "3) 执行 seq 1 300000（输出很长，正常）。做完只回复「完成」。", "T1-工具", timeout=240)
+    time.sleep(1.5)
+    s.turn("用 Read 工具读 /etc/hosts 的前 3 行，然后只回复「读完」。", "T2-读文件", timeout=180)
+    time.sleep(8.0)
+    s.snapshot("before-exit")
+    print("退出：", s.exit())
+    time.sleep(1.0)
+
+
+SCENES = {"plumbing": scene_plumbing, "p12": scene_p12, "p3": scene_p3, "p4": scene_p4, "p5": scene_p5, "esc": scene_esc, "p05": scene_p05, "p05q": scene_p05q, "p05q2": scene_p05q2, "p06": scene_p06}
 
 
 def free_port() -> int:

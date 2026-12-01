@@ -58,6 +58,8 @@ import dev.local.herdrchat.chat.chipsFor
 import dev.local.herdrchat.chat.composerButton
 import dev.local.herdrchat.chat.composerPlaceholder
 import dev.local.herdrchat.chat.displayBlocks
+import dev.local.herdrchat.chat.isLiveTool
+import dev.local.herdrchat.chat.liveToolMessage
 import dev.local.herdrchat.chat.paletteQuery
 import dev.local.herdrchat.chat.shownLiveBlocks
 import dev.local.herdrchat.chat.streamingBlocks
@@ -70,6 +72,7 @@ import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.PromptContent
 import dev.local.herdrchat.net.QuestionResponse
+import dev.local.herdrchat.net.ToolResult
 import dev.local.herdrchat.ui.chat.FollowListTail
 import dev.local.herdrchat.ui.chat.ThinkingBlock
 import dev.local.herdrchat.ui.chat.ToolLogGroup
@@ -117,8 +120,10 @@ fun ChatScreen(
 ) {
     val agent = snapshot.agents.firstOrNull { it.terminal == snapshot.openTerminal }
     val context = LocalContext.current
-    val blocks = remember(snapshot.messages, snapshot.toolVisibility) {
-        visibleBlocks(displayBlocks(snapshot.messages), snapshot.toolVisibility)
+    // 进行中的工具卡（mods-live-channel 06）接在正式消息后面一起分组：与同一次回复里已落盘的工具并成一组
+    val blocks = remember(snapshot.messages, snapshot.liveBlocks, snapshot.toolVisibility) {
+        val withLiveTools = snapshot.messages + listOfNotNull(liveToolMessage(snapshot.liveBlocks))
+        visibleBlocks(displayBlocks(withLiveTools), snapshot.toolVisibility)
     }
     val turnLabelsMap = remember(snapshot.messages) { turnLabels(snapshot.messages) }
     val lastAssistantId = snapshot.messages.lastOrNull { it.role == "assistant" }?.id
@@ -242,7 +247,11 @@ fun ChatScreen(
                                     streaming = block.key == blocks.lastOrNull()?.key &&
                                         block.messageId == lastAssistantId && working,
                                 )
-                                is DisplayBlock.Tools -> ToolLogGroup(tools = block.tools, working = working)
+                                // 有进行中的工具卡 = 它正在跑（不看会话状态：卡片在就是在跑，落盘才算跑完）
+                                is DisplayBlock.Tools -> ToolLogGroup(
+                                    tools = block.tools,
+                                    working = working || block.tools.any(::isLiveTool),
+                                )
                             }
                             // working 抑制锚「正在流式的 turn」（尾块消息=最后一条 assistant）而非
                             // 位置末块——working 中排队发消息（新 user 块垫后）不会让半程值露出
@@ -357,7 +366,7 @@ internal fun blockTestTag(key: String): String = "block:$key"
 
 /**
  * 一块进行中的内容：用落盘后那条正式消息的同一个组件画。用户输入块借 [UserBubble] 画，现拼一条只有正文的
- * [UiMessage]（没有时间、没有发送状态——它不是本地占位）。工具块不会到这里（shownLiveBlocks 不放行，票 06 再画）。
+ * [UiMessage]（没有时间、没有发送状态——它不是本地占位）。工具块不会到这里：它随正式消息一起分组（liveToolMessage）。
  */
 @Composable
 private fun LiveBlockItem(block: LiveBlock) {
@@ -610,6 +619,29 @@ internal fun ChatLiveThinkingAndInputPreview() {
             LiveBlock("b2", BlockKind.THINKING, ""),
             LiveBlock("b3", BlockKind.TEXT, "好，思考块沿用现有的折叠样式"),
         ),
+    )
+}
+
+/**
+ * 工具卡片（mods-live-channel 06）：同一次回复里已落盘的两次 Bash（一次成功、一次失败）与正在跑的一次 Read 合成一组，
+ * 组头是正在跑的那件（带微光）；上面是单独一次的已完成调用（失败标记）。
+ */
+@Preview(widthDp = 360, heightDp = 640)
+@Composable
+internal fun ChatLiveToolCardsPreview() {
+    chatScreenPreview(
+        previewAgent("working"),
+        previewUser("跑一下测试，再看看配置"),
+        UiMessage(
+            id = "s0",
+            role = "assistant",
+            ts = "",
+            parts = listOf(Part.Tool("repl_0", "Bash", "ls /definitely-not-here", ToolResult(ok = false, preview = "Exit code 1"))),
+        ),
+        previewAi("m2", "目录不在，换个路径。"),
+        UiMessage(id = "s1", role = "assistant", ts = "", parts = listOf(Part.Tool("repl_1", "Bash", "跑单元测试", ToolResult(ok = true)))),
+        UiMessage(id = "s2", role = "assistant", ts = "", parts = listOf(Part.Tool("repl_2", "Bash", "编译", ToolResult(ok = false, preview = "error")))),
+        liveBlocks = listOf(LiveBlock("b1", BlockKind.TOOL, "", toolName = "Read", summary = "settings.json")),
     )
 }
 
