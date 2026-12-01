@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
@@ -147,19 +148,78 @@ class ChatScreenLiveTest {
     }
 
     @Test
-    fun `还没出字的块和本票不画的种类不占位`() {
+    fun `还没出字的块和还不画的种类不占位`() {
         show(
             screen(
                 4,
                 live("b1", ""),
-                live("b2", "想一想").copy(kind = BlockKind.THINKING),
+                live("b2", "Bash").copy(kind = BlockKind.TOOL),
             ),
         )
         compose.waitForIdle()
 
         compose.onNodeWithTag(blockTestTag("live:b1")).assertDoesNotExist()
-        compose.onNodeWithText("想一想").assertDoesNotExist()
+        compose.onNodeWithTag(blockTestTag("live:b2")).assertDoesNotExist()
         compose.onNodeWithText("上一条回复的结尾").assertIsDisplayed()
+    }
+
+    // —— mods-live-channel 05：思考与你发的话 ——
+
+    @Test
+    fun `思考块按现有样式显示思考中 空的也显示 接在列表末尾`() {
+        show(screen(4, live("b1", "").copy(kind = BlockKind.THINKING)))
+        compose.waitForIdle()
+
+        compose.onNodeWithText("思考中").assertIsDisplayed()
+        val lastMessage = compose.onNodeWithTag(blockTestTag("m4:0")).fetchSemanticsNode().boundsInRoot
+        val thinking = compose.onNodeWithTag(blockTestTag("live:b1")).fetchSemanticsNode().boundsInRoot
+        assertTrue("思考块要排在上一条回复之后", thinking.top >= lastMessage.bottom)
+    }
+
+    @Test
+    fun `思考有正文时逐段变长 先给几行思路`() {
+        val snapshot = show(screen(4, live("b1", "先想").copy(kind = BlockKind.THINKING)))
+        compose.waitForIdle()
+        compose.onNodeWithText("先想").assertIsDisplayed()
+
+        snapshot.value = screen(4, live("b1", "先想一想").copy(kind = BlockKind.THINKING))
+        compose.waitForIdle()
+        compose.onNodeWithText("先想一想").assertIsDisplayed()
+        compose.onNodeWithText("思考中").assertIsDisplayed()
+    }
+
+    @Test
+    fun `你发的话立刻显示为用户消息 排在进行中的回复之前`() {
+        show(
+            screen(
+                4,
+                live("b1", "Mac 上敲的一句").copy(kind = BlockKind.USER_INPUT),
+                live("b2", "回复的开头"),
+            ),
+        )
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Mac 上敲的一句").assertIsDisplayed()
+        val said = compose.onNodeWithTag(blockTestTag("live:b1")).fetchSemanticsNode().boundsInRoot
+        val reply = compose.onNodeWithTag(blockTestTag("live:b2")).fetchSemanticsNode().boundsInRoot
+        assertTrue("你发的话在回复之前", said.bottom <= reply.top)
+        // 用户气泡靠右：右边缘贴着列表右侧内边距，左边留空
+        assertTrue("用户气泡靠右", said.left > 0f)
+    }
+
+    @Test
+    fun `手机上发的那句占位还在时 不出第二条`() {
+        val base = screen(4)
+        show(
+            base.copy(
+                messages = base.messages + user("local:1", "手机发的", SendState.Sent),
+                liveBlocks = listOf(live("b1", "手机发的").copy(kind = BlockKind.USER_INPUT)),
+            ),
+        )
+        compose.waitForIdle()
+
+        compose.onAllNodesWithText("手机发的").assertCountEquals(1)
+        compose.onNodeWithTag(blockTestTag("live:b1")).assertDoesNotExist()
     }
 
     @Test

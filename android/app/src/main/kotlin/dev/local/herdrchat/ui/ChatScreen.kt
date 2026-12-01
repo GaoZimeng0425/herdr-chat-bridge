@@ -59,6 +59,7 @@ import dev.local.herdrchat.chat.composerButton
 import dev.local.herdrchat.chat.composerPlaceholder
 import dev.local.herdrchat.chat.displayBlocks
 import dev.local.herdrchat.chat.paletteQuery
+import dev.local.herdrchat.chat.shownLiveBlocks
 import dev.local.herdrchat.chat.streamingBlocks
 import dev.local.herdrchat.chat.turnLabels
 import dev.local.herdrchat.chat.visibleBlocks
@@ -122,9 +123,9 @@ fun ChatScreen(
     val turnLabelsMap = remember(snapshot.messages) { turnLabels(snapshot.messages) }
     val lastAssistantId = snapshot.messages.lastOrNull { it.role == "assistant" }?.id
     val working = agent?.state == "working"
-    // 进行中的正文（mods-live-channel 03）：接在列表末尾；还没出字的块不占位（否则多出一条块间距）
-    val live = remember(snapshot.liveBlocks) {
-        snapshot.liveBlocks.filter { it.kind == BlockKind.TEXT && it.text.isNotEmpty() }
+    // 进行中的块（mods-live-channel 03、05）：接在列表末尾——正文、思考、你发的话；哪些上屏见 shownLiveBlocks
+    val live = remember(snapshot.liveBlocks, snapshot.messages) {
+        shownLiveBlocks(snapshot.liveBlocks, snapshot.messages)
     }
     // 自动滚动触发条件=「行数与末行长度」（纯文本态测量便宜，等长更新不触发的问题随之解决）；
     // Tools 仍按工具数。再加进行中的块：块数与各块的累计长度（每来一段就变）
@@ -263,10 +264,10 @@ fun ChatScreen(
                             }
                         }
                     }
-                    // 进行中的正文：和上面的末条 AI 消息同一条渲染路径（两段式），落盘后换成正式消息
-                    // 时是同一个下标、一样高（只是换了 key），列表不动
+                    // 进行中的块：各自和落盘后的正式消息同一个组件（正文两段式、思考折叠卡、你的话用户气泡），
+                    // 落盘后换成正式消息时同一个下标、一样高（只是换了 key），列表不动
                     items(live, key = { liveBlockKey(it.id) }) { block ->
-                        Column(Modifier.testTag(blockTestTag(liveBlockKey(block.id)))) { AiStreaming(block.text) }
+                        Column(Modifier.testTag(blockTestTag(liveBlockKey(block.id)))) { LiveBlockItem(block, onRetry) }
                     }
                     if (noMods) {
                         item(key = "no-mods") { NoModsHint() }
@@ -353,6 +354,20 @@ private fun NoModsHint(modifier: Modifier = Modifier) {
 
 /** 消息块的测试标记：行为测试按整块量位置（滚到底时末块是否完整露出渐隐之上）。 */
 internal fun blockTestTag(key: String): String = "block:$key"
+
+/** 一块进行中的内容：用落盘后那条正式消息的同一个组件画。 */
+@Composable
+private fun LiveBlockItem(block: LiveBlock, onRetry: () -> Unit) {
+    when (block.kind) {
+        BlockKind.THINKING -> ThinkingBlock(text = block.text, streaming = true)
+        BlockKind.USER_INPUT -> UserBubble(
+            UiMessage(id = liveBlockKey(block.id), role = "user", ts = "", parts = listOf(Part.Text(block.text))),
+            showQueued = false,
+            onRetry = onRetry,
+        )
+        else -> AiStreaming(block.text)
+    }
+}
 
 /** 进行中的块在列表里的 key（与正式消息的 key 空间分开：它没有消息编号）。 */
 internal fun liveBlockKey(blockId: String): String = "live:$blockId"
@@ -575,6 +590,22 @@ internal fun ChatLiveTextPreview() {
         previewUser("把 ChatStore 里的实时事件归约补上"),
         previewAi("m2", "好，先写失败的测试，再补实现。"),
         liveBlocks = listOf(LiveBlock("b1", BlockKind.TEXT, LIVE_TEXT)),
+    )
+}
+
+/** 你发的话与思考（mods-live-channel 05）：Mac 上敲的一句立刻是用户气泡，下面「思考中」（本机思考正文是空的），再是刚开头的回复。 */
+@Preview(widthDp = 360, heightDp = 640)
+@Composable
+internal fun ChatLiveThinkingAndInputPreview() {
+    chatScreenPreview(
+        previewAgent("working"),
+        previewUser("把 ChatStore 里的实时事件归约补上"),
+        previewAi("m2", "好，先写失败的测试，再补实现。"),
+        liveBlocks = listOf(
+            LiveBlock("b1", BlockKind.USER_INPUT, "顺手把思考块也接上"),
+            LiveBlock("b2", BlockKind.THINKING, ""),
+            LiveBlock("b3", BlockKind.TEXT, "好，思考块沿用现有的折叠样式"),
+        ),
     )
 }
 
