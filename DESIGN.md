@@ -5,6 +5,7 @@ platforms: [android, ios(最小闭环，不跟新功能)]
 source-of-truth: "android/app/src/main/kotlin/dev/local/herdrchat/ui/theme/Theme.kt 与本表同步修改；ios/HerdrChat/App/Theme.swift 只跟基础 token——会话页消息样式（md-*）只落 Android（2026-11-28 拍板）"
   button-primary: "#F4F4F5"      # 主按钮/发送键 = 浅底黑字（Grok 标志）
   on-button-primary: "#000000"
+  press-overlay: "#14FFFFFF"     # 按压态均匀纯色叠层（白 8%；HerdrTheme 统一覆写 LocalIndication，替代 Android 12+ 系统噪点波纹）
   md-card: "#111111"            # 会话页：代码块底 / 表头底（T3 Code 暗色主题，下同）
   md-border: "#191919"          # 会话页：代码块与表格外框、引用竖线、分隔线、表格网格线
   md-user-bubble: "#161616"     # 用户气泡底
@@ -145,9 +146,11 @@ components:
    文字——它们是 `md-*` token，不是列表状态色。`tools-badge-*` 是浅橘专用色，也不占状态色。
 6. **身份色**（identity-palette）只用于 space 头像底——区分实体用的稳定色
    （同名同色，hash 取色），不是状态色；配白字。
-7. **交互态裁形**（2026-11-21 用户拍板）：按压/涟漪/选中的反馈必须裁进组件圆角——
+7. **交互态裁形**（2026-11-21 用户拍板）：按压/选中的反馈必须裁进组件圆角——
    可点组件 `clip(shape)` 先于 `background`/`clickable`（或直接用 `Surface(onClick=…)` /
-   标准件，自带裁形）；直角反馈盖在圆角卡上 = 违规。
+   标准件，自带裁形）；直角反馈盖在圆角卡上 = 违规。全 app 按压反馈由 `HerdrTheme` 统一用
+   无噪点、无扩散动画的 `press-overlay` 替代 M3 默认波纹（去 Android 12+ 系统 sparkle 雪花纹，
+   同步对齐无动画纪律）。
 
 ## 风格依据
 

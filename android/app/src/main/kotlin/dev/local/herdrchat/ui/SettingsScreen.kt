@@ -112,10 +112,10 @@ private fun SetRow(onClick: (() -> Unit)? = null, content: @Composable androidx.
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-            // 可点的行（单选项）：反馈裁进行卡圆角（总规矩 7）
+            .padding(horizontal = 16.dp, vertical = 2.dp)
+            // 可点的行（单选项）：反馈裁进行卡圆角（总规矩 7）；纵向内距留在裁形内让按压底包住整行
             .then(if (onClick != null) Modifier.clip(S.rowCard).clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )

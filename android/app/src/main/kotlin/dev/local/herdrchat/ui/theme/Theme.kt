@@ -1,12 +1,25 @@
 package dev.local.herdrchat.ui.theme
 
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 /**
  * Grok 风深色主题（prototype/hifi-grok.html 定稿落地）：
@@ -31,6 +44,7 @@ object C {
     // 悬浮玻璃件（DESIGN.md glass token，pad 05 票：Haze 接入后 veil 降至「微微看到背后」）
     val GlassVeil = Color(0xE6000000) // 悬浮胶囊底 ≈90% 黑（用户拍板：透明度 10%=遮蔽 90%，微见背后）
     val GlassStroke = Color(0x14FFFFFF) // 1dp 描边 白 8%
+    val PressOverlay = Color(0x14FFFFFF) // press-overlay：按压态均匀纯色叠层（白 8%，替代 Android 12+ 系统噪点波纹）
 
     // 会话页消息样式（2026-11-28 对齐 T3 Code 手机端暗色主题；DESIGN.md md 色表）
     val Card = Color(0xFF111111) // md.card：代码块底 / 表头底 / 行按下底
@@ -123,6 +137,57 @@ object Ty {
     val codeLabelSize = bodySize * 0.9f * 0.85f // 代码块头部栏的语言名（T3：正文 ×0.9 ×0.85）
 }
 
+/**
+ * 均匀纯色按压反馈：按下即叠 [C.PressOverlay]，松手/取消即消——无扩散动画，也不走
+ * Android 12+ 系统 RippleDrawable 的 sparkle 噪点 shader（纯黑底上会显出细碎雪花纹）。
+ * 配合外层 `.clip(shape)`（DESIGN.md 总规矩 7）自动裁进组件圆角。
+ */
+internal object FlatPressIndication : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode =
+        FlatPressNode(interactionSource)
+
+    override fun equals(other: Any?): Boolean = other === this
+
+    override fun hashCode(): Int = System.identityHashCode(this)
+}
+
+private class FlatPressNode(
+    private val interactionSource: InteractionSource,
+) : Modifier.Node(), DrawModifierNode {
+    private var pressed = false
+
+    override fun onAttach() {
+        pressed = false
+        coroutineScope.launch {
+            var pressCount = 0
+            interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> pressCount++
+                    is PressInteraction.Release, is PressInteraction.Cancel ->
+                        pressCount = (pressCount - 1).coerceAtLeast(0)
+                }
+                val nowPressed = pressCount > 0
+                if (pressed != nowPressed) {
+                    pressed = nowPressed
+                    invalidateDraw()
+                }
+            }
+        }
+    }
+
+    override fun onDetach() {
+        pressed = false
+    }
+
+    override fun ContentDrawScope.draw() {
+        drawContent()
+        if (pressed) {
+            drawRect(color = C.PressOverlay)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HerdrTheme(content: @Composable () -> Unit) {
     MaterialTheme(
@@ -137,6 +202,12 @@ fun HerdrTheme(content: @Composable () -> Unit) {
             onBackground = C.T1,
             onSurface = C.T1,
         ),
-        content = content,
-    )
+    ) {
+        // 必须在 MaterialTheme 内部覆写：MaterialTheme 自己会提供默认 M3 ripple（Android 12+ 带雪花噪点与波纹动画）
+        CompositionLocalProvider(
+            LocalIndication provides FlatPressIndication,
+            LocalRippleConfiguration provides null,
+            content = content,
+        )
+    }
 }

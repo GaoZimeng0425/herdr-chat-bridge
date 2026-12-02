@@ -1,6 +1,5 @@
 package dev.local.herdrchat.ui
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -226,7 +225,7 @@ fun ChatScreen(
                                 fontSize = 12.5.sp,
                                 color = C.T3,
                                 modifier = Modifier.fillMaxWidth().clickable {
-                                    onLoadEarlier { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
+                                    onLoadEarlier { msg -> AppToast.show(context, msg) }
                                 }.padding(vertical = 6.dp),
                                 textAlign = TextAlign.Center,
                             )
@@ -484,7 +483,7 @@ internal fun ComposerBar(
                 .minimumInteractiveComponentSize() // Material 48dp 最小触达（评审 P3：视觉 38 不变）
                 .clip(CircleShape)
                 .clickable {
-                    Toast.makeText(context, "贴图即将支持", Toast.LENGTH_SHORT).show()
+                    AppToast.show(context, "贴图即将支持")
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -521,7 +520,7 @@ internal fun ComposerBar(
                     // 有草稿可发就发（working 时=排队）
                     button == ComposerButton.Send && draft.isNotBlank() -> onSend(draft.trim())
                     button == ComposerButton.Stop -> onInterrupt { msg ->
-                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        AppToast.show(context, msg)
                     }
                     failed -> onRetry()
                 }
