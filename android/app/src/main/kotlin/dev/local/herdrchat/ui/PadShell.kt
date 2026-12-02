@@ -163,7 +163,7 @@ private fun PadListPane(
         }
         FloatingTabBar(
             tabs = listOf(
-                TabSpec("Inbox", HerdrIcons.Inbox),
+                inboxTabSpec(snapshot.agents),
                 TabSpec("Spaces", HerdrIcons.Spaces),
             ),
             selected = leftTab,

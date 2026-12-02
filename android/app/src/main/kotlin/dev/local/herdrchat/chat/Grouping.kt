@@ -57,6 +57,9 @@ fun inboxGroups(agents: List<Agent>): List<AgentGroup> {
     return groups
 }
 
+/** 胶囊 Inbox 格的角标数（parity-1-discover 05）：Inbox「需要你」组的条数（置顶的不在该组）。 */
+fun needsYouCount(agents: List<Agent>): Int = inboxGroups(agents).firstOrNull { it.title == "需要你" }?.agents?.size ?: 0
+
 /** `where`（"空间 / 标签页"）的空间段；没有时为空串。 */
 fun whereSpace(where: String): String = where.substringBefore(" /")
 

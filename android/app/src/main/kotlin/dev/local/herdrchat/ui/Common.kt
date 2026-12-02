@@ -257,6 +257,25 @@ private val IdentityPalette = listOf(
 fun spaceIdentityColor(spaceName: String): Color =
     IdentityPalette[spaceName.sumOf { it.code } % IdentityPalette.size]
 
+/** 36dp 空间头像（身份色底 + 首字，不挂点）：会话卡与顶部横幅共用（DESIGN.md SpaceAvatar）。 */
+@Composable
+fun SpaceAvatar(spaceName: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(36.dp)
+            .background(spaceIdentityColor(spaceName), S.avatar),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            spaceName.take(1).uppercase().ifBlank { "·" },
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = C.T1,
+            maxLines = 1,
+        )
+    }
+}
+
 // —— 状态与时间的共享映射 ——
 
 fun stateShort(state: String?): String = when (state) {
