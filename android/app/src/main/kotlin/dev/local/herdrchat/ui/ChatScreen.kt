@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -49,7 +48,6 @@ import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +63,7 @@ import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.StreamBlock
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.chat.applyCommand
+import dev.local.herdrchat.chat.chatSubtitle
 import dev.local.herdrchat.chat.chipsFor
 import dev.local.herdrchat.chat.composerButton
 import dev.local.herdrchat.chat.composerPlaceholder
@@ -87,6 +86,7 @@ import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.PromptContent
 import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.ToolResult
+import dev.local.herdrchat.ui.chat.ChatHeader
 import dev.local.herdrchat.ui.chat.FollowListTail
 import dev.local.herdrchat.ui.chat.StreamingCursorLine
 import dev.local.herdrchat.ui.chat.TextWithCursor
@@ -187,27 +187,15 @@ fun ChatScreen(
         (if (waitingReply) 1 else 0) + (if (noMods) 1 else 0)
     val lastIndex = if (snapshot.moreHistory) itemCount else itemCount - 1
     Column(Modifier.fillMaxSize().imePadding()) {
-        // 头部单行（2026-11-21 真机反馈拍板）：返回 + 标题；双栏（02 票）不显返回箭头
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clearFocusOnTap(dismissOnTap)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-        ) {
-            if (showBack) {
-                IconButton(onClick = onBack) { Icon(HerdrIcons.Back, "返回", tint = C.T2) }
-            }
-            Text(
-                agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = C.T1,
-                modifier = Modifier.weight(1f),
-            )
-        }
+        // 头部：返回 + 标题（2026-11-21 真机反馈拍板），标题下副标题「项目目录 · 模型」（parity-1-discover 03）；
+        // 双栏（02 票）不显返回箭头
+        ChatHeader(
+            title = agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
+            subtitle = agent?.let { chatSubtitle(it.cwd, it.model) }.orEmpty(),
+            showBack = showBack,
+            onBack = onBack,
+            modifier = Modifier.clearFocusOnTap(dismissOnTap),
+        )
 
         // 消息区三态：失败重试 > 加载中 > 空会话 > 消息列表（快照黑洞/断流时不再无声空白）。
         // 整区包一层 Box 挂「轻触失焦」：点消息区任意位置收起输入框焦点与软键盘，不消费手势
