@@ -7,6 +7,12 @@ import SwiftProtobuf
 struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
   let source: any ChatSource
 
+  /// 打开会话时 OpenRequest.limit 没给（<= 0）取的条数：防长会话全量首推（对齐 bun historyLimit=50，spec Further Notes 的 4MB 风险）。
+  static let defaultOpenLimit = 50
+
+  /// OpenProjected 的 limit 没给时取的条数：翻页（message-model 07）之前的临时口径——一次多给些，长会话里稍早的插话也看得到。
+  static let defaultProjectedLimit = 300
+
   init(source: any ChatSource) {
     self.source = source
   }
@@ -16,9 +22,8 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
     response: RPCWriter<Bridge_V1_ChatEvent>,
     context: ServerContext
   ) async throws {
-    // proto int32 表达不了「未传」：limit<=0 时取服务端默认（对齐 bun historyLimit=50，
-    // 防长会话全量首推——spec Further Notes 的 4MB 风险）
-    let limit = request.limit > 0 ? Int(request.limit) : 50
+    // proto int32 表达不了「未传」：limit<=0 时取服务端默认
+    let limit = request.limit > 0 ? Int(request.limit) : Self.defaultOpenLimit
     let subscription: ChatSubscription?
     do {
       subscription = try await source.open(
@@ -35,6 +40,28 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
     try await response.write(.with { $0.snapshot = subscription.snapshot })
     // 客户端关流、断线、bridge 停机都会取消 RPC：事件流随之结束，这条流的确认卡订阅才会退
     // （否则每个旧订阅都留在广播名单里，之后每张确认卡都往没人读的流里再塞一份）
+    try await subscription.events.relay(to: response, context: context) { event in
+      .with { $0.kind = event }
+    }
+  }
+
+  func openProjected(
+    request: Bridge_V1_OpenRequest,
+    response: RPCWriter<Bridge_V1_ProjectedEvent>,
+    context: ServerContext
+  ) async throws {
+    let limit = request.limit > 0 ? Int(request.limit) : Self.defaultProjectedLimit
+    let subscription: ProjectedSubscription?
+    do {
+      subscription = try await source.openProjected(terminal: request.terminal, limit: limit)
+    } catch ChatSourceError.notAnAgent(let terminal) {
+      throw RPCError(code: .failedPrecondition, message: "not_an_agent: \(terminal)")
+    }
+    guard let subscription else {
+      throw RPCError(code: .notFound, message: "no_such_terminal: \(request.terminal)")
+    }
+    // 首条必为整串，之后转发确认卡事件（取消与收尾同 Open）
+    try await response.write(.with { $0.list = subscription.list })
     try await subscription.events.relay(to: response, context: context) { event in
       .with { $0.kind = event }
     }

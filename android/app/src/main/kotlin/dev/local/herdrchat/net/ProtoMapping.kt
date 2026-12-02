@@ -52,23 +52,47 @@ object ProtoMapping {
         terminal = m.terminal,
         role = if (m.role == Bridge.Role.ROLE_ASSISTANT) "assistant" else "user",
         ts = m.ts,
-        parts = m.partsList.mapNotNull { p ->
-            when (p.kindCase) {
-                Bridge.Part.KindCase.TEXT -> Part.Text(p.text)
-                Bridge.Part.KindCase.TOOL -> Part.Tool(
-                    toolUseId = p.tool.toolUseId,
-                    name = p.tool.name,
-                    summary = p.tool.summary,
-                    result = if (p.tool.hasResult()) ToolResult(p.tool.result.ok, p.tool.result.preview) else null,
-                    task = taskChange(p.tool),
-                )
-                Bridge.Part.KindCase.REASONING -> Part.Reasoning(text = p.reasoning.text)
-                else -> null // 未知形态跳过不崩（易碎逻辑纪律）
-            }
-        },
+        parts = m.partsList.mapNotNull(::part),
         // optional：缺省与显式 false 都归 false（00 票）
         queued = m.hasQueued() && m.queued,
     )
+
+    /** 一块；未知形态归 null，调用方跳过不崩（易碎逻辑纪律）。旧消息与新整串的 AI 条目共用。 */
+    private fun part(p: Bridge.Part): Part? = when (p.kindCase) {
+        Bridge.Part.KindCase.TEXT -> Part.Text(p.text)
+        Bridge.Part.KindCase.TOOL -> Part.Tool(
+            toolUseId = p.tool.toolUseId,
+            name = p.tool.name,
+            summary = p.tool.summary,
+            result = if (p.tool.hasResult()) ToolResult(p.tool.result.ok, p.tool.result.preview) else null,
+            task = taskChange(p.tool),
+        )
+        Bridge.Part.KindCase.REASONING -> Part.Reasoning(text = p.reasoning.text)
+        else -> null
+    }
+
+    /**
+     * 新消息模型（message-model 02）OpenProjected 流事件。条目照描述换成渲染模型，不做任何会话语义的判断；
+     * 种类不认识的条目（对端以后新增的）跳过，种类不认识的事件归 null。
+     */
+    fun projectedEvent(ev: Bridge.ProjectedEvent, terminal: String): BridgeEvent? = when (ev.kindCase) {
+        Bridge.ProjectedEvent.KindCase.LIST -> BridgeEvent.ProjectedList(
+            terminal = terminal,
+            entries = ev.list.entriesList.mapNotNull { projectedEntry(it, terminal) },
+            more = ev.list.more,
+        )
+        Bridge.ProjectedEvent.KindCase.PROMPT -> BridgeEvent.PromptShown(prompt(ev.prompt, terminal))
+        Bridge.ProjectedEvent.KindCase.RESOLVED -> BridgeEvent.PromptResolved(terminal, ev.resolved.requestId)
+        else -> null
+    }
+
+    private fun projectedEntry(e: Bridge.ProjectedEntry, terminal: String): ChatMessage? = when (e.kindCase) {
+        Bridge.ProjectedEntry.KindCase.USER ->
+            ChatMessage(id = e.id, terminal = terminal, role = "user", ts = e.ts, parts = listOf(Part.Text(e.user.text)))
+        Bridge.ProjectedEntry.KindCase.ASSISTANT ->
+            ChatMessage(id = e.id, terminal = terminal, role = "assistant", ts = e.ts, parts = e.assistant.partsList.mapNotNull(::part))
+        else -> null
+    }
 
     fun prompt(p: Bridge.ChatPrompt, terminal: String): Prompt = Prompt(
         terminal = terminal,

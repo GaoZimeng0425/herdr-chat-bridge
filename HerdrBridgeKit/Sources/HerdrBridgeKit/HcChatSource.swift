@@ -76,6 +76,38 @@ public actor HcChatSource: ChatSource {
     )
   }
 
+  /// 新消息模型（message-model 02）：整读一次会话文件、逐行喂投影层，整串按 limit 取最后几条先给；之后这条流上只有
+  /// 确认卡事件。本票没有实时与翻页，整份投影算完给出末尾就放掉；让它跟着这条流留在内存（实时接着 apply、翻页从里面取更早的）
+  /// 是 03 / 07 的事。读不下去 → UNAVAILABLE（`read_transcript_failed`），不给半截整串。
+  public func openProjected(terminal: String, limit: Int) async throws -> ProjectedSubscription? {
+    guard let row = await hc.get(terminal) else { return nil }
+    guard row.isAgent else { throw ChatSourceError.notAnAgent(terminal) }
+    let session = resolveSession(pid: row.foreground?.pid ?? 0, claudeDir: options.claudeDir)
+    let entries: [ProjectedEntry]
+    do {
+      entries = try await Self.readProjected(session: session)
+    } catch {
+      throw RPCError(code: .unavailable, message: "read_transcript_failed: \(error)")
+    }
+    let (stream, continuation) = AsyncStream.makeStream(of: Bridge_V1_ProjectedEvent.OneOf_Kind.self)
+    let dropPrompts = await approvals.subscribe(terminal: terminal) { event in
+      switch event {
+      case .prompt(let prompt): continuation.yield(.prompt(prompt))
+      case .resolved(let resolved): continuation.yield(.resolved(resolved))
+      default: break
+      }
+    }
+    continuation.onTermination = { _ in Task { await dropPrompts() } }
+    return ProjectedSubscription(
+      list: projectedList(entries, limit: limit),
+      events: CancellableEventStream(stream: stream) { continuation.finish() })
+  }
+
+  /// 同 `readSnapshot`：挪出这个 actor 读。会话还没落盘 = 空整串。
+  nonisolated private static func readProjected(session: ResolvedSession?) async throws -> [ProjectedEntry] {
+    try session?.transcriptPath.map { try readProjection(path: $0.path) } ?? []
+  }
+
   /// 一条开着的 Open 流：会话切换后重开（票 10）要用的全部东西。
   private struct OpenStream: Sendable {
     let terminal: String

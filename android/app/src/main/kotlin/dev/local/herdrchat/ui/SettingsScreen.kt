@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -20,11 +22,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.chat.ToolVisibility
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.FontScale
+import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
 import dev.local.herdrchat.ui.theme.Ty
 
@@ -39,120 +43,130 @@ fun SettingsScreen(
     onScanPair: () -> Unit,
     toolVisibility: ToolVisibility = ToolVisibility.ShowAll,
     onToolVisibilityChange: (ToolVisibility) -> Unit = {},
+    newMessageModel: Boolean = false,
+    onNewMessageModelChange: (Boolean) -> Unit = {},
     fontScale: FontScale = FontScale.Standard,
     onFontScaleChange: (FontScale) -> Unit = {},
 ) {
-    Column(Modifier.fillMaxSize()) {
+    // 分组变多后小屏装不下：整页可滚
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ScreenHeader("设置")
 
-        Column(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .fadingEdges()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = S.listClearance),
+        val conn = connIndicator(snapshot.connState, snapshot.bridgeStatus)
+        SetRow {
+            Box(Modifier.size(8.dp).background(conn.tone.color(), RoundedCornerShape(4.dp)))
+            Text("连接状态", fontSize = 14.5.sp, color = C.T1, modifier = Modifier.padding(start = 12.dp))
+            Box(Modifier.weight(1f))
+            Text(conn.label, fontSize = 12.5.sp, color = C.T2)
+        }
+        SetRow {
+            Text("地址", fontSize = 14.5.sp, color = C.T1)
+            Box(Modifier.weight(1f))
+            Text(snapshot.url.ifBlank { "—" }, fontSize = 10.5.sp, color = C.T2)
+        }
+        SetRow {
+            Text("版本", fontSize = 14.5.sp, color = C.T1)
+            Box(Modifier.weight(1f))
+            Text(versionsLine(snapshot.bridgeStatus), fontSize = 12.5.sp, color = C.T2)
+        }
+        SetRow {
+            Text("token", fontSize = 14.5.sp, color = C.T1)
+            Box(Modifier.weight(1f))
+            Text("●●●●●●●●", fontSize = 12.5.sp, color = C.T2)
+        }
+        // 换 Mac / token 变更时重新走扫码；trailing 可点文字反馈裁进圆角（总规矩 7）
+        SetRow {
+            Text("重新配对", fontSize = 14.5.sp, color = C.T1)
+            Box(Modifier.weight(1f))
+            Text(
+                "扫码 ›",
+                fontSize = 12.5.sp,
+                color = C.T2,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onScanPair() }
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                .pillGlass() // 玻璃胶囊按钮；总规矩 7：裁形在 clickable 之前
+                .clickable { onDisconnect() }
+                .padding(vertical = 15.dp),
+            horizontalArrangement = Arrangement.Center,
         ) {
-            val conn = connIndicator(snapshot.connState, snapshot.bridgeStatus)
-            SetRow {
-                Box(Modifier.size(8.dp).background(conn.tone.color(), RoundedCornerShape(4.dp)))
-                Text("连接状态", fontSize = 14.5.sp, color = C.T1, modifier = Modifier.padding(start = 12.dp))
-                Box(Modifier.weight(1f))
-                Text(conn.label, fontSize = 12.5.sp, color = C.T2)
-            }
-            SetRow {
-                Text("地址", fontSize = 14.5.sp, color = C.T1)
-                Box(Modifier.weight(1f))
-                Text(snapshot.url.ifBlank { "—" }, fontSize = 10.5.sp, color = C.T2)
-            }
-            SetRow {
-                Text("版本", fontSize = 14.5.sp, color = C.T1)
-                Box(Modifier.weight(1f))
-                Text(versionsLine(snapshot.bridgeStatus), fontSize = 12.5.sp, color = C.T2)
-            }
-            SetRow {
-                Text("token", fontSize = 14.5.sp, color = C.T1)
-                Box(Modifier.weight(1f))
-                Text("●●●●●●●●", fontSize = 12.5.sp, color = C.T2)
-            }
-            // 换 Mac / token 变更时重新走扫码；trailing 可点文字反馈裁进圆角（总规矩 7）
-            SetRow {
-                Text("重新配对", fontSize = 14.5.sp, color = C.T1)
-                Box(Modifier.weight(1f))
-                Text(
-                    "扫码 ›",
-                    fontSize = 12.5.sp,
-                    color = C.T2,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onScanPair() }
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                )
-            }
+            Text("断开连接", fontSize = 14.5.sp, color = C.Err)
+        }
 
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                    .pillGlass() // 玻璃胶囊按钮；总规矩 7：裁形在 clickable 之前
-                    .clickable { onDisconnect() }
-                    .padding(vertical = 15.dp),
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Text("断开连接", fontSize = 14.5.sp, color = C.Err)
-            }
-
-            // 字体大小：四档单选 + 聊天正文实时预览；与系统字体大小叠乘，即刻全局生效
-            SectionHeader("字体大小")
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .clip(S.rowCard)
-                    .background(C.Surf)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-            ) {
-                Text(
-                    "这是一段会话正文预览，切换档位后立刻生效。",
-                    fontSize = Ty.bodySize,
-                    lineHeight = Ty.bodyLine,
-                    color = C.T1,
-                    modifier = Modifier.testTag(FONT_SCALE_PREVIEW_TAG),
-                )
-            }
-            FontScale.entries.forEach { option ->
-                SetRow(onClick = { onFontScaleChange(option) }) {
-                    Text(option.label, fontSize = 14.5.sp, color = C.T1)
-                    Box(Modifier.weight(1f))
-                    Text(option.hint, fontSize = 12.5.sp, color = C.T2, modifier = Modifier.padding(end = 10.dp))
-                    if (option == fontScale) {
-                        Icon(HerdrIcons.Check, contentDescription = "已选中", tint = C.Tint, modifier = Modifier.size(18.dp))
-                    }
+        // 字体大小：四档单选 + 聊天正文实时预览；与系统字体大小叠乘，即刻全局生效
+        SectionHeader("字体大小")
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .clip(S.rowCard)
+                .background(C.Surf)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            Text(
+                "这是一段会话正文预览，切换档位后立刻生效。",
+                fontSize = Ty.bodySize,
+                lineHeight = Ty.bodyLine,
+                color = C.T1,
+                modifier = Modifier.testTag(FONT_SCALE_PREVIEW_TAG),
+            )
+        }
+        FontScale.entries.forEach { option ->
+            SetRow(onClick = { onFontScaleChange(option) }) {
+                Text(option.label, fontSize = 14.5.sp, color = C.T1)
+                Box(Modifier.weight(1f))
+                Text(option.hint, fontSize = 12.5.sp, color = C.T2, modifier = Modifier.padding(end = 10.dp))
+                if (option == fontScale) {
+                    Icon(HerdrIcons.Check, contentDescription = "已选中", tint = C.Tint, modifier = Modifier.size(18.dp))
                 }
-            }
-            Box(Modifier.fillMaxWidth().padding(horizontal = 30.dp)) {
-                Text("全局缩放文字，与系统字体大小叠乘。", fontSize = 12.5.sp, color = C.T3)
-            }
-
-            // 聊天里的工具调用（对齐 T3 Code）：四档单选；审批、提问、错误始终显示
-            SectionHeader("聊天里的工具调用")
-            ToolVisibility.entries.forEach { visibility ->
-                SetRow(onClick = { onToolVisibilityChange(visibility) }) {
-                    Text(visibility.label, fontSize = 14.5.sp, color = C.T1)
-                    Box(Modifier.weight(1f))
-                    Text(visibility.hint, fontSize = 12.5.sp, color = C.T2, modifier = Modifier.padding(end = 10.dp))
-                    if (visibility == toolVisibility) {
-                        Icon(HerdrIcons.Check, contentDescription = "已选中", tint = C.Tint, modifier = Modifier.size(18.dp))
-                    }
-                }
-            }
-            Box(Modifier.fillMaxWidth().padding(horizontal = 30.dp)) {
-                Text("隐藏 agent 执行的命令、修改与搜索；审批、提问与失败提示始终显示。", fontSize = 12.5.sp, color = C.T3)
-            }
-
-            SectionHeader("关于")
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("herdr chat · 协议 bridge.v1（gRPC）", fontSize = 12.5.sp, color = C.T2)
             }
         }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 30.dp)) {
+            Text("全局缩放文字，与系统字体大小叠乘。", fontSize = 12.5.sp, color = C.T3)
+        }
+
+        // 聊天里的工具调用（对齐 T3 Code）：四档单选；审批、提问、错误始终显示
+        SectionHeader("聊天里的工具调用")
+        ToolVisibility.entries.forEach { visibility ->
+            SetRow(onClick = { onToolVisibilityChange(visibility) }) {
+                Text(visibility.label, fontSize = 14.5.sp, color = C.T1)
+                Box(Modifier.weight(1f))
+                Text(visibility.hint, fontSize = 12.5.sp, color = C.T2, modifier = Modifier.padding(end = 10.dp))
+                if (visibility == toolVisibility) {
+                    Icon(HerdrIcons.Check, contentDescription = "已选中", tint = C.Tint, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 30.dp)) {
+            Text("隐藏 agent 执行的命令、修改与搜索；审批、提问与失败提示始终显示。", fontSize = 12.5.sp, color = C.T3)
+        }
+
+        // 新消息模型（message-model 02）：默认关；开着时打开会话按 bridge 投影层的整串画（本阶段没有实时，新回复重开才看得到）
+        SectionHeader("试验")
+        SetRow(onClick = { onNewMessageModelChange(!newMessageModel) }) {
+            Text("新消息模型（试验）", fontSize = 14.5.sp, color = C.T1)
+            Box(Modifier.weight(1f))
+            Text(if (newMessageModel) "开" else "关", fontSize = 12.5.sp, color = C.T2, modifier = Modifier.padding(end = 10.dp))
+            if (newMessageModel) {
+                Icon(HerdrIcons.Check, contentDescription = "已开启", tint = C.Tint, modifier = Modifier.size(18.dp))
+            }
+        }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 30.dp)) {
+            Text("打开会话时按新的消息顺序显示最近 300 条历史（暂不能往上翻）；新回复要重新打开会话才看得到。", fontSize = 12.5.sp, color = C.T3)
+        }
+
+        SectionHeader("关于")
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text("herdr chat · 协议 bridge.v1（gRPC）", fontSize = 12.5.sp, color = C.T2)
+        }
+        // 滚到底时页尾露出悬浮胶囊之上（同列表页的 listClearance）
+        Spacer(Modifier.height(S.listClearance))
     }
 }
 
@@ -168,4 +182,20 @@ private fun SetRow(onClick: (() -> Unit)? = null, content: @Composable androidx.
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
+}
+
+@Preview(widthDp = 360, heightDp = 900)
+@Composable
+internal fun SettingsNewMessageModelOnPreview() {
+    HerdrTheme {
+        Box(Modifier.background(C.Bg)) {
+            SettingsScreen(
+                snapshot = Snapshot(url = "100.64.0.1:7790"),
+                onConnect = { _, _ -> },
+                onDisconnect = {},
+                onScanPair = {},
+                newMessageModel = true,
+            )
+        }
+    }
 }

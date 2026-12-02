@@ -110,8 +110,15 @@ class ChatStore {
 
     private var localSeq = 0L
 
-    /** 打开会话：清屏转圈；快照事件（ChatSnapshot）落地即解除。 */
-    fun open(terminal: String) {
+    /**
+     * 这条会话走新消息模型（message-model 02，设置里的试验开关）：列表只由整串（[BridgeEvent.ProjectedList]）整体替换，
+     * 手机不合并、不去重；本地只在发送请求返回前显示自己刚发的那句。
+     */
+    private var projected = false
+
+    /** 打开会话：清屏转圈；快照事件（ChatSnapshot，新模型是整串）落地即解除。 */
+    fun open(terminal: String, projected: Boolean = false) {
+        this.projected = projected
         openTerminal = terminal
         messages = emptyList()
         liveBlocks = emptyList()
@@ -159,7 +166,10 @@ class ChatStore {
         val state = if (ok) SendState.Sent else SendState.Failed
         val idx = messages.indexOfFirst { it.sendState == SendState.Sending && textOf(it.parts) == text }
         if (idx < 0) return
-        messages = messages.toMutableList().also { it[idx] = it[idx].copy(sendState = state) }
+        messages = messages.toMutableList().also {
+            // 新消息模型：请求返回即撤（之后由投影层出它，03 / 05 票起实时；本票要重开才看得到）
+            if (ok && projected) it.removeAt(idx) else it[idx] = it[idx].copy(sendState = state)
+        }
     }
 
     /**
@@ -206,6 +216,18 @@ class ChatStore {
                 moreHistory = event.more
                 loadingEarlier = false
                 cursor = event.before
+            }
+            // 新消息模型：整串整体替换、照画。翻页 07 票做，这里不进自动加载；新流不带 Mods 状态，不出提示
+            is BridgeEvent.ProjectedList -> if (event.terminal == openTerminal) {
+                messages = event.entries.map { it.toUi() }
+                liveBlocks = emptyList()
+                replying = false
+                modsConnected = null
+                loading = false
+                openFailed = false
+                moreHistory = false
+                loadingEarlier = false
+                cursor = ""
             }
             is BridgeEvent.HistoryPage -> if (event.terminal == openTerminal) {
                 val older = event.messages.map { it.toUi() }

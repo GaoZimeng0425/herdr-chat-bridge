@@ -192,6 +192,16 @@ Status: ready-for-agent
 
 ## 实施记录
 
+### 02 打通：打开会话时历史按新投影显示（2026-12-02，merge `f725df2`）
+
+投影层 `Projection.swift`（`TranscriptProjection`，逐行 apply 的纯值类型）+ 新 RPC `OpenProjected`（首条整串 `ProjectedList`，之后只有确认卡事件）+ Android 设置「新消息模型（试验）」。详见票 02 Comments。后续票要知道的：
+
+- 整串条目编号 = 第一行 uuid；AI 条目由「相邻 AI 块」组成，用户消息或带 tool_result 的行断开——实时一侧（03）照同一规则 apply 即可。
+- 本票整份投影算完即放；**03 要让它跟着流留在内存**（实时接着 apply），07 从里面取更早的。
+- 去重是「先到者占位」（用户行与附件的 source_uuid 共用一张表），见票面「有意的决定」。
+- 工具结果预览只读 `content`（与 Mods 事件同源）；没有 uuid 的行不认。
+- 一致性性质测试骨架 `ProjectionConsistencyTests` 目前只有读文件一侧（逐行长出只追加 / 按编号改），03 补逐条喂 Mods 事件的一侧。
+
 ### 01 spike：实测 Mods 各个门（2026-12-02）
 
 环境：Claude Code 2.1.333、hc 0.1.23、用户本机设置原样生效（Opus 5.5、Code Mode 开、vim 编辑模式、bypassPermissions、内置 `cc-plugin-sec-default` 与 claude-mem 在加载）。做法沿用 mods-live-channel 票 00 的实验台（`scripts/mods-spike/spike.py` 的 `Rig`：真实 hc 终端里的 claude + 探测 Mods + 本机接收端 + 会话文件逐行监视，全部按到达时刻记一条时间线），在一次性分支上加了一个可逐步驱动的场景与一个探测 Mods 变体（单个 `session.append` 钩子用数组门订七门、每条带块级体积摘要；不报流式片段）。两个测试会话：A 只订七门，跑了插话被插入 / 插话被撤回 / 插话转下一轮 / 工具与图片 / 粘贴图片 / 手动 `/compact` 六段；B 是对照组，数组门里多加 attachment / hook-context / compaction，并用 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=4` 逼出两次自动压缩。实验会话、终端、图片按会话号清理完毕（`~/.claude/history.jsonl` 留 19 行测试提示，同票 00 的理由不动）；实验分支与 worktree 已删，原始时间线没入库。

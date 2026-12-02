@@ -58,6 +58,19 @@ public enum Bridge_V1_ChatService: Sendable {
                 type: .serverStreaming
             )
         }
+        /// Namespace for "OpenProjected" metadata.
+        public enum OpenProjected: Sendable {
+            /// Request type for "OpenProjected".
+            public typealias Input = Bridge_V1_OpenRequest
+            /// Response type for "OpenProjected".
+            public typealias Output = Bridge_V1_ProjectedEvent
+            /// Descriptor for "OpenProjected".
+            public static let descriptor = GRPCCore.MethodDescriptor(
+                service: GRPCCore.ServiceDescriptor(fullyQualifiedService: "bridge.v1.ChatService"),
+                method: "OpenProjected",
+                type: .serverStreaming
+            )
+        }
         /// Namespace for "History" metadata.
         public enum History: Sendable {
             /// Request type for "History".
@@ -126,6 +139,7 @@ public enum Bridge_V1_ChatService: Sendable {
         /// Descriptors for all methods in the "bridge.v1.ChatService" service.
         public static let descriptors: [GRPCCore.MethodDescriptor] = [
             Open.descriptor,
+            OpenProjected.descriptor,
             History.descriptor,
             Send.descriptor,
             Interrupt.descriptor,
@@ -181,6 +195,28 @@ extension Bridge_V1_ChatService {
             request: GRPCCore.StreamingServerRequest<Bridge_V1_OpenRequest>,
             context: GRPCCore.ServerContext
         ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ChatEvent>
+
+        /// Handle the "OpenProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 打开会话·新消息模型（message-model 02，手机设置里「新消息模型（试验）」打开时走这条；旧 Open 照旧是默认）。
+        /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
+        /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
+        /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
+        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
+        ///
+        /// - Parameters:
+        ///   - request: A streaming request of `Bridge_V1_OpenRequest` messages.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A streaming response of `Bridge_V1_ProjectedEvent` messages.
+        func openProjected(
+            request: GRPCCore.StreamingServerRequest<Bridge_V1_OpenRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ProjectedEvent>
 
         /// Handle the "History" method.
         ///
@@ -312,6 +348,28 @@ extension Bridge_V1_ChatService {
             context: GRPCCore.ServerContext
         ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ChatEvent>
 
+        /// Handle the "OpenProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 打开会话·新消息模型（message-model 02，手机设置里「新消息模型（试验）」打开时走这条；旧 Open 照旧是默认）。
+        /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
+        /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
+        /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
+        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_OpenRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A streaming response of `Bridge_V1_ProjectedEvent` messages.
+        func openProjected(
+            request: GRPCCore.ServerRequest<Bridge_V1_OpenRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ProjectedEvent>
+
         /// Handle the "History" method.
         ///
         /// > Source IDL Documentation:
@@ -441,6 +499,29 @@ extension Bridge_V1_ChatService {
             context: GRPCCore.ServerContext
         ) async throws
 
+        /// Handle the "OpenProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 打开会话·新消息模型（message-model 02，手机设置里「新消息模型（试验）」打开时走这条；旧 Open 照旧是默认）。
+        /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
+        /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
+        /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
+        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
+        ///
+        /// - Parameters:
+        ///   - request: A `Bridge_V1_OpenRequest` message.
+        ///   - response: A response stream of `Bridge_V1_ProjectedEvent` messages.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        func openProjected(
+            request: Bridge_V1_OpenRequest,
+            response: GRPCCore.RPCWriter<Bridge_V1_ProjectedEvent>,
+            context: GRPCCore.ServerContext
+        ) async throws
+
         /// Handle the "History" method.
         ///
         /// > Source IDL Documentation:
@@ -555,6 +636,17 @@ extension Bridge_V1_ChatService.StreamingServiceProtocol {
             }
         )
         router.registerHandler(
+            forMethod: Bridge_V1_ChatService.Method.OpenProjected.descriptor,
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_OpenRequest>(),
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_ProjectedEvent>(),
+            handler: { request, context in
+                try await self.openProjected(
+                    request: request,
+                    context: context
+                )
+            }
+        )
+        router.registerHandler(
             forMethod: Bridge_V1_ChatService.Method.History.descriptor,
             deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_HistoryRequest>(),
             serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_HistoryReply>(),
@@ -620,6 +712,17 @@ extension Bridge_V1_ChatService.ServiceProtocol {
         context: GRPCCore.ServerContext
     ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ChatEvent> {
         let response = try await self.open(
+            request: GRPCCore.ServerRequest(stream: request),
+            context: context
+        )
+        return response
+    }
+
+    public func openProjected(
+        request: GRPCCore.StreamingServerRequest<Bridge_V1_OpenRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ProjectedEvent> {
+        let response = try await self.openProjected(
             request: GRPCCore.ServerRequest(stream: request),
             context: context
         )
@@ -693,6 +796,23 @@ extension Bridge_V1_ChatService.SimpleServiceProtocol {
             metadata: [:],
             producer: { writer in
                 try await self.open(
+                    request: request.message,
+                    response: writer,
+                    context: context
+                )
+                return [:]
+            }
+        )
+    }
+
+    public func openProjected(
+        request: GRPCCore.ServerRequest<Bridge_V1_OpenRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ProjectedEvent> {
+        return GRPCCore.StreamingServerResponse<Bridge_V1_ProjectedEvent>(
+            metadata: [:],
+            producer: { writer in
+                try await self.openProjected(
                     request: request.message,
                     response: writer,
                     context: context
@@ -805,6 +925,33 @@ extension Bridge_V1_ChatService {
             deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_ChatEvent>,
             options: GRPCCore.CallOptions,
             onResponse handleResponse: @Sendable @escaping (GRPCCore.StreamingClientResponse<Bridge_V1_ChatEvent>) async throws -> Result
+        ) async throws -> Result where Result: Sendable
+
+        /// Call the "OpenProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 打开会话·新消息模型（message-model 02，手机设置里「新消息模型（试验）」打开时走这条；旧 Open 照旧是默认）。
+        /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
+        /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
+        /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
+        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_OpenRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_OpenRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_ProjectedEvent` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        func openProjected<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_OpenRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_OpenRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_ProjectedEvent>,
+            options: GRPCCore.CallOptions,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.StreamingClientResponse<Bridge_V1_ProjectedEvent>) async throws -> Result
         ) async throws -> Result where Result: Sendable
 
         /// Call the "History" method.
@@ -977,6 +1124,42 @@ extension Bridge_V1_ChatService {
             try await self.client.serverStreaming(
                 request: request,
                 descriptor: Bridge_V1_ChatService.Method.Open.descriptor,
+                serializer: serializer,
+                deserializer: deserializer,
+                options: options,
+                onResponse: handleResponse
+            )
+        }
+
+        /// Call the "OpenProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 打开会话·新消息模型（message-model 02，手机设置里「新消息模型（试验）」打开时走这条；旧 Open 照旧是默认）。
+        /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
+        /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
+        /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
+        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_OpenRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_OpenRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_ProjectedEvent` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        public func openProjected<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_OpenRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_OpenRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_ProjectedEvent>,
+            options: GRPCCore.CallOptions = .defaults,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.StreamingClientResponse<Bridge_V1_ProjectedEvent>) async throws -> Result
+        ) async throws -> Result where Result: Sendable {
+            try await self.client.serverStreaming(
+                request: request,
+                descriptor: Bridge_V1_ChatService.Method.OpenProjected.descriptor,
                 serializer: serializer,
                 deserializer: deserializer,
                 options: options,
@@ -1195,6 +1378,37 @@ extension Bridge_V1_ChatService.ClientProtocol {
         )
     }
 
+    /// Call the "OpenProjected" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 打开会话·新消息模型（message-model 02，手机设置里「新消息模型（试验）」打开时走这条；旧 Open 照旧是默认）。
+    /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
+    /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
+    /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
+    /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
+    ///
+    /// - Parameters:
+    ///   - request: A request containing a single `Bridge_V1_OpenRequest` message.
+    ///   - options: Options to apply to this RPC.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func openProjected<Result>(
+        request: GRPCCore.ClientRequest<Bridge_V1_OpenRequest>,
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.StreamingClientResponse<Bridge_V1_ProjectedEvent>) async throws -> Result
+    ) async throws -> Result where Result: Sendable {
+        try await self.openProjected(
+            request: request,
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_OpenRequest>(),
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_ProjectedEvent>(),
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
     /// Call the "History" method.
     ///
     /// > Source IDL Documentation:
@@ -1378,6 +1592,41 @@ extension Bridge_V1_ChatService.ClientProtocol {
             metadata: metadata
         )
         return try await self.open(
+            request: request,
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "OpenProjected" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 打开会话·新消息模型（message-model 02，手机设置里「新消息模型（试验）」打开时走这条；旧 Open 照旧是默认）。
+    /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
+    /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
+    /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
+    /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
+    ///
+    /// - Parameters:
+    ///   - message: request message to send.
+    ///   - metadata: Additional metadata to send, defaults to empty.
+    ///   - options: Options to apply to this RPC, defaults to `.defaults`.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func openProjected<Result>(
+        _ message: Bridge_V1_OpenRequest,
+        metadata: GRPCCore.Metadata = [:],
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.StreamingClientResponse<Bridge_V1_ProjectedEvent>) async throws -> Result
+    ) async throws -> Result where Result: Sendable {
+        let request = GRPCCore.ClientRequest<Bridge_V1_OpenRequest>(
+            message: message,
+            metadata: metadata
+        )
+        return try await self.openProjected(
             request: request,
             options: options,
             onResponse: handleResponse

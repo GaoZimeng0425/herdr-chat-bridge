@@ -37,6 +37,17 @@ sealed interface BridgeEvent {
         val before: String = "",
     ) : BridgeEvent
 
+    /**
+     * 新消息模型（message-model 02）OpenProjected 流的首条：整串——投影层算好的条目，按 [ChatMessage] 的形状给
+     * （id = 条目编号；用户气泡 role="user" 一块正文，AI 条目 role="assistant" 若干块）。客户端整体替换、照画。
+     * [more] = 前面还有更早的条目（翻页 07 票做）。
+     */
+    data class ProjectedList(
+        val terminal: String,
+        val entries: List<ChatMessage>,
+        val more: Boolean = false,
+    ) : BridgeEvent
+
     data class ChatAppended(val terminal: String, val message: ChatMessage) : BridgeEvent
 
     data class ChatUpdated(val terminal: String, val message: ChatMessage) : BridgeEvent

@@ -37,6 +37,7 @@ import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.isCursorExpired
 import dev.local.herdrchat.net.isPromptResolved
+import dev.local.herdrchat.newMessageModelKey
 import dev.local.herdrchat.ui.theme.FontScale
 import dev.local.herdrchat.widget.WidgetRenderer
 import dev.local.herdrchat.widget.WidgetState
@@ -99,6 +100,8 @@ data class Snapshot(
     val toolVisibility: ToolVisibility = ToolVisibility.ShowAll,
     /** 全局字体缩放档位（设置页「字体大小」；与系统字体大小叠乘）。 */
     val fontScale: FontScale = FontScale.Standard,
+    /** 设置里的「新消息模型（试验）」（message-model 02，默认关）：开着时打开会话走 OpenProjected、按整串画。 */
+    val newMessageModel: Boolean = false,
     /** 普通程序子会话只读终端画面（session-card-v2：按需读屏 + 手动刷新，无轮询）。 */
     val terminalScreenTerminal: String? = null,
     val terminalScreen: TerminalScreenUi = TerminalScreenUi.Loading,
@@ -152,6 +155,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private var favorites: List<FavoriteCommand> = emptyList()
     private var toolVisibility: ToolVisibility = ToolVisibility.ShowAll
     private var fontScale: FontScale = FontScale.Standard
+    private var newMessageModel = false
 
     /** 命令清单 UI 态（当前打开会话的）。 */
     private var commandsUi: CommandCatalogUi = CommandCatalogUi.Idle
@@ -201,6 +205,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 if (url.isNotBlank() && token.isNotBlank()) client.connect(url, token)
                 toolVisibility = ToolVisibility.fromRaw(prefs[stringPreferencesKey("toolCallVisibility")])
                 fontScale = FontScale.fromRaw(prefs[fontScaleKey])
+                newMessageModel = prefs[newMessageModelKey] ?: false
                 // 未配置 = 引导页：不弹横幅（已挂着的也撤下）
                 val onboarding = url.isBlank() || token.isBlank()
                 bannerGate.setOnboarding(onboarding)
@@ -245,7 +250,8 @@ class AppViewModel(private val context: Context) : ViewModel() {
         if (previousTerminal != null) {
             viewModelScope.launch { draftStore.flush(previousTerminal) }
         }
-        store.open(terminal)
+        val projected = newMessageModel
+        store.open(terminal, projected)
         currentDraft = draftStore.draft(terminal)
         refreshCommands(terminal) // 命令面板清单随会话拉取（cmdpal 02 票）
         // 写已读（parity-1-discover 01）：换了会话就忘掉上一轮发过的记录（在眼前与否不变）；打开时先问一次
@@ -257,7 +263,8 @@ class AppViewModel(private val context: Context) : ViewModel() {
             val restored = draftStore.restore(terminal) // 进程重启后从 DataStore 捞回
             if (restored != currentDraft) publish()
             try {
-                client.openSession(terminal) // 事件经 onEvent 回流 store
+                // 事件经 onEvent 回流 store；试验开关开着走新消息模型（message-model 02）
+                if (projected) client.openProjectedSession(terminal) else client.openSession(terminal)
                 // 正常返回 = 服务端收流。快照到过就只是流结束（等 onReady 重开）；
                 // 仍在 loading 说明一个事件都没来——给错误态而不是无声转圈
                 if (store.loading) store.markOpenFailed()
@@ -492,6 +499,15 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     }
 
+    /**
+     * 设置里的「新消息模型（试验）」（message-model 02）：落盘；开着的会话按新的开关重开（快照回来前转圈）。
+     */
+    fun setNewMessageModel(on: Boolean) {
+        newMessageModel = on
+        viewModelScope.launch { context.bridgePrefs.edit { it[newMessageModelKey] = on } }
+        store.openTerminal?.let(::openChat) ?: publish()
+    }
+
     /** 工具调用可见性：只落盘，由偏好收集器汇入快照。 */
     fun setToolVisibility(visibility: ToolVisibility) {
         viewModelScope.launch {
@@ -570,6 +586,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             favorites = favorites,
             toolVisibility = toolVisibility,
             fontScale = fontScale,
+            newMessageModel = newMessageModel,
             terminalScreenTerminal = terminalScreenTerminal,
             terminalScreen = terminalScreenUi,
             topSlot = topSlot,

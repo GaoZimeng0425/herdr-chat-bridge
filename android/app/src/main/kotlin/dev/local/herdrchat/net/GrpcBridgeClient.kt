@@ -111,13 +111,35 @@ class GrpcBridgeClient(
     suspend fun openSession(terminal: String, firstEventTimeoutMs: Long = OPEN_FIRST_EVENT_TIMEOUT_MS) {
         val ch = requireChannel()
         val request = Bridge.OpenRequest.newBuilder().setTerminal(terminal).build()
-        val flow = streamStub(ch).open(request, authMetadata())
+        collectSession(streamStub(ch).open(request, authMetadata()), terminal, firstEventTimeoutMs) {
+            ProtoMapping.chatEvent(it, terminal)
+        }
+    }
+
+    /**
+     * 打开会话·新消息模型（message-model 02，设置里的试验开关打开时）：首条是整串，之后只有确认卡事件。
+     * 首事件超时与流中断的语义同 [openSession]。
+     */
+    suspend fun openProjectedSession(terminal: String, firstEventTimeoutMs: Long = OPEN_FIRST_EVENT_TIMEOUT_MS) {
+        val ch = requireChannel()
+        val request = Bridge.OpenRequest.newBuilder().setTerminal(terminal).build()
+        collectSession(streamStub(ch).openProjected(request, authMetadata()), terminal, firstEventTimeoutMs) {
+            ProtoMapping.projectedEvent(it, terminal)
+        }
+    }
+
+    private suspend fun <T> collectSession(
+        flow: kotlinx.coroutines.flow.Flow<T>,
+        terminal: String,
+        firstEventTimeoutMs: Long,
+        map: (T) -> BridgeEvent?,
+    ) {
         coroutineScope {
             val first = CompletableDeferred<Unit>()
             val collectJob = launch {
                 flow.collect { ev ->
                     first.complete(Unit)
-                    ProtoMapping.chatEvent(ev, terminal)?.let(::dispatch)
+                    map(ev)?.let(::dispatch)
                 }
             }
             if (withTimeoutOrNull(firstEventTimeoutMs) { first.await() } == null) {
