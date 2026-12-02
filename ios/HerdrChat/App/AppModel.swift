@@ -173,13 +173,6 @@ final class AppModel {
     }
   }
 
-  /// 回答读屏兜底卡：选第 option 个选项（服务端重读屏幕核对后按键）；requestId 同上取自卡片。
-  func answerScreen(requestId: String, option: Int) {
-    answer(requestId) { service, terminal in
-      try await service.answerScreen(terminal: terminal, requestId: requestId, option: option)
-    }
-  }
-
   private func answer(
     _ requestId: String, send: @escaping @Sendable (BridgeClientService, String) async throws -> Void
   ) {

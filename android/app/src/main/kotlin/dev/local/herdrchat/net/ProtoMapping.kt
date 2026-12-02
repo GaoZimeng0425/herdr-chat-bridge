@@ -90,10 +90,6 @@ object ProtoMapping {
                     )
                 },
             )
-            Bridge.ChatPrompt.ContentCase.SCREEN -> PromptContent.Screen(
-                text = p.screen.screen,
-                options = p.screen.optionsList.map { it.label },
-            )
             else -> PromptContent.Unsupported
         },
     )

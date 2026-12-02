@@ -66,7 +66,6 @@ let package = Package(
         .copy("Fixtures/fake_claude.py"),
         .copy("Fixtures/fake_hc.py"),
         .copy("Fixtures/fake_tailscale.sh"),
-        .copy("Fixtures/screens"),
       ]
     ),
     .testTarget(

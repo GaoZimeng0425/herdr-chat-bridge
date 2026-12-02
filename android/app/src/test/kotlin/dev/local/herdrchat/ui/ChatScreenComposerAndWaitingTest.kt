@@ -142,7 +142,6 @@ class ChatScreenComposerAndWaitingTest {
                     onInterrupt = {},
                     onAnswer = { _, _ -> harness.answers += 1 },
                     onAnswerQuestion = { _, _ -> harness.answers += 1 },
-                    onAnswerScreen = { _, _ -> harness.answers += 1 },
                     onLoadEarlier = {},
                 )
             }
@@ -173,7 +172,6 @@ class ChatScreenComposerAndWaitingTest {
                     onInterrupt = {},
                     onAnswer = { _, _ -> harness.answers += 1 },
                     onAnswerQuestion = { _, _ -> harness.answers += 1 },
-                    onAnswerScreen = { _, _ -> harness.answers += 1 },
                     onLoadEarlier = {},
                 )
             }
@@ -580,27 +578,6 @@ class ChatScreenComposerAndWaitingTest {
         compose.onNodeWithText("提交中…").performClick()
         compose.onNodeWithText("提交").assertDoesNotExist()
         compose.onNodeWithText("A").performClick()
-        compose.waitForIdle()
-        assertEquals(0, h.answers)
-
-        // 读屏兜底卡同样在提交中显示提交中并禁用全部选项
-        h.snapshot.value = h.snapshot.value.copy(
-            prompt = Prompt(
-                terminal = "t1",
-                requestId = "r3",
-                content = PromptContent.Screen(
-                    text = "Quick safety check",
-                    options = listOf("No, exit", "Yes, trust"),
-                ),
-            ),
-            promptAnswering = true,
-        )
-        compose.waitForIdle()
-
-        compose.onNodeWithText("提交中…").assertIsDisplayed()
-        compose.onNodeWithText("No, exit").assertIsNotEnabled()
-        compose.onNodeWithText("Yes, trust").assertIsNotEnabled()
-        compose.onNodeWithText("Yes, trust").performClick()
         compose.waitForIdle()
         assertEquals(0, h.answers)
     }

@@ -96,22 +96,40 @@ struct PermissionHookInstallerTests {
     #expect(!FileManager.default.fileExists(atPath: installer.settingsURL.path))
   }
 
-  /// 升级后 bridge 启动时刷新已安装的脚本（旧版脚本漏 trap，打断收不到 cancelled）；
-  /// 没装就什么都不写，settings.json 一字不动。
-  @Test func refreshScriptRewritesStaleScriptOnlyWhenInstalled() throws {
+  /// 升级后 bridge 启动时刷新已安装的脚本与 settings 条目（旧版脚本漏 trap、旧版 timeout 1800s）；
+  /// 没装就什么都不写；已是最新时 settings.json 一字不动；旧版 timeout 会升级到当前值且保留 pristine 与他人 hook。
+  @Test func refreshRewritesStaleScriptAndSettingsOnlyWhenInstalled() throws {
     let installer = try makeInstaller(settings: original)
-    try installer.refreshScriptIfInstalled()
+    try installer.refreshIfInstalled()
     #expect(!FileManager.default.fileExists(atPath: installer.scriptURL.path))
+    #expect(try Data(contentsOf: installer.settingsURL) == original)
 
     try installer.install()
+    let pristineBefore = try Data(contentsOf: installer.pristineURL)
     let settingsBefore = try Data(contentsOf: installer.settingsURL)
     try Data("#!/bin/sh\nexit 0\n".utf8).write(to: installer.scriptURL)
-    try installer.refreshScriptIfInstalled()
+    try installer.refreshIfInstalled()
     let script = try String(contentsOf: installer.scriptURL, encoding: .utf8)
     #expect(script == PermissionHookScript.render(
       socketPath: installer.socketURL.path, secretPath: installer.secretURL.path
     ))
     #expect(permissions(installer.scriptURL) == 0o700)
     #expect(try Data(contentsOf: installer.settingsURL) == settingsBefore)
+
+    // 模拟升级前的老配置（timeout: 1800）：刷新后升到当前值，保留原 pristine 与他人 hook
+    let legacyText = try String(contentsOf: installer.settingsURL, encoding: .utf8)
+      .replacingOccurrences(of: "\(PermissionHookSettings.timeoutSeconds)", with: "1800")
+    try Data(legacyText.utf8).write(to: installer.settingsURL)
+    try installer.refreshIfInstalled()
+    let upgraded = try #require(HcJSON.parse(try Data(contentsOf: installer.settingsURL)))
+    let ourEntries = (upgraded["hooks"]?["PermissionRequest"]?.array ?? [])
+      .flatMap { $0["hooks"]?.array ?? [] }
+      .filter { $0["command"]?.string == installer.command }
+    #expect(ourEntries.count == 1)
+    #expect(ourEntries.first?["timeout"]?.int64 == PermissionHookSettings.timeoutSeconds)
+    #expect(try Data(contentsOf: installer.pristineURL) == pristineBefore)
+    // 卸载仍能精确回到最初的 original
+    try installer.uninstall()
+    #expect(try Data(contentsOf: installer.settingsURL) == original)
   }
 }

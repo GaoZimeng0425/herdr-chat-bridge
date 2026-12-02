@@ -77,11 +77,11 @@ final class BridgeRuntime: ObservableObject {
     guard server == nil else { return }
     startupError = nil
     refreshHookInstalled()
-    // 升级后旧脚本可能落后于当前版本（10 票：打断时要带走 curl），装着就刷新
+    // 升级后旧脚本或 settings.json 里的 timeout 可能落后于当前版本，装着就刷新
     do {
-      try hookInstaller.refreshScriptIfInstalled()
+      try hookInstaller.refreshIfInstalled()
     } catch {
-      log.write("hook: 刷新脚本失败：\(error)")
+      log.write("hook: 刷新安装失败：\(error)")
     }
     // Mods（mods-live-channel 04）：启动时确保装着且是打进 app 的版本——要跑 `claude plugin …`，不挡 bridge 起来
     refreshModsStatus()

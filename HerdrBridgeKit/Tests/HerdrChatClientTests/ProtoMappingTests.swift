@@ -231,28 +231,6 @@ import Testing
     #expect(before == "cur-2")
   }
 
-  @Test func screenPromptMapsTextAndOptionLabels() throws {
-    let proto = Bridge_V1_ChatEvent.with {
-      $0.prompt = .with {
-        $0.requestID = "r9"
-        $0.createdAt = 42
-        $0.screen = .with {
-          $0.screen = "Quick safety check\n❯ No, exit\n  Yes, I trust this folder"
-          $0.options = [.with { $0.label = "No, exit" }, .with { $0.label = "Yes, I trust this folder" }]
-        }
-      }
-    }
-    guard case .promptShown(let prompt) = try ProtoMapping.chatEvent(roundtrip(proto), terminal: "t1") else {
-      Issue.record("应为 promptShown")
-      return
-    }
-    #expect(prompt.requestId == "r9")
-    #expect(prompt.content == .screen(
-      text: "Quick safety check\n❯ No, exit\n  Yes, I trust this folder",
-      options: ["No, exit", "Yes, I trust this folder"]
-    ))
-  }
-
   /// mods-live-channel 01：实时内容本线不做 iOS 界面——六种一律跳过（nil），不变成别的事件。
   @Test func liveEventsAreSkippedWithoutBecomingOtherEvents() throws {
     let lives: [Bridge_V1_ChatLive] = [

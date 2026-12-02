@@ -522,4 +522,18 @@ struct PermissionApprovalTests {
       }
     }
   }
+
+  /// 读屏兜底已移除（2026-12-02）：hc 默认 blocked 但没有 hook 挂起时，不再读屏也不推任何卡片。
+  @Test func blockedWithoutHookNeverPushesPrompt() async throws {
+    try await withWorld { world in
+      try await client(world) { chat, _ in
+        let log = StreamLog()
+        let stream = openStream(chat, log: log)
+        defer { stream.cancel() }
+        await eventually("快照") { await log.events.count > 0 }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await log.prompts.isEmpty)
+      }
+    }
+  }
 }

@@ -152,20 +152,6 @@ class ProtoMappingTest {
             PromptContent.Questions(listOf(Question("选哪种颜色？", "颜色", listOf(QuestionOption("红", "热烈")), multiSelect = true))),
             (ProtoMapping.chatEvent(question, "tA") as BridgeEvent.PromptShown).prompt.content,
         )
-        // 读屏兜底（12 票）：屏幕原文 + 选项文字
-        val screen = Bridge.ChatEvent.newBuilder()
-            .setPrompt(
-                Bridge.ChatPrompt.newBuilder().setRequestId("r2").setScreen(
-                    Bridge.ScreenPrompt.newBuilder().setScreen("S")
-                        .addOptions(Bridge.PromptOption.newBuilder().setLabel("No, exit"))
-                        .addOptions(Bridge.PromptOption.newBuilder().setLabel("Yes, I trust this folder")),
-                ),
-            )
-            .build()
-        assertEquals(
-            PromptContent.Screen("S", listOf("No, exit", "Yes, I trust this folder")),
-            (ProtoMapping.chatEvent(screen, "tA") as BridgeEvent.PromptShown).prompt.content,
-        )
         // 认不出的内容（无 content）归 Unsupported，不崩
         val empty = Bridge.ChatEvent.newBuilder().setPrompt(Bridge.ChatPrompt.newBuilder().setRequestId("r3")).build()
         assertEquals(PromptContent.Unsupported, (ProtoMapping.chatEvent(empty, "tA") as BridgeEvent.PromptShown).prompt.content)

@@ -66,7 +66,6 @@ class ChatScreenNoModsHintTest {
                     onInterrupt = { calls.interrupts += 1 },
                     onAnswer = { _, _ -> },
                     onAnswerQuestion = { _, _ -> },
-                    onAnswerScreen = { _, _ -> },
                     onLoadEarlier = {},
                 )
             }

@@ -96,10 +96,6 @@ sealed interface PromptContent {
     /** Claude 在问选择题（AskUserQuestion）：可多题，每题单选或多选，也可直接输入文字。 */
     data class Questions(val questions: List<Question>) : PromptContent
 
-    /** 读屏兜底（hook 覆盖不到的终端弹框，如信任文件夹）：屏幕原文 + 选项文字；
-     *  options 空 = 服务端认不出选项，只显示原文、去电脑上处理。作答按选项下标。 */
-    data class Screen(val text: String, val options: List<String>) : PromptContent
-
     /** 认不出的内容（对端更新的类型）：只提示去电脑上处理。 */
     data object Unsupported : PromptContent
 }

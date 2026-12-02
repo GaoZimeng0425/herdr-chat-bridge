@@ -32,7 +32,7 @@ struct PermissionHookSettingsTests {
     let entries = ourEntries(installed)
     #expect(entries.count == 1)
     #expect(entries.first?["type"]?.string == "command")
-    #expect(entries.first?["timeout"]?.int64 == 1800)
+    #expect(entries.first?["timeout"]?.int64 == PermissionHookSettings.timeoutSeconds)
     let groups = installed["hooks"]?["PermissionRequest"]?.array ?? []
     #expect(groups.count == 3)
     #expect(Array(groups.prefix(2)) == othersHooks["PermissionRequest"]?.array)

@@ -11,8 +11,8 @@ public enum PermissionHookSettings {
 
   /// 认领标记：hook 脚本文件名，出现在 command 里。
   public static let marker = "herdr-chat-bridge-permission-hook"
-  /// 阻塞式 hook 的超时（01 spike：`"timeout": 1800` 被 2.1.330 接受）。
-  public static let timeoutSeconds: Int64 = 1800
+  /// 阻塞式 hook 的超时（24 小时；2026-12-02 实测 Claude Code 2.1.333 接受 `"timeout": 86400`）。
+  public static let timeoutSeconds: Int64 = 86_400
 
   public struct Malformed: Error, CustomStringConvertible, Sendable {
     public let description: String
