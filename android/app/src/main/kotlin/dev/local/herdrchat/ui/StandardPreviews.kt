@@ -173,7 +173,7 @@ private fun cardAgent(
     parent = parent, isAgent = isAgent,
 )
 
-/** 四态状态标记（无状态短字、头像不挂点）：需要你红点 / 回复中黄半环 / 完成未读绿点 / 空闲灰空心圆。 */
+/** 四态状态标记（无状态短字、头像不挂点）：需要你红点 / 回复中黄圆环 / 完成未读绿点 / 空闲灰圆环（同一尺寸）。 */
 @Preview(widthDp = 600, heightDp = 400)
 @Composable
 internal fun SessionCardStatusMarks600Preview() {
@@ -187,7 +187,7 @@ internal fun SessionCardStatusMarks600Preview() {
     }
 }
 
-/** 两行子会话（agent 黄半环 / 普通程序灰空心圆）+ tools 角标；下一张钉「99+」与父会话不在时的孤儿卡。 */
+/** 两行子会话（agent 黄圆环 / 普通程序灰圆环）+ tools 角标；下一张钉「99+」与父会话不在时的孤儿卡。 */
 @Preview(widthDp = 600, heightDp = 440)
 @Composable
 internal fun SessionCardChildren600Preview() {

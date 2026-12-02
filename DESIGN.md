@@ -16,7 +16,6 @@ source-of-truth: "android/app/src/main/kotlin/dev/local/herdrchat/ui/theme/Theme
   md-success: "#34D399"         # 「已复制」
   tools-badge-bg: "#38FB923C"   # tools 圆形角标淡橘半透明底（专用，非状态色；session-card-v2）
   tools-badge-fg: "#FDBA74"     # tools 圆形角标浅橘字（专用，非状态色；session-card-v2）
-  ring-track: "#3A3320"         # 回复中黄色半环的暗底轨道（session-card-v2）
   context-bar-track: "#24242A"  # 会话卡底部 3dp 上下文用量进度条轨道（session-card-v2）
   child-connector: "#3A3A42"    # 子会话圆角竖折连线（session-card-v2）
 identity-palette:               # space 身份色（识别实体，非状态）：按 space 名 hash 稳定取色
@@ -68,7 +67,7 @@ spacing:
   section-indent: 34dp           # 分组标题左缩进（对齐卡片内文字）
   avatar: 36dp                   # 方圆角头像（不再挂未读点）
   context-bar-height: 3dp        # 会话卡底部贴边上下文用量进度条高度（裁进卡片圆角；session-card-v2）
-  status-indicator: 12dp         # 会话卡右侧状态标记占位格（红/绿实心点 8dp、灰空心圆 9dp/1.5dp、黄半环 11dp/2dp）
+  status-indicator: 12dp         # 会话卡右侧状态标记占位格（四态同一外径 8dp：红/绿实心点、黄/灰圆环 1.5dp 线宽；子会话行缩为 6.5dp/1.25dp。2026-12-02 用户拍板：尺寸一致、不要半环）
   tools-badge-min: 18dp          # tools 圆形角标最小宽高（超过 99 显「99+」）
   child-connector: "线宽 1.5dp、底左圆角 7dp、缩进 20dp"  # 子会话竖折连线（session-card-v2）
   banner-outer: "16dp 水平 / 8dp 距顶（状态栏之下）"  # 顶部横幅外距（parity-1-discover 05）
@@ -112,7 +111,7 @@ large-screen:                   # 大屏形态（android-pad 02 票）：单断�
   phone-unchanged: "<840 与现状一致：三 Tab pager + 悬浮胶囊 + push 聊天/返回栈零改动（600 回归有 Roborazzi 基线钉住）"
 components:
   row-card: "通用行卡壳（空间行共用），见 §Components"
-  session-card: "会话卡片（Inbox / 空间详情 / pad 左列共用，session-card-v2）：沿用 RowCard 16dp 圆角与 surface-row 底，左中右三栏全部单行省略——左 36dp 空间头像（不挂点）；中 title / 空间 · tab（纯数字显 #N）/ 深灰小字「模型 · effort」+ 圆角竖折连线挂单层子会话行（图标 + 名 + 小状态点，每行独立可点）；右 相对时间 / 四态状态标记（需要你红点 8dp、回复中黄半环 11dp、完成未读绿点 8dp、完成已读与空闲灰空心圆 9dp，无状态短字）/ 浅橘圆形 tools 角标（为 0 隐，>99 显 99+）；底部贴边 3dp 上下文用量进度条（裁进圆角，<50% 绿 / 50–80% 黄 / ≥80% 红，窗口为 0 隐）"
+  session-card: "会话卡片（Inbox / 空间详情 / pad 左列共用，session-card-v2）：沿用 RowCard 16dp 圆角与 surface-row 底，左中右三栏全部单行省略——左 36dp 空间头像（不挂点）；中 title / 空间 · tab（纯数字显 #N）/ 深灰小字「模型 · effort」+ 圆角竖折连线挂单层子会话行（图标 + 名 + 小状态点，每行独立可点）；右 相对时间 / 四态状态标记（同一外径 8dp：需要你红实心点、回复中黄圆环、完成未读绿实心点、完成已读与空闲灰圆环，无状态短字）/ 浅橘圆形 tools 角标（为 0 隐，>99 显 99+）；底部贴边 3dp 上下文用量进度条（裁进圆角，<50% 绿 / 50–80% 黄 / ≥80% 红，窗口为 0 隐）"
   chat-header: "会话页头部（单栏 push 的会话页与 pad 右栏共用，ui/chat/ChatHeader.kt）：返回钮（双栏不显）+ 标题（13.5sp semibold text-primary）；标题下副标题「项目目录 · 模型」（parity-1-discover 03）= `row-sub` 刻度、行高收紧到 16sp（紧贴标题），模型为空只显目录、两样都没有不出这一行；两行都单行省略"
   terminal-screen: "普通程序子会话只读终端画面页（session-card-v2）：顶栏返回 + 标题 + 手动刷新钮（不自动轮询）；主体用 md-card 底 + md-code-frame 圆角裁形 + 发丝边框，等宽 text-primary（md-caption 字号/行高）展示 ReadScreen 原文，支持横纵滚动与选中复制，无输入与按键交互"
   screen-header: "三屏大标题"
@@ -152,7 +151,7 @@ components:
 2. **卡片底色统一 `surface-row`**——不用底色区分强调；强调只靠分组位置 + 状态点。
 3. **不用分割线**——分组靠留白 + SectionHeader。
 4. **tint 只做点缀**（勾/spinner/链接），不大面积铺；主按钮一律浅底黑字，次级按钮与选项一律玻璃胶囊（`glass-pill`，2026-12-02 用户拍板）。
-5. 状态色只用在 ≤8dp 的小点、回复中的半环、会话卡底部的用量进度条、以及胶囊 Inbox 格的「需要你」计数角标（`tab-badge`）上。会话页消息件有两处例外，
+5. 状态色只用在 ≤8dp 的小点与圆环、会话卡底部的用量进度条、以及胶囊 Inbox 格的「需要你」计数角标（`tab-badge`）上。会话页消息件有两处例外，
    照 T3 Code：失败的工具用 `md-danger`（图标 40% 透明度 + 11dp 的 ✕）、「已复制」用 `md-success`
    文字——它们是 `md-*` token，不是列表状态色。`tools-badge-*` 是浅橘专用色，也不占状态色。
 6. **身份色**（identity-palette）只用于 space 头像底——区分实体用的稳定色

@@ -19,7 +19,7 @@ enum class StatusMark {
     /** 需要你（blocked / error）：红实心点。 */
     NeedsYou,
 
-    /** 回复中（working）：黄半环。 */
+    /** 回复中（working）：黄圆环。 */
     Working,
 
     /** 完成且没看过（isUnread）：8dp 绿实心点。 */
