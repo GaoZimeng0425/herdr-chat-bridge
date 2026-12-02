@@ -504,6 +504,27 @@ class ChatScreenComposerAndWaitingTest {
     }
 
     @Test
+    fun `空会话里 Mods 报了在回复 画光标 不被空会话占位吞掉`() {
+        // 刚开的新会话、列表还是空的（手机上发的那句也还没落盘 / 还没回流），Mods 已经报 replying=true：
+        // 此时光标落点是 CursorAt.Alone——要画出来，「空会话 · 从手机发第一句」占位让位
+        val h = show(baseSnapshot(state = "working", messages = emptyList(), modsConnected = true, replying = true))
+
+        cursors().assertCountEquals(1)
+        compose.onNodeWithText("空会话 · 从手机发第一句").assertDoesNotExist()
+        compose.onNodeWithText("等待回复…").assertDoesNotExist()
+    }
+
+    @Test
+    fun `空会话且不在回复 照常显示空会话占位`() {
+        // 对照：同样是空列表，但没在回复（replying=false）——没有光标可画，照常显示空会话占位
+        val h = show(baseSnapshot(state = "idle", messages = emptyList(), modsConnected = true, replying = false))
+
+        cursors().assertCountEquals(0)
+        compose.onNodeWithText("空会话 · 从手机发第一句").assertIsDisplayed()
+        compose.onNodeWithText("等待回复…").assertDoesNotExist()
+    }
+
+    @Test
     fun `确认卡提交中禁用交互并显示提交中 防连点`() {
         val prompt = Prompt(
             terminal = "t1",

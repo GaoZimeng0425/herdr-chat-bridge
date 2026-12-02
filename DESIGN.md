@@ -287,7 +287,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 ## 交互纪律
 
 - **无动画**（2026-11-20 用户拍板）：页面/Tab/列表变化一律瞬切瞬变，不加任何转场与位移动画；HorizontalPager 仅作状态保持容器（userScrollEnabled=false）。
-  唯一豁免：会话内等待态文字微光（工作日志进行中行、「等待回复…」与确认卡「提交中…」，一道亮带扫过文字，照 T3 Code）及标准加载态 `LoadingState` 转圈，其余照旧。
+  唯一豁免：会话内「在处理」的动效——打字光标 1 秒一闪（`components.streaming-cursor`）、等待态文字微光（工作日志进行中行、「等待回复…」与确认卡「提交中…」，一道亮带扫过文字，照 T3 Code）及标准加载态 `LoadingState` 转圈，其余照旧。
 
 ## Do's and Don'ts
 

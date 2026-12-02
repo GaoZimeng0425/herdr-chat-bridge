@@ -232,7 +232,9 @@ fun ChatScreen(
                     }
                 }
                 snapshot.loading -> LoadingState("会话加载中…")
-                blocks.isEmpty() && live.isEmpty() && !waitingReply ->
+                // 列表是空的、且末尾既没有光标也没有等待行（列表为空而 Mods 报在回复时光标单独一行，
+                // 不能被「空会话」占位吞掉）才是空会话
+                blocks.isEmpty() && live.isEmpty() && cursorAt == CursorAt.None && !waitingReply ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("空会话 · 从手机发第一句", fontSize = 13.sp, color = C.T3)
