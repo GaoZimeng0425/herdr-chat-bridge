@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -251,7 +250,7 @@ private val cardAvatarSize = 36.dp
 private val cardInlineGap = 13.dp
 private val childBlockStart = cardInnerPadding + cardAvatarSize + cardInlineGap
 
-/** 四态状态标记：需要你红点 / 回复中黄半环 / 完成未读绿点 / 其余灰空心圆。 */
+/** 四态状态标记（同一尺寸）：需要你红实心点 / 回复中黄圆环 / 完成未读绿实心点 / 其余灰圆环。 */
 @Composable
 fun StatusMarkView(mark: StatusMark, compact: Boolean = false) {
     val slot = if (compact) 9.dp else S.statusIndicatorBox
@@ -268,44 +267,14 @@ fun StatusMarkView(mark: StatusMark, compact: Boolean = false) {
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(slot)) {
+            // 四态同一外径（2026-12-02 用户拍板）：实心点与圆环外沿对齐
+            val d = (if (compact) 6.5.dp else 8.dp).toPx()
+            val stroke = (if (compact) 1.25.dp else 1.5.dp).toPx()
             when (mark) {
-                StatusMark.NeedsYou -> {
-                    val d = (if (compact) 6.5.dp else 8.dp).toPx()
-                    drawCircle(color = C.Err, radius = d / 2f)
-                }
-                StatusMark.DoneUnread -> {
-                    val d = (if (compact) 6.5.dp else 8.dp).toPx()
-                    drawCircle(color = C.Ok, radius = d / 2f)
-                }
-                StatusMark.Quiet -> {
-                    val d = (if (compact) 7.dp else 9.dp).toPx()
-                    val stroke = (if (compact) 1.25.dp else 1.5.dp).toPx()
-                    drawCircle(
-                        color = C.T3,
-                        radius = (d - stroke) / 2f,
-                        style = Stroke(width = stroke),
-                    )
-                }
-                StatusMark.Working -> {
-                    val d = (if (compact) 8.5.dp else 11.dp).toPx()
-                    val stroke = (if (compact) 1.5.dp else 2.dp).toPx()
-                    val inset = (size.minDimension - d + stroke) / 2f
-                    val arcSize = Size(d - stroke, d - stroke)
-                    drawCircle(
-                        color = C.RingTrack,
-                        radius = (d - stroke) / 2f,
-                        style = Stroke(width = stroke),
-                    )
-                    drawArc(
-                        color = C.Warn,
-                        startAngle = -90f,
-                        sweepAngle = 180f,
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = arcSize,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round),
-                    )
-                }
+                StatusMark.NeedsYou -> drawCircle(color = C.Err, radius = d / 2f)
+                StatusMark.DoneUnread -> drawCircle(color = C.Ok, radius = d / 2f)
+                StatusMark.Working -> drawCircle(color = C.Warn, radius = (d - stroke) / 2f, style = Stroke(width = stroke))
+                StatusMark.Quiet -> drawCircle(color = C.T3, radius = (d - stroke) / 2f, style = Stroke(width = stroke))
             }
         }
     }

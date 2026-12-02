@@ -65,7 +65,6 @@ object C {
     // 会话卡片 v2 专用色（session-card-v2；DESIGN.md 同步）
     val ToolsBadgeBg = Color(0x38FB923C) // tools-badge-bg：淡橘半透明底（专用、非状态色）
     val ToolsBadgeFg = Color(0xFFFDBA74) // tools-badge-fg：浅橘字（专用、非状态色）
-    val RingTrack = Color(0xFF3A3320) // ring-track：回复中黄色半环轨道
     val ContextBarTrack = Color(0xFF24242A) // context-bar-track：底部 3dp 用量进度条轨道
     val ChildConnector = Color(0xFF3A3A42) // child-connector：子会话圆角竖折连线
 }
