@@ -311,4 +311,33 @@ class ChatStoreTest {
         assertEquals("c-a", store.historyCursor())
         assertEquals(listOf("m2"), store.messages.map { it.id })
     }
+
+    @Test
+    fun `beginLoadEarlier 防重入 并在收到新页或结束或切会话后复位`() {
+        val store = ChatStore()
+        store.open("tA")
+        store.onEvent(snapshot(msg("m3", "user", "3"), more = true, before = "c1"))
+        assertFalse(store.loadingEarlier)
+
+        assertEquals("c1", store.beginLoadEarlier())
+        assertTrue(store.loadingEarlier)
+        // 在途期间再次调用返回 null，避免并发发重复请求
+        assertNull(store.beginLoadEarlier())
+
+        // 收到新页自动复位并切换游标
+        store.onEvent(BridgeEvent.HistoryPage("tA", listOf(msg("m2", "user", "2")), more = true, before = "c2"))
+        assertFalse(store.loadingEarlier)
+        assertEquals("c2", store.beginLoadEarlier())
+        assertTrue(store.loadingEarlier)
+
+        // 失败结束复位后仍可拿同一游标重试
+        store.endLoadEarlier()
+        assertFalse(store.loadingEarlier)
+        assertEquals("c2", store.beginLoadEarlier())
+
+        // reset / open 也会清掉加载中态
+        store.onEvent(BridgeEvent.ChatReset("tA"))
+        assertFalse(store.loadingEarlier)
+        assertNull(store.beginLoadEarlier())
+    }
 }

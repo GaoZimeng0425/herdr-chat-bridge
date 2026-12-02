@@ -190,14 +190,32 @@ fun EmptyState(text: String) {
 
 /**
  * 标准加载态（DESIGN.md loading-state）：16dp tint 转圈 + 13sp 次要说明文字。
- * [fill] 为 true 用于整区居中（会话快照、终端读屏、Inbox 连接中）；false 用于面板内紧凑行（命令面板）。
+ * - [fill] 为 true：整区居中（会话快照、终端读屏、Inbox 连接中）；
+ * - [fill] 为 false：面板内紧凑行（命令面板）；
+ * - [compact] 为 true：包裹内容的极轻悬浮态（12dp 转圈 + 11.5sp，用于会话顶部的「加载更早…」胶囊）。
  */
 @Composable
 fun LoadingState(
     text: String,
     modifier: Modifier = Modifier,
     fill: Boolean = true,
+    compact: Boolean = false,
 ) {
+    if (compact) {
+        Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(12.dp),
+                strokeWidth = 1.5.dp,
+                color = C.Tint,
+            )
+            Text(text, fontSize = 11.5.sp, color = C.T2)
+        }
+        return
+    }
     val content: @Composable () -> Unit = {
         Row(
             verticalAlignment = Alignment.CenterVertically,

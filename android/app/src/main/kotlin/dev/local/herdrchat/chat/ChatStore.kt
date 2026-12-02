@@ -97,8 +97,12 @@ class ChatStore {
     var openFailed: Boolean = false
         private set
 
-    /** 当前会话还有更早的可翻（History）：UI 据此显示「加载更早」。 */
+    /** 当前会话还有更早的可翻（History）：滑到顶部自动触发翻页。 */
     var moreHistory: Boolean = false
+        private set
+
+    /** 正在拉取更早一页历史（防重入 + 顶部悬浮加载轻提示）。 */
+    var loadingEarlier: Boolean = false
         private set
 
     /** 服务端给的更早一页游标（不透明，原样带回）；空 = 没有更早。 */
@@ -119,6 +123,7 @@ class ChatStore {
         loading = true
         openFailed = false
         moreHistory = false
+        loadingEarlier = false
         cursor = ""
     }
 
@@ -163,6 +168,21 @@ class ChatStore {
      */
     fun historyCursor(): String? = cursor.ifEmpty { null }
 
+    /**
+     * 发起一轮「加载更早」的闸门：在途或没有游标时返回 null，否则置 [loadingEarlier] 并返回游标。
+     * 结束由 [BridgeEvent.HistoryPage] / [endLoadEarlier] 复位。
+     */
+    fun beginLoadEarlier(): String? {
+        if (loadingEarlier || cursor.isEmpty()) return null
+        loadingEarlier = true
+        return cursor
+    }
+
+    /** 加载更早请求失败或被中止时复位在途状态（游标不变，允许再次尝试）。 */
+    fun endLoadEarlier() {
+        loadingEarlier = false
+    }
+
     fun onEvent(event: BridgeEvent) {
         when (event) {
             is BridgeEvent.AgentsSnapshot -> {
@@ -184,6 +204,7 @@ class ChatStore {
                 loading = false
                 openFailed = false
                 moreHistory = event.more
+                loadingEarlier = false
                 cursor = event.before
             }
             is BridgeEvent.HistoryPage -> if (event.terminal == openTerminal) {
@@ -191,6 +212,7 @@ class ChatStore {
                 val existingIds = messages.map { it.id }.toSet()
                 messages = older.filter { it.id !in existingIds } + messages
                 moreHistory = event.more
+                loadingEarlier = false
                 cursor = event.before
             }
             is BridgeEvent.ChatAppended -> {
@@ -219,6 +241,7 @@ class ChatStore {
                 liveBlocks = emptyList()
                 replying = false
                 moreHistory = false
+                loadingEarlier = false
                 cursor = ""
             }
             is BridgeEvent.PromptShown -> if (event.prompt.terminal == openTerminal) {

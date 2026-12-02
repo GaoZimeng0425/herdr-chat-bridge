@@ -77,7 +77,9 @@ import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.PromptContent
 import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.ToolResult
+import dev.local.herdrchat.ui.chat.AutoLoadEarlier
 import dev.local.herdrchat.ui.chat.ChatHeader
+import dev.local.herdrchat.ui.chat.EarlierLoadingBadge
 import dev.local.herdrchat.ui.chat.FollowListTail
 import dev.local.herdrchat.ui.chat.StreamingCursorLine
 import dev.local.herdrchat.ui.chat.TextWithCursor
@@ -99,7 +101,7 @@ import kotlinx.coroutines.delay
  * 会话页（消息样式对齐 T3 Code 手机端，2026-11-28）：AI 无气泡全文宽文字流（markdown 见
  * [MarkdownContent]）；用户消息是气泡；工具调用是工作日志（[ToolLogGroup]：组头 → 逐行 →
  * 详情）；思考是 [ThinkingBlock]。有挂起确认时确认卡盖住输入栏；输入栏 = + / 输入框 / 发送
- * 三态；顶部「加载更早」。工具与思考按 [Snapshot.toolVisibility] 过滤。
+ * 三态；滑到顶部自动加载更早并保持视口原位。工具与思考按 [Snapshot.toolVisibility] 过滤。
  * pad 双栏（android-pad 02 票）：showBack=false。进入即落在最新一块：列表初值就是末块，
  * 不从顶部动画滚下来。回复进行中有打字光标（mods-live-channel 07，落点见 [cursorPlacement]）。进行中的正文（mods-live-channel 03）接在列表末尾，
  * 高过视口时贴着它的尾部（[FollowListTail]），用户往上翻时不拉回、自己发消息时回到末尾。
@@ -156,20 +158,21 @@ fun ChatScreen(
         )
     }
     // 顶栏、消息区都是「输入框外面」：在上面按下即清焦点收键盘（blurOnPress 标准件；底部面板与快捷 chips 同理）
-    // 自动滚动触发条件=「行数与末行长度」（纯文本态测量便宜，等长更新不触发的问题随之解决）；
-    // Tools 仍按工具数。再加进行中的块与等待行：块数与各块的累计长度（每来一段就变）
+    // 自动滚动触发条件只盯末尾（末块 key + 末块长度/工具数 + 进行中块 + 等待行/光标）：
+    // 头部前插更早的历史消息不改变末块，FollowListTail 不会把用户拉回底部
     val lastSig = when (val last = blocks.lastOrNull()) {
         is DisplayBlock.Rich -> last.text.lines().let { it.size to (it.lastOrNull()?.length ?: 0) }
         is DisplayBlock.Tools -> -1 to last.tools.size
+        is DisplayBlock.Reasoning -> -2 to last.text.length
         else -> 0 to 0
     }
     // 没装 Mods（mods-live-channel 10）：只有历史，列表末尾挂一行不显眼的提示；快照没到（null）不提示
     val noMods = snapshot.modsConnected == false
-    val contentKey = listOf(blocks.size, lastSig.first, lastSig.second, live.size, waitingReply, noMods, cursorAt) + live.map { it.text.length }
-    // 末项下标：有「加载更早」时它占首项，整体后移一位；光标行、等待行与提示行占末项（列表为空时为 -1，建列表状态前钳到 0）
+    val contentKey = listOf(blocks.lastOrNull()?.key, lastSig.first, lastSig.second, live.size, waitingReply, noMods, cursorAt) + live.map { it.text.length }
+    // 末项下标：顶部不再塞虚拟头项（加载指示悬浮在列表 Box 顶缘），首项恒为 blocks[0]；列表为空时钳到 0
     val itemCount = blocks.size + live.size + (if (cursorAt == CursorAt.Alone) 1 else 0) +
         (if (waitingReply) 1 else 0) + (if (noMods) 1 else 0)
-    val lastIndex = if (snapshot.moreHistory) itemCount else itemCount - 1
+    val lastIndex = itemCount - 1
     Column(Modifier.fillMaxSize().imePadding()) {
         // 头部见 ChatHeader（双栏不显返回箭头）；顶栏属于输入框外面，按下即失焦
         ChatHeader(
@@ -225,6 +228,16 @@ fun ChatScreen(
                     // 本地占位的 id 每次发送都是新的；跟随器看到上一刻不在列表里的占位才反应
                     val comeBackKeys = snapshot.messages.filter { it.sendState != null }.map { it.id }.toSet()
                     FollowListTail(listState, contentKey = contentKey, comeBackKeys = comeBackKeys)
+                    // 自动加载的「同游标只试一次」闸门键：用服务端游标；游标为空（旧 bridge）时退到首块 key
+                    val pageToken = snapshot.historyCursor.ifEmpty { blocks.firstOrNull()?.key.orEmpty() }
+                    AutoLoadEarlier(
+                        listState = listState,
+                        blocks = blocks,
+                        moreHistory = snapshot.moreHistory,
+                        loadingEarlier = snapshot.loadingEarlier,
+                        pageToken = pageToken,
+                        onLoadEarlier = { onLoadEarlier { msg -> AppToast.show(context, msg) } },
+                    )
                     LazyColumn(
                         // 消息列表渐隐（pad 05 票用户拍板：最新在底也淡出融入输入区；上缘对头部行）
                         Modifier.fillMaxSize().fadingEdges(),
@@ -238,20 +251,6 @@ fun ChatScreen(
                             bottom = S.chatListBottom,
                         ),
                     ) {
-                        // 服务端说还有更早的才给入口（首个快照即知，翻到文件头自动消失）
-                        if (snapshot.moreHistory) {
-                            item(key = "earlier") {
-                                Text(
-                                    "↑ 加载更早",
-                                    fontSize = 12.5.sp,
-                                    color = C.T3,
-                                    modifier = Modifier.fillMaxWidth().clickable {
-                                        onLoadEarlier { msg -> AppToast.show(context, msg) }
-                                    }.padding(vertical = 6.dp),
-                                    textAlign = TextAlign.Center,
-                                )
-                            }
-                        }
                         items(blocks, key = { it.key }) { block ->
                             // turn 耗时小签（07 票）：turn 尾块右下小字；working 中不显示（末块还在变）
                             // testTag 让行为测试能按整块量位置（滚到底时末块是否完整露出渐隐之上）
@@ -325,6 +324,9 @@ fun ChatScreen(
                         if (noMods) {
                             item(key = "no-mods") { NoModsHint() }
                         }
+                    }
+                    if (snapshot.loadingEarlier) {
+                        EarlierLoadingBadge(Modifier.align(Alignment.TopCenter))
                     }
                 }
             }

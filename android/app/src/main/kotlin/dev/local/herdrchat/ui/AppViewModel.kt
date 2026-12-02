@@ -73,8 +73,12 @@ data class Snapshot(
     val promptError: String? = null,
     val loading: Boolean = false,
     val openFailed: Boolean = false,
-    /** 还有更早的可翻：显示「加载更早」。 */
+    /** 还有更早的可翻：滑到顶部自动触发加载。 */
     val moreHistory: Boolean = false,
+    /** 正在拉取更早一页历史（顶部浮层轻提示 + 防重入）。 */
+    val loadingEarlier: Boolean = false,
+    /** 服务端给的下一页历史游标（供顶部自动翻页按游标防失败死循环）。 */
+    val historyCursor: String = "",
     val url: String = "",
     val token: String = "",
     /** 当前会话草稿（chatv2 01 票：per-terminal，DataStore 持久化）。 */
@@ -98,6 +102,10 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private val store = ChatStore()
     private var connState = BridgeState.Disconnected
     private var openJob: Job? = null
+    private var historyJob: Job? = null
+
+    /** 翻页请求单调代次：换会话、重开或流重置时递增，确保陈旧协程既不回灌旧页，也不在 finally 误清后续请求的 loadingEarlier。 */
+    private var historySeq = 0L
 
     // 会话草稿（chatv2 01 票）：per-terminal 隔离 + DataStore 持久化（进程重启存活）；
     // 写盘 300ms 去抖（逐键写太密），发送成功即清。
@@ -140,6 +148,13 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private val client = GrpcBridgeClient(
         viewModelScope,
         onEvent = { event ->
+            // Open 流推来同终端的新快照或重置（如 /clear、重连）：取消在途翻页并作废其代次，防止旧页晚到回灌
+            if (
+                (event is BridgeEvent.ChatSnapshot && event.terminal == store.openTerminal) ||
+                (event is BridgeEvent.ChatReset && event.terminal == store.openTerminal)
+            ) {
+                invalidateHistoryPaging()
+            }
             store.onEvent(event)
             if (event is BridgeEvent.AgentsSnapshot || event is BridgeEvent.AgentUpdated ||
                 event is BridgeEvent.AgentGone
@@ -215,6 +230,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
         // 写已读（parity-1-discover 01）：换了会话就忘掉上一轮发过的记录（在眼前与否不变）；打开时先问一次
         seenMarker.reset()
         markSeenIfDue()
+        invalidateHistoryPaging()
         openJob?.cancel()
         openJob = viewModelScope.launch {
             val restored = draftStore.restore(terminal) // 进程重启后从 DataStore 捞回
@@ -309,23 +325,43 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     }
 
+    /** 作废在途翻页：代次 +1 并取消协程，陈旧页既不回灌也不在 finally 误清 loadingEarlier。 */
+    private fun invalidateHistoryPaging() {
+        historySeq++
+        historyJob?.cancel()
+        historyJob = null
+    }
+
     /**
-     * 往更早翻一页（History unary，带服务端给的游标）。游标失效（会话已切换）→ 提示并
-     * 重新打开会话回到最新一页；其他失败静默——列表不动即可，下次再翻。
+     * 往更早翻一页（History unary，带服务端给的游标，同会话同一时刻至多一笔在途）。
+     * 游标失效（会话已切换）→ 提示并重新打开会话回到最新一页；其他失败静默复位，下次滚动再翻。
      */
     fun loadEarlier(onExpired: (String) -> Unit = {}) {
         val terminal = store.openTerminal ?: return
-        val before = store.historyCursor() ?: return
-        launchUnary(
-            "history",
-            onFail = {
-                if (isCursorExpired(it) && store.openTerminal == terminal) {
+        val before = store.beginLoadEarlier() ?: return
+        val seq = ++historySeq
+        publish()
+        historyJob = viewModelScope.launch {
+            try {
+                val page = client.history(terminal, before)
+                if (historySeq == seq && store.openTerminal == terminal) {
+                    store.onEvent(page)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "history 失败: ${e.message}")
+                if (isCursorExpired(e) && historySeq == seq && store.openTerminal == terminal) {
                     onExpired("会话已切换，已回到最新")
                     openChat(terminal)
+                    return@launch
                 }
-            },
-        ) {
-            store.onEvent(client.history(terminal, before))
+            } finally {
+                if (historySeq == seq && store.openTerminal == terminal) {
+                    store.endLoadEarlier()
+                    publish()
+                }
+            }
         }
     }
 
@@ -475,6 +511,8 @@ class AppViewModel(private val context: Context) : ViewModel() {
             loading = store.loading,
             openFailed = store.openFailed,
             moreHistory = store.moreHistory,
+            loadingEarlier = store.loadingEarlier,
+            historyCursor = store.historyCursor().orEmpty(),
             url = url ?: _snapshot.value.url,
             token = token ?: _snapshot.value.token,
             draft = currentDraft,
