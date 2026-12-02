@@ -76,6 +76,8 @@ public actor LiveSessions {
     /// 不撤，留到下一轮开始；期间迟到的落盘行照常取代它（打断后引擎补写合成行，实测晚约 1.1 秒）。
     /// Mods 不再交代它（心跳对齐时不按「Mods 手上已没有」撤）。
     var leftover = false
+    /// 用户输入块：开始时这一轮还在进行（排队，GLOSSARY「排队」）——要等这一轮结束才轮到它。
+    var queued = false
 
     /// 发给手机的那一份：思考沿用历史的显示长度上限（2000 字 + …），其余原样。
     var shown: String { kind == .thinking ? truncateThinking(text) : text }
@@ -328,11 +330,13 @@ public actor LiveSessions {
         start(&entry, key: key, kind: kind, text: text, terminal: terminal)
       }
     case .prompt(let id, let text):
+      // 这一轮还在进行时说的 = 排队（先记下，beginTurn 会把这一轮标成进行中）
+      let queued = entry.turnActive
       beginTurn(&entry, terminal: terminal)
       // 与历史同一口径（spokenText）：剥掉系统标签后是空的、或是后台任务通知，就不是你说的话
       let key = ModsBlockKey.prompt(id)
       guard let said = spokenText(text), !entry.blocks.contains(where: { $0.key == key }) else { break }
-      start(&entry, key: key, kind: .userInput, text: said, terminal: terminal)
+      start(&entry, key: key, kind: .userInput, text: said, queued: queued, terminal: terminal)
     case .userAppend(let prompts, let uuid, let message):
       // 落的是你说的话（排队的那句）才算下一轮开始；工具结果行、打断提示这类不带你的话的用户行属于上一轮
       // （07 实测：打断后它们排在迟到的合成行前面到）
@@ -386,9 +390,10 @@ public actor LiveSessions {
   /// 新起一块（id 在这里定）：started（工具块带名称与说明），再把全文（有的话）作为第一段追加发下去。
   private func start(
     _ entry: inout Entry, key: ModsBlockKey, kind: ModsBlockKind, text: String,
-    toolName: String = "", summary: String = "", terminal: String
+    toolName: String = "", summary: String = "", queued: Bool = false, terminal: String
   ) {
-    let block = Block(id: "b\(entry.nextBlock)", key: key, kind: kind, text: text, toolName: toolName, summary: summary)
+    let block = Block(
+      id: "b\(entry.nextBlock)", key: key, kind: kind, text: text, toolName: toolName, summary: summary, queued: queued)
     entry.nextBlock += 1
     entry.blocks.append(block)
     send(&entry, terminal: terminal, .started(block))
@@ -445,7 +450,7 @@ public actor LiveSessions {
       }
       start(
         &entry, key: block.key, kind: block.kind, text: text, toolName: block.toolName, summary: block.summary,
-        terminal: terminal)
+        queued: block.kind == .userInput && entry.turnActive, terminal: terminal)
     }
   }
 
@@ -593,6 +598,7 @@ public actor LiveSessions {
       $0.kind = proto(block.kind)
       $0.toolName = block.toolName
       $0.summary = block.summary
+      $0.queued = block.queued
     })
   }
 

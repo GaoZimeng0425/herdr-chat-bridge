@@ -141,6 +141,8 @@ class ChatStore {
             ts = "",
             parts = listOf(Part.Text(text)),
             sendState = SendState.Sending,
+            // 回复进行中发的 = 排队：气泡挂排队小标、光标不跟它走（落盘后由正式消息换掉，queued 随正式的）
+            queued = replying,
         )
     }
 
@@ -234,8 +236,8 @@ class ChatStore {
             is BridgeEvent.ChatLive -> if (event.terminal == openTerminal) {
                 when (val live = event.live) {
                     is LiveEvent.Started -> {
-                        // 这一轮已经在回复时出现的用户输入 = 排队（Claude 还在写这一轮，那句要等它结束才轮到）
-                        val queued = live.kind == LiveEvent.BlockKind.USER_INPUT && replying
+                        // 排队（见 LiveBlock.queued）：以 bridge 标的为准（重放也带）；旧 bridge 不标，退回「这一轮已在回复」
+                        val queued = live.kind == LiveEvent.BlockKind.USER_INPUT && (live.queued || replying)
                         liveBlocks = liveBlocks +
                             LiveBlock(
                                 live.blockId,

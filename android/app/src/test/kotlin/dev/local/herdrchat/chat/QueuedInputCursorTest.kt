@@ -58,4 +58,41 @@ class QueuedInputCursorTest {
 
         assertEquals(CursorAt.Alone, store.cursor())
     }
+
+    @Test
+    fun `重新打开会话 重放里 bridge 标了排队的那句 光标贴在这一轮落盘的正文后面`() {
+        // 快照把 replying 清掉了；重放的第一块就是排队那句（这一轮的正文已落盘），只能靠 bridge 的标记认出它
+        val store = opened(msg("u1", "user", "问"), msg("a1", "assistant", "先说一段"))
+        store.live(LiveEvent.Started("p1", BlockKind.USER_INPUT, toolName = "", summary = "", queued = true), LiveEvent.Delta("p1", "插一句"))
+
+        assertEquals(CursorAt.Message(displayBlocks(store.messages).last().key), store.cursor())
+    }
+
+    @Test
+    fun `这一轮的正文块开了还没出字时你插了一句 不把光标画到那句下面`() {
+        val store = opened(msg("u1", "user", "问"))
+        store.live(started("b1", BlockKind.TEXT))
+        store.live(started("p1", BlockKind.USER_INPUT), LiveEvent.Delta("p1", "插一句"))
+
+        assertEquals(CursorAt.None, store.cursor())
+    }
+
+    @Test
+    fun `手机上在回复进行中发的那句 占位标排队 光标仍贴在这一轮的正文后面`() {
+        val store = opened(msg("u1", "user", "问"))
+        store.live(started("b1", BlockKind.TEXT), LiveEvent.Delta("b1", "先说一段"))
+        store.live(LiveEvent.Commit(dropBlockIds = listOf("b1"), message = msg("a1", "assistant", "先说一段"), overwrite = false))
+        store.send("插一句")
+
+        assertEquals(true, store.messages.last().queued)
+        assertEquals(CursorAt.Message(displayBlocks(store.messages).first { it is DisplayBlock.Rich }.key), store.cursor())
+    }
+
+    @Test
+    fun `空闲时手机发的那句不算排队`() {
+        val store = opened(msg("u1", "user", "问"), msg("a1", "assistant", "答"))
+        store.send("新问题")
+
+        assertEquals(false, store.messages.last().queued)
+    }
 }
