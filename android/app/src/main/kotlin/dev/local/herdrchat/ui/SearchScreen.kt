@@ -18,9 +18,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -73,7 +70,7 @@ fun SearchEntry(onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(HerdrIcons.ToolSearch, contentDescription = null, tint = C.T3, modifier = Modifier.size(16.dp))
+        Icon(HerdrIcons.Search, contentDescription = null, tint = C.T3, modifier = Modifier.size(16.dp))
         Text(ENTRY_PLACEHOLDER, fontSize = 14.sp, color = C.T3, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -102,18 +99,19 @@ fun SearchScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = C.T2)
+                Icon(HerdrIcons.Back, contentDescription = "返回", tint = C.T2)
             }
             SearchField(query = query, onQueryChange = { query = it }, autoFocus = autoFocus, modifier = Modifier.weight(1f))
         }
 
         if (sessions.isEmpty() && spaces.isEmpty()) {
-            EmptyState("没有匹配的会话或空间")
+            // 空词也空 = 根本没有数据：沿用 Inbox 的说法（没连上 / hc 没通 / 没会话），不说「没搜到」
+            EmptyState(if (query.isBlank()) noSessionsText(snapshot) else "没有匹配的会话或空间")
         } else {
             LazyColumn(
                 modifier = Modifier.fadingEdges(),
                 // 悬浮胶囊留隙（glass.list-clearance；pad 左栏胶囊穿行其下）
-                contentPadding = PaddingValues(bottom = 88.dp),
+                contentPadding = PaddingValues(bottom = S.listClearance),
             ) {
                 if (sessions.isNotEmpty()) {
                     item(key = "h:sessions") { SectionHeader("会话") }
@@ -133,10 +131,13 @@ fun SearchScreen(
 private fun SearchField(query: String, onQueryChange: (String) -> Unit, autoFocus: Boolean, modifier: Modifier = Modifier) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    if (autoFocus) {
+    // 只在第一次进页时聚焦弹键盘：从会话返回搜索页（状态随返回栈恢复）不再弹，免得盖住刚才的结果
+    var focusedOnce by rememberSaveable { mutableStateOf(false) }
+    if (autoFocus && !focusedOnce) {
         LaunchedEffect(Unit) {
             focusRequester.requestFocus()
             keyboard?.show()
+            focusedOnce = true
         }
     }
     Row(
@@ -144,7 +145,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, autoFocu
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(HerdrIcons.ToolSearch, contentDescription = null, tint = C.T3, modifier = Modifier.size(16.dp))
+        Icon(HerdrIcons.Search, contentDescription = null, tint = C.T3, modifier = Modifier.size(16.dp))
         BasicTextField(
             value = query,
             onValueChange = onQueryChange,
@@ -173,7 +174,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, autoFocu
                     .semantics { contentDescription = "清除" },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.Close, contentDescription = null, tint = C.T2, modifier = Modifier.size(16.dp))
+                Icon(HerdrIcons.Clear, contentDescription = null, tint = C.T2, modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -181,7 +182,8 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, autoFocu
 
 // —— Roborazzi 基线：全部列表（带子会话）/ 有词过滤 / 空态，600 宽；autoFocus 关掉免光标闪烁 ——
 
-private fun searchPreviewSnapshot(): Snapshot {
+/** 搜索预览假数据：pad 预览的会话再挂两个子会话（一个普通程序、一个 agent）。PadShell 的搜索预览同用。 */
+internal fun searchPreviewSnapshot(): Snapshot {
     val base = padPreviewSnapshot()
     return base.copy(
         agents = base.agents + listOf(

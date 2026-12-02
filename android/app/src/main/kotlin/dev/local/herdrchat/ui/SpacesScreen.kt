@@ -28,6 +28,7 @@ import dev.local.herdrchat.chat.spacesInDisplayOrder
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.Space
 import dev.local.herdrchat.ui.theme.C
+import dev.local.herdrchat.ui.theme.S
 
 /** Spaces 一列（定稿 B）：空间行 = 首字母 + 名 + 会话数/最热状态 + ›。 */
 @Composable
@@ -42,7 +43,7 @@ fun SpacesScreen(snapshot: Snapshot, onOpenSpace: (String) -> Unit) {
             LazyColumn(
                 modifier = Modifier.fadingEdges(),
                 // 悬浮胶囊留隙（glass.list-clearance，pad 05 票）
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = S.listClearance),
             ) {
                 items(spaces, key = { it.name }) { space ->
                     SpaceRow(space, onClick = { onOpenSpace(space.name) })
@@ -98,7 +99,7 @@ fun SpaceInnerScreen(snapshot: Snapshot, space: String, onBack: () -> Unit, onOp
         LazyColumn(
             modifier = Modifier.fadingEdges(),
             // 悬浮胶囊留隙（glass.list-clearance，pad 05 票）
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = S.listClearance),
         ) {
             sessionCardItems(groups, onOpen)
         }

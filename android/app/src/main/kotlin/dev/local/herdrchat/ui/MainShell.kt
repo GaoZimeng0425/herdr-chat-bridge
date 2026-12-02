@@ -54,9 +54,9 @@ internal fun MainShell(
     onOpen: (Agent) -> Unit,
     onOpenSpace: (String) -> Unit,
     onScanPair: () -> Unit,
-    searchOpen: Boolean = false,
-    onSetSearch: (Boolean) -> Unit = {},
-    onOpenSearch: () -> Unit = {},
+    searchOpen: Boolean,
+    onSetSearch: (Boolean) -> Unit,
+    onOpenSearch: () -> Unit,
 ) {
     val info = currentWindowAdaptiveInfo()
     if (padLayoutMode(info.windowSizeClass.minWidthDp) == PadLayoutMode.TwoPane) {
@@ -155,7 +155,7 @@ private fun PhoneTabs(
     onOpenSpace: (String) -> Unit,
     onScanPair: () -> Unit,
     onConnect: (String, String) -> Unit,
-    onOpenSearch: () -> Unit = {},
+    onOpenSearch: () -> Unit,
     onDisconnect: () -> Unit,
     onToolVisibilityChange: (ToolVisibility) -> Unit = {},
 ) {
@@ -224,6 +224,7 @@ private fun phoneTabsPreview(tab: Int, empty: Boolean = false) {
             onSelectTab = {},
             onOpen = {},
             onOpenSpace = {},
+            onOpenSearch = {},
             onScanPair = {},
             onConnect = { _, _ -> },
             onDisconnect = {},

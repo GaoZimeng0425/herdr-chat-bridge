@@ -153,6 +153,13 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
                 ScanPairScreen(onBack = { nav.popBackStack() }, onConnect = vm::connect)
             }
             composable<Main>(enterTransition = noEnter, exitTransition = noExit) {
+                // 收窄（跨断点回到手机）时左栏开着搜索：改由 Search 路由接管（同 Space / Chat 的跨断点衔接）
+                LaunchedEffect(twoPane) {
+                    if (!twoPane && searchOpen) {
+                        searchOpen = false
+                        nav.navigate(Search)
+                    }
+                }
                 MainShell(
                     snapshot = snapshot,
                     vm = vm,

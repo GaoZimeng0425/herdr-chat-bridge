@@ -34,8 +34,8 @@ fun spacesInDisplayOrder(spaces: List<Space>): List<Space> = spaces.sortedByDesc
 
 private fun searchFields(a: Agent): List<String> = listOf(
     a.title,
-    a.where.substringBefore(" /"),
-    a.where.substringAfter(" / ", ""),
+    whereSpace(a.where),
+    whereTab(a.where),
     a.cwd.trimEnd('/').substringAfterLast('/'),
 )
 

@@ -164,6 +164,15 @@ class SearchScreenBehaviorTest {
     }
 
     @Test
+    fun `空词又没有数据时 空态说的是连接状况而不是没搜到`() {
+        compose.setContent {
+            HerdrTheme { SearchScreen(snapshot = Snapshot(), onBack = {}, onOpen = {}, onOpenSpace = {}, autoFocus = false) }
+        }
+        compose.onNodeWithText("未连接").assertExists()
+        compose.onNodeWithText("没有匹配的会话或空间").assertDoesNotExist()
+    }
+
+    @Test
     fun `没有匹配时显示空态`() {
         showSearch()
         field().performTextInput("zzz-不存在")

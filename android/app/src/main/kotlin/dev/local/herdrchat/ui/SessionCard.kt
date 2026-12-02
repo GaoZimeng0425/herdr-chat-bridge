@@ -43,6 +43,7 @@ import dev.local.herdrchat.chat.formatModelEffort
 import dev.local.herdrchat.chat.formatToolsCount
 import dev.local.herdrchat.chat.formatWhere
 import dev.local.herdrchat.chat.statusMarkFor
+import dev.local.herdrchat.chat.whereSpace
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
@@ -63,7 +64,7 @@ fun SessionCard(
     modifier: Modifier = Modifier,
 ) {
     val agent = item.agent
-    val spacePrefix = agent.where.substringBefore(" /")
+    val spacePrefix = whereSpace(agent.where)
     val whereText = formatWhere(agent.where)
     val metaText = formatModelEffort(agent.model, agent.effort)
     val timeText = relTime(agent.stateSince)
