@@ -24,13 +24,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.chat.spaceSessionGroups
+import dev.local.herdrchat.chat.spacesInDisplayOrder
 import dev.local.herdrchat.net.Agent
+import dev.local.herdrchat.net.Space
 import dev.local.herdrchat.ui.theme.C
 
 /** Spaces 一列（定稿 B）：空间行 = 首字母 + 名 + 会话数/最热状态 + ›。 */
 @Composable
 fun SpacesScreen(snapshot: Snapshot, onOpenSpace: (String) -> Unit) {
-    val spaces = snapshot.spaces.sortedByDescending { it.agents }
+    val spaces = spacesInDisplayOrder(snapshot.spaces)
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Spaces") { Text("macbook-pro", fontSize = 11.5.sp, color = C.T2) }
         if (spaces.isEmpty()) {
@@ -43,38 +45,42 @@ fun SpacesScreen(snapshot: Snapshot, onOpenSpace: (String) -> Unit) {
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp),
             ) {
                 items(spaces, key = { it.name }) { space ->
-                    val dim = space.agents == 0L
-                    androidx.compose.foundation.layout.Row {
-                        RowCard(
-                            avatarText = space.name,
-                            avatarColor = spaceIdentityColor(space.name),
-                            onClick = { onOpenSpace(space.name) },
-                            dim = dim,
-                            trailing = {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (space.hottest != null) {
-                                        Box(Modifier.size(7.dp).background(stateColor(space.hottest), RoundedCornerShape(4.dp)))
-                                    }
-                                    Text("›", fontSize = 15.sp, color = C.T3)
-                                }
-                            },
-                        ) {
-                            Text(space.name, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = if (dim) C.T2 else C.T1)
-                            Text(
-                                if (space.agents == 0L) {
-                                    "${space.terminals} 个终端 · 没有在跑的会话"
-                                } else {
-                                    "${space.agents} 个会话 · ${space.terminals} 个终端" + (space.hottest?.let { " · ${stateShort(it)}" } ?: "")
-                                },
-                                fontSize = 12.sp,
-                                color = C.T2,
-                                modifier = Modifier.padding(top = 3.dp),
-                            )
-                        }
-                    }
+                    SpaceRow(space, onClick = { onOpenSpace(space.name) })
                 }
             }
         }
+    }
+}
+
+/** 空间行（Spaces 页与搜索页空间组共用）：首字母头像 + 名 + 会话数/终端数/最热状态 + ›；空空间置灰。 */
+@Composable
+fun SpaceRow(space: Space, onClick: () -> Unit) {
+    val dim = space.agents == 0L
+    RowCard(
+        avatarText = space.name,
+        avatarColor = spaceIdentityColor(space.name),
+        onClick = onClick,
+        dim = dim,
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (space.hottest != null) {
+                    Box(Modifier.size(7.dp).background(stateColor(space.hottest), RoundedCornerShape(4.dp)))
+                }
+                Text("›", fontSize = 15.sp, color = C.T3)
+            }
+        },
+    ) {
+        Text(space.name, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = if (dim) C.T2 else C.T1)
+        Text(
+            if (space.agents == 0L) {
+                "${space.terminals} 个终端 · 没有在跑的会话"
+            } else {
+                "${space.agents} 个会话 · ${space.terminals} 个终端" + (space.hottest?.let { " · ${stateShort(it)}" } ?: "")
+            },
+            fontSize = 12.sp,
+            color = C.T2,
+            modifier = Modifier.padding(top = 3.dp),
+        )
     }
 }
 

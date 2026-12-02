@@ -33,6 +33,7 @@ import dev.local.herdrchat.ui.MainShell
 import dev.local.herdrchat.ui.OnboardingScreen
 import dev.local.herdrchat.ui.PadLayoutMode
 import dev.local.herdrchat.ui.ScanPairScreen
+import dev.local.herdrchat.ui.SearchScreen
 import dev.local.herdrchat.ui.SpaceInnerScreen
 import dev.local.herdrchat.ui.TerminalScreenUi
 import dev.local.herdrchat.ui.TerminalScreenView
@@ -115,6 +116,7 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
     var leftTab by rememberSaveable { mutableIntStateOf(0) } // 0=Inbox 1=Spaces；设置是 settingsOpen（手机=第 3 tab）
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var drilledSpace by rememberSaveable { mutableStateOf<String?>(null) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) } // pad 左栏的搜索页（手机走 Search 路由）
 
     val twoPane = padLayoutMode(currentWindowAdaptiveInfo().windowSizeClass.minWidthDp) == PadLayoutMode.TwoPane
 
@@ -175,6 +177,25 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
                     },
                     onOpenSpace = { nav.navigate(Space(it)) },
                     onScanPair = { nav.navigate(ScanPair) },
+                    searchOpen = searchOpen,
+                    onSetSearch = { searchOpen = it },
+                    onOpenSearch = { nav.navigate(Search) },
+                )
+            }
+            composable<Search>(enterTransition = noEnter, exitTransition = noExit, popEnterTransition = noEnter, popExitTransition = noExit) {
+                // 展开（跨断点）时的 push 残流：记回 shell 状态后由双栏左栏接管（同 Space / Chat 路由）
+                LaunchedEffect(twoPane) {
+                    if (twoPane) {
+                        leftTab = 0
+                        searchOpen = true
+                        nav.popBackStack()
+                    }
+                }
+                SearchScreen(
+                    snapshot = snapshot,
+                    onBack = { nav.popBackStack() },
+                    onOpen = { agent -> nav.navigate(agentRoute(agent)) },
+                    onOpenSpace = { nav.navigate(Space(it)) },
                 )
             }
             composable<Space>(enterTransition = noEnter, exitTransition = noExit, popEnterTransition = noEnter, popExitTransition = noExit) { entry ->

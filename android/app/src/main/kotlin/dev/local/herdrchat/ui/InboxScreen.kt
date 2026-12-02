@@ -29,12 +29,14 @@ import dev.local.herdrchat.ui.theme.C
  * session-card-v2：顶层卡带单层子会话（子会话不另占卡；父会话不在列表里时独立成卡）。
  */
 @Composable
-fun InboxScreen(snapshot: Snapshot, onOpen: (Agent) -> Unit) {
+fun InboxScreen(snapshot: Snapshot, onOpen: (Agent) -> Unit, onOpenSearch: () -> Unit = {}) {
     val groups = inboxSessionGroups(snapshot.agents)
 
     Column(Modifier.fillMaxSize()) {
         val conn = connIndicator(snapshot.connState, snapshot.bridgeStatus)
         ScreenHeader("Inbox") { ConnState(conn) }
+        // 搜索入口常驻标题下（parity-1-discover 04），列表空也在
+        SearchEntry(onClick = onOpenSearch)
 
         if (groups.isEmpty()) {
             val text = when {
