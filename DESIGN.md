@@ -227,7 +227,11 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   现在亮灭跟着 Mods 的 turn_done，贴在最后一个字后面）。用户消息 = 靠右
   气泡（md-user-bubble 底、20 圆角、最大宽 85%），文字按 markdown 渲染（保留换行），总高达到 352dp 才
   折叠（露 176dp、底部渐隐 +「展开全文」行；展开后下面是「收起」）。工具调用 = 工作日志（`components.tool-log`）；
-  思考 = 思考块；工具调用按「聊天里的工具调用」设置过滤。「↑ 加载更早」= chat.history。
+  思考 = 思考块；工具调用按「聊天里的工具调用」设置过滤。**加载更早**（2026-12-02 用户反馈改自动）：
+  滑到顶部附近（距顶 ≤ 2 块）自动拉取 `chat.history`，加载中在消息区顶部居中悬浮一颗 `glass-pill`
+  轻提示（不占列表槽位、不挤压消息）；更早的消息从上面补进来后视口严格停在原消息原位不动（既不跳顶、
+  也不被 `FollowListTail` 拉回底部，跨页合并工具/思考块亦兜底锚定，`ui/chat/HistoryPager.kt`），
+  用户自行继续往上滑看更早历史。
   **头部单行**：返回 + 标题（单行省略）。
   **进入即落在最新一条**（2026-11-28 真机反馈：不要从顶部动画滚下来）：列表初值就是
   末块，不经过滚动调用；滚到底时末块完整露出在渐隐之上（`spacing.chat-list-bottom`）。
@@ -318,10 +322,6 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 - Tag 边框 `0xFF303036` 未走 token 表（2026-11-21 review 发现，收编时机：下次动到时；RowCard 头像白字已于 parity-1-discover 01 收编为 `C.T1`）
 - rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、avatar 12dp、child-row 6dp、chip 18dp、confirm-panel-top 26dp（cmdpal 02，ConfirmPanel 存量同引）、confirm-choice 14dp 与 tag 7dp（stateless-bridge 11）；CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
 - `EmptyState` 内多余的一层 Column（无害，顺手清）
-- 会话页「点『↑ 加载更早』后被拉回底部」只剩短列表一种场合：跟随改为只在贴着底部时进行之后
-  （mods-live-channel 03），用户先翻到顶再点已不再被拉回；列表短到同时露出顶部入口与底部时本来就
-  算贴底，仍会。原来记在这条里的「流式自动跟随带位移动画、与无动画纪律未对账」已随同一票对账
-  （跟随改为瞬移）。工单 `.scratch/android-chat-v2/issues/08-scroll-follow.md` 可据此收窄
 - ConnState 可改为 DotLabel 变体（颜色映射不同，暂保留）
 - 自写 markdown 渲染器（`ui/markdown`）的已知缺口：不支持任务列表勾选框与数学公式；
   图片只显示 alt 文字；内联 HTML 剥标签、HTML 块原样显示；语法高亮是单遍线性扫描的

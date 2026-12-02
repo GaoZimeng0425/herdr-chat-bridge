@@ -150,4 +150,17 @@ class SegmentsTest {
         val blocks = displayBlocks(listOf(user("u1", "hi")))
         assertEquals("u1", (blocks[0] as DisplayBlock.User).message.id)
     }
+
+    @Test
+    fun `前插更早思考消息后 既有思考块的 key 保持不变且同消息多段不撞 key`() {
+        val tail = listOf(ai("m10", think("思路 A"), text("正文"), think("思路 B")))
+        val before = displayBlocks(tail)
+        val keysBefore = before.filterIsInstance<DisplayBlock.Reasoning>().map { it.key }
+        assertEquals(2, keysBefore.toSet().size)
+
+        val prepended = listOf(ai("m1", think("更早思考"), text("更早正文"))) + tail
+        val after = displayBlocks(prepended)
+        val keysAfter = after.filterIsInstance<DisplayBlock.Reasoning>().takeLast(2).map { it.key }
+        assertEquals(keysBefore, keysAfter)
+    }
 }

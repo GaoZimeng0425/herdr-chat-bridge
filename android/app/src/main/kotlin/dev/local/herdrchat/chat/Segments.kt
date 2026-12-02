@@ -89,8 +89,8 @@ fun displayBlocks(messages: List<UiMessage>): List<DisplayBlock> {
     var pendingToolsLastMsg: String? = null
     var pendingThinking: MutableList<Segment.Reasoning>? = null
     var pendingThinkingFirstMsg: String? = null
+    var pendingThinkingFirstSeg: Int = 0
     var pendingThinkingLastMsg: String? = null
-    var reasoningSeq = 0
 
     fun flushTools() {
         val lastMsg = pendingToolsLastMsg
@@ -107,19 +107,20 @@ fun displayBlocks(messages: List<UiMessage>): List<DisplayBlock> {
 
     fun flushThinking() {
         val first = pendingThinkingFirstMsg
+        val firstSeg = pendingThinkingFirstSeg
         val last = pendingThinkingLastMsg
         pendingThinking?.takeIf { it.isNotEmpty() }?.let {
             blocks += DisplayBlock.Reasoning(
-                // seq 保证同消息多段不撞 key；firstMsg 让卡内 rememberSaveable 跨内容追加稳定
-                key = "reasoning:$reasoningSeq:${first ?: ""}",
+                // 按首条消息 id + 消息内段序号定 key：前插更早思考消息时不漂移，同消息多段也不撞 key
+                key = "reasoning:${first ?: ""}:$firstSeg",
                 messageId = first ?: "",
                 text = it.joinToString("\n\n") { s -> s.text },
                 lastMessageId = last ?: "",
             )
-            reasoningSeq++
         }
         pendingThinking = null
         pendingThinkingFirstMsg = null
+        pendingThinkingFirstSeg = 0
         pendingThinkingLastMsg = null
     }
 
@@ -139,7 +140,10 @@ fun displayBlocks(messages: List<UiMessage>): List<DisplayBlock> {
                 }
                 is Segment.Reasoning -> {
                     flushTools()
-                    if (pendingThinkingFirstMsg == null) pendingThinkingFirstMsg = message.id
+                    if (pendingThinkingFirstMsg == null) {
+                        pendingThinkingFirstMsg = message.id
+                        pendingThinkingFirstSeg = segIndex
+                    }
                     pendingThinkingLastMsg = message.id
                     (pendingThinking ?: mutableListOf<Segment.Reasoning>().also { pendingThinking = it }).add(segment)
                 }
