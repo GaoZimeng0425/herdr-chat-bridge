@@ -24,6 +24,7 @@ import dev.local.herdrchat.chat.ToolVisibility
 import dev.local.herdrchat.chat.TopSlot
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.chat.bannerFor
+import dev.local.herdrchat.chat.clearBanner
 import dev.local.herdrchat.chat.dismiss
 import dev.local.herdrchat.chat.show
 import dev.local.herdrchat.net.Agent
@@ -197,7 +198,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 // 未配置 = 引导页：不弹横幅（已挂着的也撤下）
                 val onboarding = url.isBlank() || token.isBlank()
                 bannerGate.setOnboarding(onboarding)
-                if (onboarding) topSlot = topSlot.copy(banner = null)
+                if (onboarding) topSlot = topSlot.clearBanner()
                 publish(url = url, token = token)
             }
         }
@@ -294,7 +295,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
      */
     fun setForeground(foreground: Boolean) {
         bannerGate.setForeground(foreground)
-        if (!foreground) topSlot = topSlot.copy(banner = null)
+        if (!foreground) topSlot = topSlot.clearBanner()
         publish()
     }
 

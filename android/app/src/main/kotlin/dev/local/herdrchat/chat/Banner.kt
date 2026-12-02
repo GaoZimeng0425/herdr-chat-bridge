@@ -80,5 +80,8 @@ data class TopSlot(val banner: ShownBanner? = null)
 /** 同一时刻只留最新一条：新来的替换旧的。 */
 fun TopSlot.show(banner: Banner, id: Long): TopSlot = copy(banner = ShownBanner(id, banner))
 
+/** 撤下横幅（不论哪条）：退到后台、回到引导页。 */
+fun TopSlot.clearBanner(): TopSlot = copy(banner = null)
+
 /** 撤下 [id] 那条；已被更新的横幅替换时什么也不做。 */
 fun TopSlot.dismiss(id: Long): TopSlot = if (banner?.id == id) copy(banner = null) else this

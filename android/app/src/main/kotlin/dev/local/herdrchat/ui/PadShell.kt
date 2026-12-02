@@ -273,6 +273,17 @@ private fun padShellPreview(
 @Composable
 internal fun PadShellSelected840() = padShellPreview(selected = "t1", width = 840)
 
+/** 没有会话需要你：胶囊 Inbox 格不出角标（parity-1-discover 05「角标有 / 无」的 840 档）。 */
+@Preview(widthDp = 840, heightDp = 832)
+@Composable
+internal fun PadShellNoBadge840() = padShellPreview(
+    selected = null,
+    snapshot = padPreviewSnapshot().let { s ->
+        s.copy(agents = s.agents.map { if (it.state == "blocked") it.copy(state = "working") else it })
+    },
+    width = 840,
+)
+
 @Preview(widthDp = 840, heightDp = 832)
 @Composable
 internal fun PadShellEmpty840() = padShellPreview(selected = null, width = 840)
