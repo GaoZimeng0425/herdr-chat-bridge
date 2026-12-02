@@ -45,12 +45,20 @@ internal fun QuestionPanel(
     requestId: String,
     questions: List<Question>,
     error: String?,
+    answering: Boolean = false,
     onSubmit: (List<QuestionResponse>) -> Unit,
 ) {
     var draft by remember(requestId) { mutableStateOf(QuestionDraft.of(questions)) }
     val page = draft.page
     val pager: (@Composable () -> Unit)? = if (questions.size > 1) {
-        { QuestionPager(draft, onPrevious = { draft = draft.previous() }, onNext = { draft = draft.next() }) }
+        {
+            QuestionPager(
+                draft,
+                enabled = !answering,
+                onPrevious = { draft = draft.previous() },
+                onNext = { draft = draft.next() },
+            )
+        }
     } else {
         null
     }
@@ -60,6 +68,7 @@ internal fun QuestionPanel(
         ) {
             QuestionBlock(
                 question = questions[page],
+                enabled = !answering,
                 selected = { draft.isSelected(page, it) },
                 text = draft.text(page),
                 onToggle = { draft = draft.toggle(page, it) },
@@ -70,12 +79,17 @@ internal fun QuestionPanel(
             Text(error, fontSize = 11.sp, color = C.Warn, modifier = Modifier.padding(top = 10.dp))
         }
         val responses = draft.responses
-        val enabled = if (draft.isLastPage) responses != null else draft.isAnswered(page)
+        val enabled = !answering && if (draft.isLastPage) responses != null else draft.isAnswered(page)
         ConfirmChoice(
-            label = if (draft.isLastPage) "提交" else "下一题",
+            label = when {
+                answering -> "提交中…"
+                draft.isLastPage -> "提交"
+                else -> "下一题"
+            },
             color = if (enabled) C.Tint else C.T3,
             modifier = Modifier.padding(top = 14.dp).fillMaxWidth(),
             enabled = enabled,
+            shimmer = answering,
         ) {
             if (draft.isLastPage) responses?.let(onSubmit) else draft = draft.next()
         }
@@ -84,11 +98,16 @@ internal fun QuestionPanel(
 
 /** 标题行右上角翻页「‹ 1/2 ›」：两端的箭头置灰不可点；箭头按压裁进 `confirm-choice` 圆角（总规矩 7）。 */
 @Composable
-private fun QuestionPager(draft: QuestionDraft, onPrevious: () -> Unit, onNext: () -> Unit) {
+private fun QuestionPager(
+    draft: QuestionDraft,
+    enabled: Boolean,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        PagerArrow("‹", draft.hasPrevious, onPrevious)
+        PagerArrow("‹", enabled && draft.hasPrevious, onPrevious)
         Text("${draft.page + 1}/${draft.questions.size}", fontSize = 12.sp, color = C.T2)
-        PagerArrow("›", draft.hasNext, onNext)
+        PagerArrow("›", enabled && draft.hasNext, onNext)
     }
 }
 
@@ -106,6 +125,7 @@ private fun PagerArrow(glyph: String, enabled: Boolean, onClick: () -> Unit) {
 @Composable
 private fun QuestionBlock(
     question: Question,
+    enabled: Boolean,
     selected: (String) -> Boolean,
     text: String,
     onToggle: (String) -> Unit,
@@ -126,7 +146,7 @@ private fun QuestionBlock(
             Row(
                 Modifier.fillMaxWidth()
                     .pillGlass(S.confirmChoice) // 多行选项只换材质、圆角照旧；总规矩 7：裁形在 clickable 之前
-                    .clickable { onToggle(option.label) }
+                    .clickable(enabled = enabled) { onToggle(option.label) }
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -147,6 +167,7 @@ private fun QuestionBlock(
         BasicTextField(
             value = text,
             onValueChange = onText,
+            enabled = enabled,
             cursorBrush = SolidColor(C.Tint),
             textStyle = TextStyle(fontSize = 13.sp, lineHeight = 19.sp, color = C.T1),
             maxLines = 4,

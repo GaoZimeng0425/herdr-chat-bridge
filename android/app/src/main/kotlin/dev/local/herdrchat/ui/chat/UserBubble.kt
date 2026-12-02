@@ -62,15 +62,14 @@ internal fun UserBubble(message: UiMessage, showQueued: Boolean, onRetry: () -> 
                 if (showQueued) {
                     Tag("排队中 · 本轮结束后处理", modifier = Modifier.padding(top = 5.dp))
                 }
-                when (message.sendState) {
-                    SendState.Sending -> Text("发送中…", fontSize = Ty.microSize, color = C.FgMuted, modifier = Modifier.padding(top = 3.dp))
-                    SendState.Failed -> Text(
+                // 发送在途的等待由列表末尾统一的 WaitingReplyRow 承接；气泡只在失败时标红提示重试
+                if (message.sendState == SendState.Failed) {
+                    Text(
                         "发送失败，点我重试",
                         fontSize = Ty.microSize,
                         color = C.Danger,
                         modifier = Modifier.padding(top = 3.dp).clickable { onRetry() },
                     )
-                    else -> {}
                 }
             }
         }

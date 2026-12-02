@@ -121,10 +121,13 @@ components:
   floating-tab-bar: "悬浮玻璃胶囊 Tab 栏（android-pad 05 票，用户拍板 liquid glass 悬浮形态）：底部居中不贴底不贴左右、列表穿行其下、选中项=chip 语言浅底黑字小胶囊；pad 双栏左栏底部胶囊行同款复用（02 票）"
   glass-pill: "玻璃胶囊控件材质（Common.kt `Modifier.pillGlass`；2026-12-02 用户拍板「button 和 tab 都改成玻璃胶囊」的第一步——只换皮不动结构）：clip → 半透明提亮底（glass.pill-fill）→ 1dp 发丝描边（glass.pill-stroke），按压反馈裁进胶囊（总规矩 7）。单行的用全圆 `pill`（确认卡作答键与读屏选项、设置「断开连接」、引导页「连接」、扫码页「手动输入」），chips 用 `chip`、输入栏容器用 `input-field`、多行的选择题选项行与文本框用 `confirm-choice`。不走 Haze——这些控件背后没有内容。主按钮（发送键 / 选中 tab / 引导页「扫码配对」/ 终端页「重试」）仍浅底黑字；Tab 栏外层已是玻璃胶囊，里面的 tab 不单独套玻璃（套了只是多盖一层黑）。第二步（输入栏浮到消息列表之上、真模糊）另立票"
   empty-state: "空态占位"
+  search-box: "搜索框（parity-1-discover 04）：surface-row 底 + input-field 24dp 圆角整条裁形，左 16dp 放大镜（text-tertiary）+ 14sp 文字；两种形态同一外形——Inbox 标题下常驻的入口（只读，占位「搜索会话、空间、目录」，整条可点进搜索页）与搜索页顶部的输入框（返回钮 + 输入框，进页自动聚焦弹键盘，回车只收起键盘，有词时右端圆形清除钮，按压裁进圆角）"
+  space-row: "空间行（RowCard 消费者，Spaces 页与搜索页空间组共用）：空间头像 + 名 + 「N 个会话 · M 个终端 · 最热状态」/ 空空间置灰「M 个终端 · 没有在跑的会话」+ 最热状态点 + ›"
+  loading-state: "标准加载态（ui/Common.kt 的 LoadingState，2026-12-02 统一）：16dp tint 转圈 + 13sp secondary 说明文字；整区居中（会话快照加载、终端读屏、Inbox 连接中空态）或面板内紧凑行（命令面板加载）。所有「正在加载」一律用它，不再各处私写转圈或纯灰字"
   markdown: "会话页 markdown 渲染器（ui/markdown）：commonmark 同步解析 + 自己逐块渲染，首帧即有真实高度；不用 compose-richtext（它的解析在副作用里异步做，首帧为空，「列表初值即末块」的落点会偏到更早的消息；且不公开语法树）"
   md-code-frame: "代码块：头部栏（语言名 + 自动换行开关 + 复制）+ 等宽正文；单遍线性扫描语法高亮（GitHub Dark 配色：注释/字符串/数字/关键字/函数调用五类）"
   tool-log: "工具调用的工作日志（T3 Code 三层）：单次调用 = 一行；多次调用默认收成一行组头——进行中显示当前在跑的那件事、「图标 + 标签」整体带微光（一道 72dp 宽的亮带从图标扫到文字末尾，扫 1.35s 停 1.45s），结束后是整组汇总（按种类计数，按优先级取前两类的描述，其余并成「另有 N 个操作」，最多三段）；组头图标 = 全组同一种工具时用该种图标，混合组用统一的锤子图标，组头不带失败标记。点开是逐行列表（限高 256 内滚，只在溢出的那一侧有 12 的边缘渐隐），再点某行看输出（md-caption，限高 210）。行 = 21dp 图标格（图标 14，种类：命令=终端 / 读取=眼睛 / 修改=铅笔 / 搜索=放大镜 / 联网=地球 / 子任务=机器人 / 计划=对勾 / 提问=对话 / 技能=闪电 / 其它=扳手）+ 单行标签（服务端给的调用摘要，空白折叠、上限 200 字）+ 右侧「已复制」（1.2 秒后消失）/ 失败 ✕ / 展开箭头（均 11dp，占 14dp 格）；最小高 28、行距 1、按下裁 6dp；长按复制"
-  streaming-cursor: "打字光标（mods-live-channel 07，2026-12-02 用户定「贴正文末尾」）：tint 色竖条（与输入框光标同色）、宽 streaming-cursor-width、高 1em，1 秒一闪（亮 500ms / 灭 500ms 硬切）。只在回复进行中画——亮 = 进行中的块开始，灭 = turn_done（Mods 的「说完了」，不看会话状态）。落点看列表末项：AI 正文（进行中的、或这一轮刚落盘的）→ 贴在最后一个字后面（行内占位 0.5em）；你的话（Claude 还没出字）→ 在 AI 的位置单独一行（行高同正文）；末块是代码块（未闭合、或刚闭合的围栏）→ 另起一行；工具卡、思考块 → 不画（它们自带微光）"
+  streaming-cursor: "打字光标（mods-live-channel 07，2026-12-02 用户定「贴正文末尾」）：tint 色竖条（与输入框光标同色）、宽 streaming-cursor-width、高 1em，1 秒一闪（亮 500ms / 灭 500ms 硬切）。只在回复进行中画——亮 = 进行中的块开始，灭 = turn_done（Mods 的「说完了」，不看会话状态）。落点看列表末项：AI 正文（进行中的、或这一轮刚落盘的）→ 贴在最后一个字后面（行内占位 0.5em）；你的话（Claude 还没出字）→ 在 AI 的位置单独一行（行高同正文）；末块是代码块（未闭合、或刚闭合的围栏）→ 另起一行；工具卡、思考块 → 不画（它们自带微光）。光标在画时列表末尾不叠「等待回复…」微光行（优先光标，见交互模式「等待状态统一」）；只有没装 Mods 的会话（光标永远不亮）才靠那一行表达处理空档"
   thinking-block: "思考块（T3 的 thought 行与 reasoning 组）：进行中且还没展开时，行头直接显示至多 4 行思路（大脑图标顶对齐、弱化色），下面跟一行带微光的「思考中」，点一下展开；展开后思考全文按 markdown 渲染（正文刻度），限高 336 内滚；结束后默认收起，行头是「已思考」。与 T3 的结构差：T3 把思考和紧随的工具调用放进同一组、思路预览挂在工具组头上；这里思考与工具是两种独立的块"
   confirm-panel: "挂起确认时的底部确认卡（盖住 Composer，会话页私有；chatv2 04 票起，stateless-bridge 11 改盖住）。工具权限（stateless-bridge 10）= ⚠ 标题「Claude 想执行 <工具>」+ 说明（text-primary，可空）+ 入参摘要（等宽 text-secondary）+ 作答失败提示（warn 行）+ 等宽两键「拒绝 | 批准」（玻璃胶囊 `glass-pill` 全圆，批准字色 tint）；选择题见 `question-panel` 行；读屏兜底（stateless-bridge 12）= ⚠「终端在等你选择」+ 屏幕原文（等宽 10.5sp text-secondary，超 `screen-scroll-max` 内滚、默认贴底）+ 作答失败提示 + 竖排全宽选项键（玻璃胶囊 `glass-pill` 全圆，字色 text-primary；认不出选项则只显「认不出选项 · 去 Mac 处理」）；认不出的内容只显「去 Mac 处理」（zcode 只通知变体已随 zcode 支持移除 2026-11-23）"
   question-panel: "选择题卡（stateless-bridge 11，AskUserQuestion）：确认卡同停靠位同外形（Sheet 底 + confirm-panel-top），⚠ 标题「Claude 在问你」；每题 = header 用 Tag 小签（多选加 11sp tertiary「可多选」）+ 问题（13sp text-primary）+ 选项行（`glass-pill` 材质、`confirm-choice` 圆角全宽，单选 ○/● 多选 ☐/☑，label 13.5sp semibold + 说明 11.5sp secondary；选中 = 记号与 label 转 tint）+ 自由文本框（`glass-pill` 材质、`confirm-choice` 圆角，占位「或者直接输入…」）；选项与文字互斥；分页一次一题（2026-11-24 真机验收用户拍板），多题时标题行右端「‹ 1/2 ›」翻页（12sp secondary 页码，箭头两端置灰，按压裁进 `confirm-choice`）；单题超 `question-scroll-max` 内滚；底部全宽键（`glass-pill` 全圆胶囊）非末题 =「下一题」（本题答了 tint 才可点），末题 =「提交」（每题都答了 tint 才可点，否则 tertiary）；作答失败提示同 confirm-panel"
@@ -177,8 +180,13 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   session-card-v2），同 `S.rowCard` + `C.Surf` 卡壳，内含左中右三栏（每行单行省略）、右侧四态状态标记
   （未读 = 完成且 `turn > seen`，以 8dp 绿色实心点表达，头像白点与状态短字已移除；不另设组、同组内未读在前）、
   浅橘圆形 tools 角标、圆角竖折子会话区、以及裁进卡片圆角的底部 3dp 上下文用量进度条。
-- **ScreenHeader / SectionHeader / DotLabel / Tag / EmptyState**（`ui/Common.kt`）：
-  见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）。
+- **SearchEntry / SearchField**（`ui/SearchScreen.kt`，parity-1-discover 04）：搜索框两形态，见 frontmatter `search-box`。
+  搜索页 = 返回钮 + 输入框 + 两组结果（SectionHeader「会话」= SessionCard，Inbox 同序摊平不带组标题；「空间」= SpaceRow），
+  两组都空时 EmptyState「没有匹配的会话或空间」。过滤是纯函数 `chat/SessionSearch.kt`。
+- **SpaceRow**（`ui/SpacesScreen.kt`）：空间行，Spaces 页与搜索页共用，见 frontmatter `space-row`。
+- **ScreenHeader / SectionHeader / DotLabel / Tag / EmptyState / LoadingState**（`ui/Common.kt`）：
+  见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）；
+  LoadingState 收口全部页面 / 面板加载态（会话快照、命令面板、终端读屏、Inbox 连接中）。
   （SourceBadge 已随 zcode 支持移除，2026-11-23。）
 - **会话页消息件**（`ui/chat/` 与 `ui/markdown/`，出现第二个调用方再抽）：
   MarkdownContent + MdCodeFrame（见 frontmatter `markdown` / `md-code-frame`）、
@@ -249,9 +257,19 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 - **输入栏占位符**：idle =「发一句话 · 输入 / 选命令」——`/` 命令入口的唯一常驻提示
   （2026-11-28 真机反馈：输入栏上方的引导胶囊撤掉）；其余态见「已工作计时占位符」。
 - **输入栏范式**（2026-11-21 真机反馈三轮拍板，grokbot 对齐；chatv2 01 行为 + 容器形
-  2026-11-22 结合落地）：**一体化容器**——+ / 输入 / 发送嵌在同一个 24 圆角 glass-pill
+  2026-11-22 结合落地；2026-12-02 补齐 blur 与 `+` 命令入口）：**一体化容器**——+ / 输入 / 发送嵌在同一个 24 圆角 glass-pill
   容器内（不是三个独立按键），多行生长时两侧按键贴底；两来源行为一致；发送键三态见
-  下；+ = 附件/贴图占位（二期）；发送失败照常走「占位 Failed + 重试」路。
+  下；**左侧 `+` 呼出/收起与 `/` 相同的命令面板**（空草稿填入 `/`、已有文字保持草稿强制展开、面板打开时 `+` 图标转 tint）；
+  **发送（含失败重试）或轻触消息区 / 顶栏时清除输入框焦点并收起软键盘**（不挡滚动与子元素点击）；发送失败照常走「占位 Failed + 重试」路。
+- **等待状态统一**（2026-12-02）：全 app 只留两套清晰语义——① **会话内处理等待**：**优先光标**（用户 2026-12-02 定）——
+  打字光标（`components.streaming-cursor`）是「Claude 在回复」的主表达，光标在画时**不叠**任何等待行；光标够不着的空档才用
+  复用 `tool-log` / `thinking-block` 同款微光工作行（`WaitingReplyRow`「等待回复…」）兜底，挂在列表末尾，一旦实际内容
+  （思考 / 工具 / 进行中正文）出现自然让位。判定（`chat/showWaitingReply`）：装了 Mods 的会话以 Mods 的「在回复」
+  （`replying`）为准——一轮结束 / 被打断后即使会话状态还是 working 也不再挂；没装 Mods 的会话光标永远不亮，退回按会话
+  状态 `working` 推断，这一行是它唯一的等待表达；发送在途（Sending）与已发出等回声（Sent，装了 Mods 才等得到）不看
+  两个信号、立刻显示（刚点发送那一两秒 hc 状态还没翻）；有挂起确认卡、末条发送失败时不显示。用户气泡不再单独显静态
+  「发送中…」，只在失败时标红重试；确认卡作答后进入「提交中…」禁用态（微光）防弱网连点。
+  ② **页面 / 面板加载态** = 统一用 `LoadingState`（16dp tint 转圈 + 13sp secondary 文案），覆盖会话加载、命令清单加载、终端初次读屏与 Inbox `Connecting` 空态。
 - **发送键三态**（chatv2 01 票，2026-11-22 拍板）：`idle=发送 / working+空草稿=停止
   （点击=打断）/ working+有草稿=发送（语义=排队，两端 harness 自带，协议零改动）`；
   草稿 per-terminal 持久化（进程重启存活）；排队中的用户气泡带「排队中 · 本轮结束后处理」
@@ -282,7 +300,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 ## 交互纪律
 
 - **无动画**（2026-11-20 用户拍板）：页面/Tab/列表变化一律瞬切瞬变，不加任何转场与位移动画；HorizontalPager 仅作状态保持容器（userScrollEnabled=false）。
-  唯一豁免：工作日志里进行中的那一行带微光（一道亮带扫过文字，照 T3 Code），其余照旧。
+  唯一豁免：会话内「在处理」的动效——打字光标 1 秒一闪（`components.streaming-cursor`）、等待态文字微光（工作日志进行中行、「等待回复…」与确认卡「提交中…」，一道亮带扫过文字，照 T3 Code）及标准加载态 `LoadingState` 转圈，其余照旧。
 
 ## Do's and Don'ts
 

@@ -57,7 +57,13 @@ fun inboxGroups(agents: List<Agent>): List<AgentGroup> {
     return groups
 }
 
-fun spaceName(a: Agent): String = a.where.substringBefore(" /").ifBlank { "—" }
+/** `where`（"空间 / 标签页"）的空间段；没有时为空串。 */
+fun whereSpace(where: String): String = where.substringBefore(" /")
+
+/** `where` 的标签页段；没有时为空串。 */
+fun whereTab(where: String): String = where.substringAfter(" / ", "")
+
+fun spaceName(a: Agent): String = whereSpace(a.where).ifBlank { "—" }
 
 internal fun tabNo(a: Agent): Int = a.where.substringAfterLast("/", "0").trim().toIntOrNull() ?: 0
 

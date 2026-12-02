@@ -61,7 +61,7 @@ internal fun CommandPalettePanel(
     ) {
         when (state) {
             CommandCatalogUi.Idle -> {}
-            CommandCatalogUi.Loading -> PanelHint("命令清单加载中…", null)
+            CommandCatalogUi.Loading -> LoadingState("命令清单加载中…", fill = false)
             CommandCatalogUi.Failed -> PanelHint(
                 "清单拉取失败 · 点此重试",
                 // caveat 是「清单=磁盘实况」的空态语义，失败态挂它会错位

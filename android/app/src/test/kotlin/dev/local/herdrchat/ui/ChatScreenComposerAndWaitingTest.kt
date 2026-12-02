@@ -1,0 +1,614 @@
+package dev.local.herdrchat.ui
+
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.text.TextRange
+import dev.local.herdrchat.chat.LiveBlock
+import dev.local.herdrchat.chat.PaletteCommand
+import dev.local.herdrchat.chat.SendState
+import dev.local.herdrchat.chat.UiMessage
+import dev.local.herdrchat.net.Agent
+import dev.local.herdrchat.net.BridgeState
+import dev.local.herdrchat.net.LiveEvent.BlockKind
+import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.Prompt
+import dev.local.herdrchat.net.PromptContent
+import dev.local.herdrchat.net.Question
+import dev.local.herdrchat.net.QuestionOption
+import dev.local.herdrchat.ui.chat.STREAMING_CURSOR_TAG
+import dev.local.herdrchat.ui.theme.HerdrTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * 会话页输入栏交互与统一等待状态行为测试（2026-12-02）：
+ * 1. 发送（含失败重试）后输入框失焦（blur）；
+ * 2. 点击消息区或顶栏后输入框失焦，同时不拦截返回按钮点击；
+ * 3. 左侧 `+` 呼出/收起与 `/` 相同的命令面板（空草稿与已有草稿两种形态）；
+ * 4. 统一等待状态：列表末尾「等待回复…」承接发送在途与处理空档、确认卡提交中禁用防连点、
+ *    页面/面板加载统一呈现（会话加载、命令清单加载、Inbox 连接中空态）；
+ * 5. 「优先光标」：打字光标（mods-live-channel 07）在画时不叠「等待回复…」；没装 Mods 的会话光标不亮，
+ *    等待行兜底。
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], qualifiers = "w360dp-h800dp-xhdpi")
+class ChatScreenComposerAndWaitingTest {
+
+    private val compose = createComposeRule()
+
+    @get:Rule
+    val rules: TestRule = RuleChain
+        .outerRule(hostActivityRule())
+        .around(compose)
+
+    private val sampleCommands = listOf(
+        PaletteCommand("code-review", "两轴代码评审", scope = "project"),
+        PaletteCommand("tdd", "红绿切片驱动", scope = "user"),
+    )
+
+    private fun baseSnapshot(
+        state: String = "idle",
+        messages: List<UiMessage> = listOf(
+            UiMessage("u1", "user", "", listOf(Part.Text("你好"))),
+            UiMessage("a1", "assistant", "", listOf(Part.Text("有什么可以帮你？"))),
+        ),
+        liveBlocks: List<LiveBlock> = emptyList(),
+        commands: CommandCatalogUi = CommandCatalogUi.Ready(sampleCommands),
+        prompt: Prompt? = null,
+        promptAnswering: Boolean = false,
+        loading: Boolean = false,
+        modsConnected: Boolean? = null,
+        replying: Boolean = false,
+    ) = Snapshot(
+        agents = listOf(Agent(terminal = "t1", title = "测试会话", state = state)),
+        openTerminal = "t1",
+        messages = messages,
+        liveBlocks = liveBlocks,
+        modsConnected = modsConnected,
+        replying = replying,
+        commands = commands,
+        prompt = prompt,
+        promptAnswering = promptAnswering,
+        loading = loading,
+    )
+
+    /**
+     * 模拟真实链路的时序：生产里 `draft` 经 VM 的 StateFlow → `collectAsStateWithLifecycle` 异步回流，
+     * 键入时输入框先更新、`draft` 要到之后的帧才追上。这里把回流**挂在测试手上**：`onDraftChange`
+     * 只把新文本记进 `pendingDraft`，不写快照状态；测试显式调 [Harness.flushDraft]（中间可先重组一帧）
+     * 才让 `draft` 追上。这样「`draft` 还是旧值、但输入框已经变了」的那一帧才真的存在——
+     * 同步写回的测试夹具复现不了输入框被回滚、光标跳尾的问题。
+     */
+    private class Harness(
+        val snapshot: MutableState<Snapshot>,
+        val draft: MutableState<String>,
+        val sent: MutableList<String> = mutableListOf(),
+        var retries: Int = 0,
+        var backs: Int = 0,
+        var answers: Int = 0,
+    ) {
+        /** 输入框已上报、但 `draft` 还没追上的文本；null = 已同步。 */
+        var pendingDraft: String? = null
+
+        /** 让 `draft` 追上输入框（模拟 VM 回流到达）。 */
+        fun flushDraft() {
+            pendingDraft?.let { draft.value = it }
+            pendingDraft = null
+        }
+    }
+
+    private fun show(initial: Snapshot, initialDraft: String = ""): Harness {
+        val snapshotState = mutableStateOf(initial)
+        val draftState = mutableStateOf(initialDraft)
+        val harness = Harness(snapshotState, draftState)
+        compose.setContent {
+            HerdrTheme {
+                ChatScreen(
+                    snapshot = snapshotState.value,
+                    draft = draftState.value,
+                    onDraftChange = { draftState.value = it },
+                    onBack = { harness.backs += 1 },
+                    onSend = { text ->
+                        harness.sent += text
+                        draftState.value = ""
+                    },
+                    onRetry = { harness.retries += 1 },
+                    onReopen = {},
+                    onInterrupt = {},
+                    onAnswer = { _, _ -> harness.answers += 1 },
+                    onAnswerQuestion = { _, _ -> harness.answers += 1 },
+                    onAnswerScreen = { _, _ -> harness.answers += 1 },
+                    onLoadEarlier = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        return harness
+    }
+
+    /** 草稿异步回流的夹具：`onDraftChange` 不立刻写 `draft`，要等 [Harness.flushDraft]。 */
+    private fun showAsyncDraft(initial: Snapshot, initialDraft: String = ""): Harness {
+        val snapshotState = mutableStateOf(initial)
+        val draftState = mutableStateOf(initialDraft)
+        val harness = Harness(snapshotState, draftState)
+        compose.setContent {
+            HerdrTheme {
+                ChatScreen(
+                    snapshot = snapshotState.value,
+                    draft = draftState.value,
+                    onDraftChange = { harness.pendingDraft = it },
+                    onBack = { harness.backs += 1 },
+                    onSend = { text ->
+                        harness.sent += text
+                        harness.pendingDraft = null
+                        draftState.value = ""
+                    },
+                    onRetry = { harness.retries += 1 },
+                    onReopen = {},
+                    onInterrupt = {},
+                    onAnswer = { _, _ -> harness.answers += 1 },
+                    onAnswerQuestion = { _, _ -> harness.answers += 1 },
+                    onAnswerScreen = { _, _ -> harness.answers += 1 },
+                    onLoadEarlier = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        return harness
+    }
+
+    private fun inputText(): String =
+        compose.onNodeWithTag(COMPOSER_INPUT_TAG).fetchSemanticsNode()
+            .config[SemanticsProperties.EditableText].text
+
+    private fun inputSelection(): TextRange =
+        compose.onNodeWithTag(COMPOSER_INPUT_TAG).fetchSemanticsNode()
+            .config[SemanticsProperties.TextSelectionRange]
+
+    @Test
+    fun `草稿回流晚于键入时中段键入光标不跳尾`() {
+        val h = showAsyncDraft(baseSnapshot(), initialDraft = "abcd")
+        val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
+
+        input.performClick()
+        compose.waitForIdle()
+
+        // 光标移到中段（ab|cd）后键入一个字符：此刻 draft 还是旧的 abcd
+        input.performTextInputSelection(TextRange(2))
+        input.performTextInput("X")
+        compose.waitForIdle()
+        assertEquals("abXcd", inputText())
+        assertEquals("草稿还没回流", "abcd", h.draft.value)
+
+        // 回流到达前的重组（真实链路里 draft 晚一到数帧）：输入框文本与光标都不能被动
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals("abXcd", inputText())
+        assertEquals("回流前光标停在原地，不跳尾", 3, inputSelection().end)
+
+        // 再键入一个字符、然后 draft 才追上
+        input.performTextInput("Y")
+        compose.waitForIdle()
+        h.flushDraft()
+        compose.waitForIdle()
+        assertEquals("abXYcd", inputText())
+        assertEquals("回流后光标仍只跟着键入前进", 4, inputSelection().end)
+        assertEquals("abXYcd", h.draft.value)
+    }
+
+    @Test
+    fun `草稿回流晚于键入时 IME 组合输入不被打断`() {
+        val h = showAsyncDraft(baseSnapshot(), initialDraft = "")
+        val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
+
+        input.performClick()
+        compose.waitForIdle()
+
+        // 拼音组合态：组合文本已在输入框里、尚未提交为正式文本（draft 还是空的）
+        input.performTextInput("ni")
+        compose.waitForIdle()
+        assertEquals("ni", inputText())
+        assertEquals("", h.draft.value)
+
+        // 组合尚未提交时发生重组：组合文本不能被旧 draft 清掉
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals("组合态文本不能被回流清掉", "ni", inputText())
+        assertEquals(2, inputSelection().end)
+
+        // 选字上屏：组合文本换成「你」，draft 此时才一起追上
+        input.performTextReplacement("你")
+        compose.waitForIdle()
+        h.flushDraft()
+        compose.waitForIdle()
+        assertEquals("你", inputText())
+        assertEquals("你", h.draft.value)
+    }
+
+    @Test
+    fun `草稿回流前同帧键入再退格回原值 上报的是最终文本而不是漏掉回调`() {
+        val h = showAsyncDraft(baseSnapshot(), initialDraft = "ab")
+        val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
+
+        input.performClick()
+        compose.waitForIdle()
+
+        // 回流到达前：键入一个字符、立刻退格——文本回到 ab，与还没回流的 draft 相同。
+        // 这次变化仍要上报，否则 VM 的草稿会停在中间那版（abX）
+        input.performTextInput("X")
+        compose.waitForIdle()
+        assertEquals("abX", h.pendingDraft)
+        input.performTextReplacement("ab")
+        compose.waitForIdle()
+        assertEquals("ab", inputText())
+        assertEquals("退格回原值也要上报最终文本", "ab", h.pendingDraft)
+
+        h.flushDraft()
+        compose.waitForIdle()
+        assertEquals("ab", h.draft.value)
+    }
+
+    @Test
+    fun `点发送后输入框失去焦点`() {
+        val h = show(baseSnapshot(), initialDraft = "帮我看下")
+        val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
+
+        input.performClick()
+        compose.waitForIdle()
+        input.assertIsFocused()
+
+        compose.onNodeWithContentDescription("发送").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf("帮我看下"), h.sent)
+        input.assertIsNotFocused()
+    }
+
+    @Test
+    fun `发送失败时点发送重试也会失去焦点`() {
+        val failedMsg = UiMessage("local:1", "user", "", listOf(Part.Text("失败一句")), sendState = SendState.Failed)
+        val h = show(baseSnapshot(messages = listOf(failedMsg)), initialDraft = "")
+        val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
+
+        input.performClick()
+        compose.waitForIdle()
+        input.assertIsFocused()
+
+        compose.onNodeWithContentDescription("发送").performClick()
+        compose.waitForIdle()
+
+        assertEquals(1, h.retries)
+        input.assertIsNotFocused()
+    }
+
+    @Test
+    fun `点击消息区或顶栏后输入框失去焦点 且不拦截返回点击`() {
+        val h = show(baseSnapshot(), initialDraft = "草稿")
+        val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
+
+        // 点击消息区失焦
+        input.performClick()
+        compose.waitForIdle()
+        input.assertIsFocused()
+
+        compose.onNodeWithText("有什么可以帮你？").performClick()
+        compose.waitForIdle()
+        input.assertIsNotFocused()
+
+        // 再次聚焦后点击顶栏标题也失焦
+        input.performClick()
+        compose.waitForIdle()
+        input.assertIsFocused()
+
+        compose.onNodeWithText("测试会话").performClick()
+        compose.waitForIdle()
+        input.assertIsNotFocused()
+
+        // 点返回按钮同时触发 onBack（手势不被吞）
+        input.performClick()
+        compose.waitForIdle()
+        input.assertIsFocused()
+
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.waitForIdle()
+        assertEquals(1, h.backs)
+        input.assertIsNotFocused()
+    }
+
+    @Test
+    fun `消息区点击失焦不干扰列表滑动与长消息展开`() {
+        val longText = (1..18).joinToString("\n") { "长消息第 $it 行用于测试折叠与展开" }
+        val messages = (1..20).map { i ->
+            UiMessage("m$i", "assistant", "", listOf(Part.Text("第 $i 条消息")))
+        } + UiMessage("long", "user", "", listOf(Part.Text(longText)))
+        show(baseSnapshot(messages = messages), initialDraft = "草稿")
+        val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
+
+        // 展开长消息按钮正常响应，且顺带失焦
+        input.performClick()
+        compose.waitForIdle()
+        input.assertIsFocused()
+
+        compose.onNodeWithText("展开全文").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("展开全文").assertDoesNotExist()
+        compose.onNodeWithText("收起").assertExists()
+        input.assertIsNotFocused()
+
+        // 聚焦后在消息列表上下滑动：列表正常滚动
+        input.performClick()
+        compose.waitForIdle()
+        compose.onNode(hasScrollAction()).performTouchInput { swipeDown() }
+        compose.waitForIdle()
+        compose.onNodeWithText("第 1 条消息").assertIsDisplayed()
+    }
+
+    @Test
+    fun `聚焦态空草稿点左侧加号填入斜杠后继续打字落在斜杠后实时过滤`() {
+        val h = show(baseSnapshot(), initialDraft = "")
+        val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
+
+        input.performClick()
+        compose.waitForIdle()
+        input.assertIsFocused()
+
+        compose.onNodeWithContentDescription("命令面板").performClick()
+        compose.waitForIdle()
+        assertEquals("/", h.draft.value)
+        compose.onNodeWithText("code-review").assertIsDisplayed()
+        compose.onNodeWithText("tdd").assertIsDisplayed()
+
+        // 继续输入过滤词：必须落在 `/` 后成为 `/td`，不是 `td/`
+        input.performTextInput("td")
+        compose.waitForIdle()
+        assertEquals("/td", h.draft.value)
+        compose.onNodeWithText("tdd").assertIsDisplayed()
+        compose.onNodeWithText("code-review").assertDoesNotExist()
+    }
+
+    @Test
+    fun `点左侧加号在空草稿时填入斜杠呼出命令面板 再点收起并清回空`() {
+        val h = show(baseSnapshot(), initialDraft = "")
+
+        compose.onNodeWithContentDescription("命令面板").performClick()
+        compose.waitForIdle()
+
+        assertEquals("/", h.draft.value)
+        compose.onNodeWithText("code-review").assertIsDisplayed()
+        compose.onNodeWithText("tdd").assertIsDisplayed()
+
+        // 再次点击 `+` 收起面板并清掉单独的 `/`
+        compose.onNodeWithContentDescription("关闭命令面板").performClick()
+        compose.waitForIdle()
+
+        assertEquals("", h.draft.value)
+        compose.onNodeWithText("code-review").assertDoesNotExist()
+    }
+
+    @Test
+    fun `已有草稿时点左侧加号也呼出面板 点选技能后保留原草稿为参数并收起`() {
+        val h = show(baseSnapshot(), initialDraft = "帮我看下这个报错")
+
+        compose.onNodeWithContentDescription("命令面板").performClick()
+        compose.waitForIdle()
+
+        // 面板打开且草稿原样保留
+        assertEquals("帮我看下这个报错", h.draft.value)
+        compose.onNodeWithText("code-review").assertIsDisplayed()
+
+        // 点选技能后拼在前面并收起面板
+        compose.onNodeWithText("code-review").performClick()
+        compose.waitForIdle()
+
+        assertEquals("/code-review 帮我看下这个报错", h.draft.value)
+        compose.onNodeWithText("tdd").assertDoesNotExist()
+    }
+
+    @Test
+    fun `强制展开命令面板后手动编辑闭合命令会自动收起不粘连`() {
+        val h = show(baseSnapshot(), initialDraft = "帮我看下")
+        val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
+
+        compose.onNodeWithContentDescription("命令面板").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("code-review").assertIsDisplayed()
+
+        // 手动改写成已闭合的命令（带空格）：强制展开自动复位，面板收起
+        input.performTextReplacement("/tdd 参数")
+        compose.waitForIdle()
+        assertEquals("/tdd 参数", h.draft.value)
+        compose.onNodeWithText("code-review").assertDoesNotExist()
+    }
+
+    @Test
+    fun `发送在途气泡不再显静态发送中 由列表末尾等待回复行统一承接 思考出现后自动让位`() {
+        val sending = UiMessage("local:1", "user", "", listOf(Part.Text("新请求")), sendState = SendState.Sending)
+        val h = show(baseSnapshot(state = "idle", messages = listOf(sending)))
+
+        compose.onNodeWithText("发送中…").assertDoesNotExist()
+        compose.onNodeWithText("等待回复…").assertIsDisplayed()
+
+        // Mods 报了思考块开始（Started 事件：块出现的同时 ChatStore 把 replying 置 true），
+        // 会话状态也翻成 working：等待回复行让位给「思考中」
+        h.snapshot.value = h.snapshot.value.copy(
+            agents = listOf(Agent(terminal = "t1", title = "测试会话", state = "working")),
+            replying = true,
+            liveBlocks = listOf(LiveBlock("b1", BlockKind.THINKING, "")),
+        )
+        compose.waitForIdle()
+
+        compose.onNodeWithText("思考中").assertIsDisplayed()
+        compose.onNodeWithText("等待回复…").assertDoesNotExist()
+    }
+
+    // —— 「优先光标」（用户 2026-12-02 定）：打字光标是「Claude 在回复」的主表达，光标在画时不叠「等待回复…」 ——
+
+    private fun cursors() = compose.onAllNodesWithTag(STREAMING_CURSOR_TAG, useUnmergedTree = true)
+
+    @Test
+    fun `装了 Mods 的会话 Claude 还没出字 只画光标 不叠等待回复行`() {
+        // 真实链路：手机上刚发的那句已是正式消息（或 Mac 上敲的），Mods 报 replying=true，正文还没出
+        val said = UiMessage("u1", "user", "", listOf(Part.Text("新请求")))
+        val h = show(baseSnapshot(state = "working", messages = listOf(said), modsConnected = true, replying = true))
+
+        cursors().assertCountEquals(1)
+        compose.onNodeWithText("等待回复…").assertDoesNotExist()
+    }
+
+    @Test
+    fun `装了 Mods 的会话 一轮说完了 光标灭了 也不挂等待回复行`() {
+        val said = UiMessage("u1", "user", "", listOf(Part.Text("新请求")))
+        // 会话状态还是 working（后台任务没跑完），但 Mods 已报「说完了」
+        val h = show(baseSnapshot(state = "working", messages = listOf(said), modsConnected = true, replying = false))
+
+        cursors().assertCountEquals(0)
+        compose.onNodeWithText("等待回复…").assertDoesNotExist()
+    }
+
+    @Test
+    fun `没装 Mods 的会话 光标永远不亮 工作空档由等待回复行兜底`() {
+        val said = UiMessage("u1", "user", "", listOf(Part.Text("新请求")))
+        val h = show(baseSnapshot(state = "working", messages = listOf(said), modsConnected = false))
+
+        cursors().assertCountEquals(0)
+        compose.onNodeWithText("等待回复…").assertIsDisplayed()
+    }
+
+    @Test
+    fun `空会话里 Mods 报了在回复 画光标 不被空会话占位吞掉`() {
+        // 刚开的新会话、列表还是空的（手机上发的那句也还没落盘 / 还没回流），Mods 已经报 replying=true：
+        // 此时光标落点是 CursorAt.Alone——要画出来，「空会话 · 从手机发第一句」占位让位
+        val h = show(baseSnapshot(state = "working", messages = emptyList(), modsConnected = true, replying = true))
+
+        cursors().assertCountEquals(1)
+        compose.onNodeWithText("空会话 · 从手机发第一句").assertDoesNotExist()
+        compose.onNodeWithText("等待回复…").assertDoesNotExist()
+    }
+
+    @Test
+    fun `空会话且不在回复 照常显示空会话占位`() {
+        // 对照：同样是空列表，但没在回复（replying=false）——没有光标可画，照常显示空会话占位
+        val h = show(baseSnapshot(state = "idle", messages = emptyList(), modsConnected = true, replying = false))
+
+        cursors().assertCountEquals(0)
+        compose.onNodeWithText("空会话 · 从手机发第一句").assertIsDisplayed()
+        compose.onNodeWithText("等待回复…").assertDoesNotExist()
+    }
+
+    @Test
+    fun `确认卡提交中禁用交互并显示提交中 防连点`() {
+        val prompt = Prompt(
+            terminal = "t1",
+            requestId = "r1",
+            content = PromptContent.Permission("Bash", "rm -rf build"),
+        )
+        val h = show(baseSnapshot(prompt = prompt, promptAnswering = true))
+
+        compose.onNodeWithText("提交中…").assertIsDisplayed()
+        compose.onNodeWithText("提交中…").assertIsNotEnabled()
+        compose.onNodeWithText("提交中…").performClick()
+        compose.onNodeWithText("批准").assertDoesNotExist()
+        compose.onNodeWithText("拒绝").assertDoesNotExist()
+        assertEquals(0, h.answers)
+
+        // 选择题卡同样在提交中禁用选项与提交键
+        h.snapshot.value = h.snapshot.value.copy(
+            prompt = Prompt(
+                terminal = "t1",
+                requestId = "r2",
+                content = PromptContent.Questions(
+                    listOf(Question("先做哪一步？", "范围", listOf(QuestionOption("A", "")), multiSelect = false)),
+                ),
+            ),
+            promptAnswering = true,
+        )
+        compose.waitForIdle()
+
+        compose.onNodeWithText("提交中…").assertIsDisplayed()
+        compose.onNodeWithText("提交中…").assertIsNotEnabled()
+        compose.onNodeWithText("提交中…").performClick()
+        compose.onNodeWithText("提交").assertDoesNotExist()
+        compose.onNodeWithText("A").performClick()
+        compose.waitForIdle()
+        assertEquals(0, h.answers)
+
+        // 读屏兜底卡同样在提交中显示提交中并禁用全部选项
+        h.snapshot.value = h.snapshot.value.copy(
+            prompt = Prompt(
+                terminal = "t1",
+                requestId = "r3",
+                content = PromptContent.Screen(
+                    text = "Quick safety check",
+                    options = listOf("No, exit", "Yes, trust"),
+                ),
+            ),
+            promptAnswering = true,
+        )
+        compose.waitForIdle()
+
+        compose.onNodeWithText("提交中…").assertIsDisplayed()
+        compose.onNodeWithText("No, exit").assertIsNotEnabled()
+        compose.onNodeWithText("Yes, trust").assertIsNotEnabled()
+        compose.onNodeWithText("Yes, trust").performClick()
+        compose.waitForIdle()
+        assertEquals(0, h.answers)
+    }
+
+    @Test
+    fun `页面与面板加载态统一文案展示`() {
+        // 1. 会话快照加载态
+        val h = show(baseSnapshot(loading = true))
+        compose.onNodeWithText("会话加载中…").assertIsDisplayed()
+
+        // 2. 命令面板加载态
+        h.snapshot.value = baseSnapshot(commands = CommandCatalogUi.Loading)
+        h.draft.value = "/"
+        compose.waitForIdle()
+        compose.onNodeWithText("命令清单加载中…").assertIsDisplayed()
+    }
+
+    @Test
+    fun `Inbox 连接中空态显示连接中而非未连接`() {
+        compose.setContent {
+            HerdrTheme {
+                InboxScreen(
+                    snapshot = Snapshot(connState = BridgeState.Connecting),
+                    onOpen = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("连接中…").assertIsDisplayed()
+        compose.onNodeWithText("未连接").assertDoesNotExist()
+    }
+}

@@ -36,7 +36,7 @@ object HerdrIcons {
     val Back = Icons.AutoMirrored.Filled.ArrowBack
     val Send = Icons.AutoMirrored.Filled.Send
 
-    /** 输入栏左端 +（附件/贴图，二期占位）。 */
+    /** 输入栏左端 +：呼出 / 收起命令面板（与输入 `/` 同一面板，2026-12-02）。 */
     val Add = Icons.Filled.Add
 
     /** 回复中的发送键变停止键（2026-11-21 真机反馈拍板）。 */
@@ -49,6 +49,10 @@ object HerdrIcons {
     val Inbox = Icons.Filled.Inbox
     val Spaces = Icons.Filled.GridView
     val Settings = Icons.Filled.Settings
+
+    // —— 搜索框（parity-1-discover 04）：放大镜与清除钮，和工作日志的「搜索」工具图标分开 ——
+    val Search = Icons.Rounded.Search
+    val Clear = Icons.Rounded.Close
 
     // —— 会话页消息件（2026-11-28 对齐 T3 Code）：工作日志行 / 代码块 / 设置页单选 ——
     /** 工具种类图标：命令=终端 / 读取=眼睛 / 修改=铅笔 / 搜索=放大镜 / 联网=地球 /
