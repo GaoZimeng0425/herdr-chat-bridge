@@ -53,6 +53,28 @@ internal fun TagPreview() {
     HerdrTheme { Tag(text = "waiting") }
 }
 
+/** 单选分段钮（DESIGN.md segmented-choice）：选中段浅底黑字，未选段 secondary 色。 */
+@Preview
+@Composable
+internal fun SegmentedChoicePreview() {
+    HerdrTheme {
+        Column(Modifier.background(C.Bg).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SegmentedChoice(
+                options = listOf("小", "标准", "大", "特大"),
+                selected = "标准",
+                onSelect = {},
+                label = { it },
+            )
+            SegmentedChoice(
+                options = listOf("小", "标准", "大", "特大"),
+                selected = "特大",
+                onSelect = {},
+                label = { it },
+            )
+        }
+    }
+}
+
 /** 列表渐隐（android-pad 03 票）：上下缘 fade，内容超出高度时可见。 */
 @Preview
 @Composable

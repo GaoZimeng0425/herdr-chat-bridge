@@ -10,9 +10,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
@@ -106,16 +108,19 @@ class FontScaleBehaviorTest {
 
         compose.onNodeWithTag(FONT_SCALE_PREVIEW_TAG).performScrollTo().assertIsDisplayed()
         val standardHeight = compose.onNodeWithTag(FONT_SCALE_PREVIEW_TAG).fetchSemanticsNode().boundsInRoot.height
+        compose.onNodeWithText(FontScale.Standard.label).assertIsSelected()
 
         compose.onNodeWithText(FontScale.ExtraLarge.label).performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(listOf(FontScale.ExtraLarge), picked)
+        compose.onNodeWithText(FontScale.ExtraLarge.label).assertIsSelected()
         val xlHeight = compose.onNodeWithTag(FONT_SCALE_PREVIEW_TAG).fetchSemanticsNode().boundsInRoot.height
         assertTrue("切到特大后预览高度应变大: standard=$standardHeight xl=$xlHeight", xlHeight > standardHeight)
 
         compose.onNodeWithText(FontScale.Small.label).performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(listOf(FontScale.ExtraLarge, FontScale.Small), picked)
+        compose.onNodeWithText(FontScale.Small.label).assertIsSelected()
         val smallHeight = compose.onNodeWithTag(FONT_SCALE_PREVIEW_TAG).fetchSemanticsNode().boundsInRoot.height
         assertTrue("切到小后预览高度应变小: small=$smallHeight standard=$standardHeight", smallHeight < standardHeight)
     }
@@ -138,5 +143,31 @@ class FontScaleBehaviorTest {
         compose.onNodeWithText("herdr chat · 协议 bridge.v1（gRPC）")
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun `窄屏特大字号下四个档位都完整可见 放不下时省略的是 label`() {
+        compose.setContent {
+            HerdrTheme(fontScale = FontScale.ExtraLarge) {
+                SettingsScreen(
+                    snapshot = padPreviewSnapshot(),
+                    onConnect = { _, _ -> },
+                    onDisconnect = {},
+                    onScanPair = {},
+                    fontScale = FontScale.ExtraLarge,
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("字体大小").performScrollTo()
+
+        val rootRight = compose.onRoot().fetchSemanticsNode().boundsInRoot.right
+        for (option in FontScale.entries) {
+            val segment = compose.onNodeWithText(option.label)
+            segment.assertIsDisplayed()
+            val right = segment.fetchSemanticsNode().boundsInRoot.right
+            assertTrue("「${option.label}」右缘 $right 超出屏幕 $rootRight", right <= rootRight)
+        }
     }
 }

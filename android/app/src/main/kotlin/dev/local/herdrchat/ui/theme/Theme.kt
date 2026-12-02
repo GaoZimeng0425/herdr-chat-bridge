@@ -100,6 +100,12 @@ object S {
     val childConnectorStroke = 1.5.dp // spacing.child-connector：子会话竖折线宽
     val childRowIndent = 20.dp // spacing.child-connector：子会话行左侧竖折缩进
 
+    val segmentMin = 52.dp // spacing.segment-min：分段钮每段最小宽（Common.SegmentedChoice；长标签各段自行撑宽）
+    val segmentOuter = 4.dp // spacing.segment-outer：分段钮玻璃胶囊容器内距
+    val segmentGap = 2.dp // spacing.segment-gap：分段钮段间距
+    val segmentPaddingH = 12.dp // spacing.segment-padding：分段钮段内距，横向
+    val segmentPaddingV = 8.dp // spacing.segment-padding：分段钮段内距，纵向
+
     // 会话页消息样式尺寸（DESIGN.md md 尺寸表；数值取自 T3 Code 手机端）
     val codeFrame = RoundedCornerShape(8.dp) // rounded.md-code-frame：代码块 / 表格外框
     val toolRowPress = RoundedCornerShape(5.25.dp) // rounded.md-tool-row：工具行 / 「展开」行按下底（rounded-md）
@@ -201,11 +207,11 @@ private class FlatPressNode(
  * 字体大小档位（设置页「字体大小」）：在 app 内再缩放一档，与系统字体大小叠乘。口径同系统的
  * 「字体大小」：只缩文字（sp），间距与图标（dp）不动。
  */
-enum class FontScale(val label: String, val hint: String, val scale: Float) {
-    Small("小", "紧凑，信息更多", 0.875f),
-    Standard("标准", "默认字号", 1.0f),
-    Large("大", "更省眼", 1.15f),
-    ExtraLarge("特大", "远看也清晰", 1.35f),
+enum class FontScale(val label: String, val scale: Float) {
+    Small("小", 0.875f),
+    Standard("标准", 1.0f),
+    Large("大", 1.15f),
+    ExtraLarge("特大", 1.35f),
     ;
 
     companion object {

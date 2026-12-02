@@ -48,6 +48,7 @@ typography:
   md-micro: "11sp medium（「已复制」md-success 色）；代码块语言名 = 正文 ×0.9 ×0.85 medium，primary 色 60%"
   micro-label: "11sp tertiary（微标注：排队/发送中/展开收起/turn 耗时签/会话页末尾「没装 Mods」提示行）"
   thinking: "md-row 刻度（思考块：行头「思考中 / 已思考」；进行中先露至多 4 行思路 + 带微光的「思考中」行；展开后限高 336 内滚）"
+  segmented-label: "13sp（分段钮文字；选中 semibold 浅底黑字 on-button-primary，未选 secondary）"
   font-scale: "全 app 字体缩放四档（`ui/theme/Theme.kt` `FontScale`）：小 0.875× / 标准 1.0×（默认）/ 大 1.15× / 特大 1.35×；在 `HerdrTheme` 叠乘 `LocalDensity.fontScale`，只缩文字（sp）不缩间距与图标（dp），与系统字体大小叠乘，即刻生效、DataStore 持久化"
 rounded:
   row-card: 16dp
@@ -93,6 +94,10 @@ spacing:
   chat-list-bottom: 34dp         # 聊天列表底部预留（fade.list-bottom 28 + 余量 6——滚到底时末块完整露出在渐隐之上；2026-11-28 真机反馈）
   streaming-cursor-width: 2dp    # 打字光标竖条宽（mods-live-channel 07，components.streaming-cursor）
   follow-slack: 32dp             # 会话页跟随列表末尾：一次滚动停下来时末项底下藏着不超过这么多就继续跟（mods-live-channel 03，TailFollow）
+  segment-min: 52dp             # 分段钮每段最小宽（Common.SegmentedChoice；长标签各段自行撑宽）
+  segment-outer: 4dp            # 分段钮玻璃胶囊容器内距
+  segment-gap: 2dp              # 分段钮段间距
+  segment-padding: "12dp 横 / 8dp 纵"  # 分段钮段内距
 fade:
   list-top: 20dp                 # 列表上缘渐隐（android-pad 03 票；真 alpha mask 标准件）
   list-bottom: 28dp              # 列表下缘渐隐
@@ -128,6 +133,7 @@ components:
   search-box: "搜索框（parity-1-discover 04）：surface-row 底 + input-field 24dp 圆角整条裁形，左 16dp 放大镜（text-tertiary）+ 14sp 文字；两种形态同一外形——Inbox 标题下常驻的入口（只读，占位「搜索会话、空间、目录」，整条可点进搜索页）与搜索页顶部的输入框（返回钮 + 输入框，进页自动聚焦弹键盘，回车只收起键盘，有词时右端圆形清除钮，按压裁进圆角）"
   space-row: "空间行（RowCard 消费者，Spaces 页与搜索页空间组共用）：空间头像 + 名 + 「N 个会话 · M 个终端 · 最热状态」/ 空空间置灰「M 个终端 · 没有在跑的会话」+ 最热状态点 + ›"
   loading-state: "标准加载态（ui/Common.kt 的 LoadingState，2026-12-02 统一）：16dp tint 转圈 + 13sp secondary 说明文字；整区居中（会话快照加载、终端读屏、Inbox 连接中空态）、面板内紧凑行（命令面板加载），或 compact 极轻变体（12dp 转圈 + 11.5sp secondary，供会话页顶部「加载更早…」悬浮胶囊）。所有「正在加载」一律用它，不再各处私写转圈或纯灰字"
+  segmented-choice: "单选分段钮（ui/Common.kt `SegmentedChoice`，2026-12-02 用户定「选择应该是 toggle button」）：一行里选一个、选项名都短的单选——玻璃胶囊容器（`glass-pill` 材质，内距 segment-outer）里若干段，每段不窄于 segment-min、内距 segment-padding、段间 segment-gap；选中段 = 全圆浅底黑字（on-button-primary）semibold，未选段 = secondary 色；按压裁进段的全圆（总规矩 7），无动画；无障碍 = 单选钮组（selectableGroup + Role.RadioButton）。选项名长、要带说明句的单选仍用逐行单选（设置页 SetRow + tint 对勾）"
   markdown: "会话页 markdown 渲染器（ui/markdown）：commonmark 同步解析 + 自己逐块渲染，首帧即有真实高度；不用 compose-richtext（它的解析在副作用里异步做，首帧为空，「列表初值即末块」的落点会偏到更早的消息；且不公开语法树）"
   md-code-frame: "代码块：头部栏（语言名 + 自动换行开关 + 复制）+ 等宽正文；单遍线性扫描语法高亮（GitHub Dark 配色：注释/字符串/数字/关键字/函数调用五类）"
   tool-log: "工具调用的工作日志（T3 Code 三层）：单次调用 = 一行；多次调用默认收成一行组头——进行中显示当前在跑的那件事、「图标 + 标签」整体带微光（一道 72dp 宽的亮带从图标扫到文字末尾，扫 1.35s 停 1.45s），结束后是整组汇总（按种类计数，按优先级取前两类的描述，其余并成「另有 N 个操作」，最多三段）；组头图标 = 全组同一种工具时用该种图标，混合组用统一的锤子图标，组头不带失败标记。点开是逐行列表（限高 256 内滚，只在溢出的那一侧有 12 的边缘渐隐），再点某行看输出（md-caption，限高 210）。行 = 21dp 图标格（图标 14，种类：命令=终端 / 读取=眼睛 / 修改=铅笔 / 搜索=放大镜 / 联网=地球 / 子任务=机器人 / 计划=对勾 / 提问=对话 / 技能=闪电 / 其它=扳手）+ 单行标签（服务端给的调用摘要，空白折叠、上限 200 字）+ 右侧「已复制」（1.2 秒后消失）/ 失败 ✕ / 展开箭头（均 11dp，占 14dp 格）；最小高 28、行距 1、按下裁 6dp；长按复制"
@@ -262,9 +268,9 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   **说完了与被打断**（mods-live-channel 07，2026-12-02）：回复进行中末尾有打字光标（`components.streaming-cursor`），
   turn_done 就停。被打断时已经显示的半截（正文、思考、工具卡）留在原处，直到下一轮开始（你的下一句、新的回复）
   才撤；其间迟到落盘的正式消息原位换掉它（打断后的工具卡约 1 秒后换成「失败」的正式卡）。留下的思考显示「已思考」。
-- **字体大小**（设置页，2026-12-02）：四档单选（小 0.875× / 标准 1.0× / 大 1.15× / 特大 1.35×，沿用 `SetRow` + tint 对勾），
-  上方配一张 `surface-row` 圆角预览卡以 `md-body` 正文刻度实时预览；切档即刻在顶层 `HerdrTheme` 叠乘
-  `LocalDensity.fontScale` 全 app 生效、写 `bridgePrefs` 持久化。
+- **字体大小**（设置页，2026-12-02）：一行——左 label「字体大小」，右 `segmented-choice` 四档（小 0.875× / 标准 1.0× / 大 1.15× / 特大 1.35×）；
+  用户同日否掉逐行打勾的单选（「选择应该是 toggle button」）。下面一张 `surface-row` 圆角预览卡以 `md-body` 正文刻度实时预览；
+  切档即刻在顶层 `HerdrTheme` 叠乘 `LocalDensity.fontScale` 全 app 生效、写 `bridgePrefs` 持久化。
 - **聊天里的工具调用**（设置页，对齐 T3 Code 的 ToolCallVisibility，默认全部显示）：
   全部显示 / 隐藏成功的（逐条隐藏，只留进行中与失败的）/ 全部隐藏（只藏工具调用，思考
   保留）/ 仅最终回答（每一轮只留该轮最后一次工具调用之后的 AI 文本，用户消息照常）。

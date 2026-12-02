@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -99,8 +100,25 @@ fun SettingsScreen(
             Text("断开连接", fontSize = 14.5.sp, color = C.Err)
         }
 
-        // 字体大小：四档单选 + 聊天正文实时预览；与系统字体大小叠乘，即刻全局生效
-        SectionHeader("字体大小")
+        // 字体大小：label 在左、分段钮在右（用户 2026-12-02 定「选择应该是 toggle button」，不逐行打勾）；
+        // 下面一段会话正文实时预览。与系统字体大小叠乘，即刻全局生效。
+        // label 占剩余宽度：窄屏 + 大字号放不下时省略的是 label，分段钮不被挤坏
+        SetRow {
+            Text(
+                "字体大小",
+                fontSize = 14.5.sp,
+                color = C.T1,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 12.dp),
+            )
+            SegmentedChoice(
+                options = FontScale.entries,
+                selected = fontScale,
+                onSelect = onFontScaleChange,
+                label = { it.label },
+            )
+        }
         Box(
             Modifier
                 .fillMaxWidth()
@@ -116,16 +134,6 @@ fun SettingsScreen(
                 color = C.T1,
                 modifier = Modifier.testTag(FONT_SCALE_PREVIEW_TAG),
             )
-        }
-        FontScale.entries.forEach { option ->
-            SetRow(onClick = { onFontScaleChange(option) }) {
-                Text(option.label, fontSize = 14.5.sp, color = C.T1)
-                Box(Modifier.weight(1f))
-                Text(option.hint, fontSize = 12.5.sp, color = C.T2, modifier = Modifier.padding(end = 10.dp))
-                if (option == fontScale) {
-                    Icon(HerdrIcons.Check, contentDescription = "已选中", tint = C.Tint, modifier = Modifier.size(18.dp))
-                }
-            }
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 30.dp)) {
             Text("全局缩放文字，与系统字体大小叠乘。", fontSize = 12.5.sp, color = C.T3)
