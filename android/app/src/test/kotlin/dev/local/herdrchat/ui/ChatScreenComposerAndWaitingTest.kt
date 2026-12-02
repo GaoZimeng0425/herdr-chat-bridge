@@ -372,60 +372,70 @@ class ChatScreenComposerAndWaitingTest {
         compose.onNodeWithText("第 1 条消息").assertIsDisplayed()
     }
 
-    @Test
-    fun `聚焦态空草稿点左侧加号填入斜杠后继续打字落在斜杠后实时过滤`() {
-        val h = show(baseSnapshot(), initialDraft = "")
-        val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
-
-        input.performClick()
-        compose.waitForIdle()
-        input.assertIsFocused()
-
-        compose.onNodeWithContentDescription("命令面板").performClick()
-        compose.waitForIdle()
-        assertEquals("/", h.draft.value)
-        compose.onNodeWithText("code-review").assertIsDisplayed()
-        compose.onNodeWithText("tdd").assertIsDisplayed()
-
-        // 继续输入过滤词：必须落在 `/` 后成为 `/td`，不是 `td/`
-        input.performTextInput("td")
-        compose.waitForIdle()
-        assertEquals("/td", h.draft.value)
-        compose.onNodeWithText("tdd").assertIsDisplayed()
-        compose.onNodeWithText("code-review").assertDoesNotExist()
-    }
+    // —— `+` 开关命令面板（用户 2026-12-02 定：`+` 只切面板，不往草稿里写 `/`）——
 
     @Test
-    fun `点左侧加号在空草稿时填入斜杠呼出命令面板 再点收起并清回空`() {
+    fun `点加号开面板 草稿一个字不动 列全量 再点收起`() {
         val h = show(baseSnapshot(), initialDraft = "")
 
         compose.onNodeWithContentDescription("命令面板").performClick()
         compose.waitForIdle()
 
-        assertEquals("/", h.draft.value)
+        // 面板开着、列全量；输入框仍是空的（没有偷偷塞进去一个 `/`）
         compose.onNodeWithText("code-review").assertIsDisplayed()
         compose.onNodeWithText("tdd").assertIsDisplayed()
+        assertEquals("", h.draft.value)
+        compose.onNodeWithText("/").assertDoesNotExist()
 
-        // 再次点击 `+` 收起面板并清掉单独的 `/`
+        // 再点 `+`：收起
         compose.onNodeWithContentDescription("关闭命令面板").performClick()
         compose.waitForIdle()
 
-        assertEquals("", h.draft.value)
         compose.onNodeWithText("code-review").assertDoesNotExist()
+        assertEquals("", h.draft.value)
     }
 
     @Test
-    fun `已有草稿时点左侧加号也呼出面板 点选技能后保留原草稿为参数并收起`() {
+    fun `有草稿时点加号 面板照样开 草稿原样保留且不拿它当过滤词`() {
         val h = show(baseSnapshot(), initialDraft = "帮我看下这个报错")
 
         compose.onNodeWithContentDescription("命令面板").performClick()
         compose.waitForIdle()
 
-        // 面板打开且草稿原样保留
+        // 草稿是写给 Claude 的话，不是过滤词：不匹配的 skill 也都列出来
         assertEquals("帮我看下这个报错", h.draft.value)
         compose.onNodeWithText("code-review").assertIsDisplayed()
+        compose.onNodeWithText("tdd").assertIsDisplayed()
+    }
 
-        // 点选技能后拼在前面并收起面板
+    @Test
+    fun `加号开着的面板不跟草稿联动 打字或改成闭合命令都不收起 只由加号关`() {
+        val h = show(baseSnapshot(), initialDraft = "")
+        val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
+
+        compose.onNodeWithContentDescription("命令面板").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("code-review").assertIsDisplayed()
+
+        // 面板开着时在输入框里打字：是写给 Claude 的内容，面板不因此收起
+        input.performTextInput("tdd 参数")
+        compose.waitForIdle()
+        assertEquals("tdd 参数", h.draft.value)
+        compose.onNodeWithText("code-review").assertIsDisplayed()
+
+        // 点 `+` 才收起，草稿不动
+        compose.onNodeWithContentDescription("关闭命令面板").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("code-review").assertDoesNotExist()
+        assertEquals("tdd 参数", h.draft.value)
+    }
+
+    @Test
+    fun `加号开的面板里点选 命令拼在草稿最前面 原文跟在后面`() {
+        val h = show(baseSnapshot(), initialDraft = "帮我看下这个报错")
+
+        compose.onNodeWithContentDescription("命令面板").performClick()
+        compose.waitForIdle()
         compose.onNodeWithText("code-review").performClick()
         compose.waitForIdle()
 
@@ -434,19 +444,31 @@ class ChatScreenComposerAndWaitingTest {
     }
 
     @Test
-    fun `强制展开命令面板后手动编辑闭合命令会自动收起不粘连`() {
-        val h = show(baseSnapshot(), initialDraft = "帮我看下")
+    fun `手打斜杠照旧开面板并过滤 闭合命令后面板退场`() {
+        val h = show(baseSnapshot(), initialDraft = "")
         val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
 
-        compose.onNodeWithContentDescription("命令面板").performClick()
+        input.performClick()
+        compose.waitForIdle()
+        input.assertIsFocused()
+
+        // 用户自己打的 `/`：开面板、列全量
+        input.performTextInput("/")
         compose.waitForIdle()
         compose.onNodeWithText("code-review").assertIsDisplayed()
+        compose.onNodeWithText("tdd").assertIsDisplayed()
 
-        // 手动改写成已闭合的命令（带空格）：强制展开自动复位，面板收起
-        input.performTextReplacement("/tdd 参数")
+        // 继续打就是过滤词
+        input.performTextInput("td")
         compose.waitForIdle()
-        assertEquals("/tdd 参数", h.draft.value)
+        assertEquals("/td", h.draft.value)
+        compose.onNodeWithText("tdd").assertIsDisplayed()
         compose.onNodeWithText("code-review").assertDoesNotExist()
+
+        // 命令闭合（出现空格）→ 面板退场
+        input.performTextInput(" ")
+        compose.waitForIdle()
+        compose.onNodeWithText("tdd").assertDoesNotExist()
     }
 
     @Test

@@ -20,7 +20,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,11 +62,10 @@ import dev.local.herdrchat.chat.cursorPlacement
 import dev.local.herdrchat.chat.displayBlocks
 import dev.local.herdrchat.chat.isLiveTool
 import dev.local.herdrchat.chat.liveToolMessage
-import dev.local.herdrchat.chat.resolvedPaletteQuery
+import dev.local.herdrchat.chat.paletteQueryFor
 import dev.local.herdrchat.chat.showWaitingReply
 import dev.local.herdrchat.chat.shownLiveBlocks
 import dev.local.herdrchat.chat.streamingBlocks
-import dev.local.herdrchat.chat.togglePalette
 import dev.local.herdrchat.chat.turnLabels
 import dev.local.herdrchat.chat.visibleBlocks
 import dev.local.herdrchat.chat.workingElapsed
@@ -129,7 +127,8 @@ fun ChatScreen(
 ) {
     val agent = snapshot.agents.firstOrNull { it.terminal == snapshot.openTerminal }
     val context = LocalContext.current
-    var paletteForcedOpen by remember(snapshot.openTerminal) { mutableStateOf(false) }
+    // `+` 开的面板（与手打 `/` 互不干扰）；换会话时关掉
+    var paletteOpenedByButton by remember(snapshot.openTerminal) { mutableStateOf(false) }
     // 进行中的工具卡（mods-live-channel 06）接在正式消息后面一起分组：与同一次回复里已落盘的工具并成一组
     val blocks = remember(snapshot.messages, snapshot.liveBlocks, snapshot.toolVisibility) {
         val withLiveTools = snapshot.messages + listOfNotNull(liveToolMessage(snapshot.liveBlocks))
@@ -157,7 +156,7 @@ fun ChatScreen(
             modsConnected = snapshot.modsConnected,
         )
     }
-    // 点消息区 / 顶栏：清焦点收键盘由 clearFocusOnTap 标准件做；这里只补收起强制展开的命令面板
+    // 顶栏、消息区都是「输入框外面」：在上面按下即清焦点收键盘（blurOnPress 标准件；底部面板与快捷 chips 同理）
     // 自动滚动触发条件=「行数与末行长度」（纯文本态测量便宜，等长更新不触发的问题随之解决）；
     // Tools 仍按工具数。再加进行中的块与等待行：块数与各块的累计长度（每来一段就变）
     val lastSig = when (val last = blocks.lastOrNull()) {
@@ -173,22 +172,22 @@ fun ChatScreen(
         (if (waitingReply) 1 else 0) + (if (noMods) 1 else 0)
     val lastIndex = if (snapshot.moreHistory) itemCount else itemCount - 1
     Column(Modifier.fillMaxSize().imePadding()) {
-        // 头部见 ChatHeader（双栏不显返回箭头）。点顶栏：清焦点收键盘由 clearFocusOnTap 标准件做，这里只收起强制展开的命令面板
+        // 头部见 ChatHeader（双栏不显返回箭头）；顶栏属于输入框外面，按下即失焦
         ChatHeader(
             title = agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
             subtitle = agent?.let { chatSubtitle(it.cwd, it.model) }.orEmpty(),
             showBack = showBack,
             onBack = onBack,
-            modifier = Modifier.clearFocusOnTap { paletteForcedOpen = false },
+            modifier = Modifier.blurOnPress(),
         )
 
         // 消息区三态：失败重试 > 加载中 > 空会话 > 消息列表（快照黑洞/断流时不再无声空白）。
-        // 整区包一层 Box 挂「轻触失焦」：点消息区任意位置收起输入框焦点与软键盘，不消费手势
+        // 整区包一层 Box 挂「按下即失焦」：在消息区任何位置按下都收起输入框焦点与软键盘，不消费手势
         Box(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .clearFocusOnTap { paletteForcedOpen = false },
+                .blurOnPress(),
         ) {
             when {
                 snapshot.openFailed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -336,17 +335,15 @@ fun ChatScreen(
         // chips 行，依次停靠输入栏上方；挂起确认时确认卡盖住输入栏（stateless-bridge 11
         // 用户拍板，推翻 04 票「输入栏常驻」）——草稿 per-terminal 持久化，卡撤后原样回来
         Column {
+            // 点选 skill：面板关掉，命令拼进草稿（用户已写的字跟在命令后面，不丢）
             val pickCommand: (String) -> Unit = { name ->
-                paletteForcedOpen = false
+                paletteOpenedByButton = false
                 onDraftChange(applyCommand(draft, name))
             }
-            val toggleSkillPalette = {
-                val next = togglePalette(draft, paletteForcedOpen)
-                paletteForcedOpen = next.forcedOpen
-                if (next.draft != draft) onDraftChange(next.draft)
-            }
-            // 面板触发：`/` 开头或点左侧 `+`——query 单次计算
-            val paletteQueryText = resolvedPaletteQuery(draft, paletteForcedOpen)
+            // `+` 只切面板开关，草稿一个字都不动（用户 2026-12-02 定：别往输入框里塞 `/`）
+            val toggleSkillPalette = { paletteOpenedByButton = !paletteOpenedByButton }
+            // 面板触发：手打 `/` 开头（草稿即过滤词），或点过 `+`（列全量）
+            val paletteQueryText = paletteQueryFor(draft, paletteOpenedByButton)
             val pending = snapshot.prompt
             if (pending == null && snapshot.promptError != null) {
                 // 卡已撤（多半别处先答了）：提示挂在卡外，后到的设备也看得见
@@ -388,18 +385,14 @@ fun ChatScreen(
             val elapsed = if (working) workingElapsed(nowMs, agent?.stateSince ?: 0L) else null
             ComposerBar(
                 draft = draft,
-                onDraftChange = { nextDraft ->
-                    // 用户继续编辑草稿时结束强制展开态（若仍为 `/prefix` 则由 paletteQuery 自然接管，防止闭合命令后粘连）
-                    if (paletteForcedOpen) paletteForcedOpen = false
-                    onDraftChange(nextDraft)
-                },
+                onDraftChange = onDraftChange,
                 working = working,
                 failed = snapshot.messages.lastOrNull { it.sendState == SendState.Failed } != null,
                 elapsed = elapsed,
                 paletteOpen = paletteQueryText != null,
                 onTogglePalette = toggleSkillPalette,
                 onSend = { text ->
-                    paletteForcedOpen = false
+                    paletteOpenedByButton = false
                     onSend(text)
                 },
                 onInterrupt = onInterrupt,
@@ -543,10 +536,12 @@ internal fun ComposerBar(
             .padding(horizontal = 5.dp, vertical = 5.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
+        // 与右侧发送键同尺寸（38dp）：底对齐的行里三个元素等高 = 单行时垂直居中，多行时按键贴着最后一行。
+        // 48dp 触达由 clickable 的最小交互尺寸向外扩展，不占布局高度（原先的 minimumInteractiveComponentSize
+        // 会把这一个按钮撑到 48dp，底对齐下多出的 10dp 全在上方，`+` 比文字和发送键高 5dp——用户 2026-12-02 反馈）
         Box(
             Modifier
                 .size(38.dp)
-                .minimumInteractiveComponentSize() // Material 48dp 最小触达（评审 P3：视觉 38 不变）
                 .clip(CircleShape)
                 .clickable(onClick = onTogglePalette),
             contentAlignment = Alignment.Center,

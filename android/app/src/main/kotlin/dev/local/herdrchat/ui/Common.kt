@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,33 +89,33 @@ internal fun dismissInput(
 }
 
 /**
- * 轻触这一片区域就清除输入框焦点并收起软键盘（「点别处 blur」标准件，2026-12-02 用户拍板）。
- * 在 [PointerEventPass.Initial] 阶段观察按下与抬起、**不消费事件**，所以子元素的点击、长按复制与
- * 列表滚动照常工作；移动超过 touchSlop 的（滚动、滑动）不算轻触，不触发。
+ * 「输入框外面做任何操作都失焦」（「像 html 一样」，用户 2026-12-02 定）：手指在这片区域**一按下**就清除
+ * 输入框焦点并收起软键盘——之后是点、是滑、是长按都一样，不看抬起、不看移动距离。网页里 `<input>`
+ * 失去焦点就是这个语义：交互发生在别处，它就不再是焦点。
  *
- * 清的是整个窗口的焦点（[FocusManager.clearFocus] 不分区域）——所以**别挂在带输入框的内容上**
- * （会把那块输入框自己的焦点清掉）；那种区域要么不挂，要么用 [enabled] 在它显示时关掉。
- * [onTap] 经 [rememberUpdatedState] 捕获最新回调，手势节点不随重组重建。
+ * 在 [PointerEventPass.Initial] 阶段观察按下、**不消费事件**，所以子元素的点击、长按复制与列表滚动照常。
+ *
+ * 清的是整个窗口的焦点（[FocusManager.clearFocus] 不分区域），所以：
+ * - **别挂在输入框自己（及其所在容器）上**——只挂「外面」的区域；
+ * - 这片区域里若另有要保住焦点的输入框（如 pad 左栏的搜索页），用 [enabled] 在它显示时关掉。
+ * [onBlur] 经 [rememberUpdatedState] 捕获最新回调，手势节点不随重组重建。
  */
 @Composable
-fun Modifier.clearFocusOnTap(enabled: Boolean = true, onTap: () -> Unit = {}): Modifier {
+fun Modifier.blurOnPress(enabled: Boolean = true, onBlur: () -> Unit = {}): Modifier {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    val currentOnTap = rememberUpdatedState {
+    val currentOnBlur = rememberUpdatedState {
         dismissInput(focusManager, keyboardController)
-        onTap()
+        onBlur()
     }
     // 必须接在 this 后面：这是 Modifier 的扩展，丢掉 this 会把调用点链上的布局修饰符一起丢掉
-    return if (enabled) this.tapObserver(currentOnTap) else this
+    return if (enabled) this.pressObserver(currentOnBlur) else this
 }
 
-private fun Modifier.tapObserver(onTap: State<() -> Unit>): Modifier = pointerInput(onTap) {
+private fun Modifier.pressObserver(onBlur: State<() -> Unit>): Modifier = pointerInput(onBlur) {
     awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
-        if (up != null && (up.position - down.position).getDistance() <= viewConfiguration.touchSlop) {
-            onTap.value()
-        }
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        onBlur.value()
     }
 }
 
