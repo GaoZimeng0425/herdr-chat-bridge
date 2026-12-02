@@ -128,8 +128,6 @@ fun ChatScreen(
     onAnswer: (requestId: String, allow: Boolean) -> Unit,
     /** 回答某张卡上的选择题（每题选项或文字，stateless-bridge 11）。 */
     onAnswerQuestion: (requestId: String, responses: List<QuestionResponse>) -> Unit,
-    /** 回答读屏兜底卡：选项下标（requestId 取自卡片）。 */
-    onAnswerScreen: (requestId: String, option: Int) -> Unit,
     onLoadEarlier: (onExpired: (String) -> Unit) -> Unit,
     showBack: Boolean = true,
     onToggleFavorite: (String) -> Unit = {},
@@ -386,7 +384,6 @@ fun ChatScreen(
                     answering = snapshot.promptAnswering,
                     onAnswer = onAnswer,
                     onAnswerQuestion = onAnswerQuestion,
-                    onAnswerScreen = onAnswerScreen,
                 )
             } else if (paletteQueryText != null) {
                 CommandPalettePanel(
@@ -740,7 +737,6 @@ private fun chatScreenPreview(
             onInterrupt = {},
             onAnswer = { _, _ -> },
             onAnswerQuestion = { _, _ -> },
-            onAnswerScreen = { _, _ -> },
             onLoadEarlier = {},
         )
     }
@@ -861,7 +857,6 @@ internal fun DockedConfirmAnsweringPreview() {
                 answering = true,
                 onAnswer = { _, _ -> },
                 onAnswerQuestion = { _, _ -> },
-                onAnswerScreen = { _, _ -> },
             )
         }
     }
@@ -931,7 +926,6 @@ internal fun DockedConfirmPreview() {
                 error = "这个确认已在别处处理",
                 onAnswer = { _, _ -> },
                 onAnswerQuestion = { _, _ -> },
-                onAnswerScreen = { _, _ -> },
             )
         }
     }

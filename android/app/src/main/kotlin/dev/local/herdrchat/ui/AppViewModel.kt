@@ -348,10 +348,6 @@ class AppViewModel(private val context: Context) : ViewModel() {
         ) { send(terminal) }
     }
 
-    /** 回答读屏兜底卡：选第 option 个选项（服务端重读屏幕核对后按键）；requestId 同上取自卡片。 */
-    fun answerScreen(requestId: String, option: Int) =
-        answer(requestId) { terminal -> client.answerScreen(terminal, requestId, option) }
-
     fun interrupt(onFail: (String) -> Unit = {}) {
         val terminal = store.openTerminal ?: return
         launchUnary("interrupt", onFail = { onFail(it.message ?: "打断失败") }) {

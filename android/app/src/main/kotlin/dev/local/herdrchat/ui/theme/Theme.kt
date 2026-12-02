@@ -84,7 +84,6 @@ object S {
     val confirmChoice = RoundedCornerShape(14.dp) // rounded.confirm-choice（多行的选择题选项行与文本框；单行作答键走 pill）
     val pill = CircleShape // rounded.pill：全圆胶囊（单行作答键 / 断开连接 / 次按钮；glass-pill 材质默认裁形）
     val tag = RoundedCornerShape(7.dp) // rounded.tag（描边小签；stateless-bridge 11 从 Common.Tag 内联迁入）
-    val screenScrollMax = 160.dp // screen-scroll-max：读屏兜底卡的屏幕原文限高（stateless-bridge 12）
     val questionScrollMax = 380.dp // question-panel 内滚上限（多题超高在卡内滚，提交键常驻可见）
     val listClearance = 88.dp // glass.list-clearance：列表底部给悬浮胶囊留的空隙（Inbox / Spaces / 空间详情 / 搜索页）
     val fadeListTop = 20.dp // fade.list-top：列表上缘渐隐

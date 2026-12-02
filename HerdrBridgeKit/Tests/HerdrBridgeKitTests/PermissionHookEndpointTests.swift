@@ -250,7 +250,7 @@ struct PermissionHookEndpointTests {
     #expect(result.status == 0)
     #expect(result.stdout.isEmpty)
     // 连接被拒是毫秒级（01 spike 实测 26ms）；阈值留给满载下 /bin/sh+curl 的 spawn 开销，
-    // 仍远小于 --connect-timeout 之外的 1800s 挂死
+    // 仍远小于 --connect-timeout 之外的长时间挂死
     #expect(result.seconds < 5)
   }
 

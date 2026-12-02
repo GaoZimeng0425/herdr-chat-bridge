@@ -229,7 +229,6 @@ private fun padDetailStub(): @Composable (String?, Boolean) -> Unit = { sel, set
             onInterrupt = {},
             onAnswer = { _, _ -> },
             onAnswerQuestion = { _, _ -> },
-            onAnswerScreen = { _, _ -> },
             onLoadEarlier = {},
             showBack = false,
         )

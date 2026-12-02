@@ -116,8 +116,6 @@ public enum ProtoMapping {
             multiSelect: item.multiSelect
           )
         })
-      case .screen(let screen):
-        .screen(text: screen.screen, options: screen.options.map(\.label))
       case nil:
         .unsupported
       }
