@@ -111,8 +111,8 @@ class ChatStore {
     private var localSeq = 0L
 
     /**
-     * 这条会话走新消息模型（message-model 02，设置里的试验开关）：列表只由整串（[BridgeEvent.ProjectedList]）整体替换，
-     * 手机不合并、不去重；本地只在发送请求返回前显示自己刚发的那句。
+     * 这条会话走新消息模型（message-model 02，设置里的试验开关）：列表只由整串（[BridgeEvent.ProjectedList]）整体替换、
+     * 之后照「历史追加一条 / 按编号改一条」（03）改，手机不合并、不去重、不判断语义；本地只在发送请求返回前显示自己刚发的那句。
      */
     private var projected = false
 
@@ -167,7 +167,7 @@ class ChatStore {
         val idx = messages.indexOfFirst { it.sendState == SendState.Sending && textOf(it.parts) == text }
         if (idx < 0) return
         messages = messages.toMutableList().also {
-            // 新消息模型：请求返回即撤（之后由投影层出它，03 / 05 票起实时；本票要重开才看得到）
+            // 新消息模型：请求返回即撤（之后由投影层出它：03 起 Mods 送来的那一行到了就追加；发送中的占位 05 票做）
             if (ok && projected) it.removeAt(idx) else it[idx] = it[idx].copy(sendState = state)
         }
     }
@@ -228,6 +228,22 @@ class ChatStore {
                 moreHistory = false
                 loadingEarlier = false
                 cursor = ""
+            }
+            // 新消息模型：历史追加一条（接在末尾，自己刚发还没回执的那句仍留在最底下；同编号已在 = 按改处理）
+            is BridgeEvent.ProjectedAppended -> if (event.terminal == openTerminal) {
+                val entry = event.entry.toUi()
+                val idx = messages.indexOfFirst { it.id == entry.id }
+                messages = if (idx >= 0) {
+                    messages.toMutableList().also { it[idx] = entry }
+                } else {
+                    val pending = messages.takeLastWhile { it.sendState != null }
+                    messages.dropLast(pending.size) + entry + pending
+                }
+            }
+            // 新消息模型：历史按编号改一条（没有这一条就忽略）
+            is BridgeEvent.ProjectedUpdated -> if (event.terminal == openTerminal) {
+                val idx = messages.indexOfFirst { it.id == event.entry.id }
+                if (idx >= 0) messages = messages.toMutableList().also { it[idx] = event.entry.toUi() }
             }
             is BridgeEvent.HistoryPage -> if (event.terminal == openTerminal) {
                 val older = event.messages.map { it.toUi() }

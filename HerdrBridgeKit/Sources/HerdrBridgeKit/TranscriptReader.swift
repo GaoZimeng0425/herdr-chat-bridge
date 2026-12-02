@@ -33,6 +33,11 @@ func readWholeTranscript(path: String, terminal: String) throws -> IndexedTransc
 /// 一次性读完整份会话文件，逐行喂投影层（message-model 02），交出整串。与 `readWholeTranscript` 同一份逐行读取；
 /// 投影层不关心的行（元数据、除排队附件外的附件…）在解析前就筛掉——只是省事，筛不筛结果一样。
 func readProjection(path: String) throws -> [ProjectedEntry] {
+  try readProjectionState(path: path).entries
+}
+
+/// 同 `readProjection`，交出投影值本身：打开会话后它跟着流留在内存，实时一侧（message-model 03）接着 apply。
+func readProjectionState(path: String) throws -> TranscriptProjection {
   var projection = TranscriptProjection()
   try forEachTranscriptLine(path: path) { bytes, _ in
     autoreleasepool {
@@ -40,7 +45,7 @@ func readProjection(path: String) throws -> [ProjectedEntry] {
       projection.apply(row)
     }
   }
-  return projection.entries
+  return projection
 }
 
 /// 按 1MB 分块逐行读完整份文件：每个完整行（去掉行尾 \r）连同它在文件里的字节偏移交给 `body`；跨块的半行拼起来，

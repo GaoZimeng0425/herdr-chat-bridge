@@ -48,6 +48,12 @@ sealed interface BridgeEvent {
         val more: Boolean = false,
     ) : BridgeEvent
 
+    /** 新消息模型（message-model 03）：历史追加一条——接在整串末尾（已有同编号的按改处理）。 */
+    data class ProjectedAppended(val terminal: String, val entry: ChatMessage) : BridgeEvent
+
+    /** 新消息模型（03）：历史按编号改一条——同编号的那条整条换掉；没有这一条（在打开时的条数之外）就忽略。 */
+    data class ProjectedUpdated(val terminal: String, val entry: ChatMessage) : BridgeEvent
+
     data class ChatAppended(val terminal: String, val message: ChatMessage) : BridgeEvent
 
     data class ChatUpdated(val terminal: String, val message: ChatMessage) : BridgeEvent

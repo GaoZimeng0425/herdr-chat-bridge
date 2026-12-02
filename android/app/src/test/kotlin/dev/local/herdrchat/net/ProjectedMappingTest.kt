@@ -64,4 +64,21 @@ class ProjectedMappingTest {
         assertEquals(BridgeEvent.PromptResolved("tA", "r1"), ProtoMapping.projectedEvent(resolved, "tA"))
         assertNull(ProtoMapping.projectedEvent(Bridge.ProjectedEvent.getDefaultInstance(), "tA"))
     }
+
+    @Test
+    fun `历史追加一条与按编号改一条 照描述换成同形状的消息 未知条目归 null`() {
+        val user = entry("u2") { setUser(Bridge.ProjectedUser.newBuilder().setText("顺便换颜色")) }
+        val appended = ProtoMapping.projectedEvent(Bridge.ProjectedEvent.newBuilder().setAppended(user).build(), "tA")
+        assertEquals(
+            BridgeEvent.ProjectedAppended("tA", ChatMessage("u2", "tA", "user", "2026-12-02T09:00:00Z", listOf(Part.Text("顺便换颜色")))),
+            appended,
+        )
+        val ai = entry("a1") { setAssistant(Bridge.ProjectedAssistant.newBuilder().addParts(Bridge.Part.newBuilder().setText("好"))) }
+        val updated = ProtoMapping.projectedEvent(Bridge.ProjectedEvent.newBuilder().setUpdated(ai).build(), "tA")
+        assertEquals(
+            BridgeEvent.ProjectedUpdated("tA", ChatMessage("a1", "tA", "assistant", "2026-12-02T09:00:00Z", listOf(Part.Text("好")))),
+            updated,
+        )
+        assertNull(ProtoMapping.projectedEvent(Bridge.ProjectedEvent.newBuilder().setAppended(entry("x1") {}).build(), "tA"))
+    }
 }

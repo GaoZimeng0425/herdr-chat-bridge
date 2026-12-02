@@ -37,8 +37,9 @@ service ChatService {
 
   // 打开会话·新消息模型（message-model 02，手机设置里「新消息模型（试验）」打开时走这条；旧 Open 照旧是默认）。
   // 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
-  // 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
-  // 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
+  // 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上是历史操作（message-model 03：
+  // appended / updated，Mods 送来的会话行经投影层接在后面）与确认卡事件（prompt / resolved，语义同 Open）。
+  // 进行中的块（接字 / 整段重设）04 起加。错误码同 Open。
   // OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
   rpc OpenProjected(OpenRequest) returns (stream ProjectedEvent);
 
@@ -327,6 +328,11 @@ message ProjectedEvent {
     ProjectedList list = 1;         // 首条：整串，客户端整体替换
     ChatPrompt prompt = 2;          // 同 ChatEvent.prompt
     PromptResolved resolved = 3;    // 同 ChatEvent.resolved
+    // 历史追加一条（message-model 03）：接在整串末尾。客户端已有同编号的一条时按 updated 处理（不出两条）。
+    ProjectedEntry appended = 4;
+    // 历史按编号改一条（03）：同编号的那条整条换成它（工具结果回填、同一段 AI 回复长出新块）。
+    // 客户端没有这一条（在打开时 limit 之外）就忽略。
+    ProjectedEntry updated = 5;
   }
 }
 

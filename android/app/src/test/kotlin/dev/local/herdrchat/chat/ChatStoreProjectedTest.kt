@@ -104,4 +104,40 @@ class ChatStoreProjectedTest {
         store.markSendResult("二", ok = true)
         assertEquals(SendState.Sent, store.messages.last().sendState)
     }
+
+    @Test
+    fun `历史追加一条接在末尾 按编号改一条整条换掉 没有这一条就忽略`() {
+        val store = ChatStore()
+        store.open("tA", projected = true)
+        store.onEvent(list(user("u1", "改成圆角"), ai("a1", Part.Text("我看看"))))
+        store.onEvent(BridgeEvent.ProjectedUpdated("tA", ai("a1", Part.Text("我看看"), Part.Tool("t1", "Bash", "找按钮", ToolResult(true, "")))))
+        store.onEvent(BridgeEvent.ProjectedAppended("tA", user("q1", "顺便换颜色")))
+        store.onEvent(BridgeEvent.ProjectedAppended("tA", ai("a2", Part.Text("好"))))
+        store.onEvent(BridgeEvent.ProjectedUpdated("tA", ai("gone", Part.Text("不在列表里"))))
+        assertEquals(
+            listOf("user u1 改成圆角", "assistant a1 我看看|[Bash ok]", "user q1 顺便换颜色", "assistant a2 好"),
+            store.shape(),
+        )
+    }
+
+    @Test
+    fun `追加的编号已在列表里 按改处理不出两条 别的终端不动`() {
+        val store = ChatStore()
+        store.open("tA", projected = true)
+        store.onEvent(list(user("u1", "一")))
+        store.onEvent(BridgeEvent.ProjectedAppended("tA", user("u1", "一改")))
+        store.onEvent(BridgeEvent.ProjectedAppended("tB", user("x1", "别处")))
+        assertEquals(listOf("user u1 一改"), store.shape())
+    }
+
+    @Test
+    fun `自己刚发还没回执的那句留在最底下 追加的条目排在它前面`() {
+        val store = ChatStore()
+        store.open("tA", projected = true)
+        store.onEvent(list(user("u1", "一")))
+        store.send("二")
+        store.onEvent(BridgeEvent.ProjectedAppended("tA", ai("a1", Part.Text("回一"))))
+        assertEquals(listOf("user u1 一", "assistant a1 回一", "user local:1 二"), store.shape())
+        assertEquals(SendState.Sending, store.messages.last().sendState)
+    }
 }

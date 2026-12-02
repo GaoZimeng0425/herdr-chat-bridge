@@ -67,6 +67,36 @@ public struct ModsLiveBlock: Sendable, Hashable {
   }
 }
 
+/// Mods 原样转发的一行会话记录（message-model 03）：`session.append` 事件的门、来源、行编号与请求形态的
+/// `message`，只做过机械处理（图片块的 `data` 省略、超长文字截断，都在 `clipped` 里标明）。不做任何挑选——
+/// 这一行算什么、显不显示，全归投影层（`TranscriptProjection.apply(mods:)`）。
+public struct ModsRow: Sendable, Equatable {
+  /// 哪个门：prompt / response / tool-result / delivery / queue / command / notice
+  public var door: String
+  /// 事件的 `origin`（`kind`：composer / engine / unclassified…；助手行还有 `model`）；没带就是空的
+  public var origin: [String: HcJSON]
+  /// 行编号（除 queue 门外都与会话文件里那一行相同）；没带就是 nil
+  public var uuid: String?
+  /// 子代理的行带它；主会话没有
+  public var agentId: String?
+  /// 请求形态的一行：`type`、`role`、`content`（块数组或字符串），附件还有 `name`
+  public var message: [String: HcJSON]
+  /// Mods 的钟（上报信封的 `t`）：实时一侧的条目时间戳取它（文件那一侧取行的 `timestamp`，只用于显示）
+  public var time: Date
+
+  public init(
+    door: String, origin: [String: HcJSON] = [:], uuid: String?, agentId: String? = nil,
+    message: [String: HcJSON], time: Date = Date()
+  ) {
+    self.door = door
+    self.origin = origin
+    self.uuid = uuid
+    self.agentId = agentId
+    self.message = message
+    self.time = time
+  }
+}
+
 /// Mods → bridge 的一条上报，解析后的形态。HTTP 收到的和测试注入口喂进实时会话台的都是它。
 ///
 /// 线上格式（v1）：一个 JSON 对象，信封 + 事件——
@@ -107,6 +137,14 @@ public struct ModsLiveBlock: Sendable, Hashable {
 ///   落盘时 `origin.model` 是 `<synthetic>`）带 `"synthetic": true`、不带 `step`：它在文件里自成一条消息。
 /// - `turn_done`：这一轮结束（含被打断，`aborted = true`）。`prompts`（可省略 = 没有）= Mods 手上还在等落盘的
 ///   用户输入（这一轮里排队的那几句）：它们的块留着，别的进行中的块都撤。
+/// - `row`（message-model 03）：一行会话记录存进去之前，原样转发——
+///   `{"v":1,"ev":"row","sid":…,"term":…,"t":…,"agentId":null,"door":"response","origin":{"kind":"…","model":"…"},"uuid":"<行 uuid>","message":{…请求形态…},"clipped":[{"path":"content.0.text","length":123456}]}`。
+///   Mods 用一个 `session.append` 钩子的数组门订 prompt / response / tool-result / delivery / queue / command / notice
+///   七个门，不挑行（子代理的行也报，带 `agentId`）。机械处理：图片块的 `data` 省略（`source` 里留 `media_type`，
+///   加 `omitted: true` 与原长度 `length`——图片块自己就带着这个标明），字符串超过 Mods 的上限（65536 字）截断；两者都列进
+///   `clipped`（`[{path, length, omitted?}]`，给排查看的，bridge 不读、不参与投影）。截断过的超长正文实时显示截断版、重开显示全文
+///   （一致性的已知例外，真实回复远小于上限）。
+///   旧路的 `append` / `prompt` / `tool` 等照旧另报，09 删旧路时一起删。
 /// 同一会话的上报由 Mods 串行发出、按它看到的顺序到达。
 public struct ModsReport: Sendable, Equatable {
 
@@ -125,6 +163,8 @@ public struct ModsReport: Sendable, Equatable {
     case userAppend(prompts: [String], uuid: String, message: [String: HcJSON])
     /// 一轮结束；`waiting` = 还在等落盘的用户输入编号。
     case turnDone(aborted: Bool, waiting: [String] = [])
+    /// 原样转发的一行会话记录（message-model 03，新路用；旧路不看它）。
+    case row(ModsRow)
   }
 
   public static let version = 1
@@ -163,6 +203,7 @@ extension ModsReport {
     case .prompt(_, let text): return text.utf8.count
     case .tool(_, let name, let summary): return name.utf8.count + summary.utf8.count
     case .turnDone: return 0
+    case .row(let row): return HcJSON.object(row.message).encoded().count
     }
   }
 
@@ -224,6 +265,17 @@ extension ModsReport {
         let text = envelope["text"]?.string
       else { return nil }
       event = .prompt(id: id, text: text)
+    case "row":
+      guard
+        let door = envelope["door"]?.string, !door.isEmpty,
+        let message = envelope["message"]?.object
+      else { return nil }
+      event = .row(ModsRow(
+        door: door, origin: envelope["origin"]?.object ?? [:],
+        uuid: envelope["uuid"]?.string.flatMap { $0.isEmpty ? nil : $0 },
+        agentId: envelope["agentId"]?.string.flatMap { $0.isEmpty ? nil : $0 },
+        message: message,
+        time: envelope["t"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date()))
     case "turn_done":
       // 有一个编号认不出就整条认不出：宁可这一轮的块都留到下一次心跳对齐，也不按残缺的集合去撤
       guard let waiting = ids(envelope["prompts"]) else { return nil }

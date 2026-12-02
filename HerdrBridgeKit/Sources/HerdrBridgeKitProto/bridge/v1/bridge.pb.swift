@@ -1011,6 +1011,25 @@ public nonisolated struct Bridge_V1_ProjectedEvent: Sendable {
     set {kind = .resolved(newValue)}
   }
 
+  /// 历史追加一条（message-model 03）：接在整串末尾。客户端已有同编号的一条时按 updated 处理（不出两条）。
+  public var appended: Bridge_V1_ProjectedEntry {
+    get {
+      if case .appended(let v)? = kind {return v}
+      return Bridge_V1_ProjectedEntry()
+    }
+    set {kind = .appended(newValue)}
+  }
+
+  /// 历史按编号改一条（03）：同编号的那条整条换成它（工具结果回填、同一段 AI 回复长出新块）。
+  /// 客户端没有这一条（在打开时 limit 之外）就忽略。
+  public var updated: Bridge_V1_ProjectedEntry {
+    get {
+      if case .updated(let v)? = kind {return v}
+      return Bridge_V1_ProjectedEntry()
+    }
+    set {kind = .updated(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Kind: Equatable, Sendable {
@@ -1020,6 +1039,11 @@ public nonisolated struct Bridge_V1_ProjectedEvent: Sendable {
     case prompt(Bridge_V1_ChatPrompt)
     /// 同 ChatEvent.resolved
     case resolved(Bridge_V1_PromptResolved)
+    /// 历史追加一条（message-model 03）：接在整串末尾。客户端已有同编号的一条时按 updated 处理（不出两条）。
+    case appended(Bridge_V1_ProjectedEntry)
+    /// 历史按编号改一条（03）：同编号的那条整条换成它（工具结果回填、同一段 AI 回复长出新块）。
+    /// 客户端没有这一条（在打开时 limit 之外）就忽略。
+    case updated(Bridge_V1_ProjectedEntry)
 
   }
 
@@ -3018,7 +3042,7 @@ nonisolated extension Bridge_V1_LiveModsState: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Bridge_V1_ProjectedEvent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ProjectedEvent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}list\0\u{1}prompt\0\u{1}resolved\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}list\0\u{1}prompt\0\u{1}resolved\0\u{1}appended\0\u{1}updated\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3065,6 +3089,32 @@ nonisolated extension Bridge_V1_ProjectedEvent: SwiftProtobuf.Message, SwiftProt
           self.kind = .resolved(v)
         }
       }()
+      case 4: try {
+        var v: Bridge_V1_ProjectedEntry?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .appended(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .appended(v)
+        }
+      }()
+      case 5: try {
+        var v: Bridge_V1_ProjectedEntry?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .updated(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .updated(v)
+        }
+      }()
       default: break
       }
     }
@@ -3087,6 +3137,14 @@ nonisolated extension Bridge_V1_ProjectedEvent: SwiftProtobuf.Message, SwiftProt
     case .resolved?: try {
       guard case .resolved(let v)? = self.kind else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    }()
+    case .appended?: try {
+      guard case .appended(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    }()
+    case .updated?: try {
+      guard case .updated(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
     }()
     case nil: break
     }

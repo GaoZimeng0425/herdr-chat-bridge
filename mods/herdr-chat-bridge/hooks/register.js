@@ -11,9 +11,15 @@
 // 体积（06 定）：入参里每个字符串至多 INPUT_TEXT_MAX 字、结果至多 RESULT_TEXT_MAX 字——手机上只用得到预览，
 // 完整内容走会话文件这条历史通道，MB 级的工具输出永远不经过这里。
 //
+// 原样转发行（row，message-model 03）：一个 session.append 钩子用数组门订 ROW_DOORS 七个门，每一行（含子代理的，带 agentId）
+// 带着 door / origin / uuid 原样报给 bridge，不做任何挑选——这一行算什么、显不显示，归 bridge 的投影层。只做运输层的机械处理：
+// 图片块的 data 省略、字符串超过 ROW_TEXT_MAX 字截断，都记进 clipped。上面那些旧路的上报（append / prompt / tool…）照旧，
+// 新路切换（message-model 09）时删。
 // 线上格式（v1）与 bridge 那头的解析在 HerdrBridgeKit/Sources/HerdrBridgeKit/ModsReport.swift 的头注释里。
 // 票 00 实测出来的硬要求（都会让上报悄悄失效，改之前先看 .scratch/mods-live-channel/issues/00-spike-premises.md）：
 //   · session.append 按门匹配着订阅（否则会话里会多出一行「herdr-chat-bridge: its session.append hook was skipped」）；
+//     只订 ROW_DOORS 这七个门——attachment / hook-context / compaction 三个门和 session.compact 事件会被内置安全插件越过，
+//     订了同样留提示行（message-model 01 实测）；
 //   · 读配置要懒加载：启动期就有事件，配置文件每次用到时重读（bridge 换端口不用重装）；
 //   · 正文片段的上报不等待——等的话每段正文都要晚一个往返才到终端；
 //   · 片段必须逐段 yield 往上透传，最后 return 结束值，否则吞掉模型输出；
@@ -23,7 +29,7 @@
 //     开着的会话靠它在一个间隔内重新被认出。
 
 const REPORT_VERSION = 1;
-const PLUGIN_VERSION = '0.4.0';
+const PLUGIN_VERSION = '0.5.0';
 const TOKEN_HEADER = 'X-Herdr-Mods-Token';
 // bridge 的地址与口令：Mac app 写在 Mods 目录里的生成文件
 const CONFIG_FILE = 'endpoint.json';
@@ -42,6 +48,13 @@ const RESULT_TEXT_MAX = 2000;
 // 入参往下截几层、数组与对象各留几项（入参是模型写的 JSON，形状不定）
 const INPUT_DEPTH_MAX = 3;
 const INPUT_ITEMS_MAX = 20;
+// 原样转发的门（message-model 01 实测：数组门一次订这七个不出「hook 被跳过」）
+const ROW_DOORS = ['prompt', 'response', 'tool-result', 'delivery', 'queue', 'command', 'notice'];
+// 原样转发的行里每个字符串最多带多少字：超长的截断（保留开头）并记进 clipped。比 AI 正文、工具结果的常见长度大得多，
+// 只防 MB 级的东西把上报撑爆（bridge 一次最多收 4 MiB）
+const ROW_TEXT_MAX = 65536;
+// 原样转发的行往下最多拷几层（更深的成 null 并标明；真实的行不到 10 层）
+const ROW_DEPTH_MAX = 32;
 
 // 模块级状态：同一会话的各个 hook 共享，模块重载时归零
 let config = null;
@@ -147,6 +160,36 @@ function clipInput(value, depth) {
 function clipResult(content) {
   const text = typeof content === 'string' ? content : contentText(content);
   return text.length > RESULT_TEXT_MAX ? text.slice(0, RESULT_TEXT_MAX) : text;
+}
+
+// 原样转发前的机械处理：拷一份，图片（base64 来源）的 data 省略、留格式与原长度；字符串超过 ROW_TEXT_MAX 截断。
+// 处理过的地方记进 marks（{ path, length, omitted? }），bridge 只记日志、不参与投影
+function clipRow(value, path, marks, depth) {
+  if (typeof value === 'string') {
+    if (value.length <= ROW_TEXT_MAX) return value;
+    marks.push({ path: path, length: value.length });
+    // 不劈开代理对：落单的半个代理对 bridge 那头解不开，整条上报会被拒
+    const code = value.charCodeAt(ROW_TEXT_MAX - 1);
+    return value.slice(0, code >= 0xd800 && code <= 0xdbff ? ROW_TEXT_MAX - 1 : ROW_TEXT_MAX);
+  }
+  if (value === null || typeof value !== 'object') return value === undefined ? null : value;
+  if (depth >= ROW_DEPTH_MAX) {
+    marks.push({ path: path, length: 0, omitted: true });
+    return null;
+  }
+  const at = (key) => (path ? path + '.' + key : String(key));
+  if (Array.isArray(value)) return value.map((item, i) => clipRow(item, at(i), marks, depth + 1));
+  const out = {};
+  for (const key of Object.keys(value)) {
+    if (key === 'data' && value.type === 'base64' && typeof value.data === 'string') {
+      marks.push({ path: at(key), length: value.data.length, omitted: true });
+      out.omitted = true;
+      out.length = value.data.length;
+      continue;
+    }
+    out[key] = clipRow(value[key], at(key), marks, depth + 1);
+  }
+  return out;
 }
 
 // tool.call 的入参：实测事件里入参字段与 tool / tool_use_id 平铺在一起（2.1.332，evidence/06-tool-calls.md）
@@ -326,6 +369,70 @@ function startHeartbeat($) {
   });
 }
 
+// 原样转发一行：门、来源、行编号、子代理号照抄，message 只做机械处理。不等回包（先后由串行队列保证）
+function forwardRow($, e) {
+  const marks = [];
+  const message = clipRow(e.message || {}, '', marks, 0);
+  const extra = { door: e.door, origin: e.origin || {}, uuid: e.uuid || null, agentId: e.agentId || null, message: message };
+  return report($, 'row', marks.length > 0 ? Object.assign(extra, { clipped: marks }) : extra, false);
+}
+
+// 一行记录存进去之前。只订 response 这一门，报助手记录里的正文块、思考块、加密的思考块（redacted_thinking）
+// 与工具调用（06）：思考行先于正文落盘，消息编号取的是它的 uuid，不报的话手机上这条消息的编号会与文件对不上；
+// redacted_thinking 同理（它可能是一行的头一种块），内容是加密的数据，bridge 用不上，只报个类型。
+// 引擎补写的合成行（REPL 层里真正的工具调用，origin.model 是 <synthetic>）在文件里自成一条消息：带 synthetic、
+// 不带 step（它不属于哪次请求）。REPL / Poll 外壳那一行照报——不出卡是 bridge 的归一化规则，与历史同一口径。
+async function reportResponseRow($, e) {
+  const message = e.message;
+  const synthetic = !!(e.origin && e.origin.model === '<synthetic>');
+  if (!e.agentId && (currentStep || synthetic) && message && message.type === 'assistant'
+      && Array.isArray(message.content)) {
+    const content = message.content.map(reportedBlock);
+    if (content.every((b) => b !== null)) {
+      const step = synthetic ? null : { turn: currentStep.turn, index: currentStep.index };
+      // 要补 hello 的话它排在这一行前面、带着这一块（这一行落盘后 bridge 才撤它），与平时的先后一致。
+      // 带工具调用的行不等回包：等的话每次调用都要多等一个往返（bridge 慢时最多 SEND_WAIT_MS）才开始执行
+      const calls = content.some((b) => b.type === 'tool_use');
+      await report($, 'append', Object.assign(
+        synthetic ? { synthetic: true } : { step: step },
+        { uuid: e.uuid, message: { type: 'assistant', role: 'assistant', content: content } }
+      ), !calls);
+      forgetLanded(step, message);
+    }
+  }
+}
+
+// 工具结果那一行存进去之前（tool-result 门，06）：只报 tool_result 块，结果截到 RESULT_TEXT_MAX 字。
+// 不等回包（一轮里可能有很多次）。认不出调用号的结果（REPL 外壳、脚本的汇总）bridge 挂不上，照报无妨
+async function reportToolResultRow($, e) {
+  const message = e.message;
+  if (!e.agentId && message && message.type === 'user' && Array.isArray(message.content)) {
+    const content = message.content
+      .filter((b) => b && b.type === 'tool_result' && typeof b.tool_use_id === 'string')
+      .map((b) => ({ type: 'tool_result', tool_use_id: b.tool_use_id, content: clipResult(b.content), is_error: b.is_error === true }));
+    if (content.length > 0) {
+      await report($, 'append', { prompts: [], uuid: e.uuid, message: { type: 'user', role: 'user', content: content } }, false);
+    }
+  }
+}
+
+// 你那句话的用户记录存进去之前（prompt 门；排队时 queue 门那一条不落进文件，不订）。只报配得上话的：
+// 落的是哪几句由这里定（bridge 按编号撤那几块），配不上的（命令等）不报。
+async function reportPromptRow($, e) {
+  const message = e.message;
+  if (!e.agentId && message && message.type === 'user') {
+    const landed = pendingPromptsFor(contentText(message.content));
+    if (landed.length > 0) {
+      for (const b of landed) liveBlocks.delete(promptKey(b.prompt));
+      await report($, 'append', {
+        prompts: landed.map((b) => b.prompt),
+        uuid: e.uuid,
+        message: { type: 'user', role: 'user', content: message.content },
+      }, true);
+    }
+  }
+}
+
 export function register(on) {
   on('session.start', async ($, e, next) => {
     try {
@@ -342,32 +449,21 @@ export function register(on) {
     return next(e);
   });
 
-  // 一行记录存进去之前。只订 response 这一门，报助手记录里的正文块、思考块、加密的思考块（redacted_thinking）
-  // 与工具调用（06）：思考行先于正文落盘，消息编号取的是它的 uuid，不报的话手机上这条消息的编号会与文件对不上；
-  // redacted_thinking 同理（它可能是一行的头一种块），内容是加密的数据，bridge 用不上，只报个类型。
-  // 引擎补写的合成行（REPL 层里真正的工具调用，origin.model 是 <synthetic>）在文件里自成一条消息：带 synthetic、
-  // 不带 step（它不属于哪次请求）。REPL / Poll 外壳那一行照报——不出卡是 bridge 的归一化规则，与历史同一口径。
-  on('session.append', { door: 'response' }, async ($, e, next) => {
+  // 一行记录存进去之前：一个钩子、数组门订七个门（ROW_DOORS）。先原样转发（新路，message-model 03），再按门走旧路的上报
+  // （reportResponseRow / reportToolResultRow / reportPromptRow，09 删旧路时一起删）。
+  // door / origin 要在 next(e) 之前取：next 的结果（留下的那一行）不带它们（01 实测）
+  on('session.append', { door: ROW_DOORS }, async ($, e, next) => {
     try {
-      const message = e.message;
-      const synthetic = !!(e.origin && e.origin.model === '<synthetic>');
-      if (!e.agentId && (currentStep || synthetic) && message && message.type === 'assistant'
-          && Array.isArray(message.content)) {
-        const content = message.content.map(reportedBlock);
-        if (content.every((b) => b !== null)) {
-          const step = synthetic ? null : { turn: currentStep.turn, index: currentStep.index };
-          // 要补 hello 的话它排在这一行前面、带着这一块（这一行落盘后 bridge 才撤它），与平时的先后一致。
-          // 带工具调用的行不等回包：等的话每次调用都要多等一个往返（bridge 慢时最多 SEND_WAIT_MS）才开始执行
-          const calls = content.some((b) => b.type === 'tool_use');
-          await report($, 'append', Object.assign(
-            synthetic ? { synthetic: true } : { step: step },
-            { uuid: e.uuid, message: { type: 'assistant', role: 'assistant', content: content } }
-          ), !calls);
-          forgetLanded(step, message);
-        }
-      }
+      if (config) await forwardRow($, e);
     } catch (err) {
-      // 同上：不挡会话
+      // 转发出任何错都不挡会话
+    }
+    try {
+      if (e.door === 'response') await reportResponseRow($, e);
+      else if (e.door === 'tool-result') await reportToolResultRow($, e);
+      else if (e.door === 'prompt') await reportPromptRow($, e);
+    } catch (err) {
+      // 同上
     }
     return next(e);
   });
@@ -386,25 +482,6 @@ export function register(on) {
       }
     } catch (err) {
       // 不挡工具
-    }
-    return next(e);
-  });
-
-  // 工具结果那一行存进去之前（tool-result 门，06）：只报 tool_result 块，结果截到 RESULT_TEXT_MAX 字。
-  // 不等回包（一轮里可能有很多次）。认不出调用号的结果（REPL 外壳、脚本的汇总）bridge 挂不上，照报无妨
-  on('session.append', { door: 'tool-result' }, async ($, e, next) => {
-    try {
-      const message = e.message;
-      if (!e.agentId && message && message.type === 'user' && Array.isArray(message.content)) {
-        const content = message.content
-          .filter((b) => b && b.type === 'tool_result' && typeof b.tool_use_id === 'string')
-          .map((b) => ({ type: 'tool_result', tool_use_id: b.tool_use_id, content: clipResult(b.content), is_error: b.is_error === true }));
-        if (content.length > 0) {
-          await report($, 'append', { prompts: [], uuid: e.uuid, message: { type: 'user', role: 'user', content: content } }, false);
-        }
-      }
-    } catch (err) {
-      // 不挡会话
     }
     return next(e);
   });
@@ -473,28 +550,6 @@ export function register(on) {
       }
     } catch (err) {
       // 不挡你的输入
-    }
-    return next(e);
-  });
-
-  // 你那句话的用户记录存进去之前（prompt 门；排队时 queue 门那一条不落进文件，不订）。只报配得上话的：
-  // 落的是哪几句由这里定（bridge 按编号撤那几块），配不上的（命令等）不报。
-  on('session.append', { door: 'prompt' }, async ($, e, next) => {
-    try {
-      const message = e.message;
-      if (!e.agentId && message && message.type === 'user') {
-        const landed = pendingPromptsFor(contentText(message.content));
-        if (landed.length > 0) {
-          for (const b of landed) liveBlocks.delete(promptKey(b.prompt));
-          await report($, 'append', {
-            prompts: landed.map((b) => b.prompt),
-            uuid: e.uuid,
-            message: { type: 'user', role: 'user', content: message.content },
-          }, true);
-        }
-      }
-    } catch (err) {
-      // 不挡会话
     }
     return next(e);
   });

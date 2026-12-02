@@ -73,6 +73,10 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **message-model 03 已合并部署、待真机验收（2026-12-02）**：新路（试验开关）实时——Mods 0.5.0 一个数组门钩子原样转发行，
+  投影层接在后面，OpenProjected 流上多了「历史追加一条 / 按编号改一条」。Claude 新回复不用重开就出现，回复中途的插话出现在被插入的位置。
+  Mods 版本升到 0.5.0（Mac app 启动时自动装；已开着的会话要 `/reload-plugins`）。验收清单与有意的决定（工具结果预览两边都只取 `content` 等）
+  在 `.scratch/message-model/issues/03-live-rows.md` Comments。部署租约归 main，验收后 `zsh mac/build.sh --release`。下一张 = 04（冒字）。
 - **message-model 02 已收官（2026-12-02，merge `f725df2`，已从 main 部署）**：bridge 新投影层 + 新 RPC `OpenProjected`，手机设置「新消息模型（试验）」（默认关）开着时按整串画历史（无实时、只看最近 300 条，07 翻页前的临时口径）。
   Pad 真机眼验通过（插话在原位，2026-12-02）。部署租约仍归 main（同时挂着 16:53 那次 main 部署的验收），那边验完再 `zsh mac/build.sh --release`。下一张 = 03（实时）。
 - **审批读屏兜底已整套删除、hook 超时改 24 小时（2026-12-02，merge `e928c05`，已从 main 部署并核验）**：用户拍板「不要读屏兜底」。

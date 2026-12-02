@@ -81,6 +81,10 @@ object ProtoMapping {
             entries = ev.list.entriesList.mapNotNull { projectedEntry(it, terminal) },
             more = ev.list.more,
         )
+        Bridge.ProjectedEvent.KindCase.APPENDED ->
+            projectedEntry(ev.appended, terminal)?.let { BridgeEvent.ProjectedAppended(terminal, it) }
+        Bridge.ProjectedEvent.KindCase.UPDATED ->
+            projectedEntry(ev.updated, terminal)?.let { BridgeEvent.ProjectedUpdated(terminal, it) }
         Bridge.ProjectedEvent.KindCase.PROMPT -> BridgeEvent.PromptShown(prompt(ev.prompt, terminal))
         Bridge.ProjectedEvent.KindCase.RESOLVED -> BridgeEvent.PromptResolved(terminal, ev.resolved.requestId)
         else -> null

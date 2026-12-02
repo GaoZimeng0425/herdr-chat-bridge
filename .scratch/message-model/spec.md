@@ -192,6 +192,20 @@ Status: ready-for-agent
 
 ## 实施记录
 
+### 03 实时：Mods 送来的行接在后面（2026-12-02）
+
+Mods 0.5.0 一个数组门钩子原样转发行（`row` 上报）→ 实时会话台交给开着 `OpenProjected` 的流 → 每条流一份常驻的整投影（`ProjectedFeed`）
+apply、发 `appended` / `updated`。详见票 03 Comments。后续票要知道的：
+
+- 实时一侧的入口是 `TranscriptProjection.apply(mods:)`：按门把请求形态还原成文件行、再走同一个 `apply`；queue / delivery 两门的配对状态
+  （`queued` / `absorbed`）也在投影值里——05 的「等待中」占位从 `queued` 出即可。
+- 整串变化只有「末尾加一条」「按编号改一条」（`takeChanges()`）；04 的进行中的块（接字 / 整段重设）另加事件。
+- 工具结果预览两边都只取 `content`（不是票面写的 `tool.call` 返回值 / `toolUseResult`），见票 03「有意的决定」。
+- 为两条路一致改了 02 的两条规则：调用号没出现过的工具结果不断组；caveat 与打断标记不算用户消息（06 把打断变提示行时从这里接）。
+- 一致性性质测试的 Mods 一侧由 `ModsDoorSimulator`（`ProjectionConsistencyTests.swift`）按 01 的「门与文件行的对应」生成；新夹具加进
+  `fixtures` 即受约束。
+- 终端换会话时 OpenProjected 流以 `UNAVAILABLE`（`session_switched`）结束、手机重开；整份投影随流放掉。07 翻页从 `ProjectedFeed` 手上的投影取。
+
 ### 02 打通：打开会话时历史按新投影显示（2026-12-02，merge `f725df2`）
 
 投影层 `Projection.swift`（`TranscriptProjection`，逐行 apply 的纯值类型）+ 新 RPC `OpenProjected`（首条整串 `ProjectedList`，之后只有确认卡事件）+ Android 设置「新消息模型（试验）」。详见票 02 Comments。后续票要知道的：
