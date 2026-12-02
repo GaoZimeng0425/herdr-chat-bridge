@@ -23,7 +23,7 @@ import dev.local.herdrchat.chat.ToolVisibility
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
 
-/** 设置（定稿 B ⑧）：无线分组、开放行；断开 = 浅底红字行。 */
+/** 设置（定稿 B ⑧）：无线分组、开放行；断开 = 玻璃胶囊红字行。 */
 @Composable
 fun SettingsScreen(
     snapshot: Snapshot,
@@ -75,8 +75,7 @@ fun SettingsScreen(
 
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                .clip(S.rowCard) // 总规矩 7：clip 先于 background/clickable（同 row-card 壳语言）
-                .background(C.Surf, S.rowCard)
+                .pillGlass() // 玻璃胶囊按钮；总规矩 7：裁形在 clickable 之前
                 .clickable { onDisconnect() }
                 .padding(vertical = 15.dp),
             horizontalArrangement = Arrangement.Center,

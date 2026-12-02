@@ -4,6 +4,7 @@ import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalRippleConfiguration
@@ -46,6 +47,11 @@ object C {
     val GlassStroke = Color(0x14FFFFFF) // 1dp 描边 白 8%
     val PressOverlay = Color(0x14FFFFFF) // press-overlay：按压态均匀纯色叠层（白 8%，替代 Android 12+ 系统噪点波纹）
 
+    // 玻璃胶囊控件（DESIGN.md glass.pill；作答键 / 选项行 / chips / 输入栏 / 次按钮）：都落在平黑底或
+    // Sheet 底上，背后没有内容可模糊——所以是「提亮」配方（半透明底 + 发丝描边），不是悬浮 Tab 栏的「遮蔽」配方
+    val PillFill = Color(0x14FFFFFF) // glass.pill-fill：白 8%
+    val PillStroke = Color(0x29FFFFFF) // glass.pill-stroke：白 16%（比底亮一档，描边才看得见）
+
     // 会话页消息样式（2026-11-28 对齐 T3 Code 手机端暗色主题；DESIGN.md md 色表）
     val Card = Color(0xFF111111) // md.card：代码块底 / 表头底 / 行按下底
     val Border = Color(0xFF191919) // md.border：边框、引用竖线、分隔线
@@ -69,12 +75,14 @@ object C {
  * 逐票收编中——改圆角=本对象+DESIGN.md rounded 表同一个 commit。
  */
 object S {
-    val rowCard = RoundedCornerShape(16.dp) // rounded.row-card（行卡壳：会话行/空间行/断开行；面板行交互裁形同用）
+    val rowCard = RoundedCornerShape(16.dp) // rounded.row-card（行卡壳：会话行/空间行；面板行交互裁形同用）
     val avatar = RoundedCornerShape(12.dp) // rounded.avatar（36dp 方圆角头像）
     val childRow = RoundedCornerShape(6.dp) // rounded.child-row（子会话行点击裁形；session-card-v2）
     val chip = RoundedCornerShape(18.dp) // rounded.chip（chips 18dp——cmdpal 02 起从内联迁入第一处）
     val confirmPanelTop = RoundedCornerShape(26.dp, 26.dp, 0.dp, 0.dp) // rounded.confirm-panel-top（底部停靠卡：确认卡/命令面板；cmdpal 02 起收编）
-    val confirmChoice = RoundedCornerShape(14.dp) // rounded.confirm-choice（确认卡内的作答键 / 选择题选项行与文本框；stateless-bridge 11 收编）
+    val confirmChoice = RoundedCornerShape(14.dp) // rounded.confirm-choice（多行的选择题选项行与文本框；单行作答键走 pill）
+    val pill = CircleShape // rounded.pill：全圆胶囊（单行作答键 / 断开连接 / 次按钮；glass-pill 材质默认裁形）
+    val inputField = RoundedCornerShape(24.dp) // rounded.input-field：输入栏容器
     val tag = RoundedCornerShape(7.dp) // rounded.tag（描边小签；stateless-bridge 11 从 Common.Tag 内联迁入）
     val screenScrollMax = 160.dp // screen-scroll-max：读屏兜底卡的屏幕原文限高（stateless-bridge 12）
     val questionScrollMax = 380.dp // question-panel 内滚上限（多题超高在卡内滚，提交键常驻可见）

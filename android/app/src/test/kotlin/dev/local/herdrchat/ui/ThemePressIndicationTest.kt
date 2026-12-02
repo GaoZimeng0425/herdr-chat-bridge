@@ -1,7 +1,5 @@
 package dev.local.herdrchat.ui
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -18,7 +16,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import dev.local.herdrchat.ui.markdown.MdCodeFrame
@@ -178,27 +175,14 @@ class ThemePressIndicationTest {
         assertFalse(handles.last().second)
     }
 
-    private fun renderTarget(): Pair<Bitmap, androidx.compose.ui.geometry.Rect> {
-        val bounds = compose.onNodeWithTag("press-target").fetchSemanticsNode().boundsInWindow
-        var bitmap: Bitmap? = null
-        compose.runOnUiThread {
-            val root = compose.activity.window.decorView
-            bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888).also {
-                root.draw(Canvas(it))
-            }
-        }
-        return checkNotNull(bitmap) to bounds
-    }
-
     private fun sampleCenterArgb(): Int {
-        val (bitmap, bounds) = renderTarget()
-        val cx = ((bounds.left + bounds.right) / 2f).toInt()
-        val cy = ((bounds.top + bounds.bottom) / 2f).toInt()
-        return bitmap.getPixel(cx, cy)
+        val bitmap = compose.renderWindow()
+        return bitmap.pixelAt(compose.nodeRect("press-target"), fx = 0.5f, fy = 0.5f)
     }
 
     private fun assertUniformColor(expectedArgb: Int) {
-        val (bitmap, bounds) = renderTarget()
+        val bitmap = compose.renderWindow()
+        val bounds = compose.nodeRect("press-target")
         val left = bounds.left.toInt() + 2
         val top = bounds.top.toInt() + 2
         val width = (bounds.right - bounds.left).toInt() - 4

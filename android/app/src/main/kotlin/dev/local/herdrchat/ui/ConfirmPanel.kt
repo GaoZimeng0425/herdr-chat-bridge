@@ -16,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -125,7 +124,7 @@ internal fun ConfirmShell(
     }
 }
 
-/** 确认卡内的作答键（Surf2 `confirm-choice` 圆角）；不可点时调用方给 tertiary 字色。 */
+/** 确认卡内的作答键（玻璃胶囊 `glass-pill`）；不可点时调用方给 tertiary 字色。 */
 @Composable
 internal fun ConfirmChoice(
     label: String,
@@ -140,8 +139,7 @@ internal fun ConfirmChoice(
         fontWeight = FontWeight.SemiBold,
         color = color,
         modifier = modifier
-            .clip(S.confirmChoice) // 总规矩 7：clip 先于 background/clickable
-            .background(C.Surf2, S.confirmChoice)
+            .pillGlass() // 总规矩 7：裁形在 clickable 之前
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         textAlign = TextAlign.Center,
