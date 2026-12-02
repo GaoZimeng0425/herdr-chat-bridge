@@ -144,7 +144,7 @@ class SessionCardModelTest {
     // —— 2. 状态标记四态 ——
 
     @Test
-    fun `状态标记四态：需要你与出错红点 回复中黄圆环 完成未读绿点 其余灰空心圆`() {
+    fun `状态标记四态：需要你与出错红点 回复中黄圆环 完成未读绿点 其余灰圆环`() {
         assertEquals(StatusMark.NeedsYou, statusMarkFor(a("t1", state = "blocked")))
         assertEquals(StatusMark.NeedsYou, statusMarkFor(a("t2", state = "error")))
         assertEquals(StatusMark.Working, statusMarkFor(a("t3", state = "working")))

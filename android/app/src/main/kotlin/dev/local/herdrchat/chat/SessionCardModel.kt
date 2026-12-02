@@ -22,10 +22,10 @@ enum class StatusMark {
     /** 回复中（working）：黄圆环。 */
     Working,
 
-    /** 完成且没看过（isUnread）：8dp 绿实心点。 */
+    /** 完成且没看过（isUnread）：绿实心点。 */
     DoneUnread,
 
-    /** 完成已读 / 空闲 / 无状态：灰空心圆。 */
+    /** 完成已读 / 空闲 / 无状态：灰圆环。 */
     Quiet,
 }
 
