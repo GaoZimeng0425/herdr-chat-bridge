@@ -7,12 +7,16 @@ package dev.local.herdrchat.net
  * [Commit] 一定排在它撤掉的临时块之后。
  */
 sealed interface LiveEvent {
-    /** 一块进行中内容开始。[toolName] / [summary] 只有工具块才有。 */
+    /**
+     * 一块进行中内容开始。[toolName] / [summary] 只有工具块才有；[queued] 只有用户输入块才可能为 true：
+     * 回复进行中说的（排队，这一轮结束后才轮到它），重放同样带。
+     */
     data class Started(
         val blockId: String,
         val kind: BlockKind,
         val toolName: String,
         val summary: String,
+        val queued: Boolean = false,
     ) : LiveEvent
 
     /** 往一块追加文本（正文、思考、工具入参摘要都是它）。 */
