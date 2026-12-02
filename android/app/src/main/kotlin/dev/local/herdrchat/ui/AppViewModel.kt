@@ -153,9 +153,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 (event is BridgeEvent.ChatSnapshot && event.terminal == store.openTerminal) ||
                 (event is BridgeEvent.ChatReset && event.terminal == store.openTerminal)
             ) {
-                historySeq++
-                historyJob?.cancel()
-                historyJob = null
+                invalidateHistoryPaging()
             }
             store.onEvent(event)
             if (event is BridgeEvent.AgentsSnapshot || event is BridgeEvent.AgentUpdated ||
@@ -232,9 +230,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
         // 写已读（parity-1-discover 01）：换了会话就忘掉上一轮发过的记录（在眼前与否不变）；打开时先问一次
         seenMarker.reset()
         markSeenIfDue()
-        historySeq++
-        historyJob?.cancel()
-        historyJob = null
+        invalidateHistoryPaging()
         openJob?.cancel()
         openJob = viewModelScope.launch {
             val restored = draftStore.restore(terminal) // 进程重启后从 DataStore 捞回
@@ -327,6 +323,13 @@ class AppViewModel(private val context: Context) : ViewModel() {
             client.sendText(terminal, text)
             store.markSendResult(text, ok = true)
         }
+    }
+
+    /** 作废在途翻页：代次 +1 并取消协程，陈旧页既不回灌也不在 finally 误清 loadingEarlier。 */
+    private fun invalidateHistoryPaging() {
+        historySeq++
+        historyJob?.cancel()
+        historyJob = null
     }
 
     /**

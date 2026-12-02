@@ -43,12 +43,11 @@ internal data class AutoLoadInput(
  */
 internal fun shouldAutoLoadEarlier(
     input: AutoLoadInput,
-    threshold: Int = LOAD_EARLIER_PREFETCH_ITEMS,
 ): Boolean =
     input.moreHistory &&
         !input.loadingEarlier &&
         input.totalItems > 0 &&
-        input.firstVisibleIndex <= threshold &&
+        input.firstVisibleIndex <= LOAD_EARLIER_PREFETCH_ITEMS &&
         input.pageToken != input.lastAttemptedToken
 
 /**
@@ -58,6 +57,9 @@ internal fun shouldAutoLoadEarlier(
  *   里按 key 精确追踪到新下标、保持像素偏移不变，无需额外干预。
  * - 跨页合并情况（前插页末尾的 Tools / Reasoning 与旧首块合并导致旧 key 消失，哪怕旧页只有这 1 块）：
  *   先按全局唯一 toolUseId / messageId 找它并入的新块，直接保留原偏移；未命中时确认确为头部前插再回退到下一可见块。
+ *
+ * 临时兜底：消息投影层重构后翻页改为从整份投影里往前取，不再有跨页合并（.scratch/message-model/findings.md
+ * 第六节 Q8），届时删掉本函数，只留 Compose 按 key 追踪；在那之前别往这里再加数据层补丁。
  */
 internal fun findPrependRecovery(
     prevBlocks: List<DisplayBlock>,

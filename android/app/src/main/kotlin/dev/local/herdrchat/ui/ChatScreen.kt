@@ -228,6 +228,7 @@ fun ChatScreen(
                     // 本地占位的 id 每次发送都是新的；跟随器看到上一刻不在列表里的占位才反应
                     val comeBackKeys = snapshot.messages.filter { it.sendState != null }.map { it.id }.toSet()
                     FollowListTail(listState, contentKey = contentKey, comeBackKeys = comeBackKeys)
+                    // 自动加载的「同游标只试一次」闸门键：用服务端游标；游标为空（旧 bridge）时退到首块 key
                     val pageToken = snapshot.historyCursor.ifEmpty { blocks.firstOrNull()?.key.orEmpty() }
                     AutoLoadEarlier(
                         listState = listState,
