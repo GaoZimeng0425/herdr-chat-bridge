@@ -288,7 +288,7 @@ message LiveBlockStarted {
   LiveBlockKind kind = 2;
   string tool_name = 3;  // kind = TOOL 时的工具名；其余为空
   string summary = 4;    // kind = TOOL 时的一句话说明（入参摘要）；其余为空
-  bool queued = 5;       // 已废弃（2026-12-02 撤回）：bridge 不再填。排队改由消息投影层重做，编号保留不复用
+  bool queued = 5 [deprecated = true];  // 已废弃（2026-12-02 撤回）：bridge 不再填。排队改由消息投影层重做，编号保留不复用
 }
 
 enum LiveBlockKind {

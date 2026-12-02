@@ -942,6 +942,8 @@ public nonisolated struct Bridge_V1_LiveBlockStarted: Sendable {
   public var summary: String = String()
 
   /// 已废弃（2026-12-02 撤回）：bridge 不再填。排队改由消息投影层重做，编号保留不复用
+  ///
+  /// NOTE: This field was marked as deprecated in the .proto file.
   public var queued: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
