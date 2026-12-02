@@ -7,6 +7,9 @@ import SwiftProtobuf
 struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
   let source: any ChatSource
 
+  /// 打开会话时 OpenRequest.limit 没给（<= 0）取的条数：防长会话全量首推（对齐 bun historyLimit=50，spec Further Notes 的 4MB 风险）。
+  static let defaultOpenLimit = 50
+
   init(source: any ChatSource) {
     self.source = source
   }
@@ -16,9 +19,8 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
     response: RPCWriter<Bridge_V1_ChatEvent>,
     context: ServerContext
   ) async throws {
-    // proto int32 表达不了「未传」：limit<=0 时取服务端默认（对齐 bun historyLimit=50，
-    // 防长会话全量首推——spec Further Notes 的 4MB 风险）
-    let limit = request.limit > 0 ? Int(request.limit) : 50
+    // proto int32 表达不了「未传」：limit<=0 时取服务端默认
+    let limit = request.limit > 0 ? Int(request.limit) : Self.defaultOpenLimit
     let subscription: ChatSubscription?
     do {
       subscription = try await source.open(
@@ -45,7 +47,7 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
     response: RPCWriter<Bridge_V1_ProjectedEvent>,
     context: ServerContext
   ) async throws {
-    let limit = request.limit > 0 ? Int(request.limit) : 50
+    let limit = request.limit > 0 ? Int(request.limit) : Self.defaultOpenLimit
     let subscription: ProjectedSubscription?
     do {
       subscription = try await source.openProjected(terminal: request.terminal, limit: limit)

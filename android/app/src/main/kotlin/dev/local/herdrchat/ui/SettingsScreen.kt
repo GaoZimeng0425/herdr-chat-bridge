@@ -119,7 +119,7 @@ fun SettingsScreen(
             }
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 30.dp)) {
-            Text("打开会话时按新的消息顺序显示历史；新回复要重新打开会话才看得到。", fontSize = 12.5.sp, color = C.T3)
+            Text("打开会话时按新的消息顺序显示最近 50 条历史（暂不能往上翻）；新回复要重新打开会话才看得到。", fontSize = 12.5.sp, color = C.T3)
         }
 
         SectionHeader("关于")
