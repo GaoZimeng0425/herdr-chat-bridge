@@ -39,7 +39,7 @@ fun InboxScreen(snapshot: Snapshot, onOpen: (Agent) -> Unit, onOpenSearch: () ->
         SearchEntry(onClick = onOpenSearch)
 
         if (groups.isEmpty()) {
-            EmptyState(noSessionsText(snapshot))
+            NoSessionsState(snapshot)
         } else {
             // 列表渐隐（android-pad 03 票）：上下缘真 alpha mask，token 刻度见 DESIGN.md
             LazyColumn(

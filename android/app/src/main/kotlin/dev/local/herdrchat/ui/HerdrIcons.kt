@@ -36,7 +36,7 @@ object HerdrIcons {
     val Back = Icons.AutoMirrored.Filled.ArrowBack
     val Send = Icons.AutoMirrored.Filled.Send
 
-    /** 输入栏左端 +（附件/贴图，二期占位）。 */
+    /** 输入栏左端 +：呼出 / 收起命令面板（与输入 `/` 同一面板，2026-12-02）。 */
     val Add = Icons.Filled.Add
 
     /** 回复中的发送键变停止键（2026-11-21 真机反馈拍板）。 */

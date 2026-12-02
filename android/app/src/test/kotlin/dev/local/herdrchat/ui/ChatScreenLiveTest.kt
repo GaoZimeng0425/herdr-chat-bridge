@@ -402,12 +402,12 @@ class ChatScreenLiveTest {
         compose.waitForIdle()
         compose.onNodeWithText("上一条回复的结尾").assertDoesNotExist()
 
-        // 点了发送：本地占位追加在末尾（发送中）
+        // 点了发送：本地占位追加在末尾（发送中），下面紧跟统一的「等待回复…」行
         snapshot.value = snapshot.value.copy(messages = snapshot.value.messages + user("local:1", "手机发来的一句", SendState.Sending))
         compose.waitForIdle()
 
         compose.onNodeWithText("手机发来的一句").assertIsDisplayed()
-        assertAtTail("local:1")
+        assertAtTail(WAITING_REPLY_KEY)
 
         // 回复开始出现：接着跟（发送让「跟不跟」重新变成跟）
         snapshot.value = snapshot.value.copy(liveBlocks = listOf(live("b1", lines("进行中", 40))))
@@ -503,7 +503,7 @@ class ChatScreenLiveTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("手机发来的一句").assertIsDisplayed()
-        assertAtTail("m31")
+        assertAtTail(WAITING_REPLY_KEY)
     }
 
     @Test
@@ -638,12 +638,12 @@ class ChatScreenLiveTest {
         list().performTouchInput { swipeDown() }
         compose.waitForIdle()
 
-        // 点重试：失败的占位撤掉、重新占一条——块数和末块文本都没变，变的只是占位的 id
+        // 点重试：失败的占位撤掉、重新占一条——块数和末块文本都没变，变的只是占位的 id；底下紧跟统一等待行
         snapshot.value = base.copy(messages = base.messages + user("local:2", "会失败的一句", SendState.Sending))
         compose.waitForIdle()
 
         compose.onNodeWithText("会失败的一句").assertIsDisplayed()
-        assertAtTail("local:2")
+        assertAtTail(WAITING_REPLY_KEY)
     }
 
     @Test

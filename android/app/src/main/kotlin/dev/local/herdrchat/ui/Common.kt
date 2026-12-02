@@ -2,6 +2,7 @@ package dev.local.herdrchat.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -108,6 +110,12 @@ fun noSessionsText(snapshot: Snapshot): String = when {
     else -> "未连接"
 }
 
+/** 一个会话都没有时整区的状态（Inbox 与空词搜索页共用）：连接中是加载态，其余是 [noSessionsText] 空态。 */
+@Composable
+fun NoSessionsState(snapshot: Snapshot) {
+    if (snapshot.connState == BridgeState.Connecting) LoadingState("连接中…") else EmptyState(noSessionsText(snapshot))
+}
+
 /** 空态占位。 */
 @Composable
 fun EmptyState(text: String) {
@@ -115,6 +123,41 @@ fun EmptyState(text: String) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(text, fontSize = 13.sp, color = C.T2)
         }
+    }
+}
+
+/**
+ * 标准加载态（DESIGN.md loading-state）：16dp tint 转圈 + 13sp 次要说明文字。
+ * [fill] 为 true 用于整区居中（会话快照、终端读屏、Inbox 连接中）；false 用于面板内紧凑行（命令面板）。
+ */
+@Composable
+fun LoadingState(
+    text: String,
+    modifier: Modifier = Modifier,
+    fill: Boolean = true,
+) {
+    val content: @Composable () -> Unit = {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp,
+                color = C.Tint,
+            )
+            Text(text, fontSize = 13.sp, color = C.T2)
+        }
+    }
+    if (fill) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
+    } else {
+        Box(
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) { content() }
     }
 }
 

@@ -81,7 +81,7 @@ fun TerminalScreenView(
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (state) {
-                TerminalScreenUi.Loading -> EmptyState("正在读取终端画面…")
+                TerminalScreenUi.Loading -> LoadingState("正在读取终端画面…")
                 is TerminalScreenUi.Failed -> {
                     Column(
                         modifier = Modifier.fillMaxSize().padding(24.dp),

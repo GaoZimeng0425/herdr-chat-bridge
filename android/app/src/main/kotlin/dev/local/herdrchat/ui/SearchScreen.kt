@@ -106,7 +106,7 @@ fun SearchScreen(
 
         if (sessions.isEmpty() && spaces.isEmpty()) {
             // 空词也空 = 根本没有数据：沿用 Inbox 的说法（没连上 / hc 没通 / 没会话），不说「没搜到」
-            EmptyState(if (query.isBlank()) noSessionsText(snapshot) else "没有匹配的会话或空间")
+            if (query.isBlank()) NoSessionsState(snapshot) else EmptyState("没有匹配的会话或空间")
         } else {
             LazyColumn(
                 modifier = Modifier.fadingEdges(),

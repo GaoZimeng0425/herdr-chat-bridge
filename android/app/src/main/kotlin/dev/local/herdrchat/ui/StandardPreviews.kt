@@ -104,6 +104,19 @@ internal fun EmptyStatePreview() {
 
 @Preview
 @Composable
+internal fun LoadingStatePreview() {
+    HerdrTheme {
+        Column(Modifier.background(C.Bg)) {
+            Box(Modifier.fillMaxWidth().height(96.dp)) {
+                LoadingState(text = "会话加载中…")
+            }
+            LoadingState(text = "命令清单加载中…", fill = false)
+        }
+    }
+}
+
+@Preview
+@Composable
 internal fun RowCardPreview() {
     HerdrTheme {
         Column {
