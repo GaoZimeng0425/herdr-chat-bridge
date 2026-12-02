@@ -16,11 +16,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -56,6 +58,16 @@ fun Modifier.fadingEdges(top: Dp = S.fadeListTop, bottom: Dp = S.fadeListBottom)
                 )
             }
         }
+
+/**
+ * 玻璃胶囊控件材质（DESIGN.md glass.pill）：半透明提亮底 + 1dp 发丝描边，裁形在前（总规矩 7）——
+ * 调用方在其后接 clickable / padding，按压反馈就裁进胶囊圆角。这些控件都落在平黑底 / Sheet 底上，
+ * 背后没有内容可模糊，所以不走 Haze（那是悬浮 Tab 栏的「遮蔽」配方），只靠提亮底 + 描边立住轮廓；不加颗粒。
+ */
+fun Modifier.pillGlass(shape: Shape = S.pill): Modifier =
+    clip(shape)
+        .background(C.PillFill, shape)
+        .border(1.dp, C.PillStroke, shape)
 
 /** 页面大标题（Inbox/Spaces/设置）。 */
 @Composable

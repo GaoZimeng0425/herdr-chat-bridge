@@ -1,12 +1,26 @@
 package dev.local.herdrchat.ui.theme
 
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 /**
  * Grok 风深色主题（prototype/hifi-grok.html 定稿落地）：
@@ -31,6 +45,12 @@ object C {
     // 悬浮玻璃件（DESIGN.md glass token，pad 05 票：Haze 接入后 veil 降至「微微看到背后」）
     val GlassVeil = Color(0xE6000000) // 悬浮胶囊底 ≈90% 黑（用户拍板：透明度 10%=遮蔽 90%，微见背后）
     val GlassStroke = Color(0x14FFFFFF) // 1dp 描边 白 8%
+    val PressOverlay = Color(0x14FFFFFF) // press-overlay：按压态均匀纯色叠层（白 8%，替代 Android 12+ 系统噪点波纹）
+
+    // 玻璃胶囊控件（DESIGN.md glass.pill；作答键 / 选项行 / chips / 输入栏 / 次按钮）：都落在平黑底或
+    // Sheet 底上，背后没有内容可模糊——所以是「提亮」配方（半透明底 + 发丝描边），不是悬浮 Tab 栏的「遮蔽」配方
+    val PillFill = Color(0x14FFFFFF) // glass.pill-fill：白 8%
+    val PillStroke = Color(0x29FFFFFF) // glass.pill-stroke：白 16%（比底亮一档，描边才看得见）
 
     // 会话页消息样式（2026-11-28 对齐 T3 Code 手机端暗色主题；DESIGN.md md 色表）
     val Card = Color(0xFF111111) // md.card：代码块底 / 表头底 / 行按下底
@@ -55,13 +75,14 @@ object C {
  * 逐票收编中——改圆角=本对象+DESIGN.md rounded 表同一个 commit。
  */
 object S {
-    val rowCard = RoundedCornerShape(16.dp) // rounded.row-card（行卡壳：会话行/空间行/断开行；面板行交互裁形同用）
+    val rowCard = RoundedCornerShape(16.dp) // rounded.row-card（行卡壳：会话行/空间行；面板行交互裁形同用）
     val avatar = RoundedCornerShape(12.dp) // rounded.avatar（36dp 方圆角头像）
     val childRow = RoundedCornerShape(6.dp) // rounded.child-row（子会话行点击裁形；session-card-v2）
     val inputField = RoundedCornerShape(24.dp) // rounded.input-field（Composer 一体化容器 / 搜索框；parity-1-discover 04 起收编）
     val chip = RoundedCornerShape(18.dp) // rounded.chip（chips 18dp——cmdpal 02 起从内联迁入第一处）
     val confirmPanelTop = RoundedCornerShape(26.dp, 26.dp, 0.dp, 0.dp) // rounded.confirm-panel-top（底部停靠卡：确认卡/命令面板；cmdpal 02 起收编）
-    val confirmChoice = RoundedCornerShape(14.dp) // rounded.confirm-choice（确认卡内的作答键 / 选择题选项行与文本框；stateless-bridge 11 收编）
+    val confirmChoice = RoundedCornerShape(14.dp) // rounded.confirm-choice（多行的选择题选项行与文本框；单行作答键走 pill）
+    val pill = CircleShape // rounded.pill：全圆胶囊（单行作答键 / 断开连接 / 次按钮；glass-pill 材质默认裁形）
     val tag = RoundedCornerShape(7.dp) // rounded.tag（描边小签；stateless-bridge 11 从 Common.Tag 内联迁入）
     val screenScrollMax = 160.dp // screen-scroll-max：读屏兜底卡的屏幕原文限高（stateless-bridge 12）
     val questionScrollMax = 380.dp // question-panel 内滚上限（多题超高在卡内滚，提交键常驻可见）
@@ -125,6 +146,57 @@ object Ty {
     val codeLabelSize = bodySize * 0.9f * 0.85f // 代码块头部栏的语言名（T3：正文 ×0.9 ×0.85）
 }
 
+/**
+ * 均匀纯色按压反馈：按下即叠 [C.PressOverlay]，松手/取消即消——无扩散动画，也不走
+ * Android 12+ 系统 RippleDrawable 的 sparkle 噪点 shader（纯黑底上会显出细碎雪花纹）。
+ * 配合外层 `.clip(shape)`（DESIGN.md 总规矩 7）自动裁进组件圆角。
+ */
+internal object FlatPressIndication : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode =
+        FlatPressNode(interactionSource)
+
+    override fun equals(other: Any?): Boolean = other === this
+
+    override fun hashCode(): Int = System.identityHashCode(this)
+}
+
+private class FlatPressNode(
+    private val interactionSource: InteractionSource,
+) : Modifier.Node(), DrawModifierNode {
+    private var pressed = false
+
+    override fun onAttach() {
+        pressed = false
+        coroutineScope.launch {
+            var pressCount = 0
+            interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> pressCount++
+                    is PressInteraction.Release, is PressInteraction.Cancel ->
+                        pressCount = (pressCount - 1).coerceAtLeast(0)
+                }
+                val nowPressed = pressCount > 0
+                if (pressed != nowPressed) {
+                    pressed = nowPressed
+                    invalidateDraw()
+                }
+            }
+        }
+    }
+
+    override fun onDetach() {
+        pressed = false
+    }
+
+    override fun ContentDrawScope.draw() {
+        drawContent()
+        if (pressed) {
+            drawRect(color = C.PressOverlay)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HerdrTheme(content: @Composable () -> Unit) {
     MaterialTheme(
@@ -139,6 +211,12 @@ fun HerdrTheme(content: @Composable () -> Unit) {
             onBackground = C.T1,
             onSurface = C.T1,
         ),
-        content = content,
-    )
+    ) {
+        // 必须在 MaterialTheme 内部覆写：MaterialTheme 自己会提供默认 M3 ripple（Android 12+ 带雪花噪点与波纹动画）
+        CompositionLocalProvider(
+            LocalIndication provides FlatPressIndication,
+            LocalRippleConfiguration provides null,
+            content = content,
+        )
+    }
 }

@@ -208,8 +208,7 @@ internal fun CommandChipsRow(names: List<String>, onPick: (String) -> Unit) {
                 fontSize = 12.5.sp,
                 color = C.T2,
                 modifier = Modifier
-                    .clip(S.chip) // 总规矩 7：clip 先于 background/clickable
-                    .background(C.Surf, S.chip)
+                    .pillGlass(S.chip) // 总规矩 7：裁形在 clickable 之前
                     .clickable { onPick(name) }
                     .padding(horizontal = 15.dp, vertical = 7.dp),
             )

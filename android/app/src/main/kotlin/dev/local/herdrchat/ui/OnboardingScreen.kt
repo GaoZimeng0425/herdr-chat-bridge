@@ -72,8 +72,7 @@ fun OnboardingScreen(snapshot: Snapshot, onConnect: (String, String) -> Unit, on
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(C.Surf)
+                .pillGlass() // 次按钮 = 玻璃胶囊；总规矩 7：裁形在 clickable 之前
                 .clickable { onConnect(url, token) }
                 .padding(vertical = 13.dp),
         )

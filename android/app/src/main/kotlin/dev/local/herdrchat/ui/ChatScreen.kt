@@ -1,6 +1,5 @@
 package dev.local.herdrchat.ui
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -276,7 +275,7 @@ fun ChatScreen(
                                     fontSize = 12.5.sp,
                                     color = C.T3,
                                     modifier = Modifier.fillMaxWidth().clickable {
-                                        onLoadEarlier { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
+                                        onLoadEarlier { msg -> AppToast.show(context, msg) }
                                     }.padding(vertical = 6.dp),
                                     textAlign = TextAlign.Center,
                                 )
@@ -590,8 +589,7 @@ internal fun ComposerBar(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 10.dp)
-            .clip(S.inputField)
-            .background(C.Surf)
+            .pillGlass(S.inputField) // 容器走玻璃胶囊材质；总规矩 7：裁形在按键之前
             .padding(horizontal = 5.dp, vertical = 5.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
@@ -650,7 +648,7 @@ internal fun ComposerBar(
                         onSend(draft.trim())
                     }
                     button == ComposerButton.Stop -> onInterrupt { msg ->
-                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        AppToast.show(context, msg)
                     }
                     failed -> {
                         dismissInput(focusManager, keyboardController)

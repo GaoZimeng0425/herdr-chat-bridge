@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
@@ -39,7 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -111,8 +109,7 @@ fun ScanPairScreen(onBack: () -> Unit, onConnect: (String, String) -> Unit) {
                         fontSize = 14.sp,
                         color = C.T1,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(C.Surf)
+                            .pillGlass() // 次按钮 = 玻璃胶囊；总规矩 7：裁形在 clickable 之前
                             .clickable { onBack() }
                             .padding(horizontal = 28.dp, vertical = 12.dp),
                     )

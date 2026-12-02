@@ -1,6 +1,5 @@
 package dev.local.herdrchat.ui.markdown
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import dev.local.herdrchat.chat.isClickableLink
 import dev.local.herdrchat.chat.markdownSafe
 import dev.local.herdrchat.chat.sanitizeMarkdownLinks
+import dev.local.herdrchat.ui.AppToast
 import dev.local.herdrchat.ui.HerdrIcons
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
@@ -143,7 +143,7 @@ internal fun MdCodeFrame(code: String, language: String, modifier: Modifier = Mo
             Spacer(Modifier.width(14.dp))
             HeaderIcon(HerdrIcons.Copy, "复制代码", active = false) {
                 clipboard.setText(AnnotatedString(code))
-                Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+                AppToast.show(context, "已复制")
             }
         }
         if (wrapped) {

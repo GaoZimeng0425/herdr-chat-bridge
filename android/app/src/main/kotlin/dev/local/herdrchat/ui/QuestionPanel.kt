@@ -145,8 +145,7 @@ private fun QuestionBlock(
             }
             Row(
                 Modifier.fillMaxWidth()
-                    .clip(S.confirmChoice) // 总规矩 7：clip 先于 background/clickable
-                    .background(C.Surf2, S.confirmChoice)
+                    .pillGlass(S.confirmChoice) // 多行选项只换材质、圆角照旧；总规矩 7：裁形在 clickable 之前
                     .clickable(enabled = enabled) { onToggle(option.label) }
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -175,7 +174,7 @@ private fun QuestionBlock(
             modifier = Modifier.fillMaxWidth(),
             decorationBox = { field ->
                 Box(
-                    Modifier.fillMaxWidth().background(C.Surf2, S.confirmChoice)
+                    Modifier.fillMaxWidth().pillGlass(S.confirmChoice) // 与选项行同一材质
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
                     if (text.isEmpty()) Text("或者直接输入…", fontSize = 13.sp, color = C.T3)

@@ -3,7 +3,6 @@ package dev.local.herdrchat.ui.chat
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.combinedClickable
@@ -48,6 +47,7 @@ import dev.local.herdrchat.chat.toolGroupSummary
 import dev.local.herdrchat.chat.toolKind
 import dev.local.herdrchat.chat.toolLabel
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.ui.AppToast
 import dev.local.herdrchat.ui.HerdrIcons
 import dev.local.herdrchat.ui.markdown.MarkdownContent
 import dev.local.herdrchat.ui.markdown.Mono
@@ -341,5 +341,5 @@ private fun Modifier.scrollEdges(state: ScrollState, edge: Dp = S.edgeFade): Mod
 private fun copyText(context: Context, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     clipboard.setPrimaryClip(ClipData.newPlainText("tool", text))
-    Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+    AppToast.show(context, "已复制")
 }
