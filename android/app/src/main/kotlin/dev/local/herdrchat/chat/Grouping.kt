@@ -63,6 +63,9 @@ fun whereSpace(where: String): String = where.substringBefore(" /")
 /** `where` 的标签页段；没有时为空串。 */
 fun whereTab(where: String): String = where.substringAfter(" / ", "")
 
+/** 项目目录：`cwd` 最后一段（去掉末尾斜杠）；没有时为空串。 */
+fun projectDir(cwd: String): String = cwd.trimEnd('/').substringAfterLast('/')
+
 fun spaceName(a: Agent): String = whereSpace(a.where).ifBlank { "—" }
 
 internal fun tabNo(a: Agent): Int = a.where.substringAfterLast("/", "0").trim().toIntOrNull() ?: 0
