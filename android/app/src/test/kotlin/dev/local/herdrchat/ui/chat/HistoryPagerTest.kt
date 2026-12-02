@@ -24,34 +24,38 @@ class HistoryPagerTest {
     fun `滚到顶部阈值内且有更早且未尝试过当前游标时触发加载`() {
         assertTrue(
             shouldAutoLoadEarlier(
-                moreHistory = true,
-                loadingEarlier = false,
-                totalItems = 30,
-                firstVisibleIndex = 2,
-                pageToken = "c1",
-                lastAttemptedToken = null,
+                AutoLoadInput(
+                    moreHistory = true,
+                    loadingEarlier = false,
+                    totalItems = 30,
+                    firstVisibleIndex = 2,
+                    pageToken = "c1",
+                    lastAttemptedToken = null,
+                ),
             ),
         )
         assertTrue(
             shouldAutoLoadEarlier(
-                moreHistory = true,
-                loadingEarlier = false,
-                totalItems = 30,
-                firstVisibleIndex = 0,
-                pageToken = "c2",
-                lastAttemptedToken = "c1",
+                AutoLoadInput(
+                    moreHistory = true,
+                    loadingEarlier = false,
+                    totalItems = 30,
+                    firstVisibleIndex = 0,
+                    pageToken = "c2",
+                    lastAttemptedToken = "c1",
+                ),
             ),
         )
     }
 
     @Test
     fun `没有更早或在途或远离顶部或同游标失败未复位时不触发`() {
-        assertFalse(shouldAutoLoadEarlier(false, false, 30, 0, "c1", null))
-        assertFalse(shouldAutoLoadEarlier(true, true, 30, 0, "c1", null))
-        assertFalse(shouldAutoLoadEarlier(true, false, 0, 0, "c1", null))
-        assertFalse(shouldAutoLoadEarlier(true, false, 30, 3, "c1", null))
+        assertFalse(shouldAutoLoadEarlier(AutoLoadInput(false, false, 30, 0, "c1", null)))
+        assertFalse(shouldAutoLoadEarlier(AutoLoadInput(true, true, 30, 0, "c1", null)))
+        assertFalse(shouldAutoLoadEarlier(AutoLoadInput(true, false, 0, 0, "c1", null)))
+        assertFalse(shouldAutoLoadEarlier(AutoLoadInput(true, false, 30, 3, "c1", null)))
         // 同一个游标已经尝试过（如网络失败）时不死循环重发
-        assertFalse(shouldAutoLoadEarlier(true, false, 30, 0, "c1", "c1"))
+        assertFalse(shouldAutoLoadEarlier(AutoLoadInput(true, false, 30, 0, "c1", "c1")))
     }
 
     @Test
@@ -75,6 +79,15 @@ class HistoryPagerTest {
         val next = listOf(user("m1"), tools("t8", "t9", "t10", "t11"), user("m12"))
         val recovery = findPrependRecovery(prev, next, firstVisibleIndex = 0, firstVisibleOffset = 12)
         assertEquals(PrependAnchorRecovery(index = 1, scrollOffset = 12), recovery)
+    }
+
+    @Test
+    fun `旧页仅有单个工具块且与前插页合并时 依然精准找回合并块下标不跳顶`() {
+        // 整页只有 1 个 Tools 块，前插后旧 key 彻底消失且没有其余旧块可做尾段匹配
+        val prev = listOf(tools("t10", "t11"))
+        val next = listOf(user("m1"), user("m2"), tools("t8", "t9", "t10", "t11"))
+        val recovery = findPrependRecovery(prev, next, firstVisibleIndex = 0, firstVisibleOffset = 14)
+        assertEquals(PrependAnchorRecovery(index = 2, scrollOffset = 14), recovery)
     }
 
     @Test

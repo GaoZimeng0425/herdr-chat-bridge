@@ -88,9 +88,8 @@ class ChatScreenBehaviorTest {
     }
 
     @Test
-    fun `有加载更早入口时首帧也落在最新一块`() {
-        // 「加载更早」占列表首项：末块下标要跟着后移一位。下标对 = 视口顶就是末块（它高过
-        // 视口，上一块被顶出去）；下标差一位 = 上一块露在视口顶
+    fun `还有更早历史时首帧也落在最新一块`() {
+        // moreHistory=true 时顶部不再占虚拟头项：末块下标仍为 blocks 末项（高过视口，上一块被顶出去）
         compose.mainClock.autoAdvance = false
         show(snapshot(count = 30, moreHistory = true, tallLast = true))
         compose.mainClock.advanceTimeByFrame()

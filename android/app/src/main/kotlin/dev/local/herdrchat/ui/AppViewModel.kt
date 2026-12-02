@@ -104,6 +104,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private var openJob: Job? = null
     private var historyJob: Job? = null
 
+    /** 翻页请求单调代次：换会话、重开或流重置时递增，确保陈旧协程既不回灌旧页，也不在 finally 误清后续请求的 loadingEarlier。 */
+    private var historySeq = 0L
+
     // 会话草稿（chatv2 01 票）：per-terminal 隔离 + DataStore 持久化（进程重启存活）；
     // 写盘 300ms 去抖（逐键写太密），发送成功即清。
     private val draftStore = DraftStore(object : DraftStore.Persist {
@@ -145,6 +148,15 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private val client = GrpcBridgeClient(
         viewModelScope,
         onEvent = { event ->
+            // Open 流推来同终端的新快照或重置（如 /clear、重连）：取消在途翻页并作废其代次，防止旧页晚到回灌
+            if (
+                (event is BridgeEvent.ChatSnapshot && event.terminal == store.openTerminal) ||
+                (event is BridgeEvent.ChatReset && event.terminal == store.openTerminal)
+            ) {
+                historySeq++
+                historyJob?.cancel()
+                historyJob = null
+            }
             store.onEvent(event)
             if (event is BridgeEvent.AgentsSnapshot || event is BridgeEvent.AgentUpdated ||
                 event is BridgeEvent.AgentGone
@@ -220,7 +232,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
         // 写已读（parity-1-discover 01）：换了会话就忘掉上一轮发过的记录（在眼前与否不变）；打开时先问一次
         seenMarker.reset()
         markSeenIfDue()
+        historySeq++
         historyJob?.cancel()
+        historyJob = null
         openJob?.cancel()
         openJob = viewModelScope.launch {
             val restored = draftStore.restore(terminal) // 进程重启后从 DataStore 捞回
@@ -322,21 +336,25 @@ class AppViewModel(private val context: Context) : ViewModel() {
     fun loadEarlier(onExpired: (String) -> Unit = {}) {
         val terminal = store.openTerminal ?: return
         val before = store.beginLoadEarlier() ?: return
+        val seq = ++historySeq
         publish()
         historyJob = viewModelScope.launch {
             try {
-                store.onEvent(client.history(terminal, before))
+                val page = client.history(terminal, before)
+                if (historySeq == seq && store.openTerminal == terminal) {
+                    store.onEvent(page)
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "history 失败: ${e.message}")
-                if (isCursorExpired(e) && store.openTerminal == terminal) {
+                if (isCursorExpired(e) && historySeq == seq && store.openTerminal == terminal) {
                     onExpired("会话已切换，已回到最新")
                     openChat(terminal)
                     return@launch
                 }
             } finally {
-                if (store.openTerminal == terminal) {
+                if (historySeq == seq && store.openTerminal == terminal) {
                     store.endLoadEarlier()
                     publish()
                 }

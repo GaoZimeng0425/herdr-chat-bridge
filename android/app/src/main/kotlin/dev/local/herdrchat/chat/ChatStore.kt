@@ -103,7 +103,7 @@ class ChatStore {
     var moreHistory: Boolean = false
         private set
 
-    /** 正在拉取更早一页历史（防重入 + 顶部细条加载提示）。 */
+    /** 正在拉取更早一页历史（防重入 + 顶部悬浮加载轻提示）。 */
     var loadingEarlier: Boolean = false
         private set
 

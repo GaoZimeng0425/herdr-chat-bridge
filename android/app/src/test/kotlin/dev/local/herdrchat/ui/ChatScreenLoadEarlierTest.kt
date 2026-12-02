@@ -190,9 +190,11 @@ class ChatScreenLoadEarlierTest {
 
     @Test
     fun `接近顶部且仍在跟随末尾态时 加载更早不触发 FollowListTail 拉回底部`() {
-        // 3 条高消息总高超出一屏：刚进入会话时停在第 3 条（index=2 ≤ 2）且 following=true；
-        // 此时触发加载更早并前插 30 条，原有视口位置纹丝不动，不被拉回底部
-        val body = (1..18).joinToString("\n\n") { "占位段落 $it" }
+        // 3 条高消息，且末块 m33 本身远超一屏高度（45 段 ≈ 1387dp > 视口 ≈ 642dp）：
+        // 刚进入会话时停在 m33 开头（index=2 ≤ 2、following=true、末块底边探出列表底边一大截）；
+        // 若 contentKey 误盯 blocks.size，FollowListTail 会把视口滚到 m33 结尾导致 topAfter 暴跌；
+        // 正确实现下原顶部位置应纹丝不动
+        val body = (1..45).joinToString("\n\n") { "占位段落 $it" }
         val initial = (31..33).map {
             UiMessage(id = "m$it", role = "assistant", ts = "", parts = listOf(Part.Text("高消息 $it\n\n$body")))
         }
@@ -200,8 +202,17 @@ class ChatScreenLoadEarlierTest {
         val state = show(screen(initial, moreHistory = true, historyCursor = "c1")) { calls++ }
         assertEquals(1, calls)
 
-        // 记录加载前屏幕里最上面那条可见块（m33）的顶边位置
-        val topBefore = compose.onNodeWithTag(blockTestTag("m33:0")).fetchSemanticsNode().boundsInRoot.top
+        // 先断言测试夹具真的让 m33 未裁剪底边显著超出列表底边（boundsInRoot 会被视口裁切，
+        // 必须用 positionInRoot.y + size.height 量真实布局底边，确保若退回 blocks.size 时 FollowListTail 真会滚）
+        val listBottom = compose.onNode(hasScrollAction()).fetchSemanticsNode().boundsInRoot.bottom
+        val blockNodeBefore = compose.onNodeWithTag(blockTestTag("m33:0")).fetchSemanticsNode()
+        val unclippedBottom = blockNodeBefore.positionInRoot.y + blockNodeBefore.size.height
+        assertTrue(
+            "夹具要求末块未裁剪底边显著超出列表底边：unclippedBottom=$unclippedBottom listBottom=$listBottom",
+            unclippedBottom > listBottom + 100f,
+        )
+        val topBefore = blockNodeBefore.positionInRoot.y
+
         val older = (1..30).map { user("m$it", "第 $it 条消息") }
         state.value = state.value.copy(
             messages = older + initial,
@@ -211,7 +222,7 @@ class ChatScreenLoadEarlierTest {
         )
         compose.waitForIdle()
 
-        val topAfter = compose.onNodeWithTag(blockTestTag("m33:0")).fetchSemanticsNode().boundsInRoot.top
+        val topAfter = compose.onNodeWithTag(blockTestTag("m33:0")).fetchSemanticsNode().positionInRoot.y
         assertTrue(
             "following=true 时加载更早不应被 FollowListTail 拉动视口：前=$topBefore 后=$topAfter",
             abs(topAfter - topBefore) <= 2f,
