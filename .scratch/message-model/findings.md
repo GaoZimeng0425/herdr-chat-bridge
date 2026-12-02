@@ -58,7 +58,7 @@
 | Q9 | 今天部署的排队补丁（排队标记 / 小标 / 光标跳过）现在就撤并重新部署；proto 字段保留标废弃 |
 | Q10 | Mods 看不到的行（压缩边界等越过 Mods 的门）：压缩发生时由 bridge 去文件尾部补读；实时到达的行没有 `parentUuid`，按到达顺序（= 写盘顺序）接上；改写 / 回退造成的分支切换只在重开会话时体现 |
 
-**Mods 门的事实**（子代理查 Claude Code 2.1.333，详见对话记录，规格里第一张票实测确认）：assistant 行走 `response`；插入的排队附件、`poll_events` 等走 `delivery`；hook 附件走 `hook-context`、其它附件走 `attachment`、压缩走 `compaction`——这三个门被内置安全插件越过，Mods 订了只会多一行「hook 被跳过」提示；`queue-operation` 只有入队那一刻可见（`queue` 门临时事件 + 带 turnId 的 `prompt.submit`），撤回 / 出队没有信号；Mods 事件里没有 `parentUuid`，内容是请求形态（块数组），`uuid` 与文件行相同。
+**Mods 门的事实**（子代理查 Claude Code 2.1.333，详见对话记录，规格里第一张票实测确认）：assistant 行走 `response`；插入的排队附件、`poll_events` 等走 `delivery`；hook 附件走 `hook-context`、其它附件走 `attachment`、压缩走 `compaction`——这三个门被内置安全插件越过，Mods 订了只会多一行「hook 被跳过」提示；`queue-operation` 只有入队那一刻可见（`queue` 门临时事件 + 带 turnId 的 `prompt.submit`），撤回 / 出队没有信号（**01 实测更正**：queue 门在 enqueue、吸收后的 remove、撤回的 popAll 都报一次同文，只有不带正文的 dequeue 不报，见规格「实施记录」）；Mods 事件里没有 `parentUuid`，内容是请求形态（块数组），`uuid` 与文件行相同。
 
 ## 五、重构方向（grill 前的草案，以第六节为准）
 
