@@ -27,6 +27,21 @@ enum TasksFixture {
   ]
 }
 
+/// 投影层夹具（Tests/Fixtures/session-projection.jsonl）：Claude Code 2.1.333 的真实行形状、虚构内容——
+/// REPL 外壳与合成行、hook / 环境 / 任务通知附件、回复中途插进来的排队附件（steer）、同一 message.id 被工具结果隔开、
+/// 重复写的一行、source_uuid 对上已有用户行的排队附件、打断标记。缺失 = 构建破损，大声死。
+enum ProjectionFixture {
+  static let lines: [String] = {
+    let path = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("Tests/Fixtures/session-projection.jsonl")
+    guard let text = try? String(contentsOf: path, encoding: .utf8) else {
+      fatalError("fixture 缺失: \(path.path)")
+    }
+    return text.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+  }()
+}
+
 /// 等条件成立再断言（zcode 09 票，ChatHub/HcClient 共用）：满载并行下事件/轮询
 /// 任务的调度可滞后数百毫秒（协作线程池饿死，同族先例=HcConnection 的
 /// FileHandle.bytes 饿死注记），固定睡 300ms 的断言是间歇红根因——事件会到、

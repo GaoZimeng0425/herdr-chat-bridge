@@ -25,11 +25,31 @@ public func readWholeTranscriptMessages(path: String, terminal: String) throws -
 /// 那时连路径都没有）。
 /// 归一化走 ``TranscriptNormalizer``（与倒读分页同一份合并逻辑）；无关类型的行在解析前就被筛掉。
 func readWholeTranscript(path: String, terminal: String) throws -> IndexedTranscript {
+  var normalizer = TranscriptNormalizer(terminal: terminal)
+  try forEachTranscriptLine(path: path) { bytes, offset in normalizer.feed(bytes, mark: offset) }
+  return IndexedTranscript(messages: normalizer.messages, offsets: normalizer.marks)
+}
+
+/// 一次性读完整份会话文件，逐行喂投影层（message-model 02），交出整串。与 `readWholeTranscript` 同一份逐行读取；
+/// 投影层不关心的行（元数据、除排队附件外的附件…）在解析前就筛掉——只是省事，筛不筛结果一样。
+func readProjection(path: String) throws -> [ProjectedEntry] {
+  var projection = TranscriptProjection()
+  try forEachTranscriptLine(path: path) { bytes, _ in
+    autoreleasepool {
+      guard mayBeProjectionRow(bytes), let row = HcJSON.parse(Data(bytes))?.object else { return }
+      projection.apply(row)
+    }
+  }
+  return projection.entries
+}
+
+/// 按 1MB 分块逐行读完整份文件：每个完整行（去掉行尾 \r）连同它在文件里的字节偏移交给 `body`；跨块的半行拼起来，
+/// 文件末尾没有换行的半行（Claude 正在写）不算。打不开、读到一半读不下去 → `TranscriptReadError`。
+private func forEachTranscriptLine(path: String, _ body: (Data, Int) -> Void) throws {
   // 整次读取一个池：文件句柄、最后那截半行这些自动释放对象在返回前排空，不挂在调用线程上。
   // 里面每一块再各自一池——read 返回的 Data 就是自动释放对象，不等函数返回就放掉
   // （200MB 的会话读完，这些块全堆到最后是归一化结果的 40 倍）
   try autoreleasepool {
-    var normalizer = TranscriptNormalizer(terminal: terminal)
     guard let handle = FileHandle(forReadingAtPath: path) else {
       throw TranscriptReadError(path: path, reason: "打不开（没有读权限，或者刚被删掉）")
     }
@@ -49,7 +69,7 @@ func readWholeTranscript(path: String, terminal: String) throws -> IndexedTransc
             var bytes = lineBytes
             if bytes.last == UInt8(ascii: "\r") { bytes = bytes.dropLast() }
             // Data 切片的下标不一定从 0 起：按相对这一块起点的偏移算
-            normalizer.feed(bytes, mark: position + (lineBytes.startIndex - whole.startIndex))
+            body(bytes, position + (lineBytes.startIndex - whole.startIndex))
           }
           // 半行物化成独立存储，不再钉住这一块
           return (Data(whole[whole.index(after: nlIndex)...]), whole.index(after: nlIndex) - whole.startIndex)
@@ -57,7 +77,7 @@ func readWholeTranscript(path: String, terminal: String) throws -> IndexedTransc
       } catch {
         throw TranscriptReadError(path: path, reason: String(describing: error))
       }
-      guard let next else { return IndexedTranscript(messages: normalizer.messages, offsets: normalizer.marks) }
+      guard let next else { return }
       partial = next.rest
       position += next.consumed
     }

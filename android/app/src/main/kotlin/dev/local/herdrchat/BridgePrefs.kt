@@ -1,6 +1,7 @@
 package dev.local.herdrchat
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 
@@ -9,3 +10,6 @@ val Context.bridgePrefs by preferencesDataStore("bridge")
 
 val bridgeUrlKey = stringPreferencesKey("url")
 val bridgeTokenKey = stringPreferencesKey("token")
+
+/** 设置「新消息模型（试验）」（message-model 02）：缺省 = 关。 */
+val newMessageModelKey = booleanPreferencesKey("newMessageModel")

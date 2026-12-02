@@ -40,6 +40,28 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
     }
   }
 
+  func openProjected(
+    request: Bridge_V1_OpenRequest,
+    response: RPCWriter<Bridge_V1_ProjectedEvent>,
+    context: ServerContext
+  ) async throws {
+    let limit = request.limit > 0 ? Int(request.limit) : 50
+    let subscription: ProjectedSubscription?
+    do {
+      subscription = try await source.openProjected(terminal: request.terminal, limit: limit)
+    } catch ChatSourceError.notAnAgent(let terminal) {
+      throw RPCError(code: .failedPrecondition, message: "not_an_agent: \(terminal)")
+    }
+    guard let subscription else {
+      throw RPCError(code: .notFound, message: "no_such_terminal: \(request.terminal)")
+    }
+    // 首条必为整串，之后转发确认卡事件（取消与收尾同 Open）
+    try await response.write(.with { $0.list = subscription.list })
+    try await subscription.events.relay(to: response, context: context) { event in
+      .with { $0.kind = event }
+    }
+  }
+
   func history(
     request: Bridge_V1_HistoryRequest,
     context: ServerContext

@@ -83,50 +83,53 @@ public func toProto(_ m: ChatMsg) -> Bridge_V1_ChatMessage {
     $0.terminal = m.terminal
     $0.role = m.role == .user ? .user : .assistant
     $0.ts = m.ts
-    $0.parts = m.parts.map { part in
-      switch part {
-      case .text(let text):
-        return .with { $0.text = text }
-      case .tool(let call):
-        return .with {
-          $0.tool = .with {
-            $0.toolUseID = call.toolUseId
-            $0.name = call.name
-            $0.summary = call.summary
-            if let result = call.result {
-              $0.result = .with {
-                $0.ok = result.ok
-                $0.preview = result.preview
-              }
-            }
-            switch call.task {
-            case .created(let id, let title, let description):
-              // 没编号的创建不上线：要读到结果那一行才有（定时看文件删掉后，重新打开会话才看得到）
-              if let id, let number = Int32(exactly: id) {
-                $0.taskCreated = .with {
-                  $0.id = number
-                  $0.title = title
-                  $0.description_p = description  // 生成码避开 CustomStringConvertible.description
-                }
-              }
-            case .status(let id, let status):
-              if let number = Int32(exactly: id) {
-                $0.taskStatus = .with {
-                  $0.id = number
-                  $0.status = status
-                }
-              }
-            case nil:
-              break
-            }
+    $0.parts = m.parts.map(toProto)
+    if let queued = m.queued { $0.queued = queued }  // 非 nil 透传（真源只有 true；缺省=普通输入）
+  }
+}
+
+/// 一个块 → 协议 Part（旧 ChatMessage 与新整串的 AI 条目共用）。
+func toProto(_ part: ChatPart) -> Bridge_V1_Part {
+  switch part {
+  case .text(let text):
+    return .with { $0.text = text }
+  case .tool(let call):
+    return .with {
+      $0.tool = .with {
+        $0.toolUseID = call.toolUseId
+        $0.name = call.name
+        $0.summary = call.summary
+        if let result = call.result {
+          $0.result = .with {
+            $0.ok = result.ok
+            $0.preview = result.preview
           }
         }
-      case .reasoning(let thinking):
-        return .with {
-          $0.reasoning = .with { $0.text = thinking.text }
+        switch call.task {
+        case .created(let id, let title, let description):
+          // 没编号的创建不上线：要读到结果那一行才有（定时看文件删掉后，重新打开会话才看得到）
+          if let id, let number = Int32(exactly: id) {
+            $0.taskCreated = .with {
+              $0.id = number
+              $0.title = title
+              $0.description_p = description  // 生成码避开 CustomStringConvertible.description
+            }
+          }
+        case .status(let id, let status):
+          if let number = Int32(exactly: id) {
+            $0.taskStatus = .with {
+              $0.id = number
+              $0.status = status
+            }
+          }
+        case nil:
+          break
         }
       }
     }
-    if let queued = m.queued { $0.queued = queued }  // 非 nil 透传（真源只有 true；缺省=普通输入）
+  case .reasoning(let thinking):
+    return .with {
+      $0.reasoning = .with { $0.text = thinking.text }
+    }
   }
 }

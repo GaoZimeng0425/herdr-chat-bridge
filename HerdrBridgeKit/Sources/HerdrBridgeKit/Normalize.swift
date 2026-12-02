@@ -40,6 +40,11 @@ func resultText(content: HcJSON?) -> String {
   }
 }
 
+/// 工具结果的预览（截 500 字）：旧归一化与投影层同一份截断规则。
+func toolResultPreview(_ text: String) -> String {
+  truncate(text, limit: previewLimit)
+}
+
 private func truncate(_ s: String, limit: Int) -> String {
   s.count > limit ? String(s.prefix(limit)) + "…" : s
 }
@@ -220,7 +225,7 @@ private func attachToolResult(
   }
   guard case .tool(var call) = messages[target.msg].parts[target.part] else { return nil }
   let text = resultText(content: block["content"])
-  call.result = ChatToolResult(ok: block["is_error"]?.bool != true, preview: truncate(text, limit: previewLimit))
+  call.result = ChatToolResult(ok: block["is_error"]?.bool != true, preview: toolResultPreview(text))
   // TaskCreate 的编号只在结果文本里，到这里才凑齐；认不出就保持没有编号（不上线）
   if case .created(nil, let title, let description)? = call.task, let id = createdTaskId(text) {
     call.task = .created(id: id, title: title, description: description)

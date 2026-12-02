@@ -12,6 +12,10 @@ public protocol ChatSource: Sendable {
   /// 对齐 bun requireAgent 的两档错误；服务层映射 NOT_FOUND / FAILED_PRECONDITION）。
   func open(terminal: String, limit: Int) async throws -> ChatSubscription?
 
+  /// 打开会话·新消息模型（message-model 02）：原子地取整串（投影层算好、按 limit 取最后几条，带 more）并订阅之后的
+  /// 确认卡事件。nil / 抛错的两档同 `open`。默认实现回 UNIMPLEMENTED（内存假源不提供）。
+  func openProjected(terminal: String, limit: Int) async throws -> ProjectedSubscription?
+
   /// 往上翻页。before = 快照或上一页给的不透明游标；空串 = 取最新一页。
   /// 返回 nil = 无此终端；游标失效抛 FAILED_PRECONDITION（message 前缀 `cursor_expired`），
   /// 会话未落盘等其他错误同样以 RPCError 抛出。
@@ -45,6 +49,23 @@ public struct ChatSubscription: Sendable {
   ) {
     self.snapshot = snapshot
     self.events = events
+  }
+}
+
+/// openProjected() 的原子产物：先落整串、后消费事件流。
+public struct ProjectedSubscription: Sendable {
+  public let list: Bridge_V1_ProjectedList
+  public let events: CancellableEventStream<Bridge_V1_ProjectedEvent.OneOf_Kind>
+
+  public init(list: Bridge_V1_ProjectedList, events: CancellableEventStream<Bridge_V1_ProjectedEvent.OneOf_Kind>) {
+    self.list = list
+    self.events = events
+  }
+}
+
+extension ChatSource {
+  public func openProjected(terminal: String, limit: Int) async throws -> ProjectedSubscription? {
+    throw RPCError(code: .unimplemented, message: "openProjected: 这个会话源不提供新消息模型")
   }
 }
 

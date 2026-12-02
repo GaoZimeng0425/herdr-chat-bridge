@@ -24,6 +24,23 @@ func mayBeChatRecord(_ bytes: some Collection<UInt8>) -> Bool {
   return isChatRecordType(type)
 }
 
+/// 一行是不是投影层可能关心的记录（message-model 02）：user / assistant，以及排队附件（`queued_command`）。
+/// 其余附件、系统行、元数据行投影层一律不出条目、也不断开成组，筛掉它们结果不变。拿不准按「可能相关」处理。
+func mayBeProjectionRow(_ bytes: some Collection<UInt8>) -> Bool {
+  guard let type = topLevelStringField("type", in: bytes, earlyExit: isChatRecordType) else { return true }
+  if isChatRecordType(type) { return true }
+  return type == "attachment" && contains(bytes, Array("queued_command".utf8))
+}
+
+/// 字节里有没有这一段（朴素查找；只在附件行上用）。
+private func contains(_ bytes: some Collection<UInt8>, _ needle: [UInt8]) -> Bool {
+  let haystack = Array(bytes)
+  guard haystack.count >= needle.count else { return false }
+  return (0...(haystack.count - needle.count)).contains { start in
+    haystack[start..<(start + needle.count)].elementsEqual(needle)
+  }
+}
+
 /// 归一化只认这两种记录（与 ``TranscriptNormalizer`` 的判断同源）。
 private func isChatRecordType(_ type: String) -> Bool {
   type == "user" || type == "assistant"
