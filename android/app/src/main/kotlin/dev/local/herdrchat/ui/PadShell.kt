@@ -120,10 +120,10 @@ private fun PadListPane(
 ) {
     // 系统返回键先收起左栏搜索（回到 Inbox），不越级退出
     BackHandler(enabled = searchOpen && leftTab == 0) { onSetSearch(false) }
-    // 搜索页显示时左栏不挂「轻触失焦」：它有自己的输入框（进页自动聚焦），
+    // 搜索页显示时左栏不挂「按下即失焦」：它有自己的输入框（进页自动聚焦），
     // 而 clearFocus 清的是整个窗口的焦点，挂着会把搜索框自己清掉
     val searchShowing = searchOpen && leftTab == 0
-    Box(Modifier.fillMaxSize().clearFocusOnTap(enabled = !searchShowing)) {
+    Box(Modifier.fillMaxSize().blurOnPress(enabled = !searchShowing)) {
         Column(
             Modifier
                 .fillMaxSize()

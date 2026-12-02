@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -128,15 +129,26 @@ class PadShellTapBlurTest {
     }
 
     @Test
-    fun `右栏输入框聚焦后 在左栏列表上滑动是滚动 不是失焦`() {
+    fun `右栏输入框聚焦后 在左栏列表上滑动 也失焦（像 html：外面任何操作都 blur）`() {
         show(selected = "t1")
         focusComposer()
 
-        // 竖向滑动超过 touchSlop：不算轻触，输入框保持聚焦（滚动不该被当成「点了别处」）
+        // 竖向滑动：手指落在输入框外面，不管之后是滚是点，焦点都该走
         compose.onNodeWithText("整理 fixtures").performTouchInput { swipeUp() }
         compose.waitForIdle()
 
-        composer().assertIsFocused()
+        composer().assertIsNotFocused()
+    }
+
+    @Test
+    fun `右栏输入框聚焦后 在左栏长按 也失焦`() {
+        show(selected = "t1")
+        focusComposer()
+
+        compose.onNodeWithText("整理 fixtures").performTouchInput { longClick() }
+        compose.waitForIdle()
+
+        composer().assertIsNotFocused()
     }
 
     @Test

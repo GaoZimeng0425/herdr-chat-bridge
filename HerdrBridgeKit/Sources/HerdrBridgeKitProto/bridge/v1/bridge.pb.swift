@@ -874,6 +874,11 @@ public nonisolated struct Bridge_V1_LiveBlockStarted: Sendable {
   /// kind = TOOL 时的一句话说明（入参摘要）；其余为空
   public var summary: String = String()
 
+  /// 已废弃（2026-12-02 撤回）：bridge 不再填。排队改由消息投影层重做，编号保留不复用
+  ///
+  /// NOTE: This field was marked as deprecated in the .proto file.
+  public var queued: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -2641,7 +2646,7 @@ nonisolated extension Bridge_V1_ChatLive: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension Bridge_V1_LiveBlockStarted: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".LiveBlockStarted"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}block_id\0\u{1}kind\0\u{3}tool_name\0\u{1}summary\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}block_id\0\u{1}kind\0\u{3}tool_name\0\u{1}summary\0\u{1}queued\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -2653,6 +2658,7 @@ nonisolated extension Bridge_V1_LiveBlockStarted: SwiftProtobuf.Message, SwiftPr
       case 2: try { try decoder.decodeSingularEnumField(value: &self.kind) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.toolName) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.summary) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.queued) }()
       default: break
       }
     }
@@ -2671,6 +2677,9 @@ nonisolated extension Bridge_V1_LiveBlockStarted: SwiftProtobuf.Message, SwiftPr
     if !self.summary.isEmpty {
       try visitor.visitSingularStringField(value: self.summary, fieldNumber: 4)
     }
+    if self.queued != false {
+      try visitor.visitSingularBoolField(value: self.queued, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -2679,6 +2688,7 @@ nonisolated extension Bridge_V1_LiveBlockStarted: SwiftProtobuf.Message, SwiftPr
     if lhs.kind != rhs.kind {return false}
     if lhs.toolName != rhs.toolName {return false}
     if lhs.summary != rhs.summary {return false}
+    if lhs.queued != rhs.queued {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
