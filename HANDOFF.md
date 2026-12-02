@@ -73,6 +73,19 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **审批读屏兜底已整套删除、hook 超时改 24 小时（2026-12-02，merge `e928c05`，已从 main 部署并核验）**：用户拍板「不要读屏兜底」。
+  起因是 12-01 一张 AskUserQuestion 卡挂满 29m50s 超时后掉进读屏兜底，手机上收到的是整屏原文（含 TUI 框线）。
+  删掉 bridge `ScreenPromptParser` / `PendingApprovals` 读屏调度与按键作答、proto `ScreenPrompt` / `ScreenAnswer` / `PromptOption`
+  （number+name 双 reserved）、Android `PromptContent.Screen` 与 `onAnswerScreen`、`screenScrollMax` token；**`ReadScreen` RPC 保留**。
+  `PermissionHookSettings.timeoutSeconds` 1800 → 86 400（实测 Claude Code 2.1.333 接受）；bridge 启动时
+  `PermissionHookInstaller.refreshIfInstalled()` 会把已装的老 `timeout` 与脚本 `--max-time` 一并升到新值（评审员抓到的 P1）。
+  部署后核验：`~/.claude/settings.json` 本条目已是 86400、他人 hook 未动。**已在跑的 Claude 会话要重开才读到新配置。**
+  hc 报 blocked 但没有 hook 挂起时（如信任文件夹）现在不出任何卡，只能去 Mac 处理。
+  Swift 全量 `--no-parallel` 435 条、Android 全量 451 条全绿；评审首轮 REQUEST-CHANGES（P1 已修），复审因子代理撞额度中断、返修由主会话自审。
+  部署租约仍归 main。**待用户**：手机 / Pad 装从 main 出的 APK；AGENTS.md 硬规则里「promptParser 读屏解析」那句已过时，待改。
+- **工具调用详情（12-02 用户报，方向已同意，未动手）**：app 上工具卡只有截断一行、点不开。数据事实已钉死——REPL 合成行的
+  `tool_result` 成功时 `content` 为空，但行顶层 `toolUseResult` 存着完整结构化结果（Bash 的 stdout/stderr、Edit 的 structuredPatch、
+  Read 的文件内容），失败时 `content` 是完整错误文本；大输出 Claude 自己截成「开头 + 末尾」约 3 万字。下一步出 spec / 票再实现。
 - **会话卡片改版 `session-card-v2` 已收官并合回 main（2026-12-01，merge `6aa4162`；主体 `3131379`、评审返修 `9a4d573`、复审 nit `81fe65d`；已从 main 部署 23:07 的包）**：
   规格与实施记录（核实结论、有意的决定、测试数字、评审记录、**真机眼验清单 9 条**）都在 `.scratch/session-card-v2/spec.md`。
   协议：`Agent.helpers` 改名 `tools`（编号 12 不变），新增 `effort` / `context_used_tokens` / `context_window_tokens` / `is_agent`；

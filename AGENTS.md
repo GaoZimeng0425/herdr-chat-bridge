@@ -30,7 +30,7 @@ HerdrBridgeKitProto 契约 / HerdrChatClient 客户端，mac app 与 iOS app 共
 - 改 UI 一律遵循 **`DESIGN.md`**（单点规范：token + 总规矩 + 交互态裁形 + Do's/Don'ts 全在表里）：token 改动与 `ui/theme/Theme.kt` 同 commit；标准件（Common/RowCard）覆盖不了的形态先补表再造，不私开同义新件；按压/涟漪/选中底必须裁进组件圆角（`DESIGN.md` 总规矩 7）。
 - CLI 跑 gradle：`JAVA_HOME=/opt/homebrew/opt/openjdk@17` + `ANDROID_HOME=~/Library/Android/sdk`（Android Studio 不受影响）。
 - 本机无 iOS 模拟器 runtime：`xcodebuild test` 跑不了，逻辑验证用 swiftc 编临时 harness；`ios/` 改 `project.yml` 后要 `xcodegen generate`，产物 `.xcodeproj` 提交进仓。
-- 易碎逻辑（transcriptReader 解析 jsonl、promptParser 读屏解析）各自独立模块 + 测试，未知格式跳过不报错。
+- 易碎逻辑（transcriptReader 解析 jsonl）各自独立模块 + 测试，未知格式跳过不报错。
 
 ## Agent skills（mattpocock 套件，`.agents/skills/`）
 
