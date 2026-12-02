@@ -192,6 +192,20 @@ Status: ready-for-agent
 
 ## 实施记录
 
+### 04 冒字：进行中的块与光标（2026-12-03，ff `7b560c0`）
+
+进行中区域收进投影层的值类型 `ProjectedLiveArea`，`TranscriptProjection.apply(_ input:)` 是新路统一入口；`liveSnapshot` = 可见块 + 光标，
+`takeLiveChange()` 与上次做差决定发 `live_delta`（纯接字）还是 `live_reset`。首条整串自带 `live`（打开即补发全文）。详见票 04 Comments。后续票要知道的：
+
+- 新路的输入是 `ProjectedInput`（row / delta / tool / hello / turnDone / terminalGone），实时会话台只搬运；`LiveSessions` 每份状态另留
+  `projectedLive` 快照给后来打开的流补发。
+- `ModsRow.step` 只在主会话非合成 response 门行上有值（Mods 0.6.0 带的），投影层按「哪次请求的第几块」撤掉被落盘行取代的进行中的块；
+  工具卡按调用号；`projectedLandedTools` 挡住先落盘后到的 `tool.call`。
+- 光标锚定 `ProjectedCursor`：`replying` + `entry_id` / `live_block_id` / `standalone` / 不设（思考块、工具卡自带微光）。手机只做编号 → 渲染项的对应。
+- **进行中的状态机是旧路 `LiveSessions` 的同形副本**（两路并存到 09）。09 删旧路时 `Block` / `alignBlocks` / `finishTurn` / `land` 整片删，
+  `ProjectedLiveArea` 成为唯一一份；Standards 轴留下的去重意见（同一 row 两套入口、`landedTools` 外挂、`ProjectedLiveBlockValue` 命名）一并在 09 收。
+- 05 的「等待中」占位：`liveSnapshot` 目前只出正文 / 思考 / 工具卡（`userInput` 在 `visibleBlocks` 里是 nil），占位从 `queued` 出时要在这里加一种块。
+
 ### 03 实时：Mods 送来的行接在后面（2026-12-02）
 
 Mods 0.5.0 一个数组门钩子原样转发行（`row` 上报）→ 实时会话台交给开着 `OpenProjected` 的流 → 每条流一份常驻的整投影（`ProjectedFeed`）
