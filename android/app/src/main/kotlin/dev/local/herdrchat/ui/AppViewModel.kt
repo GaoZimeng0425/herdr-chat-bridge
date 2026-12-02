@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import dev.local.herdrchat.bridgePrefs
 import dev.local.herdrchat.bridgeTokenKey
 import dev.local.herdrchat.bridgeUrlKey
+import dev.local.herdrchat.chat.BannerGate
 import dev.local.herdrchat.chat.ChatStore
 import dev.local.herdrchat.chat.DraftStore
 import dev.local.herdrchat.chat.FavoriteCommand
@@ -20,7 +21,12 @@ import dev.local.herdrchat.chat.SEEN_LABEL
 import dev.local.herdrchat.chat.SeenMarker
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.ToolVisibility
+import dev.local.herdrchat.chat.TopSlot
 import dev.local.herdrchat.chat.UiMessage
+import dev.local.herdrchat.chat.bannerFor
+import dev.local.herdrchat.chat.clearBanner
+import dev.local.herdrchat.chat.dismiss
+import dev.local.herdrchat.chat.show
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.BridgeState
@@ -92,6 +98,8 @@ data class Snapshot(
     /** 普通程序子会话只读终端画面（session-card-v2：按需读屏 + 手动刷新，无轮询）。 */
     val terminalScreenTerminal: String? = null,
     val terminalScreen: TerminalScreenUi = TerminalScreenUi.Loading,
+    /** 根布局顶部全局插槽的内容（parity-1-discover 05：横幅；演示条之后也挂这里）。 */
+    val topSlot: TopSlot = TopSlot(),
 )
 
 class AppViewModel(private val context: Context) : ViewModel() {
@@ -155,7 +163,10 @@ class AppViewModel(private val context: Context) : ViewModel() {
             ) {
                 invalidateHistoryPaging()
             }
+            // 横幅（parity-1-discover 05）：与事件到达前的会话表比较，先算再并入 store
+            val banner = bannerFor(store.agents, event)
             store.onEvent(event)
+            if (banner != null && bannerGate.admits(banner)) topSlot = topSlot.show(banner, ++bannerSeq)
             if (event is BridgeEvent.AgentsSnapshot || event is BridgeEvent.AgentUpdated ||
                 event is BridgeEvent.AgentGone
             ) {
@@ -184,6 +195,10 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 val token = prefs[bridgeTokenKey].orEmpty()
                 if (url.isNotBlank() && token.isNotBlank()) client.connect(url, token)
                 toolVisibility = ToolVisibility.fromRaw(prefs[stringPreferencesKey("toolCallVisibility")])
+                // 未配置 = 引导页：不弹横幅（已挂着的也撤下）
+                val onboarding = url.isBlank() || token.isBlank()
+                bannerGate.setOnboarding(onboarding)
+                if (onboarding) topSlot = topSlot.clearBanner()
                 publish(url = url, token = token)
             }
         }
@@ -269,6 +284,27 @@ class AppViewModel(private val context: Context) : ViewModel() {
         store.openTerminal?.let(::openChat)
     }
 
+    /** 横幅抑制闸（parity-1-discover 05）与顶部插槽状态。 */
+    private val bannerGate = BannerGate()
+    private var topSlot = TopSlot()
+    private var bannerSeq = 0L
+
+    /**
+     * app 前后台（RootNav 用生命周期收集如实报告）。退到后台即撤下横幅；后台期间的横幅被抑制闸丢弃，
+     * 回到前台不补弹。
+     */
+    fun setForeground(foreground: Boolean) {
+        bannerGate.setForeground(foreground)
+        if (!foreground) topSlot = topSlot.clearBanner()
+        publish()
+    }
+
+    /** 横幅消失（点击或 5 秒到时）；[id] 认领，旧横幅的到时不撤新的。 */
+    fun dismissBanner(id: Long) {
+        topSlot = topSlot.dismiss(id)
+        publish()
+    }
+
     /** 写已读的决策器：只针对正开着的会话。 */
     private val seenMarker = SeenMarker()
 
@@ -279,6 +315,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
      */
     fun setChatVisible(terminal: String, visible: Boolean) {
         seenMarker.setVisible(terminal, visible)
+        bannerGate.setChatVisible(terminal, visible)
         markSeenIfDue()
     }
 
@@ -521,6 +558,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             toolVisibility = toolVisibility,
             terminalScreenTerminal = terminalScreenTerminal,
             terminalScreen = terminalScreenUi,
+            topSlot = topSlot,
         )
     }
 }

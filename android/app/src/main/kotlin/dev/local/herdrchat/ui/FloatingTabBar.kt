@@ -4,7 +4,9 @@ import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,6 +21,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -83,6 +87,7 @@ fun FloatingTabBar(
                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (on) C.OnLight else C.T2,
                 )
+                if (tab.badge > 0) TabBadge(tab.badge, tab.badgeDescription)
             }
         }
         trailing?.invoke()
@@ -111,5 +116,38 @@ fun floatingTabGlass(hazeState: HazeState?): Modifier =
         Modifier
     }
 
-/** Tab 条目（图标 + 文字）。 */
-data class TabSpec(val label: String, val icon: ImageVector)
+/**
+ * Tab 条目（图标 + 文字 + 可选角标）。[badge] 为 0 不出角标；[badgeDescription] 是角标的无障碍读法
+ * （如「3 个需要你」），tab 自身的 Role.Tab 与选中语义不受角标影响。
+ */
+data class TabSpec(
+    val label: String,
+    val icon: ImageVector,
+    val badge: Int = 0,
+    val badgeDescription: String = "",
+)
+
+/** 角标槽（DESIGN.md `tab-badge`，parity-1-discover 05）：状态红底黑字全圆小胶囊，>99 显「99+」。 */
+@Composable
+private fun TabBadge(count: Int, description: String) {
+    Box(
+        Modifier
+            .clip(CircleShape)
+            .background(C.Err, CircleShape)
+            // spacing.tab-badge-min
+            .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+            .padding(horizontal = 4.dp)
+            .then(if (description.isNotEmpty()) Modifier.semantics { contentDescription = description } else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            if (count > 99) "99+" else count.toString(),
+            fontSize = 10.5.sp,
+            // 行高收紧：不收时主题行高把角标撑成竖椭圆，个位数应是 16dp 正圆
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = C.OnLight,
+            maxLines = 1,
+        )
+    }
+}

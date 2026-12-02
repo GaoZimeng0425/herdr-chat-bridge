@@ -71,6 +71,8 @@ spacing:
   status-indicator: 12dp         # 会话卡右侧状态标记占位格（红/绿实心点 8dp、灰空心圆 9dp/1.5dp、黄半环 11dp/2dp）
   tools-badge-min: 18dp          # tools 圆形角标最小宽高（超过 99 显「99+」）
   child-connector: "线宽 1.5dp、底左圆角 7dp、缩进 20dp"  # 子会话竖折连线（session-card-v2）
+  banner-outer: "16dp 水平 / 8dp 距顶（状态栏之下）"  # 顶部横幅外距（parity-1-discover 05）
+  tab-badge-min: 16dp            # 胶囊 tab 角标最小宽高（超过 99 显「99+」；parity-1-discover 05）
   gap-inline: 13dp               # 头像与内容列
   question-scroll-max: 380dp     # 选择题卡多题内滚上限（stateless-bridge 11），提交键常驻可见
   block-gap: 10dp                # 会话页列表层块间距（User/AI/工具日志/思考块两两一致，05 票收编——组件不带块间外距）
@@ -118,7 +120,9 @@ components:
   dot-label: "状态点+文案"
   tag: "描边小签"
   fading-edges: "列表上下缘渐隐 modifier（Offscreen+DstIn 真 mask 不依赖背景色；android-pad 03 票；聊天消息列表同挂 05 票）"
-  floating-tab-bar: "悬浮玻璃胶囊 Tab 栏（android-pad 05 票，用户拍板 liquid glass 悬浮形态）：底部居中不贴底不贴左右、列表穿行其下、选中项=chip 语言浅底黑字小胶囊；pad 双栏左栏底部胶囊行同款复用（02 票）"
+  floating-tab-bar: "悬浮玻璃胶囊 Tab 栏（android-pad 05 票，用户拍板 liquid glass 悬浮形态）：底部居中不贴底不贴左右、列表穿行其下、选中项=chip 语言浅底黑字小胶囊；pad 双栏左栏底部胶囊行同款复用（02 票）。角标槽（parity-1-discover 05）：tab 文字右侧 6dp 一枚 `tab-badge`，Inbox 格 = 「需要你」组条数，为 0 不出；选中态与无障碍语义（Role.Tab + 选中/未选中）不变，角标另报「N 个需要你」"
+  tab-badge: "胶囊 tab 角标（parity-1-discover 05）：状态红底（`C.Err` #F87171）+ 黑字（on-button-primary）10.5sp semibold、全圆、最小 tab-badge-min、左右内距 4dp；>99 显「99+」。红色 = 「需要你」的状态色，见总规矩 5 的例外"
+  top-banner: "顶部横幅（parity-1-discover 05）：挂在根布局顶部全局插槽（`TopSlotHost`，内容来自应用状态；演示条之后同挂这里），悬浮于整屏之上不挤压内容、pad 横跨两栏；外距 banner-outer。卡形 = row-card 16dp 圆角 + glass.veil 底 + glass.stroke 描边（与胶囊同材质，背后有内容但不走 Haze）；内容 = 36dp 空间头像（与会话卡同一件 SpaceAvatar）+ 标题（row-title 单行省略）/ 事件文案（row-sub：「需要你」「出错了，需要你」「完成了」）+ 右侧 8dp 状态点（需要你 / 出错 红、完成 绿）。整卡可点 = 打开该会话并消失，按压裁进圆角；5 秒自动消失；同一时刻只一条，新来的替换旧的；无动画（瞬现瞬隐）"
   glass-pill: "玻璃胶囊控件材质（Common.kt `Modifier.pillGlass`；2026-12-02 用户拍板「button 和 tab 都改成玻璃胶囊」的第一步——只换皮不动结构）：clip → 半透明提亮底（glass.pill-fill）→ 1dp 发丝描边（glass.pill-stroke），按压反馈裁进胶囊（总规矩 7）。单行的用全圆 `pill`（确认卡作答键与读屏选项、设置「断开连接」、引导页「连接」、扫码页「手动输入」），chips 用 `chip`、输入坞用 `input-field`（命令面板打开时合成同一个胶囊的上半截，中间的发丝线也用 `glass.pill-stroke`）、多行的选择题选项行与文本框用 `confirm-choice`。不走 Haze——这些控件背后没有内容。主按钮（发送键 / 选中 tab / 引导页「扫码配对」/ 终端页「重试」）仍浅底黑字；Tab 栏外层已是玻璃胶囊，里面的 tab 不单独套玻璃（套了只是多盖一层黑）。第二步（输入栏浮到消息列表之上、真模糊）另立票"
   empty-state: "空态占位"
   search-box: "搜索框（parity-1-discover 04）：surface-row 底 + input-field 24dp 圆角整条裁形，左 16dp 放大镜（text-tertiary）+ 14sp 文字；两种形态同一外形——Inbox 标题下常驻的入口（只读，占位「搜索会话、空间、目录」，整条可点进搜索页）与搜索页顶部的输入框（返回钮 + 输入框，进页自动聚焦弹键盘，回车只收起键盘，有词时右端圆形清除钮，按压裁进圆角）"
@@ -148,7 +152,7 @@ components:
 2. **卡片底色统一 `surface-row`**——不用底色区分强调；强调只靠分组位置 + 状态点。
 3. **不用分割线**——分组靠留白 + SectionHeader。
 4. **tint 只做点缀**（勾/spinner/链接），不大面积铺；主按钮一律浅底黑字，次级按钮与选项一律玻璃胶囊（`glass-pill`，2026-12-02 用户拍板）。
-5. 状态色只用在 ≤8dp 的小点、回复中的半环、以及会话卡底部的用量进度条上。会话页消息件有两处例外，
+5. 状态色只用在 ≤8dp 的小点、回复中的半环、会话卡底部的用量进度条、以及胶囊 Inbox 格的「需要你」计数角标（`tab-badge`）上。会话页消息件有两处例外，
    照 T3 Code：失败的工具用 `md-danger`（图标 40% 透明度 + 11dp 的 ✕）、「已复制」用 `md-success`
    文字——它们是 `md-*` token，不是列表状态色。`tools-badge-*` 是浅橘专用色，也不占状态色。
 6. **身份色**（identity-palette）只用于 space 头像底——区分实体用的稳定色
@@ -183,6 +187,9 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
 - **SearchEntry / SearchField**（`ui/SearchScreen.kt`，parity-1-discover 04）：搜索框两形态，见 frontmatter `search-box`。
   搜索页 = 返回钮 + 输入框 + 两组结果（SectionHeader「会话」= SessionCard，Inbox 同序摊平不带组标题；「空间」= SpaceRow），
   两组都空时 EmptyState「没有匹配的会话或空间」。过滤是纯函数 `chat/SessionSearch.kt`。
+- **TopSlotHost / TopBanner**（`ui/TopBanner.kt`，parity-1-discover 05）：根布局顶部全局插槽与横幅，见 frontmatter `top-banner`。
+  触发 / 抑制 / 替换是纯函数与小状态机 `chat/Banner.kt`（`bannerFor` / `BannerGate` / `TopSlot`），带测试。
+- **SpaceAvatar**（`ui/Common.kt`）：36dp 空间头像（身份色底 + 首字），会话卡与横幅共用。
 - **SpaceRow**（`ui/SpacesScreen.kt`）：空间行，Spaces 页与搜索页共用，见 frontmatter `space-row`。
 - **ScreenHeader / SectionHeader / DotLabel / Tag / EmptyState / LoadingState**（`ui/Common.kt`）：
   见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）；

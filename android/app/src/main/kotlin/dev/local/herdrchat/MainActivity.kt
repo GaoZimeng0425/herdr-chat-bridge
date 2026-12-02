@@ -16,9 +16,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
@@ -37,6 +39,7 @@ import dev.local.herdrchat.ui.SearchScreen
 import dev.local.herdrchat.ui.SpaceInnerScreen
 import dev.local.herdrchat.ui.TerminalScreenUi
 import dev.local.herdrchat.ui.TerminalScreenView
+import dev.local.herdrchat.ui.TopSlotHost
 import dev.local.herdrchat.ui.padLayoutMode
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
@@ -120,22 +123,33 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
 
     val twoPane = padLayoutMode(currentWindowAdaptiveInfo().windowSizeClass.minWidthDp) == PadLayoutMode.TwoPane
 
+    // 从外部直达某个会话（widget 行点击、顶部横幅点击共用）
+    val jumpToTerminal: (String) -> Unit = { terminal ->
+        if (twoPane) {
+            // 双栏直达 = shell 选中（流由 MainShell 的 LaunchedEffect(selected) 恰开一次）
+            shellSelected = terminal
+            settingsOpen = false
+            nav.navigate(Main) {
+                launchSingleTop = true
+                popUpTo<Main> { inclusive = false } // 手机 push 残流（Chat/Space）一并回壳
+            }
+        } else {
+            vm.openChat(terminal)
+            nav.navigate(Chat(terminal))
+        }
+    }
+
     if (pendingTerminal != null && configured) {
         LaunchedEffect(pendingTerminal, twoPane) {
-            if (twoPane) {
-                // 双栏直达 = shell 选中（流由 MainShell 的 LaunchedEffect(selected) 恰开一次）
-                shellSelected = pendingTerminal
-                settingsOpen = false
-                nav.navigate(Main) {
-                    launchSingleTop = true
-                    popUpTo<Main> { inclusive = false } // 手机 push 残流（Chat/Space）一并回壳
-                }
-            } else {
-                vm.openChat(pendingTerminal)
-                nav.navigate(Chat(pendingTerminal))
-            }
+            jumpToTerminal(pendingTerminal)
             onTerminalOpened()
         }
+    }
+
+    // app 前后台如实报告给横幅抑制闸（parity-1-discover 05；同 ChatVisibility 的生命周期收集方式）
+    LifecycleStartEffect(Unit) {
+        vm.setForeground(true)
+        onStopOrDispose { vm.setForeground(false) }
     }
 
     // 全局黑底：window 主题是 Light（白），Tab 页有 Scaffold 画底但 chat/space 路由没有，
@@ -263,5 +277,12 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
                 )
             }
         }
+        // 根布局顶部全局插槽：悬浮于所有页面之上、不挤压内容（pad 横跨两栏）
+        TopSlotHost(
+            slot = snapshot.topSlot,
+            onOpenBanner = { jumpToTerminal(it.terminal) },
+            onDismissBanner = vm::dismissBanner,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
     }
 }

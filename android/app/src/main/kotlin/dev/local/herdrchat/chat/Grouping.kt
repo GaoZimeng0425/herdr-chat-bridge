@@ -7,8 +7,11 @@ data class AgentGroup(val title: String, val agents: List<Agent>)
 /** 空间行（Spaces 一列）：名 + 会话数 + 最热状态。 */
 data class SpaceSummary(val name: String, val count: Int, val hottest: String?)
 
+/** 「需要你」组标题：分组与胶囊角标计数共用，改文案不会让角标静默归零。 */
+const val NEEDS_YOU_GROUP = "需要你"
+
 private val GROUP_ORDER = listOf(
-    "需要你" to listOf("blocked", "error"),
+    NEEDS_YOU_GROUP to listOf("blocked", "error"),
     "置顶" to listOf("__pinned__"),
     "回复中" to listOf("working"),
     "空闲" to listOf("idle"),
@@ -51,11 +54,14 @@ fun inboxGroups(agents: List<Agent>): List<AgentGroup> {
     val pinnedIdx = groups.indexOfFirst { it.title == "置顶" }
     if (pinnedIdx >= 0) {
         val g = groups.removeAt(pinnedIdx)
-        val needIdx = groups.indexOfFirst { it.title == "需要你" }
+        val needIdx = groups.indexOfFirst { it.title == NEEDS_YOU_GROUP }
         groups.add(if (needIdx >= 0) needIdx + 1 else 0, g)
     }
     return groups
 }
+
+/** 胶囊 Inbox 格的角标数（parity-1-discover 05）：Inbox「需要你」组的条数（置顶的不在该组）。 */
+fun needsYouCount(agents: List<Agent>): Int = inboxGroups(agents).firstOrNull { it.title == NEEDS_YOU_GROUP }?.agents?.size ?: 0
 
 /** `where`（"空间 / 标签页"）的空间段；没有时为空串。 */
 fun whereSpace(where: String): String = where.substringBefore(" /")

@@ -92,21 +92,7 @@ fun SessionCard(
             horizontalArrangement = Arrangement.spacedBy(cardInlineGap),
         ) {
             // 左栏：空间头像（不挂点）
-            Box(
-                modifier = Modifier
-                    .padding(top = 2.dp)
-                    .size(cardAvatarSize)
-                    .background(spaceIdentityColor(spacePrefix), S.avatar),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    spacePrefix.take(1).uppercase().ifBlank { "·" },
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = C.T1,
-                    maxLines = 1,
-                )
-            }
+            SpaceAvatar(spacePrefix, Modifier.padding(top = 2.dp))
 
             // 中栏：三行文字（全部单行截断）
             Column(Modifier.weight(1f)) {

@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import dev.local.herdrchat.chat.ToolVisibility
+import dev.local.herdrchat.chat.needsYouCount
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
@@ -140,6 +141,12 @@ internal fun MainShell(
     }
 }
 
+/** 胶囊 Inbox 格（手机与 pad 左栏共用）：角标 = Inbox「需要你」组条数（parity-1-discover 05）。 */
+internal fun inboxTabSpec(agents: List<Agent>): TabSpec {
+    val count = needsYouCount(agents)
+    return TabSpec(MainTab.Inbox.label, HerdrIcons.Inbox, badge = count, badgeDescription = "$count 个需要你")
+}
+
 /**
  * 手机三 Tab = HorizontalPager + 悬浮玻璃胶囊（<840dp 形态，与现状一致零回归）。
  * tab 为受控状态（RootNav 持有 saveable，旋转/跨断点不丢）；userScrollEnabled=false
@@ -181,7 +188,9 @@ private fun PhoneTabs(
             }
         }
         FloatingTabBar(
-            tabs = MainTab.entries.map { TabSpec(it.label, it.icon) },
+            tabs = MainTab.entries.map { tab ->
+                if (tab == MainTab.Inbox) inboxTabSpec(snapshot.agents) else TabSpec(tab.label, tab.icon)
+            },
             selected = tab,
             onSelect = onSelectTab,
             modifier = Modifier

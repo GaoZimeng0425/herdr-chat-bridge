@@ -163,7 +163,7 @@ private fun PadListPane(
         }
         FloatingTabBar(
             tabs = listOf(
-                TabSpec("Inbox", HerdrIcons.Inbox),
+                inboxTabSpec(snapshot.agents),
                 TabSpec("Spaces", HerdrIcons.Spaces),
             ),
             selected = leftTab,
@@ -272,6 +272,17 @@ private fun padShellPreview(
 @Preview(widthDp = 840, heightDp = 832)
 @Composable
 internal fun PadShellSelected840() = padShellPreview(selected = "t1", width = 840)
+
+/** 没有会话需要你：胶囊 Inbox 格不出角标（parity-1-discover 05「角标有 / 无」的 840 档）。 */
+@Preview(widthDp = 840, heightDp = 832)
+@Composable
+internal fun PadShellNoBadge840() = padShellPreview(
+    selected = null,
+    snapshot = padPreviewSnapshot().let { s ->
+        s.copy(agents = s.agents.map { if (it.state == "blocked") it.copy(state = "working") else it })
+    },
+    width = 840,
+)
 
 @Preview(widthDp = 840, heightDp = 832)
 @Composable
