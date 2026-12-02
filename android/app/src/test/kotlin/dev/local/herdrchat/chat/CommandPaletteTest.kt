@@ -66,27 +66,25 @@ class CommandPaletteTest {
         assertEquals("/code-review 帮我看报错", applyCommand("帮我看报错", "code-review"))
     }
 
-    // —— `+` 按钮切换与查询解析 ——
+    // —— `+` 开关与手打 `/` 互不干扰（用户 2026-12-02 定：`+` 不往草稿里写 `/`）——
 
     @Test
-    fun togglePaletteOpensWithSlashOnBlankAndKeepsDraftWhenNonBlank() {
-        assertEquals(PaletteToggleResult(draft = "/", forcedOpen = false), togglePalette("", forcedOpen = false))
-        assertEquals(PaletteToggleResult(draft = "/", forcedOpen = false), togglePalette("   ", forcedOpen = false))
-        assertEquals(PaletteToggleResult(draft = "帮我看报错", forcedOpen = true), togglePalette("帮我看报错", forcedOpen = false))
+    fun plusButtonListsEverythingAndNeverUsesTheDraftAsQuery() {
+        // 点过 `+`：面板开着、列全量——草稿是空的、普通文字、还是 `/` 开头，都不拿它当过滤词
+        assertEquals("", paletteQueryFor("", openedByButton = true))
+        assertEquals("", paletteQueryFor("帮我看报错", openedByButton = true))
+        assertEquals("", paletteQueryFor("/gr", openedByButton = true))
+        assertEquals("", paletteQueryFor("/grill 改一下", openedByButton = true))
     }
 
     @Test
-    fun togglePaletteClosesCleanly() {
-        assertEquals(PaletteToggleResult(draft = "", forcedOpen = false), togglePalette("/", forcedOpen = false))
-        assertEquals(PaletteToggleResult(draft = "gr", forcedOpen = false), togglePalette("/gr", forcedOpen = false))
-        assertEquals(PaletteToggleResult(draft = "帮我看报错", forcedOpen = false), togglePalette("帮我看报错", forcedOpen = true))
-    }
-
-    @Test
-    fun resolvedPaletteQueryCombinesSlashAndForcedOpen() {
-        assertEquals("gr", resolvedPaletteQuery("/gr", forcedOpen = false))
-        assertEquals("", resolvedPaletteQuery("帮我看报错", forcedOpen = true))
-        assertNull(resolvedPaletteQuery("帮我看报错", forcedOpen = false))
+    fun typedSlashFiltersAndNothingOpenedCloses() {
+        assertNull(paletteQueryFor("帮我看报错", openedByButton = false))
+        assertNull(paletteQueryFor("", openedByButton = false))
+        assertEquals("", paletteQueryFor("/", openedByButton = false))
+        assertEquals("gr", paletteQueryFor("/gr", openedByButton = false))
+        // 手打的命令闭合（出现空格）→ 面板退场
+        assertNull(paletteQueryFor("/grill 改一下", openedByButton = false))
     }
 
     // —— chips ——
