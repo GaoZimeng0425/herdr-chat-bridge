@@ -73,6 +73,20 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **设置页「字体大小」四档（2026-12-02，分支 `feature/font-scale` / worktree `../herdr-font-scale`，已并 main `23c2cd7`，未合并）**：
+  用户要「设置里应该有字体大小调整」。`ui/theme/Theme.kt` `FontScale`（小 0.875× / 标准 / 大 1.15× / 特大 1.35×），
+  `HerdrTheme(fontScale)` 在系统 sp→dp **换算结果**上乘档位倍率（只缩 sp；Android 14+ 系统字体放大后换算是非线性的，
+  按 fontScale 重算会让倍率随字号漂移——规格轴评审抓到）；档位存 `bridgePrefs` 的 `fontScale`，`MainActivity` 喂顶层主题、即刻生效。
+  设置页一行 = label + 分段钮（新标准件 `Common.SegmentedChoice`；用户看了真机否掉逐行打勾：「选择应该是 toggle button」），
+  并排放不下时 label 在上、分段钮靠右在下（`SettingsScreen` 私有 `LabelControlRow`）。规范在 DESIGN.md
+  （typography `font-scale` / `segmented-label`、spacing `segment-*`、components `segmented-choice`、交互模式「字体大小」）。
+  测试 14 条 + 设置页 4 张与 `SegmentedChoicePreview` 截图基线；Android 全量 519 条绿。
+  两轴评审：规格 REQUEST-CHANGES（P1 换算、P2 窄屏、P2 端到端接线测试，均已修并有变异验证）、
+  规范 APPROVE-WITH-NITS（P3 全部处理）。
+  已知边界：桌面小部件与系统 Toast 不随档位缩放；360dp 宽 + 系统 2.0× + 特大时分段钮比整行还宽；冷启动头一帧可能是标准字号。
+  真机：手机 `1bef2518` 装过分段钮版（`8dd657e`）看过，大 / 特大两档正常；评审返修后的包（`1da5ebc`）已构建未装（手机断开了）。
+  **待用户**：真机看分段钮与四档；「聊天里的工具调用」那组要不要也换分段钮（选项名长带说明句，暂留逐行）；
+  确认后合 main、删 worktree 与分支。
 - **message-model 02 已收官（2026-12-02，merge `f725df2`，已从 main 部署）**：bridge 新投影层 + 新 RPC `OpenProjected`，手机设置「新消息模型（试验）」（默认关）开着时按整串画历史（无实时、只看最近 300 条，07 翻页前的临时口径）。
   Pad 真机眼验通过（插话在原位，2026-12-02）。部署租约仍归 main（同时挂着 16:53 那次 main 部署的验收），那边验完再 `zsh mac/build.sh --release`。下一张 = 03（实时）。
 - **审批读屏兜底已整套删除、hook 超时改 24 小时（2026-12-02，merge `e928c05`，已从 main 部署并核验）**：用户拍板「不要读屏兜底」。
