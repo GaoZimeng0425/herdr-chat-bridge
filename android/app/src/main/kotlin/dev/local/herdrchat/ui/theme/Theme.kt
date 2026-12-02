@@ -58,12 +58,14 @@ object S {
     val rowCard = RoundedCornerShape(16.dp) // rounded.row-card（行卡壳：会话行/空间行/断开行；面板行交互裁形同用）
     val avatar = RoundedCornerShape(12.dp) // rounded.avatar（36dp 方圆角头像）
     val childRow = RoundedCornerShape(6.dp) // rounded.child-row（子会话行点击裁形；session-card-v2）
+    val inputField = RoundedCornerShape(24.dp) // rounded.input-field（Composer 一体化容器 / 搜索框；parity-1-discover 04 起收编）
     val chip = RoundedCornerShape(18.dp) // rounded.chip（chips 18dp——cmdpal 02 起从内联迁入第一处）
     val confirmPanelTop = RoundedCornerShape(26.dp, 26.dp, 0.dp, 0.dp) // rounded.confirm-panel-top（底部停靠卡：确认卡/命令面板；cmdpal 02 起收编）
     val confirmChoice = RoundedCornerShape(14.dp) // rounded.confirm-choice（确认卡内的作答键 / 选择题选项行与文本框；stateless-bridge 11 收编）
     val tag = RoundedCornerShape(7.dp) // rounded.tag（描边小签；stateless-bridge 11 从 Common.Tag 内联迁入）
     val screenScrollMax = 160.dp // screen-scroll-max：读屏兜底卡的屏幕原文限高（stateless-bridge 12）
     val questionScrollMax = 380.dp // question-panel 内滚上限（多题超高在卡内滚，提交键常驻可见）
+    val listClearance = 88.dp // glass.list-clearance：列表底部给悬浮胶囊留的空隙（Inbox / Spaces / 空间详情 / 搜索页）
     val fadeListTop = 20.dp // fade.list-top：列表上缘渐隐
     val fadeListBottom = 28.dp // fade.list-bottom：列表下缘渐隐（fadingEdges 的刻度；聊天列表底部预留要盖过它）
     val chatListBottom = fadeListBottom + 6.dp // spacing.chat-list-bottom：聊天列表底部预留（渐隐高度 + 余量 6，滚到底时末块完整露出渐隐之上）

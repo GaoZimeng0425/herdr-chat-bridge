@@ -50,6 +50,10 @@ object HerdrIcons {
     val Spaces = Icons.Filled.GridView
     val Settings = Icons.Filled.Settings
 
+    // —— 搜索框（parity-1-discover 04）：放大镜与清除钮，和工作日志的「搜索」工具图标分开 ——
+    val Search = Icons.Rounded.Search
+    val Clear = Icons.Rounded.Close
+
     // —— 会话页消息件（2026-11-28 对齐 T3 Code）：工作日志行 / 代码块 / 设置页单选 ——
     /** 工具种类图标：命令=终端 / 读取=眼睛 / 修改=铅笔 / 搜索=放大镜 / 联网=地球 /
      *  子任务=机器人 / 计划=对勾 / 提问=对话 / 技能=闪电 / 其它=扳手。 */

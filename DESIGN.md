@@ -116,6 +116,8 @@ components:
   fading-edges: "列表上下缘渐隐 modifier（Offscreen+DstIn 真 mask 不依赖背景色；android-pad 03 票；聊天消息列表同挂 05 票）"
   floating-tab-bar: "悬浮玻璃胶囊 Tab 栏（android-pad 05 票，用户拍板 liquid glass 悬浮形态）：底部居中不贴底不贴左右、列表穿行其下、选中项=chip 语言浅底黑字小胶囊；pad 双栏左栏底部胶囊行同款复用（02 票）"
   empty-state: "空态占位"
+  search-box: "搜索框（parity-1-discover 04）：surface-row 底 + input-field 24dp 圆角整条裁形，左 16dp 放大镜（text-tertiary）+ 14sp 文字；两种形态同一外形——Inbox 标题下常驻的入口（只读，占位「搜索会话、空间、目录」，整条可点进搜索页）与搜索页顶部的输入框（返回钮 + 输入框，进页自动聚焦弹键盘，回车只收起键盘，有词时右端圆形清除钮，按压裁进圆角）"
+  space-row: "空间行（RowCard 消费者，Spaces 页与搜索页空间组共用）：空间头像 + 名 + 「N 个会话 · M 个终端 · 最热状态」/ 空空间置灰「M 个终端 · 没有在跑的会话」+ 最热状态点 + ›"
   loading-state: "标准加载态（ui/Common.kt 的 LoadingState，2026-12-02 统一）：16dp tint 转圈 + 13sp secondary 说明文字；整区居中（会话快照加载、终端读屏、Inbox 连接中空态）或面板内紧凑行（命令面板加载）。所有「正在加载」一律用它，不再各处私写转圈或纯灰字"
   markdown: "会话页 markdown 渲染器（ui/markdown）：commonmark 同步解析 + 自己逐块渲染，首帧即有真实高度；不用 compose-richtext（它的解析在副作用里异步做，首帧为空，「列表初值即末块」的落点会偏到更早的消息；且不公开语法树）"
   md-code-frame: "代码块：头部栏（语言名 + 自动换行开关 + 复制）+ 等宽正文；单遍线性扫描语法高亮（GitHub Dark 配色：注释/字符串/数字/关键字/函数调用五类）"
@@ -171,6 +173,10 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   session-card-v2），同 `S.rowCard` + `C.Surf` 卡壳，内含左中右三栏（每行单行省略）、右侧四态状态标记
   （未读 = 完成且 `turn > seen`，以 8dp 绿色实心点表达，头像白点与状态短字已移除；不另设组、同组内未读在前）、
   浅橘圆形 tools 角标、圆角竖折子会话区、以及裁进卡片圆角的底部 3dp 上下文用量进度条。
+- **SearchEntry / SearchField**（`ui/SearchScreen.kt`，parity-1-discover 04）：搜索框两形态，见 frontmatter `search-box`。
+  搜索页 = 返回钮 + 输入框 + 两组结果（SectionHeader「会话」= SessionCard，Inbox 同序摊平不带组标题；「空间」= SpaceRow），
+  两组都空时 EmptyState「没有匹配的会话或空间」。过滤是纯函数 `chat/SessionSearch.kt`。
+- **SpaceRow**（`ui/SpacesScreen.kt`）：空间行，Spaces 页与搜索页共用，见 frontmatter `space-row`。
 - **ScreenHeader / SectionHeader / DotLabel / Tag / EmptyState / LoadingState**（`ui/Common.kt`）：
   见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）；
   LoadingState 收口全部页面 / 面板加载态（会话快照、命令面板、终端读屏、Inbox 连接中）。

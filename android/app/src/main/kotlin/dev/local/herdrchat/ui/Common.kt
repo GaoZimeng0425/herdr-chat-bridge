@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
 
@@ -99,6 +100,20 @@ fun Tag(text: String, modifier: Modifier = Modifier) {
             .border(1.dp, Color(0xFF303036), S.tag)
             .padding(horizontal = 6.dp, vertical = 1.dp),
     )
+}
+
+/** 一个会话都没有时的空态文案（Inbox 与空词搜索页共用）：说清是没连上、hc 没通，还是真没有会话。 */
+fun noSessionsText(snapshot: Snapshot): String = when {
+    snapshot.connState == BridgeState.Ready && snapshot.bridgeStatus?.hcConnected == false ->
+        "hc 未连接（到 Mac 上检查 Herdr 是否在运行）"
+    snapshot.connState == BridgeState.Ready -> "暂无 agent（Herdr 里没有在跑的 Claude）"
+    else -> "未连接"
+}
+
+/** 一个会话都没有时整区的状态（Inbox 与空词搜索页共用）：连接中是加载态，其余是 [noSessionsText] 空态。 */
+@Composable
+fun NoSessionsState(snapshot: Snapshot) {
+    if (snapshot.connState == BridgeState.Connecting) LoadingState("连接中…") else EmptyState(noSessionsText(snapshot))
 }
 
 /** 空态占位。 */

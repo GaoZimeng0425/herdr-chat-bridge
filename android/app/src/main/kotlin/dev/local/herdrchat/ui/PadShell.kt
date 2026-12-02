@@ -1,5 +1,6 @@
 package dev.local.herdrchat.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -59,7 +60,10 @@ fun PadShell(
     drilledSpace: String?,
     onDrill: (String?) -> Unit,
     detail: @Composable (selected: String?, settingsOpen: Boolean) -> Unit,
+    searchOpen: Boolean,
+    onSetSearch: (Boolean) -> Unit,
     hazeState: HazeState? = null,
+    autoFocusSearch: Boolean = true,
 ) {
     val navigator = rememberListDetailPaneScaffoldNavigator(
         scaffoldDirective = paneScaffoldDirectiveFor(info),
@@ -78,7 +82,10 @@ fun PadShell(
                     onSelect = onSelect,
                     settingsOpen = settingsOpen,
                     onToggleSettings = onToggleSettings,
+                    searchOpen = searchOpen,
+                    onSetSearch = onSetSearch,
                     hazeState = hazeState,
+                    autoFocusSearch = autoFocusSearch,
                 )
             }
         },
@@ -106,8 +113,13 @@ private fun PadListPane(
     onSelect: (Agent) -> Unit,
     settingsOpen: Boolean,
     onToggleSettings: () -> Unit,
+    searchOpen: Boolean,
+    onSetSearch: (Boolean) -> Unit,
     hazeState: HazeState?,
+    autoFocusSearch: Boolean,
 ) {
+    // 系统返回键先收起左栏搜索（回到 Inbox），不越级退出
+    BackHandler(enabled = searchOpen && leftTab == 0) { onSetSearch(false) }
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
@@ -116,7 +128,22 @@ private fun PadListPane(
         ) {
             Box(Modifier.weight(1f)) {
                 when (leftTab) {
-                    0 -> InboxScreen(snapshot, onOpen = onSelect)
+                    // 搜索占左栏（parity-1-discover 04）：点会话 = 选中并在右栏打开；点空间 = 左栏切 Spaces 并下钻
+                    0 -> if (searchOpen) {
+                        SearchScreen(
+                            snapshot,
+                            onBack = { onSetSearch(false) },
+                            onOpen = onSelect,
+                            onOpenSpace = { name ->
+                                onSetSearch(false)
+                                onSelectTab(1)
+                                onDrill(name)
+                            },
+                            autoFocus = autoFocusSearch,
+                        )
+                    } else {
+                        InboxScreen(snapshot, onOpen = onSelect, onOpenSearch = { onSetSearch(true) })
+                    }
                     else ->
                         if (drilledSpace == null) {
                             SpacesScreen(snapshot, onOpenSpace = onDrill)
@@ -210,10 +237,18 @@ private fun padDetailStub(): @Composable (String?, Boolean) -> Unit = { sel, set
 }
 
 @Composable
-private fun padShellPreview(selected: String?, leftTab: Int = 0, settingsOpen: Boolean = false, drilledSpace: String? = null, width: Int) {
+private fun padShellPreview(
+    selected: String?,
+    leftTab: Int = 0,
+    settingsOpen: Boolean = false,
+    drilledSpace: String? = null,
+    searchOpen: Boolean = false,
+    snapshot: Snapshot = padPreviewSnapshot(selected = selected),
+    width: Int,
+) {
     HerdrTheme {
         PadShell(
-            snapshot = padPreviewSnapshot(selected = selected),
+            snapshot = snapshot,
             info = padWindowInfo(width.toFloat(), 832f),
             selected = selected,
             onSelect = {},
@@ -224,6 +259,10 @@ private fun padShellPreview(selected: String?, leftTab: Int = 0, settingsOpen: B
             drilledSpace = drilledSpace,
             onDrill = {},
             detail = padDetailStub(),
+            searchOpen = searchOpen,
+            onSetSearch = {},
+            // 基线免光标闪烁
+            autoFocusSearch = false,
         )
     }
 }
@@ -247,6 +286,26 @@ internal fun PadShellDrilled840() = padShellPreview(selected = null, leftTab = 1
 @Preview(widthDp = 840, heightDp = 832)
 @Composable
 internal fun PadShellSettings840() = padShellPreview(selected = null, settingsOpen = true, width = 840)
+
+/** 搜索占左栏（parity-1-discover 04），右栏开着选中的会话。 */
+@Preview(widthDp = 840, heightDp = 832)
+@Composable
+internal fun PadShellSearch840() = padShellPreview(
+    selected = "t1",
+    searchOpen = true,
+    snapshot = searchPreviewSnapshot().copy(openTerminal = "t1", messages = padPreviewSnapshot(selected = "t1").messages, moreHistory = true),
+    width = 840,
+)
+
+/** 搜索占左栏、没有任何数据时的空态（沿用 Inbox 的说法）。 */
+@Preview(widthDp = 840, heightDp = 832)
+@Composable
+internal fun PadShellSearchEmpty840() = padShellPreview(
+    selected = null,
+    searchOpen = true,
+    snapshot = padPreviewSnapshot().copy(agents = emptyList(), spaces = emptyList()),
+    width = 840,
+)
 
 @Preview(widthDp = 1280, heightDp = 832)
 @Composable

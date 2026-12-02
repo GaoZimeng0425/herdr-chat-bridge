@@ -21,35 +21,31 @@ import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.chat.SessionCardGroup
 import dev.local.herdrchat.chat.inboxSessionGroups
 import dev.local.herdrchat.net.Agent
-import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.ui.theme.C
+import dev.local.herdrchat.ui.theme.S
 
 /**
  * Inbox（定稿 B · Grok 风）：开放列表无分割线；分组 需要你→置顶→回复中→空闲→完成。
  * session-card-v2：顶层卡带单层子会话（子会话不另占卡；父会话不在列表里时独立成卡）。
  */
 @Composable
-fun InboxScreen(snapshot: Snapshot, onOpen: (Agent) -> Unit) {
+fun InboxScreen(snapshot: Snapshot, onOpen: (Agent) -> Unit, onOpenSearch: () -> Unit = {}) {
     val groups = inboxSessionGroups(snapshot.agents)
 
     Column(Modifier.fillMaxSize()) {
         val conn = connIndicator(snapshot.connState, snapshot.bridgeStatus)
         ScreenHeader("Inbox") { ConnState(conn) }
+        // 搜索入口常驻标题下（parity-1-discover 04），列表空也在
+        SearchEntry(onClick = onOpenSearch)
 
         if (groups.isEmpty()) {
-            when {
-                snapshot.connState == BridgeState.Connecting -> LoadingState("连接中…")
-                snapshot.connState == BridgeState.Ready && snapshot.bridgeStatus?.hcConnected == false ->
-                    EmptyState("hc 未连接（到 Mac 上检查 Herdr 是否在运行）")
-                snapshot.connState == BridgeState.Ready -> EmptyState("暂无 agent（Herdr 里没有在跑的 Claude）")
-                else -> EmptyState("未连接")
-            }
+            NoSessionsState(snapshot)
         } else {
             // 列表渐隐（android-pad 03 票）：上下缘真 alpha mask，token 刻度见 DESIGN.md
             LazyColumn(
                 modifier = Modifier.fadingEdges(),
                 // 悬浮胶囊留隙（glass.list-clearance，pad 05 票）
-                contentPadding = PaddingValues(bottom = 88.dp),
+                contentPadding = PaddingValues(bottom = S.listClearance),
             ) {
                 sessionCardItems(groups, onOpen)
             }

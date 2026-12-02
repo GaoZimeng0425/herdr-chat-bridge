@@ -19,6 +19,10 @@ data object Main
 @Serializable
 data class Space(val name: String)
 
+/** 搜索页（parity-1-discover 04；pad 双栏下改由左栏 shell 状态承载）。 */
+@Serializable
+data object Search
+
 @Serializable
 data class Chat(val terminal: String)
 
