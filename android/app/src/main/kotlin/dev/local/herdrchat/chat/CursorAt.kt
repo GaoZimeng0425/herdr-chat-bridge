@@ -20,10 +20,14 @@ sealed interface CursorAt {
 /**
  * 光标落点（用户 2026-12-02 定「贴正文末尾」，DESIGN.md `streaming-cursor`）：只在回复进行中画；看列表末项——
  * 进行中的块（[shownLiveBlocks] 之后的，排在正式消息之后）有就看它，没有就看正式消息的最后一块。
+ *
+ * 排队的那句（回复进行中说的：[LiveBlock.queued] 的用户输入块、或 queued 的本地占位）不算末项——Claude 还在写
+ * 这一轮，光标跟着这一轮走；跳过它们后若只剩「你的话」可跟（这一轮的正文还没出字），宁可不画，也不把
+ * 单独一行的光标画到排队那句下面（2026-12-02 用户报）。
  */
 fun cursorPlacement(replying: Boolean, blocks: List<DisplayBlock>, live: List<LiveBlock>): CursorAt {
     if (!replying) return CursorAt.None
-    val lastLive = live.lastOrNull()
+    val lastLive = live.lastOrNull { !it.queued }
     if (lastLive != null) {
         return when (lastLive.kind) {
             BlockKind.TEXT -> CursorAt.LiveText(lastLive.id)
@@ -31,9 +35,15 @@ fun cursorPlacement(replying: Boolean, blocks: List<DisplayBlock>, live: List<Li
             BlockKind.THINKING, BlockKind.TOOL -> CursorAt.None
         }
     }
-    return when (val last = blocks.lastOrNull()) {
-        null, is DisplayBlock.User -> CursorAt.Alone
+    val settled = blocks.dropLastWhile { it.isQueuedPlaceholder() }
+    val queuedAtTail = live.isNotEmpty() || settled.size < blocks.size
+    return when (val last = settled.lastOrNull()) {
+        null, is DisplayBlock.User -> if (queuedAtTail) CursorAt.None else CursorAt.Alone
         is DisplayBlock.Rich -> CursorAt.Message(last.key)
         is DisplayBlock.Reasoning, is DisplayBlock.Tools -> CursorAt.None
     }
 }
+
+/** 回复进行中手机上发出、还没落盘的那句（本地占位带 queued）。 */
+private fun DisplayBlock.isQueuedPlaceholder(): Boolean =
+    this is DisplayBlock.User && message.queued && message.sendState != null
