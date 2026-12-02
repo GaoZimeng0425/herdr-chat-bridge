@@ -187,8 +187,7 @@ fun ChatScreen(
         (if (waitingReply) 1 else 0) + (if (noMods) 1 else 0)
     val lastIndex = if (snapshot.moreHistory) itemCount else itemCount - 1
     Column(Modifier.fillMaxSize().imePadding()) {
-        // 头部：返回 + 标题（2026-11-21 真机反馈拍板），标题下副标题「项目目录 · 模型」（parity-1-discover 03）；
-        // 双栏（02 票）不显返回箭头
+        // 头部见 ChatHeader（双栏不显返回箭头）
         ChatHeader(
             title = agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
             subtitle = agent?.let { chatSubtitle(it.cwd, it.model) }.orEmpty(),
