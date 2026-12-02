@@ -2,9 +2,6 @@ package dev.local.herdrchat.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +23,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
@@ -37,14 +33,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -139,8 +131,6 @@ fun ChatScreen(
 ) {
     val agent = snapshot.agents.firstOrNull { it.terminal == snapshot.openTerminal }
     val context = LocalContext.current
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
     var paletteForcedOpen by remember(snapshot.openTerminal) { mutableStateOf(false) }
     // 进行中的工具卡（mods-live-channel 06）接在正式消息后面一起分组：与同一次回复里已落盘的工具并成一组
     val blocks = remember(snapshot.messages, snapshot.liveBlocks, snapshot.toolVisibility) {
@@ -169,11 +159,7 @@ fun ChatScreen(
             modsConnected = snapshot.modsConnected,
         )
     }
-    // 经 rememberUpdatedState 捕获最新收起回调：双栏切 openTerminal 重建 paletteForcedOpen 时绝不写旧会话状态
-    val dismissOnTap = rememberUpdatedState {
-        dismissInput(focusManager, keyboardController)
-        paletteForcedOpen = false
-    }
+    // 点消息区 / 顶栏：清焦点收键盘由 clearFocusOnTap 标准件做；这里只补收起强制展开的命令面板
     // 自动滚动触发条件只盯末尾（末块 key + 末块长度/工具数 + 进行中块 + 等待行/光标）：
     // 头部前插更早的历史消息不改变末块，FollowListTail 不会把用户拉回底部
     val lastSig = when (val last = blocks.lastOrNull()) {
@@ -190,13 +176,13 @@ fun ChatScreen(
         (if (waitingReply) 1 else 0) + (if (noMods) 1 else 0)
     val lastIndex = itemCount - 1
     Column(Modifier.fillMaxSize().imePadding()) {
-        // 头部见 ChatHeader（双栏不显返回箭头）
+        // 头部见 ChatHeader（双栏不显返回箭头）。点顶栏：清焦点收键盘由 clearFocusOnTap 标准件做，这里只收起强制展开的命令面板
         ChatHeader(
             title = agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
             subtitle = agent?.let { chatSubtitle(it.cwd, it.model) }.orEmpty(),
             showBack = showBack,
             onBack = onBack,
-            modifier = Modifier.clearFocusOnTap(dismissOnTap),
+            modifier = Modifier.clearFocusOnTap { paletteForcedOpen = false },
         )
 
         // 消息区三态：失败重试 > 加载中 > 空会话 > 消息列表（快照黑洞/断流时不再无声空白）。
@@ -205,7 +191,7 @@ fun ChatScreen(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .clearFocusOnTap(dismissOnTap),
+                .clearFocusOnTap { paletteForcedOpen = false },
         ) {
             when {
                 snapshot.openFailed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -429,29 +415,6 @@ internal const val WAITING_REPLY_KEY = "waiting-reply"
 
 /** 输入框的测试标记：行为测试用来聚焦并验证 blur。 */
 internal const val COMPOSER_INPUT_TAG = "composer:input"
-
-/** 统一清除输入框焦点并收起软键盘。 */
-private fun dismissInput(
-    focusManager: FocusManager,
-    keyboardController: SoftwareKeyboardController?,
-) {
-    focusManager.clearFocus()
-    keyboardController?.hide()
-}
-
-/**
- * 在不消费手势的前提下检测轻触（[PointerEventPass.Initial]），用于点击消息区或顶栏时收起
- * 输入框焦点与软键盘，同时不干扰子元素的点击、长按复制与列表滚动。
- */
-private fun Modifier.clearFocusOnTap(onTap: State<() -> Unit>): Modifier = pointerInput(onTap) {
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
-        if (up != null && (up.position - down.position).getDistance() <= viewConfiguration.touchSlop) {
-            onTap.value()
-        }
-    }
-}
 
 /** 没装 Mods 的提示行文案（mods-live-channel 10，票面原文）。 */
 internal const val NO_MODS_HINT = "这条会话没有实时内容：在 Claude Code 里敲 /reload-plugins，或重开会话"

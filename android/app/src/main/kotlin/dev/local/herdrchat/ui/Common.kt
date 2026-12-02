@@ -2,6 +2,9 @@ package dev.local.herdrchat.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,16 +17,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -68,6 +79,46 @@ fun Modifier.pillGlass(shape: Shape = S.pill): Modifier =
     clip(shape)
         .background(C.PillFill, shape)
         .border(1.dp, C.PillStroke, shape)
+
+/** 统一清除输入框焦点并收起软键盘。 */
+internal fun dismissInput(
+    focusManager: FocusManager,
+    keyboardController: SoftwareKeyboardController?,
+) {
+    focusManager.clearFocus()
+    keyboardController?.hide()
+}
+
+/**
+ * 轻触这一片区域就清除输入框焦点并收起软键盘（「点别处 blur」标准件，2026-12-02 用户拍板）。
+ * 在 [PointerEventPass.Initial] 阶段观察按下与抬起、**不消费事件**，所以子元素的点击、长按复制与
+ * 列表滚动照常工作；移动超过 touchSlop 的（滚动、滑动）不算轻触，不触发。
+ *
+ * 清的是整个窗口的焦点（[FocusManager.clearFocus] 不分区域）——所以**别挂在带输入框的内容上**
+ * （会把那块输入框自己的焦点清掉）；那种区域要么不挂，要么用 [enabled] 在它显示时关掉。
+ * [onTap] 经 [rememberUpdatedState] 捕获最新回调，手势节点不随重组重建。
+ */
+@Composable
+fun Modifier.clearFocusOnTap(enabled: Boolean = true, onTap: () -> Unit = {}): Modifier {
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val currentOnTap = rememberUpdatedState {
+        dismissInput(focusManager, keyboardController)
+        onTap()
+    }
+    // 必须接在 this 后面：这是 Modifier 的扩展，丢掉 this 会把调用点链上的布局修饰符一起丢掉
+    return if (enabled) this.tapObserver(currentOnTap) else this
+}
+
+private fun Modifier.tapObserver(onTap: State<() -> Unit>): Modifier = pointerInput(onTap) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
+        if (up != null && (up.position - down.position).getDistance() <= viewConfiguration.touchSlop) {
+            onTap.value()
+        }
+    }
+}
 
 /** 页面大标题（Inbox/Spaces/设置）。 */
 @Composable
