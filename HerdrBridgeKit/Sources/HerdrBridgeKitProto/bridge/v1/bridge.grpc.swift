@@ -204,7 +204,7 @@ extension Bridge_V1_ChatService {
         /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
         /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
         /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
-        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50。
+        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
         ///
         /// - Parameters:
         ///   - request: A streaming request of `Bridge_V1_OpenRequest` messages.
@@ -356,7 +356,7 @@ extension Bridge_V1_ChatService {
         /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
         /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
         /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
-        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50。
+        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_OpenRequest` message.
@@ -507,7 +507,7 @@ extension Bridge_V1_ChatService {
         /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
         /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
         /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
-        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50。
+        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
         ///
         /// - Parameters:
         ///   - request: A `Bridge_V1_OpenRequest` message.
@@ -935,7 +935,7 @@ extension Bridge_V1_ChatService {
         /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
         /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
         /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
-        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50。
+        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_OpenRequest` message.
@@ -1139,7 +1139,7 @@ extension Bridge_V1_ChatService {
         /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
         /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
         /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
-        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50。
+        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_OpenRequest` message.
@@ -1386,7 +1386,7 @@ extension Bridge_V1_ChatService.ClientProtocol {
     /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
     /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
     /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
-    /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50。
+    /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
     ///
     /// - Parameters:
     ///   - request: A request containing a single `Bridge_V1_OpenRequest` message.
@@ -1606,7 +1606,7 @@ extension Bridge_V1_ChatService.ClientProtocol {
     /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
     /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
     /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
-    /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50。
+    /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
     ///
     /// - Parameters:
     ///   - message: request message to send.

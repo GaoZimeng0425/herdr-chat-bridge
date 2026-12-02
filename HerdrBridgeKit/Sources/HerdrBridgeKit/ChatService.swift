@@ -10,6 +10,9 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
   /// 打开会话时 OpenRequest.limit 没给（<= 0）取的条数：防长会话全量首推（对齐 bun historyLimit=50，spec Further Notes 的 4MB 风险）。
   static let defaultOpenLimit = 50
 
+  /// OpenProjected 的 limit 没给时取的条数：翻页（message-model 07）之前的临时口径——一次多给些，长会话里稍早的插话也看得到。
+  static let defaultProjectedLimit = 300
+
   init(source: any ChatSource) {
     self.source = source
   }
@@ -47,7 +50,7 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
     response: RPCWriter<Bridge_V1_ProjectedEvent>,
     context: ServerContext
   ) async throws {
-    let limit = request.limit > 0 ? Int(request.limit) : Self.defaultOpenLimit
+    let limit = request.limit > 0 ? Int(request.limit) : Self.defaultProjectedLimit
     let subscription: ProjectedSubscription?
     do {
       subscription = try await source.openProjected(terminal: request.terminal, limit: limit)
