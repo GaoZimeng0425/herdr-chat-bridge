@@ -156,9 +156,13 @@ fun ChatScreen(
     }
     // 打字光标（mods-live-channel 07）：回复进行中，贴在末项 AI 正文的最后一个字后面；末项是你的话时单独一行
     val cursorAt = remember(snapshot.replying, blocks, live) { cursorPlacement(snapshot.replying, blocks, live) }
-    val waitingReply = remember(working, snapshot.prompt, blocks, snapshot.liveBlocks, snapshot.modsConnected) {
+    // 「等待回复…」行：光标优先（用户 2026-12-02 定）——光标在画时它不出现；只有没装 Mods 的会话
+    // （光标永远不会亮）才靠它表达处理空档。判定与让位规则见 showWaitingReply
+    val waitingReply = remember(working, snapshot.replying, cursorAt, snapshot.prompt, blocks, snapshot.liveBlocks, snapshot.modsConnected) {
         showWaitingReply(
             working = working,
+            replying = snapshot.replying,
+            cursorShown = cursorAt != CursorAt.None,
             hasPendingPrompt = snapshot.prompt != null,
             blocks = blocks,
             liveBlocks = snapshot.liveBlocks,
@@ -341,6 +345,7 @@ fun ChatScreen(
                         if (cursorAt == CursorAt.Alone) {
                             item(key = "cursor") { StreamingCursorLine() }
                         }
+                        // 没装 Mods 的会话没有光标：处理空档由这一行微光兜底（光标在画时 waitingReply 必为 false）
                         if (waitingReply) {
                             item(key = WAITING_REPLY_KEY) {
                                 Column(Modifier.testTag(blockTestTag(WAITING_REPLY_KEY))) { WaitingReplyRow() }

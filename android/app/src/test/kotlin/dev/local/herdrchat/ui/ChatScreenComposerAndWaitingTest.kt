@@ -4,12 +4,14 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -32,6 +34,7 @@ import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.PromptContent
 import dev.local.herdrchat.net.Question
 import dev.local.herdrchat.net.QuestionOption
+import dev.local.herdrchat.ui.chat.STREAMING_CURSOR_TAG
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -48,7 +51,9 @@ import org.robolectric.annotation.Config
  * 2. 点击消息区或顶栏后输入框失焦，同时不拦截返回按钮点击；
  * 3. 左侧 `+` 呼出/收起与 `/` 相同的命令面板（空草稿与已有草稿两种形态）；
  * 4. 统一等待状态：列表末尾「等待回复…」承接发送在途与处理空档、确认卡提交中禁用防连点、
- *    页面/面板加载统一呈现（会话加载、命令清单加载、Inbox 连接中空态）。
+ *    页面/面板加载统一呈现（会话加载、命令清单加载、Inbox 连接中空态）；
+ * 5. 「优先光标」：打字光标（mods-live-channel 07）在画时不叠「等待回复…」；没装 Mods 的会话光标不亮，
+ *    等待行兜底。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], qualifiers = "w360dp-h800dp-xhdpi")
@@ -77,11 +82,15 @@ class ChatScreenComposerAndWaitingTest {
         prompt: Prompt? = null,
         promptAnswering: Boolean = false,
         loading: Boolean = false,
+        modsConnected: Boolean? = null,
+        replying: Boolean = false,
     ) = Snapshot(
         agents = listOf(Agent(terminal = "t1", title = "测试会话", state = state)),
         openTerminal = "t1",
         messages = messages,
         liveBlocks = liveBlocks,
+        modsConnected = modsConnected,
+        replying = replying,
         commands = commands,
         prompt = prompt,
         promptAnswering = promptAnswering,
@@ -448,15 +457,50 @@ class ChatScreenComposerAndWaitingTest {
         compose.onNodeWithText("发送中…").assertDoesNotExist()
         compose.onNodeWithText("等待回复…").assertIsDisplayed()
 
-        // 进入思考块后，等待回复行自动让位给思考中
+        // Mods 报了思考块开始（Started 事件：块出现的同时 ChatStore 把 replying 置 true），
+        // 会话状态也翻成 working：等待回复行让位给「思考中」
         h.snapshot.value = h.snapshot.value.copy(
             agents = listOf(Agent(terminal = "t1", title = "测试会话", state = "working")),
+            replying = true,
             liveBlocks = listOf(LiveBlock("b1", BlockKind.THINKING, "")),
         )
         compose.waitForIdle()
 
         compose.onNodeWithText("思考中").assertIsDisplayed()
         compose.onNodeWithText("等待回复…").assertDoesNotExist()
+    }
+
+    // —— 「优先光标」（用户 2026-12-02 定）：打字光标是「Claude 在回复」的主表达，光标在画时不叠「等待回复…」 ——
+
+    private fun cursors() = compose.onAllNodesWithTag(STREAMING_CURSOR_TAG, useUnmergedTree = true)
+
+    @Test
+    fun `装了 Mods 的会话 Claude 还没出字 只画光标 不叠等待回复行`() {
+        // 真实链路：手机上刚发的那句已是正式消息（或 Mac 上敲的），Mods 报 replying=true，正文还没出
+        val said = UiMessage("u1", "user", "", listOf(Part.Text("新请求")))
+        val h = show(baseSnapshot(state = "working", messages = listOf(said), modsConnected = true, replying = true))
+
+        cursors().assertCountEquals(1)
+        compose.onNodeWithText("等待回复…").assertDoesNotExist()
+    }
+
+    @Test
+    fun `装了 Mods 的会话 一轮说完了 光标灭了 也不挂等待回复行`() {
+        val said = UiMessage("u1", "user", "", listOf(Part.Text("新请求")))
+        // 会话状态还是 working（后台任务没跑完），但 Mods 已报「说完了」
+        val h = show(baseSnapshot(state = "working", messages = listOf(said), modsConnected = true, replying = false))
+
+        cursors().assertCountEquals(0)
+        compose.onNodeWithText("等待回复…").assertDoesNotExist()
+    }
+
+    @Test
+    fun `没装 Mods 的会话 光标永远不亮 工作空档由等待回复行兜底`() {
+        val said = UiMessage("u1", "user", "", listOf(Part.Text("新请求")))
+        val h = show(baseSnapshot(state = "working", messages = listOf(said), modsConnected = false))
+
+        cursors().assertCountEquals(0)
+        compose.onNodeWithText("等待回复…").assertIsDisplayed()
     }
 
     @Test
