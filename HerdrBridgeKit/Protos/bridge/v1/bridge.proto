@@ -37,9 +37,9 @@ service ChatService {
 
   // 打开会话·新消息模型（message-model 02，手机设置里「新消息模型（试验）」打开时走这条；旧 Open 照旧是默认）。
   // 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
-  // 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上是历史操作（message-model 03：
-  // appended / updated，Mods 送来的会话行经投影层接在后面）与确认卡事件（prompt / resolved，语义同 Open）。
-  // 进行中的块（接字 / 整段重设）04 起加。错误码同 Open。
+  // 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
+  // 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
+  // 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt / resolved，语义同 Open）。错误码同 Open。
   // OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
   rpc OpenProjected(OpenRequest) returns (stream ProjectedEvent);
 
@@ -333,12 +333,57 @@ message ProjectedEvent {
     // 历史按编号改一条（03）：同编号的那条整条换成它（工具结果回填、同一段 AI 回复长出新块）。
     // 客户端没有这一条（在打开时 limit 之外）就忽略。
     ProjectedEntry updated = 5;
+    // 进行中接字（message-model 04）：往指定进行中块末尾追加文本（块列表与光标不变时的轻量增量）。
+    ProjectedLiveDelta live_delta = 6;
+    // 进行中整段重设（04）：整体替换进行中区域与光标（新块出现、进行中的块被落盘行取代、一轮结束、光标移动等）。
+    ProjectedLiveState live_reset = 7;
   }
 }
 
 message ProjectedList {
   repeated ProjectedEntry entries = 1;  // 旧 → 新
   bool more = 2;                        // 还有更早的条目（翻页 07 票做）
+  // 打开这一刻的进行中区域（正在说的那段到目前为止的全文、思考中、正在跑的工具卡）与光标状态（message-model 04）。
+  ProjectedLiveState live = 3;
+}
+
+// 进行中接字：把 text 接在对应进行中块的末尾（客户端找不到该 id 时忽略）。
+message ProjectedLiveDelta {
+  string id = 1;    // 进行中块的临时编号
+  string text = 2;  // 接在已有内容之后的文本
+}
+
+// 进行中区域的完整快照与光标锚定：客户端照此整体替换进行中块列表与光标，不做任何推断。
+message ProjectedLiveState {
+  repeated ProjectedLiveBlock blocks = 1;  // 挂在列表末尾，按开始的先后
+  ProjectedCursor cursor = 2;              // 光标状态：是否在回复 + 锚定位置
+}
+
+// 一块进行中的内容（还没落盘、或一轮结束留下的半截）：编号在一轮之内唯一。
+message ProjectedLiveBlock {
+  string id = 1;
+  oneof kind {
+    string text = 2;            // 助手正在冒字的正文（到目前为止的全文）
+    string thinking = 3;        // 思考中（到目前为止的显示文本，已按 2000 字截断；可为空串）
+    ProjectedLiveTool tool = 4; // 正在跑的工具卡
+  }
+}
+
+message ProjectedLiveTool {
+  string name = 1;     // 真正的工具名
+  string summary = 2;  // 一句话说明（入参摘要）
+}
+
+// 打字光标状态（message-model 04）：由投影层算好，手机不再自行推断。
+// replying = 这一轮是否还在回复（控制思考中 / 进行中工具卡的微光，一轮结束含被打断为 false）。
+// anchor 不设 = 不画打字光标（不在回复，或末项是自带微光的思考块 / 工具卡）。
+message ProjectedCursor {
+  bool replying = 1;
+  oneof anchor {
+    string entry_id = 2;       // 贴在这条已落盘的 AI 条目的末段正文之后
+    string live_block_id = 3;  // 贴在这块进行中的正文最后一个字之后
+    bool standalone = 4;       // Claude 还没出字：在列表末尾单独画一行（值为 true）
+  }
 }
 
 // 一条：稳定编号 + 怎么画。

@@ -2,7 +2,10 @@ package dev.local.herdrchat.chat
 
 import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.ChatMessage
+import dev.local.herdrchat.net.LiveEvent
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.ProjectedCursor
+import dev.local.herdrchat.net.ProjectedLiveBlock
 import dev.local.herdrchat.net.ToolResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -139,5 +142,49 @@ class ChatStoreProjectedTest {
         store.onEvent(BridgeEvent.ProjectedAppended("tA", ai("a1", Part.Text("回一"))))
         assertEquals(listOf("user u1 一", "assistant a1 回一", "user local:1 二"), store.shape())
         assertEquals(SendState.Sending, store.messages.last().sendState)
+    }
+
+    @Test
+    fun `打开即带进行中全文与光标 接字只接对应块 整段重设替换块与光标`() {
+        val store = ChatStore()
+        store.open("tA", projected = true)
+        store.onEvent(
+            BridgeEvent.ProjectedList(
+                terminal = "tA",
+                entries = listOf(user("u1", "讲讲")),
+                liveBlocks = listOf(ProjectedLiveBlock("b1", LiveEvent.BlockKind.TEXT, text = "说到一半")),
+                cursor = ProjectedCursor(replying = true, anchor = ProjectedCursor.Anchor.LiveBlock("b1")),
+            ),
+        )
+        assertEquals(listOf(LiveBlock("b1", LiveEvent.BlockKind.TEXT, "说到一半")), store.liveBlocks)
+        assertTrue(store.replying)
+        assertEquals(ProjectedCursor(true, ProjectedCursor.Anchor.LiveBlock("b1")), store.projectedCursor)
+
+        // 进行中接字：对应块追加，找不到编号或别的终端都忽略
+        store.onEvent(BridgeEvent.ProjectedLiveDelta("tA", "b1", "，继续"))
+        store.onEvent(BridgeEvent.ProjectedLiveDelta("tA", "missing", "跳过"))
+        store.onEvent(BridgeEvent.ProjectedLiveDelta("tB", "b1", "别处"))
+        assertEquals(listOf(LiveBlock("b1", LiveEvent.BlockKind.TEXT, "说到一半，继续")), store.liveBlocks)
+
+        // 落盘行到达 + 进行中整段重设：进行中的块撤掉，光标移到已落盘条目
+        store.onEvent(BridgeEvent.ProjectedAppended("tA", ai("a1", Part.Text("说到一半，继续"))))
+        store.onEvent(
+            BridgeEvent.ProjectedLiveReset(
+                terminal = "tA",
+                blocks = emptyList(),
+                cursor = ProjectedCursor(replying = true, anchor = ProjectedCursor.Anchor.Entry("a1")),
+            ),
+        )
+        assertEquals(emptyList<LiveBlock>(), store.liveBlocks)
+        assertTrue(store.replying)
+        assertEquals(ProjectedCursor(true, ProjectedCursor.Anchor.Entry("a1")), store.projectedCursor)
+
+        // 一轮结束留半截：块留着，replying 与光标熄灭；别的终端不动
+        val half = ProjectedLiveBlock("b2", LiveEvent.BlockKind.TEXT, text = "半截")
+        store.onEvent(BridgeEvent.ProjectedLiveReset("tA", listOf(half), ProjectedCursor(replying = false)))
+        store.onEvent(BridgeEvent.ProjectedLiveReset("tB", emptyList(), ProjectedCursor(replying = true)))
+        assertEquals(listOf(LiveBlock("b2", LiveEvent.BlockKind.TEXT, "半截")), store.liveBlocks)
+        assertFalse(store.replying)
+        assertEquals(ProjectedCursor(false, ProjectedCursor.Anchor.None), store.projectedCursor)
     }
 }

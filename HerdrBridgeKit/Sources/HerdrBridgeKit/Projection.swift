@@ -35,6 +35,10 @@ struct TranscriptProjection: Sendable {
   /// 实时一侧：入队了、还没被插入的那几句原文（queue 门报来的，按先后）；已被插入、等 queue 门报「移除」的。
   private var queued: [String] = []
   private var absorbed: [String] = []
+  /// 进行中区域（message-model 04）：还没落盘的正文 / 思考 / 工具卡 + 这一轮是否在回复。
+  private var liveArea = ProjectedLiveArea()
+  /// 上次发给客户端的进行中快照（与 `liveSnapshot` 做差，决定发 `live_delta` 还是 `live_reset`）。
+  private var reportedLive = ProjectedLiveSnapshot()
   /// 入队原文最多记几句（转成下一轮却没对上的、引擎自己的排队，不让它无限长）。
   private static let queuedLimit = 32
 
@@ -206,11 +210,15 @@ extension TranscriptProjection {
     switch row.door {
     case "response":
       apply(Self.fileRow(type: "assistant", uuid: row.uuid, ts: ts, content: row.message["content"]))
+      liveArea.apply(.row(row), landedTools: toolCalls)
     case "prompt", "command":
       let content = Self.promptContent(row.message["content"])
       if case .string(let text)? = content, let i = queued.firstIndex(of: text) {
         // 回复中途说的那句没赶上插入、这一轮结束后成了下一轮的开头（01 实测：没有 queue 门事件）
         queued.remove(at: i)
+      }
+      if row.door == "prompt", Self.isSpokenPromptRow(row) {
+        liveArea.clearLeftovers()
       }
       apply(Self.fileRow(type: "user", uuid: row.uuid, ts: ts, content: content))
     case "tool-result":
@@ -221,6 +229,97 @@ extension TranscriptProjection {
       delivered(row, ts: ts)
     default:
       break
+    }
+  }
+
+  /// 这条 prompt 门的行是不是「你说的话」（用来在用户发下一句时撤掉上一轮留下的半截，与 `applyUser` 同一口径）。
+  static func isSpokenPromptRow(_ row: ModsRow) -> Bool {
+    guard row.door == "prompt", row.agentId == nil else { return false }
+    let file = fileRow(type: "user", uuid: row.uuid, ts: "", content: promptContent(row.message["content"]))
+    return spoken(userInputText(file)) != nil || pastedImageText(file) != nil
+  }
+
+  /// 新路（message-model 04）统一入口：处理行或流式片段 / 工具 / 心跳 / 轮结束 / 终端结束。
+  mutating func apply(_ input: ProjectedInput) {
+    switch input {
+    case .row(let row):
+      apply(mods: row)
+    default:
+      liveArea.apply(input, landedTools: toolCalls)
+    }
+  }
+
+  /// 装入订阅那一刻的进行中快照（打开会话补发全文），顺手滤掉历史里已落盘的工具卡。
+  mutating func seedLive(_ area: ProjectedLiveArea) {
+    var seeded = area
+    seeded.dropLandedTools(toolCalls)
+    liveArea = seeded
+  }
+
+  /// 此刻对外可见的进行中快照（进行中块列表 + 投影层算出的光标锚定）。
+  var liveSnapshot: ProjectedLiveSnapshot {
+    let visible = liveArea.visibleBlocks
+    return ProjectedLiveSnapshot(blocks: visible, cursor: computeCursor(visible: visible))
+  }
+
+  /// 首条整串发出时调用：对齐已报告的进行中快照，之后只发增量或变化。
+  mutating func syncReportedLive() {
+    reportedLive = liveSnapshot
+  }
+
+  /// 上次以来进行中区域的变化：纯追加文本（块列表与光标不变）给 `delta`，其余变化给 `reset`，没变给 `none`。
+  mutating func takeLiveChange() -> ProjectedLiveChange {
+    let current = liveSnapshot
+    guard current != reportedLive else { return .none }
+    if current.cursor == reportedLive.cursor, current.blocks.count == reportedLive.blocks.count {
+      let diffs = current.blocks.indices.filter { current.blocks[$0] != reportedLive.blocks[$0] }
+      if diffs.count == 1, let idx = diffs.first {
+        let before = reportedLive.blocks[idx]
+        let after = current.blocks[idx]
+        if before.id == after.id, let added = Self.appendedText(from: before.kind, to: after.kind) {
+          reportedLive = current
+          return .delta(id: after.id, text: added)
+        }
+      }
+    }
+    reportedLive = current
+    return .reset(current)
+  }
+
+  private static func appendedText(
+    from before: ProjectedLiveBlockValue.Kind, to after: ProjectedLiveBlockValue.Kind
+  ) -> String? {
+    switch (before, after) {
+    case (.text(let b), .text(let a)), (.thinking(let b), .thinking(let a)):
+      guard a.count > b.count, a.hasPrefix(b) else { return nil }
+      return String(a.dropFirst(b.count))
+    default:
+      return nil
+    }
+  }
+
+  /// 光标位置（message-model 04）：不在回复 → 不画；在回复时先看进行中末块，没有就看历史末条。
+  /// 末项是思考块或工具卡时它们自带微光，不画打字光标（anchor = nil）；末项是用户消息或空列表时单独一行。
+  private func computeCursor(visible: [ProjectedLiveBlockValue]) -> ProjectedCursorValue {
+    guard liveArea.turnActive else { return ProjectedCursorValue(replying: false, anchor: nil) }
+    if let lastLive = visible.last {
+      switch lastLive.kind {
+      case .text: return ProjectedCursorValue(replying: true, anchor: .liveBlock(lastLive.id))
+      case .thinking, .tool: return ProjectedCursorValue(replying: true, anchor: nil)
+      }
+    }
+    guard let last = entries.last else {
+      return ProjectedCursorValue(replying: true, anchor: .standalone)
+    }
+    switch last.kind {
+    case .user:
+      return ProjectedCursorValue(replying: true, anchor: .standalone)
+    case .assistant(let parts):
+      switch parts.last {
+      case .text: return ProjectedCursorValue(replying: true, anchor: .entry(last.id))
+      case .reasoning, .tool: return ProjectedCursorValue(replying: true, anchor: nil)
+      case nil: return ProjectedCursorValue(replying: true, anchor: .standalone)
+      }
     }
   }
 
@@ -287,12 +386,17 @@ extension TranscriptProjection {
   }
 }
 
-/// 整串 → 协议：取最后 limit 条（limit <= 0 = 全部），more = 前面还有。
-func projectedList(_ entries: [ProjectedEntry], limit: Int) -> Bridge_V1_ProjectedList {
+/// 整串 → 协议：取最后 limit 条（limit <= 0 = 全部），more = 前面还有；附此刻进行中区域与光标（有内容或在回复时带）。
+func projectedList(
+  _ entries: [ProjectedEntry], limit: Int, live: ProjectedLiveSnapshot = .init()
+) -> Bridge_V1_ProjectedList {
   let tail = limit > 0 ? entries.suffix(limit) : entries[...]
   return .with {
     $0.entries = tail.map(toProto)
     $0.more = tail.count < entries.count
+    if !live.blocks.isEmpty || live.cursor.replying {
+      $0.live = toProto(live)
+    }
   }
 }
 
@@ -304,6 +408,232 @@ func toProto(_ entry: ProjectedEntry) -> Bridge_V1_ProjectedEntry {
     case .user(let text): $0.user = .with { $0.text = text }
     case .assistant(let parts): $0.assistant = .with { $0.parts = parts.map(toProto) }
     }
+  }
+}
+
+func toProto(_ live: ProjectedLiveSnapshot) -> Bridge_V1_ProjectedLiveState {
+  .with {
+    $0.blocks = live.blocks.map(toProto)
+    $0.cursor = toProto(live.cursor)
+  }
+}
+
+func toProto(_ block: ProjectedLiveBlockValue) -> Bridge_V1_ProjectedLiveBlock {
+  .with {
+    $0.id = block.id
+    switch block.kind {
+    case .text(let s): $0.text = s
+    case .thinking(let s): $0.thinking = s
+    case .tool(let name, let summary):
+      $0.tool = .with { $0.name = name; $0.summary = summary }
+    }
+  }
+}
+
+func toProto(_ cursor: ProjectedCursorValue) -> Bridge_V1_ProjectedCursor {
+  .with {
+    $0.replying = cursor.replying
+    switch cursor.anchor {
+    case .entry(let id): $0.entryID = id
+    case .liveBlock(let id): $0.liveBlockID = id
+    case .standalone: $0.standalone = true
+    case nil: break
+    }
+  }
+}
+
+// MARK: - 进行中的块与光标（message-model 04）
+
+/// 新路（OpenProjected）的实时输入：实时会话台只原样搬运，所有判断归投影层。
+public enum ProjectedInput: Sendable, Equatable {
+  case row(ModsRow)
+  case delta(step: ModsStep, block: Int, kind: ModsBlockKind, text: String)
+  case tool(id: String, name: String, summary: String)
+  case hello(blocks: [ModsLiveBlock])
+  case turnDone(aborted: Bool)
+  case terminalGone
+}
+
+struct ProjectedLiveBlockValue: Equatable, Sendable {
+  enum Kind: Equatable, Sendable {
+    case text(String)
+    case thinking(String)
+    case tool(name: String, summary: String)
+  }
+
+  let id: String
+  let kind: Kind
+}
+
+struct ProjectedCursorValue: Equatable, Sendable {
+  enum Anchor: Equatable, Sendable {
+    case entry(String)
+    case liveBlock(String)
+    case standalone
+  }
+
+  var replying = false
+  var anchor: Anchor?
+}
+
+struct ProjectedLiveSnapshot: Equatable, Sendable {
+  var blocks: [ProjectedLiveBlockValue] = []
+  var cursor = ProjectedCursorValue()
+}
+
+enum ProjectedLiveChange: Equatable, Sendable {
+  case none
+  case delta(id: String, text: String)
+  case reset(ProjectedLiveSnapshot)
+}
+
+/// 投影层的进行中区域（纯值类型）：既留在 `TranscriptProjection` 里，也在 `LiveSessions` 的会话条目里留一份
+/// 供后来打开会话的流补发全文，两边走的是同一套规则。
+struct ProjectedLiveArea: Equatable, Sendable {
+  struct Block: Equatable, Sendable {
+    var id: String
+    var key: ModsBlockKey
+    var kind: ModsBlockKind
+    /// 到目前为止的全文（hello 对前缀用完整文本，不截）。
+    var text: String
+    var toolName = ""
+    var summary = ""
+    /// 上一轮留下的半截（GLOSSARY「进行中的块」）：一轮结束含被打断时已显示却没落盘的（有字的正文 / 思考、工具卡）
+    /// 留在屏幕上，直到下一轮开始才撤；期间迟到落盘的正式行照常取代它；心跳不按「Mods 已没有」撤它。
+    var leftover = false
+
+    /// 发给手机的文本：思考按历史上限（2000 字 + …）截断，其余原样。
+    var shown: String { kind == .thinking ? truncateThinking(text) : text }
+  }
+
+  var blocks: [Block] = []
+  var nextBlock = 1
+  var turnActive = false
+
+  /// 对外可见的块：正文出了字才上屏（空正文不占位），思考与工具一开始就上屏。
+  var visibleBlocks: [ProjectedLiveBlockValue] {
+    blocks.compactMap { block in
+      switch block.kind {
+      case .text: return block.text.isEmpty ? nil : ProjectedLiveBlockValue(id: block.id, kind: .text(block.text))
+      case .thinking: return ProjectedLiveBlockValue(id: block.id, kind: .thinking(block.shown))
+      case .tool: return ProjectedLiveBlockValue(id: block.id, kind: .tool(name: block.toolName, summary: block.summary))
+      case .userInput: return nil
+      }
+    }
+  }
+
+  mutating func clearLeftovers() {
+    blocks.removeAll(where: \.leftover)
+  }
+
+  mutating func dropLandedTools(_ landedTools: Set<String>) {
+    blocks.removeAll { block in
+      if case .tool(let id) = block.key { return landedTools.contains(id) }
+      return false
+    }
+  }
+
+  mutating func apply(_ input: ProjectedInput, landedTools: Set<String>) {
+    switch input {
+    case .delta(let step, let blockIndex, let kind, let text):
+      guard kind == .text || kind == .thinking else { return }
+      beginTurn()
+      let key = ModsBlockKey.response(step: step, block: blockIndex)
+      if let i = blocks.firstIndex(where: { $0.key == key }) {
+        blocks[i].text += text
+      } else {
+        append(key: key, kind: kind, text: text)
+      }
+    case .tool(let id, let name, let summary):
+      beginTurn()
+      let key = ModsBlockKey.tool(id)
+      guard !blocks.contains(where: { $0.key == key }), !landedTools.contains(id) else { return }
+      append(key: key, kind: .tool, text: "", toolName: name, summary: summary)
+    case .hello(let carried):
+      let reply = carried.filter { $0.kind != .userInput }
+      if !reply.isEmpty { turnActive = true }
+      let kept = Set(reply.map(\.key))
+      blocks.removeAll { !$0.leftover && !kept.contains($0.key) }
+      for block in reply {
+        if case .tool(let id) = block.key, landedTools.contains(id) { continue }
+        if let i = blocks.firstIndex(where: { !$0.leftover && $0.key == block.key }) {
+          if block.kind == blocks[i].kind && block.text.hasPrefix(blocks[i].text) {
+            blocks[i].text = block.text
+            continue
+          }
+          blocks.remove(at: i)
+        }
+        append(key: block.key, kind: block.kind, text: block.text, toolName: block.toolName, summary: block.summary)
+      }
+    case .turnDone:
+      turnActive = false
+      blocks = blocks.compactMap { block in
+        guard Self.lingers(block) else { return nil }
+        var left = block
+        left.leftover = true
+        return left
+      }
+    case .terminalGone:
+      turnActive = false
+      blocks = []
+    case .row(let row):
+      guard row.agentId == nil else { return }
+      if row.door == "response" {
+        let frontier = Self.frontier(of: row.message) ?? -1
+        let calls = Self.toolUseIds(in: row.message)
+        blocks.removeAll { block in
+          if case .tool(let id) = block.key { return calls.contains(id) }
+          return row.step != nil && block.key.step == row.step && Self.order(block.kind) <= frontier
+        }
+      } else if row.door == "prompt", TranscriptProjection.isSpokenPromptRow(row) {
+        clearLeftovers()
+      }
+    }
+  }
+
+  private mutating func beginTurn() {
+    turnActive = true
+    clearLeftovers()
+  }
+
+  private mutating func append(
+    key: ModsBlockKey, kind: ModsBlockKind, text: String, toolName: String = "", summary: String = ""
+  ) {
+    blocks.append(Block(id: "b\(nextBlock)", key: key, kind: kind, text: text, toolName: toolName, summary: summary))
+    nextBlock += 1
+  }
+
+  private static func lingers(_ block: Block) -> Bool {
+    switch block.kind {
+    case .tool: return true
+    case .text, .thinking: return !block.text.isEmpty
+    case .userInput: return false
+    }
+  }
+
+  private static func order(_ kind: ModsBlockKind) -> Int {
+    switch kind {
+    case .thinking: return 0
+    case .text, .userInput: return 1
+    case .tool: return 2
+    }
+  }
+
+  private static func frontier(of message: [String: HcJSON]) -> Int? {
+    (message["content"]?.array ?? []).compactMap { block -> ModsBlockKind? in
+      switch block["type"]?.string {
+      case "text": return .text
+      case "thinking": return .thinking
+      case "tool_use": return .tool
+      default: return nil
+      }
+    }.map(order).max()
+  }
+
+  static func toolUseIds(in message: [String: HcJSON]) -> Set<String> {
+    Set((message["content"]?.array ?? []).compactMap { block in
+      block["type"]?.string == "tool_use" ? block["id"]?.string : nil
+    })
   }
 }
 

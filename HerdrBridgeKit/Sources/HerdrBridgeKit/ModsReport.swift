@@ -79,6 +79,9 @@ public struct ModsRow: Sendable, Equatable {
   public var uuid: String?
   /// 子代理的行带它；主会话没有
   public var agentId: String?
+  /// 主会话非合成的 response 门带它（message-model 04）：所属的模型请求，投影层按它撤掉这一行所取代的进行中的块；
+  /// 合成行（`<synthetic>`）、子代理行与其它门没有。
+  public var step: ModsStep?
   /// 请求形态的一行：`type`、`role`、`content`（块数组或字符串），附件还有 `name`
   public var message: [String: HcJSON]
   /// Mods 的钟（上报信封的 `t`）：实时一侧的条目时间戳取它（文件那一侧取行的 `timestamp`，只用于显示）
@@ -86,12 +89,13 @@ public struct ModsRow: Sendable, Equatable {
 
   public init(
     door: String, origin: [String: HcJSON] = [:], uuid: String?, agentId: String? = nil,
-    message: [String: HcJSON], time: Date = Date()
+    step: ModsStep? = nil, message: [String: HcJSON], time: Date = Date()
   ) {
     self.door = door
     self.origin = origin
     self.uuid = uuid
     self.agentId = agentId
+    self.step = step
     self.message = message
     self.time = time
   }
@@ -270,10 +274,18 @@ extension ModsReport {
         let door = envelope["door"]?.string, !door.isEmpty,
         let message = envelope["message"]?.object
       else { return nil }
+      let rowStep: ModsStep?
+      if let rawStep = envelope["step"], rawStep != .null {
+        guard let parsed = step(rawStep) else { return nil }
+        rowStep = parsed
+      } else {
+        rowStep = nil
+      }
       event = .row(ModsRow(
         door: door, origin: envelope["origin"]?.object ?? [:],
         uuid: envelope["uuid"]?.string.flatMap { $0.isEmpty ? nil : $0 },
         agentId: envelope["agentId"]?.string.flatMap { $0.isEmpty ? nil : $0 },
+        step: rowStep,
         message: message,
         time: envelope["t"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date()))
     case "turn_done":

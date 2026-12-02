@@ -76,6 +76,10 @@ struct ProjectedLiveTests {
     case .list(let list): return "list[" + list.entries.map(ProjectedOpenTests.shape).joined(separator: " / ") + "]"
     case .appended(let entry): return "+" + ProjectedOpenTests.shape(entry)
     case .updated(let entry): return "~" + ProjectedOpenTests.shape(entry)
+    case .liveDelta(let d): return "delta(\(d.id),\(d.text))"
+    case .liveReset(let s):
+      let blocks = s.blocks.map(ProjectedInProgressTests.liveShape).joined(separator: ",")
+      return "live[\(blocks)]@\(ProjectedInProgressTests.cursorShape(s.cursor))"
     case .prompt: return "prompt"
     case .resolved: return "resolved"
     case .none: return "none"

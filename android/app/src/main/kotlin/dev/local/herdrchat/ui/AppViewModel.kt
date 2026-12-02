@@ -32,6 +32,7 @@ import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.net.GrpcBridgeClient
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.ProjectedCursor
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.isCursorExpired
@@ -72,6 +73,8 @@ data class Snapshot(
     val modsConnected: Boolean? = null,
     /** 回复进行中（mods-live-channel 07）：会话页的打字光标亮着；见 [dev.local.herdrchat.chat.ChatStore.replying]。 */
     val replying: Boolean = false,
+    /** 新消息模型（message-model 04）：投影层给出的光标锚定；旧路为 null。 */
+    val projectedCursor: ProjectedCursor? = null,
     /** 当前会话挂起的确认（最新一条）；会话页 blocked 以它为准。 */
     val prompt: Prompt? = null,
     /** 当前确认卡是否正在提交作答（防弱网连点）。 */
@@ -558,6 +561,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             liveBlocks = store.liveBlocks,
             modsConnected = store.modsConnected,
             replying = store.replying,
+            projectedCursor = store.projectedCursor,
             prompt = store.prompt,
             promptAnswering = store.promptAnswering,
             promptError = store.promptError,

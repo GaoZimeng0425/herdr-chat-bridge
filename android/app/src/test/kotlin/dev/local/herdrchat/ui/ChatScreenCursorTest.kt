@@ -11,6 +11,7 @@ import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.LiveEvent.BlockKind
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.ProjectedCursor
 import dev.local.herdrchat.ui.chat.STREAMING_CURSOR_TAG
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import org.junit.Rule
@@ -40,7 +41,12 @@ class ChatScreenCursorTest {
     private fun assistant(id: String, text: String) =
         UiMessage(id = id, role = "assistant", ts = "", parts = listOf(Part.Text(text)))
 
-    private fun show(messages: List<UiMessage>, live: List<LiveBlock>, replying: Boolean) {
+    private fun show(
+        messages: List<UiMessage>,
+        live: List<LiveBlock>,
+        replying: Boolean,
+        projectedCursor: ProjectedCursor? = null,
+    ) {
         compose.setContent {
             HerdrTheme {
                 ChatScreen(
@@ -50,6 +56,7 @@ class ChatScreenCursorTest {
                         messages = messages,
                         liveBlocks = live,
                         replying = replying,
+                        projectedCursor = projectedCursor,
                     ),
                     draft = "",
                     onDraftChange = {},
@@ -113,6 +120,29 @@ class ChatScreenCursorTest {
     @Test
     fun `末块是没闭合的代码块 光标另起一行 仍只有一个`() {
         show(listOf(user("u1", "问")), listOf(LiveBlock("b1", BlockKind.TEXT, "看：\n\n```kotlin\nval a = 1")), replying = true)
+        cursors().assertCountEquals(1)
+    }
+
+    @Test
+    fun `新消息模型下光标服从服务端锚定 不再由手机自行推断`() {
+        // 末项明明是进行中的正文且 replying=true，但服务端说不画（anchor=None），手机不画
+        show(
+            listOf(user("u1", "问")),
+            listOf(LiveBlock("b1", BlockKind.TEXT, "正在说")),
+            replying = true,
+            projectedCursor = ProjectedCursor(replying = true, anchor = ProjectedCursor.Anchor.None),
+        )
+        cursors().assertCountEquals(0)
+    }
+
+    @Test
+    fun `新消息模型下服务端锚定到已落盘条目时画一个光标`() {
+        show(
+            listOf(user("u1", "问"), assistant("a1", "已落盘的一段")),
+            emptyList(),
+            replying = true,
+            projectedCursor = ProjectedCursor(replying = true, anchor = ProjectedCursor.Anchor.Entry("a1")),
+        )
         cursors().assertCountEquals(1)
     }
 }

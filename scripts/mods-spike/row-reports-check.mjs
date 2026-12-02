@@ -91,5 +91,20 @@ await settle();
 assert.equal(rows().find((r) => r.uuid === 's1').agentId, 'agent-1');
 assert.deepEqual(rows().slice(-4).map((r) => r.door), ['queue', 'delivery', 'command', 'notice']);
 
+// 6) response 门（message-model 04）：当前模型请求中的非合成主会话助手行带 step（供投影层按请求撤掉被这一行取代的进行中的块）；
+//    合成行（<synthetic>）、子代理行与其它门不带 step
+const turnStep = handlers.find((h) => h.name === 'turn.step').fn;
+const gen = turnStep($, { turnId: 'turn-9', index: 2 }, async () => (async function* () { yield { kind: 'text', index: 1, text: '嗯' }; })());
+for await (const _ of gen) { /* drain */ }
+await append({ door: 'response', origin: { model: 'claude-opus-5-5' }, uuid: 'st1', message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: '嗯' }] } });
+await append({ door: 'response', origin: { model: '<synthetic>' }, uuid: 'st2', message: { type: 'assistant', role: 'assistant', content: [{ type: 'tool_use', id: 'repl_1', name: 'Bash', input: {} }] } });
+await append({ door: 'response', origin: { model: 'claude-opus-5-5' }, uuid: 'st3', agentId: 'sub-1', message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: '子' }] } });
+await append({ door: 'prompt', origin: { kind: 'human' }, uuid: 'st4', message: { type: 'user', role: 'user', content: [{ type: 'text', text: '哈' }] } });
+await settle();
+assert.deepEqual(rows().find((r) => r.uuid === 'st1').step, { turn: 'turn-9', index: 2 }, '主会话非合成 response 门带 step');
+assert.equal(rows().find((r) => r.uuid === 'st2').step, undefined, '合成行不带 step');
+assert.equal(rows().find((r) => r.uuid === 'st3').step, undefined, '子代理行不带 step');
+assert.equal(rows().find((r) => r.uuid === 'st4').step, undefined, '非 response 门不带 step');
+
 console.log(rows().map((r) => r.door + ' ' + JSON.stringify(r).length).join('\n'));
 console.log('OK');

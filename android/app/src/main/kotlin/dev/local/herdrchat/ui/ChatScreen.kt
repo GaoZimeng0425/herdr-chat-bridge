@@ -64,6 +64,7 @@ import dev.local.herdrchat.chat.displayBlocks
 import dev.local.herdrchat.chat.isLiveTool
 import dev.local.herdrchat.chat.liveToolMessage
 import dev.local.herdrchat.chat.paletteQueryFor
+import dev.local.herdrchat.chat.projectedCursorAt
 import dev.local.herdrchat.chat.showWaitingReply
 import dev.local.herdrchat.chat.shownLiveBlocks
 import dev.local.herdrchat.chat.streamingBlocks
@@ -142,8 +143,11 @@ fun ChatScreen(
     val live = remember(snapshot.liveBlocks, snapshot.messages) {
         shownLiveBlocks(snapshot.liveBlocks, snapshot.messages)
     }
-    // 打字光标（mods-live-channel 07）：回复进行中，贴在末项 AI 正文的最后一个字后面；末项是你的话时单独一行
-    val cursorAt = remember(snapshot.replying, blocks, live) { cursorPlacement(snapshot.replying, blocks, live) }
+    // 打字光标：新消息模型（message-model 04）照投影层给出的锚定画，不再自行推断；旧路走 cursorPlacement
+    val cursorAt = remember(snapshot.projectedCursor, snapshot.replying, blocks, live) {
+        snapshot.projectedCursor?.let { projectedCursorAt(it, blocks, live) }
+            ?: cursorPlacement(snapshot.replying, blocks, live)
+    }
     // 「等待回复…」行：光标优先（用户 2026-12-02 定）——光标在画时它不出现；只有没装 Mods 的会话
     // （光标永远不会亮）才靠它表达处理空档。判定与让位规则见 showWaitingReply
     val waitingReply = remember(working, snapshot.replying, cursorAt, snapshot.prompt, blocks, snapshot.liveBlocks, snapshot.modsConnected) {

@@ -90,7 +90,8 @@ public actor HcChatSource: ChatSource {
     let rowsId = UUID()
     let live = self.live
     if let sid = session?.sessionId {
-      await live.subscribeRows(sessionId: sid, terminal: terminal, id: rowsId, .init(
+      await live.subscribeProjected(sessionId: sid, terminal: terminal, id: rowsId, .init(
+        seed: { feed.seed(recentRows: $0, live: $1) },
         receive: { feed.receive($0) },
         switched: { failure.fail(RPCError(code: .unavailable, message: "session_switched: \(terminal)")) }))
     }
@@ -98,7 +99,7 @@ public actor HcChatSource: ChatSource {
     do {
       read = try await Self.readProjected(session: session)
     } catch {
-      await live.unsubscribeRows(terminal: terminal, id: rowsId)
+      await live.unsubscribeProjected(terminal: terminal, id: rowsId)
       throw RPCError(code: .unavailable, message: "read_transcript_failed: \(error)")
     }
     let list = feed.start(with: read, limit: limit)
@@ -112,7 +113,7 @@ public actor HcChatSource: ChatSource {
     continuation.onTermination = { _ in
       Task {
         await dropPrompts()
-        await live.unsubscribeRows(terminal: terminal, id: rowsId)
+        await live.unsubscribeProjected(terminal: terminal, id: rowsId)
       }
     }
     return ProjectedSubscription(

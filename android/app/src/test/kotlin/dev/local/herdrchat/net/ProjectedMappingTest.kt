@@ -81,4 +81,56 @@ class ProjectedMappingTest {
         )
         assertNull(ProtoMapping.projectedEvent(Bridge.ProjectedEvent.newBuilder().setAppended(entry("x1") {}).build(), "tA"))
     }
+
+    @Test
+    fun `整串里的进行中块与光标 接字与整段重设 照描述映射 未知块跳过`() {
+        val liveState = Bridge.ProjectedLiveState.newBuilder()
+            .addBlocks(Bridge.ProjectedLiveBlock.newBuilder().setId("b1").setThinking("先想"))
+            .addBlocks(Bridge.ProjectedLiveBlock.newBuilder().setId("b2").setText("正在说"))
+            .addBlocks(
+                Bridge.ProjectedLiveBlock.newBuilder().setId("b3").setTool(
+                    Bridge.ProjectedLiveTool.newBuilder().setName("Bash").setSummary("ls"),
+                ),
+            )
+            .addBlocks(Bridge.ProjectedLiveBlock.newBuilder().setId("b4")) // 未知种类跳过
+            .setCursor(Bridge.ProjectedCursor.newBuilder().setReplying(true).setLiveBlockId("b2"))
+            .build()
+
+        val listEv = Bridge.ProjectedEvent.newBuilder().setList(
+            Bridge.ProjectedList.newBuilder().setLive(liveState),
+        ).build()
+        val mappedList = ProtoMapping.projectedEvent(listEv, "tA") as BridgeEvent.ProjectedList
+        val expectedBlocks = listOf(
+            ProjectedLiveBlock("b1", LiveEvent.BlockKind.THINKING, text = "先想"),
+            ProjectedLiveBlock("b2", LiveEvent.BlockKind.TEXT, text = "正在说"),
+            ProjectedLiveBlock("b3", LiveEvent.BlockKind.TOOL, toolName = "Bash", summary = "ls"),
+        )
+        assertEquals(expectedBlocks, mappedList.liveBlocks)
+        assertEquals(ProjectedCursor(replying = true, anchor = ProjectedCursor.Anchor.LiveBlock("b2")), mappedList.cursor)
+
+        val deltaEv = Bridge.ProjectedEvent.newBuilder().setLiveDelta(
+            Bridge.ProjectedLiveDelta.newBuilder().setId("b2").setText("，继续"),
+        ).build()
+        assertEquals(BridgeEvent.ProjectedLiveDelta("tA", "b2", "，继续"), ProtoMapping.projectedEvent(deltaEv, "tA"))
+
+        val resetEntry = Bridge.ProjectedEvent.newBuilder().setLiveReset(
+            Bridge.ProjectedLiveState.newBuilder().setCursor(
+                Bridge.ProjectedCursor.newBuilder().setReplying(true).setEntryId("a1"),
+            ),
+        ).build()
+        assertEquals(
+            BridgeEvent.ProjectedLiveReset("tA", emptyList(), ProjectedCursor(true, ProjectedCursor.Anchor.Entry("a1"))),
+            ProtoMapping.projectedEvent(resetEntry, "tA"),
+        )
+
+        val resetStandalone = Bridge.ProjectedEvent.newBuilder().setLiveReset(
+            Bridge.ProjectedLiveState.newBuilder().setCursor(
+                Bridge.ProjectedCursor.newBuilder().setReplying(true).setStandalone(true),
+            ),
+        ).build()
+        assertEquals(
+            BridgeEvent.ProjectedLiveReset("tA", emptyList(), ProjectedCursor(true, ProjectedCursor.Anchor.Standalone)),
+            ProtoMapping.projectedEvent(resetStandalone, "tA"),
+        )
+    }
 }

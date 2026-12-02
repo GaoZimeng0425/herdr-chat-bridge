@@ -29,7 +29,7 @@
 //     开着的会话靠它在一个间隔内重新被认出。
 
 const REPORT_VERSION = 1;
-const PLUGIN_VERSION = '0.5.0';
+const PLUGIN_VERSION = '0.6.0';
 const TOKEN_HEADER = 'X-Herdr-Mods-Token';
 // bridge 的地址与口令：Mac app 写在 Mods 目录里的生成文件
 const CONFIG_FILE = 'endpoint.json';
@@ -369,11 +369,16 @@ function startHeartbeat($) {
   });
 }
 
-// 原样转发一行：门、来源、行编号、子代理号照抄，message 只做机械处理。不等回包（先后由串行队列保证）
+// 原样转发一行：门、来源、行编号、子代理号照抄，message 只做机械处理。主会话非合成的 response 门另带当前模型请求
+// （step，message-model 04：投影层按请求撤掉被这一行取代的进行中的块）。不等回包（先后由串行队列保证）
 function forwardRow($, e) {
   const marks = [];
   const message = clipRow(e.message || {}, '', marks, 0);
+  const synthetic = !!(e.origin && e.origin.model === '<synthetic>');
   const extra = { door: e.door, origin: e.origin || {}, uuid: e.uuid || null, agentId: e.agentId || null, message: message };
+  if (e.door === 'response' && !e.agentId && !synthetic && currentStep) {
+    extra.step = { turn: currentStep.turn, index: currentStep.index };
+  }
   return report($, 'row', marks.length > 0 ? Object.assign(extra, { clipped: marks }) : extra, false);
 }
 
