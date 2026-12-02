@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -330,8 +331,10 @@ fun ChatScreen(
         }
 
         // 底部区（chatv2 04 票停靠式 + cmdpal 02 票）：确认卡 > `/` 或 `+` 命令面板 > 快捷
-        // chips 行，依次停靠输入栏上方；挂起确认时确认卡盖住输入栏（stateless-bridge 11
-        // 用户拍板，推翻 04 票「输入栏常驻」）——草稿 per-terminal 持久化，卡撤后原样回来
+        // chips 行；挂起确认时确认卡盖住输入栏（stateless-bridge 11 用户拍板，推翻 04 票
+        // 「输入栏常驻」）——草稿 per-terminal 持久化，卡撤后原样回来。命令面板不再停靠在
+        // 输入栏上方，而是经 ComposerBar 的 panel 槽与输入栏合成同一个胶囊（用户 2026-12-02 定：
+        // 两者等宽同材质，是同一个组件，不是贴邻的两块）
         Column {
             // 点选 skill：面板关掉，命令拼进草稿（用户已写的字跟在命令后面，不丢）
             val pickCommand: (String) -> Unit = { name ->
@@ -355,22 +358,15 @@ fun ChatScreen(
                     onAnswer = onAnswer,
                     onAnswerQuestion = onAnswerQuestion,
                 )
-            } else if (paletteQueryText != null) {
-                CommandPalettePanel(
-                    state = snapshot.commands,
-                    query = paletteQueryText,
-                    favorites = snapshot.favorites,
-                    onPick = pickCommand,
-                    onToggleFavorite = onToggleFavorite,
-                    onRetry = onRetryCommands,
-                )
-            } else {
+                return@Column
+            }
+            // 面板开着时 chips 让位：面板就长在输入栏同一个胶囊里，上面不再叠一行
+            if (paletteQueryText == null) {
                 CommandChipsRow(
                     names = chipsFor(snapshot.favorites),
                     onPick = pickCommand,
                 )
             }
-            if (pending != null) return@Column
             // 标准输入栏（chatv2 01 票三态）：计时每秒跳一次（仅 working 时起闹钟）
             var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
             LaunchedEffect(working) {
@@ -386,14 +382,27 @@ fun ChatScreen(
                 working = working,
                 failed = snapshot.messages.lastOrNull { it.sendState == SendState.Failed } != null,
                 elapsed = elapsed,
-                paletteOpen = paletteQueryText != null,
-                onTogglePalette = toggleSkillPalette,
                 onSend = { text ->
                     paletteOpenedByButton = false
                     onSend(text)
                 },
                 onInterrupt = onInterrupt,
                 onRetry = onRetry,
+                onTogglePalette = toggleSkillPalette,
+                panel = if (paletteQueryText != null) {
+                    {
+                        CommandPalettePanel(
+                            state = snapshot.commands,
+                            query = paletteQueryText,
+                            favorites = snapshot.favorites,
+                            onPick = pickCommand,
+                            onToggleFavorite = onToggleFavorite,
+                            onRetry = onRetryCommands,
+                        )
+                    }
+                } else {
+                    null
+                },
             )
         }
     }
@@ -404,6 +413,12 @@ internal const val WAITING_REPLY_KEY = "waiting-reply"
 
 /** 输入框的测试标记：行为测试用来聚焦并验证 blur。 */
 internal const val COMPOSER_INPUT_TAG = "composer:input"
+
+/** 输入坞（面板 + 输入行合成的那个胶囊容器）的测试标记：行为测试量面板是否收在坞里。 */
+internal const val COMPOSER_DOCK_TAG = "composer:dock"
+
+/** 命令面板的测试标记：行为测试量它与输入坞的相对位置。 */
+internal const val COMMAND_PALETTE_TAG = "command-palette"
 
 /** 没装 Mods 的提示行文案（mods-live-channel 10，票面原文）。 */
 internal const val NO_MODS_HINT = "这条会话没有实时内容：在 Claude Code 里敲 /reload-plugins，或重开会话"
@@ -495,6 +510,10 @@ private fun AiStreaming(text: String, cursor: Boolean = false) {
  * 两端 harness 自带排队）；挂起确认时被确认卡盖住不显示（stateless-bridge 11 用户拍板）。
  * 发送失败照常走「占位 Failed + 重试」路；草稿由调用方
  * 持有（per-terminal 持久化在 VM/DataStore，01 票）。
+ *
+ * 命令面板开着时经 [panel] 槽画在**同一个胶囊的上半截**（面板在上、1dp 发丝线、输入行在下——
+ * 用户 2026-12-02 定：面板与输入栏等宽同材质，是同一个组件；此前面板是贴屏幕边的 Sheet，
+ * 和输入栏毫无关系）；面板关着时就是单行胶囊。[panel] 非空即「面板开着」，`+` 的高亮跟着它走。
  */
 @Composable
 internal fun ComposerBar(
@@ -506,8 +525,8 @@ internal fun ComposerBar(
     onSend: (String) -> Unit,
     onInterrupt: (reportError: (String) -> Unit) -> Unit,
     onRetry: () -> Unit,
-    paletteOpen: Boolean = false,
     onTogglePalette: () -> Unit = {},
+    panel: (@Composable () -> Unit)? = null,
 ) {
     val button = composerButton(working, draftBlank = draft.isBlank())
     val context = LocalContext.current
@@ -523,87 +542,98 @@ internal fun ComposerBar(
         lastDraft = draft
         if (draft != fieldValue.text) fieldValue = TextFieldValue(draft, TextRange(draft.length))
     }
-    // 一体化容器（b4d90b5 形 + chatv2 01 行为结合）：+/输入/发送嵌同一个 24 圆角容器，
-    // 多行生长时两侧按键贴底（Alignment.Bottom）；三态路由/排队/计时占位全保留
-    Row(
+    // 输入坞（b4d90b5 形 + chatv2 01 行为结合）：一个 24 圆角 glass-pill 容器，+/输入/发送嵌在里面，
+    // 多行生长时两侧按键贴底（Alignment.Bottom）；面板开着时向上长出面板、中间一条与描边同色的发丝线。
+    // 三态路由/排队/计时占位全保留；总规矩 7：裁形在按键之前
+    Column(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 10.dp)
-            .pillGlass(S.inputField) // 容器走玻璃胶囊材质；总规矩 7：裁形在按键之前
-            .padding(horizontal = 5.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.Bottom,
+            .pillGlass(S.inputField) // 容器走玻璃胶囊材质
+            .testTag(COMPOSER_DOCK_TAG),
     ) {
-        // 与右侧发送键同尺寸（38dp）：底对齐的行里三个元素等高 = 单行时垂直居中，多行时按键贴着最后一行。
-        // 48dp 触达由 clickable 的最小交互尺寸向外扩展，不占布局高度（原先的 minimumInteractiveComponentSize
-        // 会把这一个按钮撑到 48dp，底对齐下多出的 10dp 全在上方，`+` 比文字和发送键高 5dp——用户 2026-12-02 反馈）
-        Box(
-            Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onTogglePalette),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                HerdrIcons.Add,
-                contentDescription = if (paletteOpen) "关闭命令面板" else "命令面板",
-                tint = if (paletteOpen) C.Tint else C.T2,
-                modifier = Modifier.size(20.dp),
-            )
+        if (panel != null) {
+            panel()
+            HorizontalDivider(Modifier.fillMaxWidth(), thickness = 1.dp, color = C.PillStroke)
         }
-        BasicTextField(
-            value = fieldValue,
-            onValueChange = { next ->
-                // 跟「上一次显示的文本」比，而不是跟 draft 比：draft 回流前同帧「键入又退格回旧值」
-                // 时 next.text == draft，按 draft 比会漏掉这次回调，VM 的草稿就停在中间那版
-                val textChanged = next.text != fieldValue.text
-                fieldValue = next
-                if (textChanged) onDraftChange(next.text)
-            },
-            modifier = Modifier.weight(1f).testTag(COMPOSER_INPUT_TAG),
-            cursorBrush = SolidColor(C.Tint),
-            textStyle = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, color = C.T1),
-            maxLines = 4,
-            decorationBox = { field ->
-                Box(
-                    Modifier.padding(horizontal = 10.dp, vertical = 9.dp).heightIn(min = 20.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (draft.isEmpty()) {
-                        Text(
-                            composerPlaceholder(failed, working, elapsed),
-                            fontSize = 14.sp,
-                            color = C.T3,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    field()
-                }
-            },
-        )
-        Box(
-            Modifier.size(38.dp).clip(CircleShape).background(C.Light).clickable {
-                when {
-                    // 有草稿可发就发（working 时=排队），发送后立刻失焦收起软键盘
-                    button == ComposerButton.Send && draft.isNotBlank() -> {
-                        dismissInput(focusManager, keyboardController)
-                        onSend(draft.trim())
-                    }
-                    button == ComposerButton.Stop -> onInterrupt { msg ->
-                        AppToast.show(context, msg)
-                    }
-                    failed -> {
-                        dismissInput(focusManager, keyboardController)
-                        onRetry()
-                    }
-                }
-            },
-            contentAlignment = Alignment.Center,
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 5.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.Bottom,
         ) {
-            if (button == ComposerButton.Stop) {
-                Icon(HerdrIcons.Stop, "停止", tint = C.OnLight, modifier = Modifier.size(19.dp))
-            } else {
-                Icon(HerdrIcons.Send, "发送", tint = C.OnLight, modifier = Modifier.size(19.dp))
+            // 与右侧发送键同尺寸（38dp）：底对齐的行里三个元素等高 = 单行时垂直居中，多行时按键贴着最后一行。
+            // 48dp 触达由 clickable 的最小交互尺寸向外扩展，不占布局高度（原先的 minimumInteractiveComponentSize
+            // 会把这一个按钮撑到 48dp，底对齐下多出的 10dp 全在上方，`+` 比文字和发送键高 5dp——用户 2026-12-02 反馈）
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onTogglePalette),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    HerdrIcons.Add,
+                    contentDescription = if (panel != null) "关闭命令面板" else "命令面板",
+                    tint = if (panel != null) C.Tint else C.T2,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            BasicTextField(
+                value = fieldValue,
+                onValueChange = { next ->
+                    // 跟「上一次显示的文本」比，而不是跟 draft 比：draft 回流前同帧「键入又退格回旧值」
+                    // 时 next.text == draft，按 draft 比会漏掉这次回调，VM 的草稿就停在中间那版
+                    val textChanged = next.text != fieldValue.text
+                    fieldValue = next
+                    if (textChanged) onDraftChange(next.text)
+                },
+                modifier = Modifier.weight(1f).testTag(COMPOSER_INPUT_TAG),
+                cursorBrush = SolidColor(C.Tint),
+                textStyle = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, color = C.T1),
+                maxLines = 4,
+                decorationBox = { field ->
+                    Box(
+                        Modifier.padding(horizontal = 10.dp, vertical = 9.dp).heightIn(min = 20.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (draft.isEmpty()) {
+                            Text(
+                                composerPlaceholder(failed, working, elapsed),
+                                fontSize = 14.sp,
+                                color = C.T3,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        field()
+                    }
+                },
+            )
+            Box(
+                Modifier.size(38.dp).clip(CircleShape).background(C.Light).clickable {
+                    when {
+                        // 有草稿可发就发（working 时=排队），发送后立刻失焦收起软键盘
+                        button == ComposerButton.Send && draft.isNotBlank() -> {
+                            dismissInput(focusManager, keyboardController)
+                            onSend(draft.trim())
+                        }
+                        button == ComposerButton.Stop -> onInterrupt { msg ->
+                            AppToast.show(context, msg)
+                        }
+                        failed -> {
+                            dismissInput(focusManager, keyboardController)
+                            onRetry()
+                        }
+                    }
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (button == ComposerButton.Stop) {
+                    Icon(HerdrIcons.Stop, "停止", tint = C.OnLight, modifier = Modifier.size(19.dp))
+                } else {
+                    Icon(HerdrIcons.Send, "发送", tint = C.OnLight, modifier = Modifier.size(19.dp))
+                }
             }
         }
     }

@@ -59,7 +59,7 @@ rounded:
   md-code-frame: 8dp             # 代码块 / 表格外框
   md-tool-row: 5.25dp            # rounded.md-tool-row：工具行 / 「展开全文 / 收起」行的按下底（rounded-md）
   child-row: 6dp                 # 子会话行点击裁形（session-card-v2）
-  input-field: 24dp              # 输入栏容器（glass-pill 材质）
+  input-field: 24dp              # 输入坞容器（glass-pill 材质）：Composer 一体化容器，命令面板打开时与它合成同一个胶囊（上半截）
   pill: "全圆（CircleShape）——单行按钮 / 断开连接 / 次按钮的裁形，glass-pill 的默认形状"
   chip: 18dp
 spacing:
@@ -119,7 +119,7 @@ components:
   tag: "描边小签"
   fading-edges: "列表上下缘渐隐 modifier（Offscreen+DstIn 真 mask 不依赖背景色；android-pad 03 票；聊天消息列表同挂 05 票）"
   floating-tab-bar: "悬浮玻璃胶囊 Tab 栏（android-pad 05 票，用户拍板 liquid glass 悬浮形态）：底部居中不贴底不贴左右、列表穿行其下、选中项=chip 语言浅底黑字小胶囊；pad 双栏左栏底部胶囊行同款复用（02 票）"
-  glass-pill: "玻璃胶囊控件材质（Common.kt `Modifier.pillGlass`；2026-12-02 用户拍板「button 和 tab 都改成玻璃胶囊」的第一步——只换皮不动结构）：clip → 半透明提亮底（glass.pill-fill）→ 1dp 发丝描边（glass.pill-stroke），按压反馈裁进胶囊（总规矩 7）。单行的用全圆 `pill`（确认卡作答键与读屏选项、设置「断开连接」、引导页「连接」、扫码页「手动输入」），chips 用 `chip`、输入栏容器用 `input-field`、多行的选择题选项行与文本框用 `confirm-choice`。不走 Haze——这些控件背后没有内容。主按钮（发送键 / 选中 tab / 引导页「扫码配对」/ 终端页「重试」）仍浅底黑字；Tab 栏外层已是玻璃胶囊，里面的 tab 不单独套玻璃（套了只是多盖一层黑）。第二步（输入栏浮到消息列表之上、真模糊）另立票"
+  glass-pill: "玻璃胶囊控件材质（Common.kt `Modifier.pillGlass`；2026-12-02 用户拍板「button 和 tab 都改成玻璃胶囊」的第一步——只换皮不动结构）：clip → 半透明提亮底（glass.pill-fill）→ 1dp 发丝描边（glass.pill-stroke），按压反馈裁进胶囊（总规矩 7）。单行的用全圆 `pill`（确认卡作答键与读屏选项、设置「断开连接」、引导页「连接」、扫码页「手动输入」），chips 用 `chip`、输入坞用 `input-field`（命令面板打开时合成同一个胶囊的上半截，中间的发丝线也用 `glass.pill-stroke`）、多行的选择题选项行与文本框用 `confirm-choice`。不走 Haze——这些控件背后没有内容。主按钮（发送键 / 选中 tab / 引导页「扫码配对」/ 终端页「重试」）仍浅底黑字；Tab 栏外层已是玻璃胶囊，里面的 tab 不单独套玻璃（套了只是多盖一层黑）。第二步（输入栏浮到消息列表之上、真模糊）另立票"
   empty-state: "空态占位"
   search-box: "搜索框（parity-1-discover 04）：surface-row 底 + input-field 24dp 圆角整条裁形，左 16dp 放大镜（text-tertiary）+ 14sp 文字；两种形态同一外形——Inbox 标题下常驻的入口（只读，占位「搜索会话、空间、目录」，整条可点进搜索页）与搜索页顶部的输入框（返回钮 + 输入框，进页自动聚焦弹键盘，回车只收起键盘，有词时右端圆形清除钮，按压裁进圆角）"
   space-row: "空间行（RowCard 消费者，Spaces 页与搜索页空间组共用）：空间头像 + 名 + 「N 个会话 · M 个终端 · 最热状态」/ 空空间置灰「M 个终端 · 没有在跑的会话」+ 最热状态点 + ›"
@@ -264,6 +264,11 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   不靠往草稿写字符来表达）：`+` 开的面板列全量、**不拿草稿当过滤词**（草稿是写给 Claude 的话），不跟草稿联动，只由 `+` 关；
   面板开着时 `+` 图标转 tint。想搜索 skill 就手打 `/`（那是用户自己输入的，照旧按草稿过滤、闭合后退场）。面板里点选 =
   命令拼在草稿最前面、用户已写的字跟在后面。两来源行为一致。
+  **命令面板是同一个胶囊的上半截**（用户 2026-12-02 定「面板必须和 Composer 等宽，不能像两个毫无关系的组件」）：
+  面板开着时容器向上长出面板——面板在上、输入行在下，中间一条 1dp 发丝线（与描边同色 `glass.pill-stroke`），
+  整体仍是一个 `input-field` 圆角 + `glass-pill` 材质的胶囊，左右边距不变（16dp）；面板内距与输入行同款 5dp，
+  面板行与 + / 输入 / 发送 那一行左右同宽；面板开着时 chips 行让位。面板关着时就是单行胶囊，外形不变。
+  确认卡 / 选择题卡不在此列——它们是盖住 Composer 的另一种交互，仍是 Sheet 底停靠卡。
   **输入框外面做任何操作都失焦**（用户 2026-12-02 定「像 html 一样」）：手指在输入框以外**一按下**就清除输入框焦点并收起软键盘
   ——点、滑、长按都一样，不看抬起、不看移动距离（`ui/Common.kt` 的 `blurOnPress` 标准件；挂顶栏、消息区、底部面板 / chips，
   pad 双栏再挂整个左栏——左栏搜索页显示时关掉，它有自己的输入框）。标准件不消费事件，子元素的点击、长按复制与列表滚动照常。
@@ -295,12 +300,13 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   （任一端先答，其余设备随之撤卡）。
 - **Spaces**：一列全部空间（含 0 agent，置灰沉底）；点进空间内列表（复用 Inbox
   分组 + tab 号序）。
-- **`/` 命令面板**（cmdpal 02 票）：草稿以 `/` 开头（无空格段） → 输入栏上方停靠候选列（Sheet 底 + `confirm-panel-top`
-  顶圆角，ConfirmPanel 同款位；blocked 让位确认卡）。过滤 = 前缀>子串；**点选 =
+- **`/` 命令面板**（cmdpal 02 票）：草稿以 `/` 开头（无空格段）或点 `+` → 候选列开在输入坞同一个胶囊的上半截
+  （见「输入栏范式」：与 Composer 等宽同材质，不是独立 Sheet；blocked 让位确认卡）。过滤 = 前缀>子串；**点选 =
   补全名字不提交**（参数补完手动发）；点选填 `/name `；清单 =
   打开会话拉 CommandsService.List（失败态可点重试；空态带「新装 skill 需重启会话
   生效」caveat——Claude 的 skill 发现是会话启动扫描）。
-- **快捷 chips 行**（cmdpal 02 票）：输入栏上方 LazyRow（`S.chip` 裁形）；只显示收藏，无收藏时整行不出现（引导胶囊已撤，2026-11-28
+- **快捷 chips 行**（cmdpal 02 票）：输入栏上方 LazyRow（`S.chip` 裁形），首尾与输入坞外缘对齐（contentPadding 16dp，
+  2026-12-02 对齐）；只显示收藏，无收藏时整行不出现（引导胶囊已撤，2026-11-28
   真机反馈——`/` 入口提示改放输入栏占位符）；面板条目长按收藏/取消（星标即时
   反馈）；收藏全局存 DataStore（name），重启仍在。
 
@@ -322,7 +328,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 
 - BridgeClient.State→色 的 when 映射在 InboxScreen 与 SettingsScreen 各一份（2026-11-21 review 发现，重构时收 Common.kt）
 - Tag 边框 `0xFF303036` 未走 token 表（2026-11-21 review 发现，收编时机：下次动到时；RowCard 头像白字已于 parity-1-discover 01 收编为 `C.T1`）
-- rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、avatar 12dp、child-row 6dp、chip 18dp、confirm-panel-top 26dp（cmdpal 02，ConfirmPanel 存量同引）、confirm-choice 14dp 与 tag 7dp（stateless-bridge 11）；CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
+- rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、avatar 12dp、child-row 6dp、chip 18dp、confirm-panel-top 26dp（ConfirmPanel / 选择题卡；命令面板 2026-12-02 起并入输入坞，改走 input-field）、confirm-choice 14dp 与 tag 7dp（stateless-bridge 11）；CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
 - `EmptyState` 内多余的一层 Column（无害，顺手清）
 - 会话页「点『↑ 加载更早』后被拉回底部」只剩短列表一种场合：跟随改为只在贴着底部时进行之后
   （mods-live-channel 03），用户先翻到顶再点已不再被拉回；列表短到同时露出顶部入口与底部时本来就

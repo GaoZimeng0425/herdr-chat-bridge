@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -38,9 +39,10 @@ import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
 
 /**
- * 命令面板（cmdpal 02 票）：`/` 触发的候选列表，停靠输入栏上方（ConfirmPanel 同款
- * Sheet 底 + 26dp 顶圆角；blocked 让位确认卡）。点选 = 补全名字不提交（参数补完
- * 手动发——ZCode 范式）；长按 = 收藏/取消（星标即时反馈，spec 决策 5）；
+ * 命令面板（cmdpal 02 票）：`/` 或 `+` 触发的候选列表。**不自带容器**——由 [ComposerBar] 的
+ * panel 槽画在输入栏同一个胶囊的上半截（用户 2026-12-02 定：与 Composer 等宽同材质、是同一个
+ * 组件；原先贴屏幕边的 Sheet 与输入栏毫无关系，已删）；blocked 让位确认卡。点选 = 补全名字
+ * 不提交（参数补完手动发——ZCode 范式）；长按 = 收藏/取消（星标即时反馈，spec 决策 5）；
  * 过滤 = 前缀>子串（决策 4）。空态/失败态文案带「新装 skill 需重启会话生效」
  * caveat（决策 7：Claude 的 skill 发现是会话启动扫描）。
  */
@@ -53,11 +55,12 @@ internal fun CommandPalettePanel(
     onToggleFavorite: (String) -> Unit,
     onRetry: () -> Unit,
 ) {
+    // 内距与 Composer 输入行同款 5dp：面板行与 + / 输入 / 发送 那一行左右同宽（标记挂在内距之后，量到的是面板内容）
     Column(
         Modifier
             .fillMaxWidth()
-            .background(C.Sheet, S.confirmPanelTop)
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .padding(5.dp)
+            .testTag(COMMAND_PALETTE_TAG),
     ) {
         when (state) {
             CommandCatalogUi.Idle -> {}
@@ -191,7 +194,8 @@ private fun PanelHint(text: String, hint: String?, onTap: (() -> Unit)? = null) 
 }
 
 /**
- * 快捷 chips 行（cmdpal 02 票）：输入栏上方 LazyRow（S.chip 裁形）。只显示收藏（全局列表——spec 决策 5）；无收藏时整行不出现——
+ * 快捷 chips 行（cmdpal 02 票）：输入栏上方 LazyRow（S.chip 裁形），首尾与输入坞外缘对齐
+ * （contentPadding 16dp = 输入坞的左右边距）。只显示收藏（全局列表——spec 决策 5）；无收藏时整行不出现——
  * `/` 入口提示在输入栏占位符（2026-11-28 真机反馈：引导胶囊多余）。
  * 点按 = 面板同款补全不提交。
  */
@@ -200,7 +204,7 @@ internal fun CommandChipsRow(names: List<String>, onPick: (String) -> Unit) {
     if (names.isEmpty()) return
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
     ) {
         items(names, key = { it }) { name ->
             Text(
@@ -234,62 +238,71 @@ private val sampleFavorites = listOf(
     FavoriteCommand("archify"),
 )
 
-/** 面板就绪态：过滤（gr 前缀命中置顶）+ 收藏星标 + 引导脚注。 */
+/** 面板与 Composer 合成的胶囊（截图基线用）：面板开在 [state] 态，草稿 [draft]。 */
+@Composable
+private fun DockedPalettePreview(state: CommandCatalogUi, query: String, draft: String = "") {
+    ComposerBar(
+        draft = draft,
+        onDraftChange = {},
+        working = false,
+        failed = false,
+        elapsed = null,
+        onSend = {},
+        onInterrupt = {},
+        onRetry = {},
+        panel = {
+            CommandPalettePanel(
+                state = state,
+                query = query,
+                favorites = emptyList(),
+                onPick = {},
+                onToggleFavorite = {},
+                onRetry = {},
+            )
+        },
+    )
+}
+
+/** 面板就绪态（与 Composer 同一个胶囊）：过滤（gr 前缀命中置顶）+ 收藏星标 + 引导脚注。 */
 @Preview
 @Composable
 internal fun CommandPaletteReadyPreview() {
     HerdrTheme {
         Column(Modifier.background(C.Bg)) {
-            CommandPalettePanel(
-                state = CommandCatalogUi.Ready(sampleCommands),
-                query = "gr",
-                favorites = sampleFavorites,
-                onPick = {},
-                onToggleFavorite = {},
+            ComposerBar(
+                draft = "/gr",
+                onDraftChange = {},
+                working = false,
+                failed = false,
+                elapsed = null,
+                onSend = {},
+                onInterrupt = {},
                 onRetry = {},
+                panel = {
+                    CommandPalettePanel(
+                        state = CommandCatalogUi.Ready(sampleCommands),
+                        query = "gr",
+                        favorites = sampleFavorites,
+                        onPick = {},
+                        onToggleFavorite = {},
+                        onRetry = {},
+                    )
+                },
             )
         }
     }
 }
 
-/** 面板四态：加载 / 失败重试（带 caveat）/ 空清单（带 caveat）/ 无匹配。 */
+/** 面板四态（各与 Composer 合成一个胶囊）：加载 / 失败重试 / 空清单（带 caveat）/ 无匹配。 */
 @Preview
 @Composable
 internal fun CommandPaletteStatesPreview() {
     HerdrTheme {
         Column(Modifier.background(C.Bg), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            CommandPalettePanel(
-                CommandCatalogUi.Loading,
-                "",
-                emptyList(),
-                {},
-                {},
-                {},
-            )
-            CommandPalettePanel(
-                CommandCatalogUi.Failed,
-                "",
-                emptyList(),
-                {},
-                {},
-                {},
-            )
-            CommandPalettePanel(
-                CommandCatalogUi.Ready(emptyList()),
-                "",
-                emptyList(),
-                {},
-                {},
-                {},
-            )
-            CommandPalettePanel(
-                CommandCatalogUi.Ready(sampleCommands),
-                "zzz",
-                emptyList(),
-                {},
-                {},
-                {},
-            )
+            DockedPalettePreview(CommandCatalogUi.Loading, "")
+            DockedPalettePreview(CommandCatalogUi.Failed, "")
+            DockedPalettePreview(CommandCatalogUi.Ready(emptyList()), "")
+            DockedPalettePreview(CommandCatalogUi.Ready(sampleCommands), "zzz", draft = "/zzz")
         }
     }
 }
