@@ -150,7 +150,7 @@ object ProtoMapping {
         val event = when (live.kindCase) {
             Bridge.ChatLive.KindCase.STARTED -> {
                 val kind = blockKind(live.started.kind) ?: return null
-                LiveEvent.Started(live.started.blockId, kind, live.started.toolName, live.started.summary, live.started.queued)
+                LiveEvent.Started(live.started.blockId, kind, live.started.toolName, live.started.summary)
             }
             Bridge.ChatLive.KindCase.DELTA -> LiveEvent.Delta(live.delta.blockId, live.delta.text)
             Bridge.ChatLive.KindCase.COMMIT ->

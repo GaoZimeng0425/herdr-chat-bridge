@@ -437,8 +437,7 @@ private fun LiveBlockItem(block: LiveBlock, cursor: Boolean, replying: Boolean) 
         BlockKind.THINKING -> ThinkingBlock(text = block.text, streaming = replying)
         BlockKind.USER_INPUT -> UserBubble(
             UiMessage(id = liveBlockKey(block.id), role = "user", ts = "", parts = listOf(Part.Text(block.text))),
-            // 回复进行中说的那句（排队）：等这一轮结束才轮到它
-            showQueued = block.queued && replying,
+            showQueued = false,
             // 没有发送状态，不会出「重试」
             onRetry = {},
         )
