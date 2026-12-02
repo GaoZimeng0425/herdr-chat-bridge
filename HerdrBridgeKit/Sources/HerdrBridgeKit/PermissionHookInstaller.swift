@@ -98,7 +98,10 @@ public struct PermissionHookInstaller: Sendable {
       try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: supportDir.path)
       try writeScript()
     }
-    guard let current = try? Data(contentsOf: settingsURL), let parsed = HcJSON.parse(current) else { return }
+    // isInstalled() 刚读过且解析成功，这里读不到 = 两次读之间被改坏了，与 install() 同样拒绝改写
+    guard let current = try? Data(contentsOf: settingsURL), let parsed = HcJSON.parse(current) else {
+      throw PermissionHookSettings.Malformed(description: "\(settingsURL.path) 不是合法 JSON，拒绝改写")
+    }
     let merged = try PermissionHookSettings.install(into: parsed, command: command)
     guard merged != parsed else { return }
     try replaceSettings(with: PermissionHookSettings.render(merged), previous: current)
