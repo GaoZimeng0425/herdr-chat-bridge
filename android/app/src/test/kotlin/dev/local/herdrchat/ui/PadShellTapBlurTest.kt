@@ -81,7 +81,6 @@ class PadShellTapBlurTest {
                                 onInterrupt = {},
                                 onAnswer = { _, _ -> },
                                 onAnswerQuestion = { _, _ -> },
-                                onAnswerScreen = { _, _ -> },
                                 onLoadEarlier = {},
                                 showBack = false,
                             )

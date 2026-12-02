@@ -88,13 +88,20 @@ public struct PermissionHookInstaller: Sendable {
     }
   }
 
-  /// 已安装时把脚本刷成当前版本（bridge 升级后启动时调；内容没变不写）。
-  /// 只动脚本，不碰 settings.json；没装就什么都不做。
-  public func refreshScriptIfInstalled() throws {
+  /// 已安装时把脚本与 settings.json 里的本条目刷成当前版本（bridge 升级后启动时调，如脚本或
+  /// timeout 变了；两边都没变不写文件，原 pristine 快照与他人的 hook 不动；没装就什么都不做）。
+  public func refreshIfInstalled() throws {
     guard isInstalled() else { return }
-    let current = try? String(contentsOf: scriptURL, encoding: .utf8)
-    guard current != renderedScript else { return }
-    try writeScript()
+    let currentScript = try? String(contentsOf: scriptURL, encoding: .utf8)
+    if currentScript != renderedScript {
+      try FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
+      try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: supportDir.path)
+      try writeScript()
+    }
+    guard let current = try? Data(contentsOf: settingsURL), let parsed = HcJSON.parse(current) else { return }
+    let merged = try PermissionHookSettings.install(into: parsed, command: command)
+    guard merged != parsed else { return }
+    try replaceSettings(with: PermissionHookSettings.render(merged), previous: current)
   }
 
   // MARK: - 内部
