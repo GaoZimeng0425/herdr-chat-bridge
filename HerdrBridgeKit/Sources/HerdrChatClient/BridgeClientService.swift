@@ -393,20 +393,6 @@ public actor BridgeClientService {
     )
   }
 
-  /// 回答读屏兜底确认：选第 option 个选项（服务端重读屏幕核对后按键；屏幕已变抛 ABORTED）。
-  public func answerScreen(terminal: String, requestId: String, option: Int) async throws {
-    let client = try requireClient()
-    let chat = Bridge_V1_ChatService.Client(wrapping: client)
-    _ = try await chat.answerPrompt(
-      request: authedRequest(.with {
-        $0.terminal = terminal
-        $0.requestID = requestId
-        $0.screen = .with { $0.option = Int32(option) }
-      }),
-      options: unaryOptions(config.unaryTimeout)
-    )
-  }
-
   /// 回答选择题（每题一条：labels 或自由文本；按 requestId，晚到的抛 ABORTED）。
   public func answerQuestion(terminal: String, requestId: String, responses: [QuestionResponse]) async throws {
     let client = try requireClient()

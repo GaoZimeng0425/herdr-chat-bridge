@@ -48,7 +48,7 @@ service ChatService {
   rpc Interrupt(InterruptRequest) returns (google.protobuf.Empty);
 
   // 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
-  // 或（屏幕兜底类，12 票）终端按键（设备端不再拼按键）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
+  // （读屏兜底已于 2026-12-02 移除）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
   // 或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
   // 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT。
   rpc AnswerPrompt(AnswerPromptRequest) returns (google.protobuf.Empty);
@@ -111,19 +111,12 @@ message InterruptRequest {
 
 message AnswerPromptRequest {
   string terminal = 1;
-  reserved 2; reserved "keys";  // 按键改由服务端翻译（stateless-bridge 10）
+  reserved 2, 6; reserved "keys", "screen";  // 按键改由服务端翻译（10 票）；读屏兜底已移除（2026-12-02）
   string request_id = 3;        // ChatPrompt.request_id 原样带回
   oneof answer {
     PermissionAnswer permission = 4;  // 工具权限：批准 / 拒绝
     QuestionAnswer question = 5;      // 选择题：每个问题选项或自由文本（11 票）
-    ScreenAnswer screen = 6;          // 屏幕兜底：选第几个选项（12 票）
   }
-}
-
-// 屏幕兜底作答：服务端重读屏幕，选项与展示时一致才按键（上下移到目标 + 回车）；
-// 已变（电脑上已处理、换了别的框）→ ABORTED，不按键；hc 按键失败 → UNAVAILABLE。
-message ScreenAnswer {
-  int32 option = 1;  // ScreenPrompt.options 的下标；越界或该卡没有选项 → INVALID_ARGUMENT
 }
 
 message PermissionAnswer {
@@ -202,13 +195,12 @@ message ChatReset {}
 // 一个待确认（stateless-bridge 10）。同一终端可同时挂多条，按 request_id 区分；
 // 客户端以挂起的 prompt（而非 agent.state）判定会话页是否 blocked。
 message ChatPrompt {
-  reserved 1, 2; reserved "options";  // 旧读屏形态（screen=1/options=2），移入 ScreenPrompt
+  reserved 1, 2, 7; reserved "options", "screen";  // 旧读屏形态与读屏兜底均已移除（2026-12-02）
   string request_id = 3;
   int64 created_at = 4;  // 挂起产生时刻（epoch 毫秒）
   oneof content {
     ToolPermission permission = 5;  // 工具权限（10 票）
     QuestionPrompt question = 6;    // 选择题 AskUserQuestion（11 票）
-    ScreenPrompt screen = 7;        // 读屏兜底：hook 覆盖不到的终端弹框（12 票）
   }
 }
 
@@ -233,18 +225,6 @@ message Question {
 message QuestionOption {
   string label = 1;
   string description = 2;
-}
-
-// hc 报 blocked 却没有对应 hook 挂起时（如信任文件夹）由服务端读屏生成；
-// hc 离开 blocked 即 resolved（answeredElsewhere），hook 随后到达则让位（cancelled）。
-message ScreenPrompt {
-  string screen = 1;                  // 触发确认的屏幕原文（可见屏）
-  repeated PromptOption options = 2;  // 空 = 解析不出选项（客户端只显示原文）
-}
-
-message PromptOption {
-  string label = 1;
-  reserved 2; reserved "keys";  // 按键由服务端翻译，不再下发（stateless-bridge 10）
 }
 
 message PromptResolved {
@@ -288,7 +268,7 @@ message LiveBlockStarted {
   LiveBlockKind kind = 2;
   string tool_name = 3;  // kind = TOOL 时的工具名；其余为空
   string summary = 4;    // kind = TOOL 时的一句话说明（入参摘要）；其余为空
-  bool queued = 5;       // kind = USER_INPUT：回复进行中说的（排队，这一轮结束后才轮到它）；重放同样带。其余为 false
+  bool queued = 5 [deprecated = true];  // 已废弃（2026-12-02 撤回）：bridge 不再填。排队改由消息投影层重做，编号保留不复用
 }
 
 enum LiveBlockKind {

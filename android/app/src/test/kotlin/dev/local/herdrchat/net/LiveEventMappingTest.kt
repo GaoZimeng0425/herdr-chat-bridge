@@ -49,14 +49,6 @@ class LiveEventMappingTest {
             BridgeEvent.ChatLive("t1", LiveEvent.Started("b2", LiveEvent.BlockKind.TOOL, toolName = "Bash", summary = "ls -la")),
             ProtoMapping.chatEvent(tool, "t1"),
         )
-        val queued = live {
-            started = Bridge.LiveBlockStarted.newBuilder().setBlockId("b3").setKind(Bridge.LiveBlockKind.LIVE_BLOCK_KIND_USER_INPUT)
-                .setQueued(true).build()
-        }
-        assertEquals(
-            BridgeEvent.ChatLive("t1", LiveEvent.Started("b3", LiveEvent.BlockKind.USER_INPUT, toolName = "", summary = "", queued = true)),
-            ProtoMapping.chatEvent(queued, "t1"),
-        )
         assertEquals(LiveEvent.BlockKind.THINKING, kindOf(Bridge.LiveBlockKind.LIVE_BLOCK_KIND_THINKING))
         assertEquals(LiveEvent.BlockKind.USER_INPUT, kindOf(Bridge.LiveBlockKind.LIVE_BLOCK_KIND_USER_INPUT))
     }

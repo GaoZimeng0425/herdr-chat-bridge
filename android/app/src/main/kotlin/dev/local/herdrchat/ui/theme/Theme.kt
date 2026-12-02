@@ -78,13 +78,12 @@ object S {
     val rowCard = RoundedCornerShape(16.dp) // rounded.row-card（行卡壳：会话行/空间行；面板行交互裁形同用）
     val avatar = RoundedCornerShape(12.dp) // rounded.avatar（36dp 方圆角头像）
     val childRow = RoundedCornerShape(6.dp) // rounded.child-row（子会话行点击裁形；session-card-v2）
-    val inputField = RoundedCornerShape(24.dp) // rounded.input-field（Composer 一体化容器 / 搜索框；parity-1-discover 04 起收编）
+    val inputField = RoundedCornerShape(24.dp) // rounded.input-field（输入坞：Composer 一体化容器，命令面板打开时合成同一个胶囊 / 搜索框；parity-1-discover 04 起收编）
     val chip = RoundedCornerShape(18.dp) // rounded.chip（chips 18dp——cmdpal 02 起从内联迁入第一处）
-    val confirmPanelTop = RoundedCornerShape(26.dp, 26.dp, 0.dp, 0.dp) // rounded.confirm-panel-top（底部停靠卡：确认卡/命令面板；cmdpal 02 起收编）
+    val confirmPanelTop = RoundedCornerShape(26.dp, 26.dp, 0.dp, 0.dp) // rounded.confirm-panel-top（底部停靠卡：确认卡 / 选择题卡；cmdpal 02 起收编，命令面板 2026-12-02 起并入输入坞不再用）
     val confirmChoice = RoundedCornerShape(14.dp) // rounded.confirm-choice（多行的选择题选项行与文本框；单行作答键走 pill）
     val pill = CircleShape // rounded.pill：全圆胶囊（单行作答键 / 断开连接 / 次按钮；glass-pill 材质默认裁形）
     val tag = RoundedCornerShape(7.dp) // rounded.tag（描边小签；stateless-bridge 11 从 Common.Tag 内联迁入）
-    val screenScrollMax = 160.dp // screen-scroll-max：读屏兜底卡的屏幕原文限高（stateless-bridge 12）
     val questionScrollMax = 380.dp // question-panel 内滚上限（多题超高在卡内滚，提交键常驻可见）
     val listClearance = 88.dp // glass.list-clearance：列表底部给悬浮胶囊留的空隙（Inbox / Spaces / 空间详情 / 搜索页）
     val fadeListTop = 20.dp // fade.list-top：列表上缘渐隐

@@ -59,7 +59,7 @@ rounded:
   md-code-frame: 8dp             # 代码块 / 表格外框
   md-tool-row: 5.25dp            # rounded.md-tool-row：工具行 / 「展开全文 / 收起」行的按下底（rounded-md）
   child-row: 6dp                 # 子会话行点击裁形（session-card-v2）
-  input-field: 24dp              # 输入栏容器（glass-pill 材质）
+  input-field: 24dp              # 输入坞容器（glass-pill 材质）：Composer 一体化容器，命令面板打开时与它合成同一个胶囊（上半截）
   pill: "全圆（CircleShape）——单行按钮 / 断开连接 / 次按钮的裁形，glass-pill 的默认形状"
   chip: 18dp
 spacing:
@@ -73,7 +73,6 @@ spacing:
   child-connector: "线宽 1.5dp、底左圆角 7dp、缩进 20dp"  # 子会话竖折连线（session-card-v2）
   gap-inline: 13dp               # 头像与内容列
   question-scroll-max: 380dp     # 选择题卡多题内滚上限（stateless-bridge 11），提交键常驻可见
-  screen-scroll-max: 160dp       # 读屏兜底卡的屏幕原文限高（stateless-bridge 12），选项键常驻可见
   block-gap: 10dp                # 会话页列表层块间距（User/AI/工具日志/思考块两两一致，05 票收编——组件不带块间外距）
   # 下面 md-* 尺寸换算自 T3 的 Tailwind 类名；T3 配置的 rem = 14（metro.config.js），不是网页默认的 16
   md-tool-icon-slot: 21dp         # 工具行图标格（h-6；图标本身 14dp），图标格与标签间距 5.25（gap-1.5）
@@ -120,7 +119,7 @@ components:
   tag: "描边小签"
   fading-edges: "列表上下缘渐隐 modifier（Offscreen+DstIn 真 mask 不依赖背景色；android-pad 03 票；聊天消息列表同挂 05 票）"
   floating-tab-bar: "悬浮玻璃胶囊 Tab 栏（android-pad 05 票，用户拍板 liquid glass 悬浮形态）：底部居中不贴底不贴左右、列表穿行其下、选中项=chip 语言浅底黑字小胶囊；pad 双栏左栏底部胶囊行同款复用（02 票）"
-  glass-pill: "玻璃胶囊控件材质（Common.kt `Modifier.pillGlass`；2026-12-02 用户拍板「button 和 tab 都改成玻璃胶囊」的第一步——只换皮不动结构）：clip → 半透明提亮底（glass.pill-fill）→ 1dp 发丝描边（glass.pill-stroke），按压反馈裁进胶囊（总规矩 7）。单行的用全圆 `pill`（确认卡作答键与读屏选项、设置「断开连接」、引导页「连接」、扫码页「手动输入」），chips 用 `chip`、输入栏容器用 `input-field`、多行的选择题选项行与文本框用 `confirm-choice`。不走 Haze——这些控件背后没有内容。主按钮（发送键 / 选中 tab / 引导页「扫码配对」/ 终端页「重试」）仍浅底黑字；Tab 栏外层已是玻璃胶囊，里面的 tab 不单独套玻璃（套了只是多盖一层黑）。第二步（输入栏浮到消息列表之上、真模糊）另立票"
+  glass-pill: "玻璃胶囊控件材质（Common.kt `Modifier.pillGlass`；2026-12-02 用户拍板「button 和 tab 都改成玻璃胶囊」的第一步——只换皮不动结构）：clip → 半透明提亮底（glass.pill-fill）→ 1dp 发丝描边（glass.pill-stroke），按压反馈裁进胶囊（总规矩 7）。单行的用全圆 `pill`（确认卡作答键与读屏选项、设置「断开连接」、引导页「连接」、扫码页「手动输入」），chips 用 `chip`、输入坞用 `input-field`（命令面板打开时合成同一个胶囊的上半截，中间的发丝线也用 `glass.pill-stroke`）、多行的选择题选项行与文本框用 `confirm-choice`。不走 Haze——这些控件背后没有内容。主按钮（发送键 / 选中 tab / 引导页「扫码配对」/ 终端页「重试」）仍浅底黑字；Tab 栏外层已是玻璃胶囊，里面的 tab 不单独套玻璃（套了只是多盖一层黑）。第二步（输入栏浮到消息列表之上、真模糊）另立票"
   empty-state: "空态占位"
   search-box: "搜索框（parity-1-discover 04）：surface-row 底 + input-field 24dp 圆角整条裁形，左 16dp 放大镜（text-tertiary）+ 14sp 文字；两种形态同一外形——Inbox 标题下常驻的入口（只读，占位「搜索会话、空间、目录」，整条可点进搜索页）与搜索页顶部的输入框（返回钮 + 输入框，进页自动聚焦弹键盘，回车只收起键盘，有词时右端圆形清除钮，按压裁进圆角）"
   space-row: "空间行（RowCard 消费者，Spaces 页与搜索页空间组共用）：空间头像 + 名 + 「N 个会话 · M 个终端 · 最热状态」/ 空空间置灰「M 个终端 · 没有在跑的会话」+ 最热状态点 + ›"
@@ -128,9 +127,9 @@ components:
   markdown: "会话页 markdown 渲染器（ui/markdown）：commonmark 同步解析 + 自己逐块渲染，首帧即有真实高度；不用 compose-richtext（它的解析在副作用里异步做，首帧为空，「列表初值即末块」的落点会偏到更早的消息；且不公开语法树）"
   md-code-frame: "代码块：头部栏（语言名 + 自动换行开关 + 复制）+ 等宽正文；单遍线性扫描语法高亮（GitHub Dark 配色：注释/字符串/数字/关键字/函数调用五类）"
   tool-log: "工具调用的工作日志（T3 Code 三层）：单次调用 = 一行；多次调用默认收成一行组头——进行中显示当前在跑的那件事、「图标 + 标签」整体带微光（一道 72dp 宽的亮带从图标扫到文字末尾，扫 1.35s 停 1.45s），结束后是整组汇总（按种类计数，按优先级取前两类的描述，其余并成「另有 N 个操作」，最多三段）；组头图标 = 全组同一种工具时用该种图标，混合组用统一的锤子图标，组头不带失败标记。点开是逐行列表（限高 256 内滚，只在溢出的那一侧有 12 的边缘渐隐），再点某行看输出（md-caption，限高 210）。行 = 21dp 图标格（图标 14，种类：命令=终端 / 读取=眼睛 / 修改=铅笔 / 搜索=放大镜 / 联网=地球 / 子任务=机器人 / 计划=对勾 / 提问=对话 / 技能=闪电 / 其它=扳手）+ 单行标签（服务端给的调用摘要，空白折叠、上限 200 字）+ 右侧「已复制」（1.2 秒后消失）/ 失败 ✕ / 展开箭头（均 11dp，占 14dp 格）；最小高 28、行距 1、按下裁 6dp；长按复制"
-  streaming-cursor: "打字光标（mods-live-channel 07，2026-12-02 用户定「贴正文末尾」）：tint 色竖条（与输入框光标同色）、宽 streaming-cursor-width、高 1em，1 秒一闪（亮 500ms / 灭 500ms 硬切）。只在回复进行中画——亮 = 进行中的块开始，灭 = turn_done（Mods 的「说完了」，不看会话状态）。落点看列表末项：AI 正文（进行中的、或这一轮刚落盘的）→ 贴在最后一个字后面（行内占位 0.5em）；你的话（Claude 还没出字）→ 在 AI 的位置单独一行（行高同正文）；排队的那句（回复进行中说的）不算末项——光标跟着这一轮的正文走，这一轮还没出字时宁可不画、不把单独一行画到排队那句下面；末块是代码块（未闭合、或刚闭合的围栏）→ 另起一行；工具卡、思考块 → 不画（它们自带微光）。光标在画时列表末尾不叠「等待回复…」微光行（优先光标，见交互模式「等待状态统一」）；只有没装 Mods 的会话（光标永远不亮）才靠那一行表达处理空档"
+  streaming-cursor: "打字光标（mods-live-channel 07，2026-12-02 用户定「贴正文末尾」）：tint 色竖条（与输入框光标同色）、宽 streaming-cursor-width、高 1em，1 秒一闪（亮 500ms / 灭 500ms 硬切）。只在回复进行中画——亮 = 进行中的块开始，灭 = turn_done（Mods 的「说完了」，不看会话状态）。落点看列表末项：AI 正文（进行中的、或这一轮刚落盘的）→ 贴在最后一个字后面（行内占位 0.5em）；你的话（Claude 还没出字）→ 在 AI 的位置单独一行（行高同正文）；末块是代码块（未闭合、或刚闭合的围栏）→ 另起一行；工具卡、思考块 → 不画（它们自带微光）。光标在画时列表末尾不叠「等待回复…」微光行（优先光标，见交互模式「等待状态统一」）；只有没装 Mods 的会话（光标永远不亮）才靠那一行表达处理空档"
   thinking-block: "思考块（T3 的 thought 行与 reasoning 组）：进行中且还没展开时，行头直接显示至多 4 行思路（大脑图标顶对齐、弱化色），下面跟一行带微光的「思考中」，点一下展开；展开后思考全文按 markdown 渲染（正文刻度），限高 336 内滚；结束后默认收起，行头是「已思考」。与 T3 的结构差：T3 把思考和紧随的工具调用放进同一组、思路预览挂在工具组头上；这里思考与工具是两种独立的块"
-  confirm-panel: "挂起确认时的底部确认卡（盖住 Composer，会话页私有；chatv2 04 票起，stateless-bridge 11 改盖住）。工具权限（stateless-bridge 10）= ⚠ 标题「Claude 想执行 <工具>」+ 说明（text-primary，可空）+ 入参摘要（等宽 text-secondary）+ 作答失败提示（warn 行）+ 等宽两键「拒绝 | 批准」（玻璃胶囊 `glass-pill` 全圆，批准字色 tint）；选择题见 `question-panel` 行；读屏兜底（stateless-bridge 12）= ⚠「终端在等你选择」+ 屏幕原文（等宽 10.5sp text-secondary，超 `screen-scroll-max` 内滚、默认贴底）+ 作答失败提示 + 竖排全宽选项键（玻璃胶囊 `glass-pill` 全圆，字色 text-primary；认不出选项则只显「认不出选项 · 去 Mac 处理」）；认不出的内容只显「去 Mac 处理」（zcode 只通知变体已随 zcode 支持移除 2026-11-23）"
+  confirm-panel: "挂起确认时的底部确认卡（盖住 Composer，会话页私有；chatv2 04 票起，stateless-bridge 11 改盖住）。工具权限（stateless-bridge 10）= ⚠ 标题「Claude 想执行 <工具>」+ 说明（text-primary，可空）+ 入参摘要（等宽 text-secondary）+ 作答失败提示（warn 行）+ 等宽两键「拒绝 | 批准」（玻璃胶囊 `glass-pill` 全圆，批准字色 tint）；选择题见 `question-panel` 行；认不出的内容只显「去 Mac 处理」（读屏兜底已于 2026-12-02 移除；zcode 只通知变体已随 zcode 支持移除 2026-11-23）"
   question-panel: "选择题卡（stateless-bridge 11，AskUserQuestion）：确认卡同停靠位同外形（Sheet 底 + confirm-panel-top），⚠ 标题「Claude 在问你」；每题 = header 用 Tag 小签（多选加 11sp tertiary「可多选」）+ 问题（13sp text-primary）+ 选项行（`glass-pill` 材质、`confirm-choice` 圆角全宽，单选 ○/● 多选 ☐/☑，label 13.5sp semibold + 说明 11.5sp secondary；选中 = 记号与 label 转 tint）+ 自由文本框（`glass-pill` 材质、`confirm-choice` 圆角，占位「或者直接输入…」）；选项与文字互斥；分页一次一题（2026-11-24 真机验收用户拍板），多题时标题行右端「‹ 1/2 ›」翻页（12sp secondary 页码，箭头两端置灰，按压裁进 `confirm-choice`）；单题超 `question-scroll-max` 内滚；底部全宽键（`glass-pill` 全圆胶囊）非末题 =「下一题」（本题答了 tint 才可点），末题 =「提交」（每题都答了 tint 才可点，否则 tertiary）；作答失败提示同 confirm-panel"
   scan-frame: "扫码取景框（扫码页私有）：居中 260dp 方形区域 + text-primary 色四角描边（臂长 14%·3dp），框下 C.Err 行内提示；相机权限被拒 = 空态文案 + `glass-pill` 手动输入次按钮"
   widget: "Android 桌面小部件（RemoteViews，xml 镜像 token）：行卡 = RowCard（行题 text-primary、行副标题 text-secondary）；状态文案 = DotLabel、空态 = EmptyState、底部计数行一律 text-secondary——承载正文的位置不用 text-tertiary（黑底上对比度仅约 3:1；android-widget 06 票真机反馈「黑底黑字看不清」）"
@@ -248,7 +247,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   本机 Opus 5.5 / Sonnet 5.5 都是这样；有正文时先露至多 4 行思路），落盘后收成「已思考」；你发的话（手机上
   发的、Mac 上敲的）= 用户气泡，按开始的先后排在进行中的回复之前。手机本地「发送中 / 已发出」占位还在时，
   同文本的那句不再出第二条（一个占位挡一句，比去掉首尾空白的正文），落盘后照旧同文本替换占位。回复进行中
-  发的那句（排队）要等这一轮结束才落盘，期间一直是进行中的用户气泡，回复进行中带排队小标（2026-12-02 用户报光标跑到这句下面后定；bridge 在块开始时标 queued，重放同样带；手机上回复中发的占位同样带）。
+  发的那句（排队）要等这一轮结束才落盘，期间一直是进行中的用户气泡、不带排队小标。
   **工具卡片**（mods-live-channel 06，2026-12-01）：工具一开始执行就出卡（`tool-log` 的行：真正的工具名定图标，
   标签是与历史同一套规则的一句话说明），按「跨消息合成一簇」与同一次回复里已落盘的工具并成一组；进行中的卡
   即「在跑」（不看会话状态），单张时整行带微光、成组时组头显示它；落盘后换成正式的那张（同一行、同一组），结果
@@ -270,6 +269,11 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   不靠往草稿写字符来表达）：`+` 开的面板列全量、**不拿草稿当过滤词**（草稿是写给 Claude 的话），不跟草稿联动，只由 `+` 关；
   面板开着时 `+` 图标转 tint。想搜索 skill 就手打 `/`（那是用户自己输入的，照旧按草稿过滤、闭合后退场）。面板里点选 =
   命令拼在草稿最前面、用户已写的字跟在后面。两来源行为一致。
+  **命令面板是同一个胶囊的上半截**（用户 2026-12-02 定「面板必须和 Composer 等宽，不能像两个毫无关系的组件」）：
+  面板开着时容器向上长出面板——面板在上、输入行在下，中间一条 1dp 发丝线（与描边同色 `glass.pill-stroke`），
+  整体仍是一个 `input-field` 圆角 + `glass-pill` 材质的胶囊，左右边距不变（16dp）；面板内距与输入行同款 5dp，
+  面板行与 + / 输入 / 发送 那一行左右同宽；面板开着时 chips 行让位。面板关着时就是单行胶囊，外形不变。
+  确认卡 / 选择题卡不在此列——它们是盖住 Composer 的另一种交互，仍是 Sheet 底停靠卡。
   **输入框外面做任何操作都失焦**（用户 2026-12-02 定「像 html 一样」）：手指在输入框以外**一按下**就清除输入框焦点并收起软键盘
   ——点、滑、长按都一样，不看抬起、不看移动距离（`ui/Common.kt` 的 `blurOnPress` 标准件；挂顶栏、消息区、底部面板 / chips，
   pad 双栏再挂整个左栏——左栏搜索页显示时关掉，它有自己的输入框）。标准件不消费事件，子元素的点击、长按复制与列表滚动照常。
@@ -301,12 +305,13 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   （任一端先答，其余设备随之撤卡）。
 - **Spaces**：一列全部空间（含 0 agent，置灰沉底）；点进空间内列表（复用 Inbox
   分组 + tab 号序）。
-- **`/` 命令面板**（cmdpal 02 票）：草稿以 `/` 开头（无空格段） → 输入栏上方停靠候选列（Sheet 底 + `confirm-panel-top`
-  顶圆角，ConfirmPanel 同款位；blocked 让位确认卡）。过滤 = 前缀>子串；**点选 =
+- **`/` 命令面板**（cmdpal 02 票）：草稿以 `/` 开头（无空格段）或点 `+` → 候选列开在输入坞同一个胶囊的上半截
+  （见「输入栏范式」：与 Composer 等宽同材质，不是独立 Sheet；blocked 让位确认卡）。过滤 = 前缀>子串；**点选 =
   补全名字不提交**（参数补完手动发）；点选填 `/name `；清单 =
   打开会话拉 CommandsService.List（失败态可点重试；空态带「新装 skill 需重启会话
   生效」caveat——Claude 的 skill 发现是会话启动扫描）。
-- **快捷 chips 行**（cmdpal 02 票）：输入栏上方 LazyRow（`S.chip` 裁形）；只显示收藏，无收藏时整行不出现（引导胶囊已撤，2026-11-28
+- **快捷 chips 行**（cmdpal 02 票）：输入栏上方 LazyRow（`S.chip` 裁形），首尾与输入坞外缘对齐（contentPadding 16dp，
+  2026-12-02 对齐）；只显示收藏，无收藏时整行不出现（引导胶囊已撤，2026-11-28
   真机反馈——`/` 入口提示改放输入栏占位符）；面板条目长按收藏/取消（星标即时
   反馈）；收藏全局存 DataStore（name），重启仍在。
 
@@ -328,7 +333,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 
 - BridgeClient.State→色 的 when 映射在 InboxScreen 与 SettingsScreen 各一份（2026-11-21 review 发现，重构时收 Common.kt）
 - Tag 边框 `0xFF303036` 未走 token 表（2026-11-21 review 发现，收编时机：下次动到时；RowCard 头像白字已于 parity-1-discover 01 收编为 `C.T1`）
-- rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、avatar 12dp、child-row 6dp、chip 18dp、confirm-panel-top 26dp（cmdpal 02，ConfirmPanel 存量同引）、confirm-choice 14dp 与 tag 7dp（stateless-bridge 11）；CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
+- rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、avatar 12dp、child-row 6dp、chip 18dp、confirm-panel-top 26dp（ConfirmPanel / 选择题卡；命令面板 2026-12-02 起并入输入坞，改走 input-field）、confirm-choice 14dp 与 tag 7dp（stateless-bridge 11）；CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
 - `EmptyState` 内多余的一层 Column（无害，顺手清）
 - ConnState 可改为 DotLabel 变体（颜色映射不同，暂保留）
 - 自写 markdown 渲染器（`ui/markdown`）的已知缺口：不支持任务列表勾选框与数学公式；

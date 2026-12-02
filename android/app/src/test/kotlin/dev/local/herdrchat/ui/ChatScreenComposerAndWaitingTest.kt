@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
 import dev.local.herdrchat.chat.LiveBlock
 import dev.local.herdrchat.chat.PaletteCommand
 import dev.local.herdrchat.chat.SendState
@@ -37,6 +38,7 @@ import dev.local.herdrchat.net.QuestionOption
 import dev.local.herdrchat.ui.chat.STREAMING_CURSOR_TAG
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -49,7 +51,8 @@ import org.robolectric.annotation.Config
  * 会话页输入栏交互与统一等待状态行为测试（2026-12-02）：
  * 1. 发送（含失败重试）后输入框失焦（blur）；
  * 2. 点击消息区或顶栏后输入框失焦，同时不拦截返回按钮点击；
- * 3. 左侧 `+` 呼出/收起与 `/` 相同的命令面板（空草稿与已有草稿两种形态）；
+ * 3. 左侧 `+` 呼出/收起与 `/` 相同的命令面板（空草稿与已有草稿两种形态），面板开着时与输入栏
+ *    合成同一个胶囊（等宽、只向上长、中间一条发丝线）；
  * 4. 统一等待状态：列表末尾「等待回复…」承接发送在途与处理空档、确认卡提交中禁用防连点、
  *    页面/面板加载统一呈现（会话加载、命令清单加载、Inbox 连接中空态）；
  * 5. 「优先光标」：打字光标（mods-live-channel 07）在画时不叠「等待回复…」；没装 Mods 的会话光标不亮，
@@ -142,7 +145,6 @@ class ChatScreenComposerAndWaitingTest {
                     onInterrupt = {},
                     onAnswer = { _, _ -> harness.answers += 1 },
                     onAnswerQuestion = { _, _ -> harness.answers += 1 },
-                    onAnswerScreen = { _, _ -> harness.answers += 1 },
                     onLoadEarlier = {},
                 )
             }
@@ -173,7 +175,6 @@ class ChatScreenComposerAndWaitingTest {
                     onInterrupt = {},
                     onAnswer = { _, _ -> harness.answers += 1 },
                     onAnswerQuestion = { _, _ -> harness.answers += 1 },
-                    onAnswerScreen = { _, _ -> harness.answers += 1 },
                     onLoadEarlier = {},
                 )
             }
@@ -443,6 +444,34 @@ class ChatScreenComposerAndWaitingTest {
         compose.onNodeWithText("tdd").assertDoesNotExist()
     }
 
+    // —— 面板与 Composer 是同一个胶囊（用户 2026-12-02 定：必须等宽，不能像两个毫无关系的组件）——
+
+    @Test
+    fun `面板打开时与 Composer 合成同一个胶囊 只向上长 面板与输入行同宽 中间一条发丝线`() {
+        show(baseSnapshot(), initialDraft = "")
+        val closed = compose.onNodeWithTag(COMPOSER_DOCK_TAG).fetchSemanticsNode().boundsInRoot
+
+        compose.onNodeWithContentDescription("命令面板").performClick()
+        compose.waitForIdle()
+
+        val dock = compose.onNodeWithTag(COMPOSER_DOCK_TAG).fetchSemanticsNode().boundsInRoot
+        val panel = compose.onNodeWithTag(COMMAND_PALETTE_TAG).fetchSemanticsNode().boundsInRoot
+        val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG).fetchSemanticsNode().boundsInRoot
+        fun px(value: Int): Float = with(compose.density) { value.dp.toPx() }
+
+        // 同一个胶囊：左右与底边不动，只向上长出面板（不再是贴屏幕边的独立 Sheet）
+        assertEquals(closed.left, dock.left, 0.5f)
+        assertEquals(closed.right, dock.right, 0.5f)
+        assertEquals(closed.bottom, dock.bottom, 0.5f)
+        assertTrue(dock.top < closed.top)
+        // 等宽：面板内容左右收在坞的内距里（5dp，与输入行同款）
+        assertEquals(dock.left + px(5), panel.left, 0.5f)
+        assertEquals(dock.right - px(5), panel.right, 0.5f)
+        assertEquals(dock.top + px(5), panel.top, 0.5f)
+        // 面板在上、输入行在下：面板内容的 5dp 内距 + 1dp 发丝线 + 输入行的 5dp 内距
+        assertEquals(panel.bottom + px(11), input.top, 0.5f)
+    }
+
     @Test
     fun `手打斜杠照旧开面板并过滤 闭合命令后面板退场`() {
         val h = show(baseSnapshot(), initialDraft = "")
@@ -580,27 +609,6 @@ class ChatScreenComposerAndWaitingTest {
         compose.onNodeWithText("提交中…").performClick()
         compose.onNodeWithText("提交").assertDoesNotExist()
         compose.onNodeWithText("A").performClick()
-        compose.waitForIdle()
-        assertEquals(0, h.answers)
-
-        // 读屏兜底卡同样在提交中显示提交中并禁用全部选项
-        h.snapshot.value = h.snapshot.value.copy(
-            prompt = Prompt(
-                terminal = "t1",
-                requestId = "r3",
-                content = PromptContent.Screen(
-                    text = "Quick safety check",
-                    options = listOf("No, exit", "Yes, trust"),
-                ),
-            ),
-            promptAnswering = true,
-        )
-        compose.waitForIdle()
-
-        compose.onNodeWithText("提交中…").assertIsDisplayed()
-        compose.onNodeWithText("No, exit").assertIsNotEnabled()
-        compose.onNodeWithText("Yes, trust").assertIsNotEnabled()
-        compose.onNodeWithText("Yes, trust").performClick()
         compose.waitForIdle()
         assertEquals(0, h.answers)
     }

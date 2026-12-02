@@ -244,7 +244,7 @@ extension Bridge_V1_ChatService {
         /// > Source IDL Documentation:
         /// >
         /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
-        /// > 或（屏幕兜底类，12 票）终端按键（设备端不再拼按键）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
+        /// > （读屏兜底已于 2026-12-02 移除）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
         /// > 或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
         /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT。
         ///
@@ -374,7 +374,7 @@ extension Bridge_V1_ChatService {
         /// > Source IDL Documentation:
         /// >
         /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
-        /// > 或（屏幕兜底类，12 票）终端按键（设备端不再拼按键）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
+        /// > （读屏兜底已于 2026-12-02 移除）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
         /// > 或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
         /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT。
         ///
@@ -503,7 +503,7 @@ extension Bridge_V1_ChatService {
         /// > Source IDL Documentation:
         /// >
         /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
-        /// > 或（屏幕兜底类，12 票）终端按键（设备端不再拼按键）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
+        /// > （读屏兜底已于 2026-12-02 移除）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
         /// > 或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
         /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT。
         ///
@@ -884,7 +884,7 @@ extension Bridge_V1_ChatService {
         /// > Source IDL Documentation:
         /// >
         /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
-        /// > 或（屏幕兜底类，12 票）终端按键（设备端不再拼按键）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
+        /// > （读屏兜底已于 2026-12-02 移除）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
         /// > 或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
         /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT。
         ///
@@ -1094,7 +1094,7 @@ extension Bridge_V1_ChatService {
         /// > Source IDL Documentation:
         /// >
         /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
-        /// > 或（屏幕兜底类，12 票）终端按键（设备端不再拼按键）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
+        /// > （读屏兜底已于 2026-12-02 移除）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
         /// > 或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
         /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT。
         ///
@@ -1290,7 +1290,7 @@ extension Bridge_V1_ChatService.ClientProtocol {
     /// > Source IDL Documentation:
     /// >
     /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
-    /// > 或（屏幕兜底类，12 票）终端按键（设备端不再拼按键）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
+    /// > （读屏兜底已于 2026-12-02 移除）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
     /// > 或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
     /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT。
     ///
@@ -1491,7 +1491,7 @@ extension Bridge_V1_ChatService.ClientProtocol {
     /// > Source IDL Documentation:
     /// >
     /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
-    /// > 或（屏幕兜底类，12 票）终端按键（设备端不再拼按键）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
+    /// > （读屏兜底已于 2026-12-02 移除）。先答者生效：该确认已结束（别的设备或电脑上先答、超时、被打断）
     /// > 或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
     /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT。
     ///

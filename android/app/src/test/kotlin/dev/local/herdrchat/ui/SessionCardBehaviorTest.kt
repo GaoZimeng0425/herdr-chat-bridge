@@ -138,7 +138,6 @@ class SessionCardBehaviorTest {
                         onInterrupt = {},
                         onAnswer = { _, _ -> },
                         onAnswerQuestion = { _, _ -> },
-                        onAnswerScreen = { _, _ -> },
                         onLoadEarlier = {},
                     )
                     is TerminalScreen -> TerminalScreenView(
