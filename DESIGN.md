@@ -49,7 +49,7 @@ typography:
   micro-label: "11sp tertiary（微标注：排队/发送中/展开收起/turn 耗时签/会话页末尾「没装 Mods」提示行）"
   thinking: "md-row 刻度（思考块：行头「思考中 / 已思考」；进行中先露至多 4 行思路 + 带微光的「思考中」行；展开后限高 336 内滚）"
   segmented-label: "13sp（分段钮文字；选中 semibold 浅底黑字 on-button-primary，未选 secondary）"
-  font-scale: "全 app 字体缩放四档（`ui/theme/Theme.kt` `FontScale`）：小 0.875× / 标准 1.0×（默认）/ 大 1.15× / 特大 1.35×；在 `HerdrTheme` 叠乘 `LocalDensity.fontScale`，只缩文字（sp）不缩间距与图标（dp），与系统字体大小叠乘，即刻生效、DataStore 持久化"
+  font-scale: "app 内文字缩放四档（`ui/theme/Theme.kt` `FontScale`；桌面小部件与系统 Toast 不在其中）：小 0.875× / 标准 1.0×（默认）/ 大 1.15× / 特大 1.35×；`HerdrTheme` 在系统给的 sp→dp 换算结果上乘本档倍率（`LocalDensity`），只缩文字（sp）不缩间距与图标（dp），与系统字体大小叠乘——Android 14+ 系统字体放大后的换算是非线性的，所以是乘结果而不是按 fontScale 重算（重算会让倍率随字号漂移）；即刻生效、DataStore 持久化"
 rounded:
   row-card: 16dp
   avatar: 12dp
@@ -197,9 +197,10 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   触发 / 抑制 / 替换是纯函数与小状态机 `chat/Banner.kt`（`bannerFor` / `BannerGate` / `TopSlot`），带测试。
 - **SpaceAvatar**（`ui/Common.kt`）：36dp 空间头像（身份色底 + 首字），会话卡与横幅共用。
 - **SpaceRow**（`ui/SpacesScreen.kt`）：空间行，Spaces 页与搜索页共用，见 frontmatter `space-row`。
-- **ScreenHeader / SectionHeader / DotLabel / Tag / EmptyState / LoadingState**（`ui/Common.kt`）：
+- **ScreenHeader / SectionHeader / DotLabel / Tag / EmptyState / LoadingState / SegmentedChoice**（`ui/Common.kt`）：
   见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）；
-  LoadingState 收口全部页面 / 面板加载态（会话快照、命令面板、终端读屏、Inbox 连接中）。
+  LoadingState 收口全部页面 / 面板加载态（会话快照、命令面板、终端读屏、Inbox 连接中）；
+  SegmentedChoice = 单选分段钮（frontmatter `segmented-choice`，2026-12-02）。
   （SourceBadge 已随 zcode 支持移除，2026-11-23。）
 - **会话页消息件**（`ui/chat/` 与 `ui/markdown/`，出现第二个调用方再抽）：
   MarkdownContent + MdCodeFrame（见 frontmatter `markdown` / `md-code-frame`）、
@@ -269,8 +270,10 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   turn_done 就停。被打断时已经显示的半截（正文、思考、工具卡）留在原处，直到下一轮开始（你的下一句、新的回复）
   才撤；其间迟到落盘的正式消息原位换掉它（打断后的工具卡约 1 秒后换成「失败」的正式卡）。留下的思考显示「已思考」。
 - **字体大小**（设置页，2026-12-02）：一行——左 label「字体大小」，右 `segmented-choice` 四档（小 0.875× / 标准 1.0× / 大 1.15× / 特大 1.35×）；
-  用户同日否掉逐行打勾的单选（「选择应该是 toggle button」）。下面一张 `surface-row` 圆角预览卡以 `md-body` 正文刻度实时预览；
-  切档即刻在顶层 `HerdrTheme` 叠乘 `LocalDensity.fontScale` 全 app 生效、写 `bridgePrefs` 持久化。
+  用户同日否掉逐行打勾的单选（「选择应该是 toggle button」）。并排放不下时（窄屏 + 大字号，含系统字号放大）改成
+  label 在上、分段钮靠右在下（`SettingsScreen` 私有的 `LabelControlRow`），不挤坏控件；已知边界：360dp 宽 + 系统 2.0× + 特大时
+  分段钮本身比整行还宽。下面一张 `surface-row` 圆角预览卡以 `md-body` 正文刻度实时预览；
+  切档即刻在顶层 `HerdrTheme` 全局生效（见 typography `font-scale`）、写 `bridgePrefs` 持久化。
 - **聊天里的工具调用**（设置页，对齐 T3 Code 的 ToolCallVisibility，默认全部显示）：
   全部显示 / 隐藏成功的（逐条隐藏，只留进行中与失败的）/ 全部隐藏（只藏工具调用，思考
   保留）/ 仅最终回答（每一轮只留该轮最后一次工具调用之后的 AI 文本，用户消息照常）。

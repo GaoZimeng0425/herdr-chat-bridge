@@ -1,6 +1,5 @@
 package dev.local.herdrchat.ui
 
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -40,6 +39,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -112,14 +112,8 @@ fun <T> SegmentedChoice(
                     .widthIn(min = S.segmentMin)
                     .clip(S.pill) // 总规矩 7：裁形在 background / selectable 之前
                     .background(if (on) C.Light else Color.Transparent, S.pill)
-                    .selectable(
-                        selected = on,
-                        interactionSource = null,
-                        // 主题的纯色按压底（显式传入：带 role 的重载不会自己取 LocalIndication）
-                        indication = LocalIndication.current,
-                        role = Role.RadioButton,
-                        onClick = { onSelect(option) },
-                    )
+                    // 按压反馈取主题的 LocalIndication（纯色按压底）
+                    .selectable(selected = on, role = Role.RadioButton) { onSelect(option) }
                     .padding(horizontal = S.segmentPaddingH, vertical = S.segmentPaddingV),
                 contentAlignment = Alignment.Center,
             ) {
@@ -129,6 +123,8 @@ fun <T> SegmentedChoice(
                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (on) C.OnLight else C.T2,
                     maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

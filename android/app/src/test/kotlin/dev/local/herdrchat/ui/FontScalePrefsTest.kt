@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
+import dev.local.herdrchat.awaitUntil
 import dev.local.herdrchat.bridgePrefs
 import dev.local.herdrchat.fontScaleKey
 import dev.local.herdrchat.ui.theme.FontScale
@@ -12,7 +13,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -54,14 +54,6 @@ class FontScalePrefsTest {
                 restored.viewModelScope.cancel()
                 context.bridgePrefs.edit { it.clear() }
             }
-        }
-    }
-
-    private fun awaitUntil(what: String, condition: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + 5_000
-        while (!condition()) {
-            if (System.currentTimeMillis() > deadline) fail("等「$what」超时")
-            Thread.sleep(20)
         }
     }
 }

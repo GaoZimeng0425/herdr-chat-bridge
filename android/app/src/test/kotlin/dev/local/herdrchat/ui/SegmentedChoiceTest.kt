@@ -22,9 +22,11 @@ import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** 单选分段钮的行为：点未选中的段回调该选项；每段是单选钮，只有当前段带「已选」语义。 */
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [33], qualifiers = "w400dp-h640dp-xhdpi")
 class SegmentedChoiceTest {
 

@@ -21,9 +21,12 @@ import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Grok 风深色主题（prototype/hifi-grok.html 定稿落地）：
@@ -218,9 +221,29 @@ enum class FontScale(val label: String, val scale: Float) {
         fun fromRaw(raw: String?): FontScale = entries.firstOrNull { it.name == raw } ?: Standard
     }
 
-    /** 把本档倍率叠到 [density] 的 fontScale 上；标准档原样返回，不触发多余重组。 */
+    /**
+     * 把本档倍率叠到 [density] 的 sp ↔ dp **换算结果**上；标准档原样返回，不触发多余重组。
+     * 不能按 fontScale 线性重算：Android 14+ 系统字体放大后 sp→dp 是非线性的（大字号放大得少），
+     * 各档只在系统给的换算上乘倍率，缩放比例才不随字号漂移、四档才严格单调。
+     */
     fun applyTo(density: Density): Density =
-        if (this == Standard) density else Density(density.density, fontScale = density.fontScale * scale)
+        if (this == Standard) density else ScaledDensity(density, scale)
+}
+
+/** 在原 [Density] 的文字换算结果上乘 [scale]；dp 的换算与 dp 密度原样交给原对象。 */
+private class ScaledDensity(
+    private val base: Density,
+    private val scale: Float,
+) : Density {
+    override val density: Float get() = base.density
+    override val fontScale: Float get() = base.fontScale * scale
+
+    override fun TextUnit.toDp(): Dp = with(base) { this@toDp.toDp() } * scale
+    override fun TextUnit.toPx(): Float = with(base) { this@toPx.toPx() } * scale
+    override fun TextUnit.roundToPx(): Int = (with(base) { this@roundToPx.toPx() } * scale).roundToInt()
+    override fun Dp.toSp(): TextUnit = with(base) { (this@toSp / scale).toSp() }
+    override fun Dp.toPx(): Float = with(base) { this@toPx.toPx() }
+    override fun Dp.roundToPx(): Int = with(base) { this@roundToPx.roundToPx() }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

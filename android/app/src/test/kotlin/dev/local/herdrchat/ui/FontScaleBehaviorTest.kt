@@ -14,7 +14,6 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
@@ -30,6 +29,8 @@ import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
 
 /**
  * 字体大小调整的行为测试：
@@ -38,6 +39,7 @@ import org.robolectric.annotation.Config
  * - 小屏 + 特大字号下设置页可纵向滚动到底部「关于」，不被截断。
  */
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [33], qualifiers = "w400dp-h640dp-xhdpi")
 class FontScaleBehaviorTest {
 
@@ -147,27 +149,41 @@ class FontScaleBehaviorTest {
 
     @Test
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
-    fun `窄屏特大字号下四个档位都完整可见 放不下时省略的是 label`() {
+    fun `窄屏标准档 label 与分段钮并排且垂直居中 文字都不溢出`() {
+        showSettings(FontScale.Standard)
+        compose.onNodeWithText("字体大小").performScrollTo()
+
+        val label = compose.boundsOf("字体大小")
+        val first = compose.boundsOf("小")
+        assertTrue("分段钮应在 label 右边: $label $first", first.left >= label.right)
+        assertTrue("应垂直居中: $label $first", abs(label.center.y - first.center.y) < 2f)
+        compose.assertTextsFitOnScreen("字体大小", *FontScale.entries.map { it.label }.toTypedArray())
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun `窄屏特大档一行放不下 label 在上分段钮在下 文字都不溢出`() {
+        showSettings(FontScale.ExtraLarge)
+        compose.onNodeWithText("字体大小").performScrollTo()
+
+        val label = compose.boundsOf("字体大小")
+        val last = compose.boundsOf("特大")
+        assertTrue("分段钮应在 label 下一行: $label $last", last.top >= label.bottom)
+        compose.assertTextsFitOnScreen("字体大小", *FontScale.entries.map { it.label }.toTypedArray())
+    }
+
+    private fun showSettings(scale: FontScale) {
         compose.setContent {
-            HerdrTheme(fontScale = FontScale.ExtraLarge) {
+            HerdrTheme(fontScale = scale) {
                 SettingsScreen(
                     snapshot = padPreviewSnapshot(),
                     onConnect = { _, _ -> },
                     onDisconnect = {},
                     onScanPair = {},
-                    fontScale = FontScale.ExtraLarge,
+                    fontScale = scale,
                 )
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithText("字体大小").performScrollTo()
-
-        val rootRight = compose.onRoot().fetchSemanticsNode().boundsInRoot.right
-        for (option in FontScale.entries) {
-            val segment = compose.onNodeWithText(option.label)
-            segment.assertIsDisplayed()
-            val right = segment.fetchSemanticsNode().boundsInRoot.right
-            assertTrue("「${option.label}」右缘 $right 超出屏幕 $rootRight", right <= rootRight)
-        }
     }
 }
