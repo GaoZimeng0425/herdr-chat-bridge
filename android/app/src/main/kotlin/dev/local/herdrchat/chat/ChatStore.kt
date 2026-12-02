@@ -236,8 +236,8 @@ class ChatStore {
             is BridgeEvent.ChatLive -> if (event.terminal == openTerminal) {
                 when (val live = event.live) {
                     is LiveEvent.Started -> {
-                        // 排队（见 LiveBlock.queued）：以 bridge 标的为准（重放也带）；旧 bridge 不标，退回「这一轮已在回复」
-                        val queued = live.kind == LiveEvent.BlockKind.USER_INPUT && (live.queued || replying)
+                        // 排队（见 LiveBlock.queued）：只认 bridge 标的（它知道这一轮是否在进行，重放也带）
+                        val queued = live.kind == LiveEvent.BlockKind.USER_INPUT && live.queued
                         liveBlocks = liveBlocks +
                             LiveBlock(
                                 live.blockId,

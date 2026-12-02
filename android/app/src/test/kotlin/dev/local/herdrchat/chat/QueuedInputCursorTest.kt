@@ -20,6 +20,9 @@ class QueuedInputCursorTest {
 
     private fun started(id: String, kind: BlockKind) = LiveEvent.Started(blockId = id, kind = kind, toolName = "", summary = "")
 
+    /** bridge 标了排队的用户输入块（回复进行中说的）。 */
+    private fun queuedInput(id: String) = LiveEvent.Started(id, BlockKind.USER_INPUT, toolName = "", summary = "", queued = true)
+
     private fun ChatStore.live(vararg events: LiveEvent) {
         for (event in events) onEvent(BridgeEvent.ChatLive("tA", event))
     }
@@ -36,7 +39,7 @@ class QueuedInputCursorTest {
     fun `Claude 正在写正文时你插了一句 光标仍贴在正文后面`() {
         val store = opened(msg("u1", "user", "问"))
         store.live(started("b1", BlockKind.TEXT), LiveEvent.Delta("b1", "正在说"))
-        store.live(started("p1", BlockKind.USER_INPUT), LiveEvent.Delta("p1", "插一句"))
+        store.live(queuedInput("p1"), LiveEvent.Delta("p1", "插一句"))
 
         assertEquals(CursorAt.LiveText("b1"), store.cursor())
     }
@@ -46,7 +49,7 @@ class QueuedInputCursorTest {
         val store = opened(msg("u1", "user", "问"))
         store.live(started("b1", BlockKind.TEXT), LiveEvent.Delta("b1", "先说一段"))
         store.live(LiveEvent.Commit(dropBlockIds = listOf("b1"), message = msg("a1", "assistant", "先说一段"), overwrite = false))
-        store.live(started("p1", BlockKind.USER_INPUT), LiveEvent.Delta("p1", "插一句"))
+        store.live(queuedInput("p1"), LiveEvent.Delta("p1", "插一句"))
 
         assertEquals(CursorAt.Message(displayBlocks(store.messages).last().key), store.cursor())
     }
@@ -63,7 +66,7 @@ class QueuedInputCursorTest {
     fun `重新打开会话 重放里 bridge 标了排队的那句 光标贴在这一轮落盘的正文后面`() {
         // 快照把 replying 清掉了；重放的第一块就是排队那句（这一轮的正文已落盘），只能靠 bridge 的标记认出它
         val store = opened(msg("u1", "user", "问"), msg("a1", "assistant", "先说一段"))
-        store.live(LiveEvent.Started("p1", BlockKind.USER_INPUT, toolName = "", summary = "", queued = true), LiveEvent.Delta("p1", "插一句"))
+        store.live(queuedInput("p1"), LiveEvent.Delta("p1", "插一句"))
 
         assertEquals(CursorAt.Message(displayBlocks(store.messages).last().key), store.cursor())
     }
@@ -72,7 +75,7 @@ class QueuedInputCursorTest {
     fun `这一轮的正文块开了还没出字时你插了一句 不把光标画到那句下面`() {
         val store = opened(msg("u1", "user", "问"))
         store.live(started("b1", BlockKind.TEXT))
-        store.live(started("p1", BlockKind.USER_INPUT), LiveEvent.Delta("p1", "插一句"))
+        store.live(queuedInput("p1"), LiveEvent.Delta("p1", "插一句"))
 
         assertEquals(CursorAt.None, store.cursor())
     }
