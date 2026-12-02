@@ -73,7 +73,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
-- **message-model 02 已收官（2026-12-02，merge `f725df2`，已从 main 部署）**：bridge 新投影层 + 新 RPC `OpenProjected`，手机设置「新消息模型（试验）」（默认关）开着时按整串画历史（无实时、只看最近 50 条）。
+- **message-model 02 已收官（2026-12-02，merge `f725df2`，已从 main 部署）**：bridge 新投影层 + 新 RPC `OpenProjected`，手机设置「新消息模型（试验）」（默认关）开着时按整串画历史（无实时、只看最近 300 条，07 翻页前的临时口径）。
   **待用户**：手机装从 main 出的 APK 按票 02 Comments 的真机眼验清单走（含 steer 的真实会话）；确认后 `zsh mac/build.sh --release`。下一张 = 03（实时）。
 - **审批读屏兜底已整套删除、hook 超时改 24 小时（2026-12-02，merge `e928c05`，已从 main 部署并核验）**：用户拍板「不要读屏兜底」。
   起因是 12-01 一张 AskUserQuestion 卡挂满 29m50s 超时后掉进读屏兜底，手机上收到的是整屏原文（含 TUI 框线）。

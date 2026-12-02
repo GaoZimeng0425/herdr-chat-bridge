@@ -27,7 +27,7 @@
 - 投影层 `HerdrBridgeKit/Sources/HerdrBridgeKit/Projection.swift`：`TranscriptProjection` 纯值类型，从空开始逐行 `apply`，任何时刻的 `entries` 就是到这一行为止的整串（`project(rows)` 是一次性入口）。条目 = 稳定编号（第一行的 uuid）+ 时间戳 + 种类（用户气泡原文 / AI 块列表）。03 起实时一侧接着 apply 同一个值。
 - 规则：用户消息 = 字符串正文的用户行（同旧口径：剥系统标签、非 isMeta、非任务通知）、**顶层带图片块的用户行取其文字**（你粘贴了图片的那句；图片本身 08）、插进这一轮的排队附件（`queued_command`、`commandMode == prompt`、非 isMeta、`origin.kind` 为 human 或缺省，正文取 `attachment.prompt` 字符串或文字块）。同一句只出一次：用户行 uuid 与附件 `source_uuid` 记在同一张表里，**先到者占位**。AI 块（正文、思考、非外壳工具）按行在文件里的位置；相邻成一条，用户消息或带 tool_result 的行断开；工具结果回填到卡（预览同旧的 500 字截断，只读 `content`）。其余（附件、系统行、元数据行、isMeta、sidechain、打断标记）不出条目也不断组。同一 uuid 只认第一次；没有 uuid 的行不认。按文件先后，不看时间戳。
 - 读取：`readProjection(path:)` 与旧 `readWholeTranscript` 共用抽出来的 `forEachTranscriptLine`（1MB 分块）；预筛 `mayBeProjectionRow` 只放过 user / assistant 与含 `queued_command` 的附件行（只是省解析，筛不筛结果一样）。
-- 协议：新 RPC `ChatService.OpenProjected(OpenRequest) returns (stream ProjectedEvent)`，首条 `ProjectedList{entries, more}`，之后只有 `prompt` / `resolved`（确认卡复用旧消息类型——不带的话开关一开就收不到审批）。错误码同 Open（含 `read_transcript_failed`）。`OpenRequest.limit` 取最后几条，缺省 50（`ChatService.defaultOpenLimit`，与旧 Open 共用）。旧 Open 一行未改。
+- 协议：新 RPC `ChatService.OpenProjected(OpenRequest) returns (stream ProjectedEvent)`，首条 `ProjectedList{entries, more}`，之后只有 `prompt` / `resolved`（确认卡复用旧消息类型——不带的话开关一开就收不到审批）。错误码同 Open（含 `read_transcript_failed`）。`OpenRequest.limit` 取最后几条，缺省 300（`ChatService.defaultProjectedLimit`；初版是与旧 Open 共用的 50，2026-12-02 Pad 眼验时插话落在最后 50 条之外，用户定改 300 作为 07 翻页之前的临时口径，`713c602`，按用户指示未跑测试）。旧 Open 一行未改。
 - Android：设置页「试验」分组「新消息模型（试验）」（默认关，DataStore `newMessageModel`；切换时开着的会话按新开关重开）；开着时 `openProjectedSession` → `BridgeEvent.ProjectedList` → `ChatStore` 整体替换、照画（条目映射成既有 `ChatMessage` 形状，会话页渲染不改）；不进自动翻页（07）、不出「没装 Mods」提示；发送占位在请求成功即撤（spec「手机只在发送请求返回前临时显示」；本票要重开才看到那句）。设置页整页可滚、页尾留 `listClearance`。iOS 未改，只验编译。
 
 **有意的决定 / 与规格的出入**
@@ -55,6 +55,6 @@
 2. 打开一个含 steer（回复中途插过话）的真实会话：插的那句是普通用户气泡、在它被 Claude 接收的位置（工具结果之后、针对它的回应之前），不在最底下；重开仍在原位。
 3. 任务通知、「hook was skipped」之类不出现；工具卡、思考块样式与旧路一致；确认卡照常弹出与作答。
 4. 关掉开关后一切照旧（旧路含实时冒字）。
-5. 已知限制（不是 bug）：开着时没有实时内容（新回复、自己刚发的那句都要重开会话才看到），只显示最近 50 条、不能往上翻。
+5. 已知限制（不是 bug）：开着时没有实时内容（新回复、自己刚发的那句都要重开会话才看到），只显示最近 300 条、不能往上翻。
 
 确认后：`zsh mac/build.sh --release`（main 上执行，释放部署租约——注意它同时挂着 16:53 那次 main 部署的验收）。
