@@ -234,7 +234,7 @@ Status: ready-for-agent
 - **手动 `/compact`**（A）：执行的 24 秒里 Mods 什么也收不到；压缩完成时 command 门连来两行 `<local-command-caveat>…` 与 `<command-name>/compact</command-name>`（`origin.kind:"unclassified"`），时刻与文件里 `compact_boundary` 行的时间戳相差约 20 毫秒。文件此后依次是：边界行（`parentUuid: null`、`logicalParentUuid` = 压缩前最后一行、`compactMetadata{trigger:"manual", preservedSegment{headUuid, anchorUuid, tailUuid}, preservedMessages}`）→ 摘要行（`isCompactSummary`）→ 两行命令 → `Compacted` 回显 → 十几条附件。
 - **自动压缩**（B，两次，`trigger:"auto"`）：发生在一轮的 `turn.start` 与第一个 `turn.step` 之间（那一轮的空档 12.9 秒），七个门上**一条相关的事件都没有**；这一轮的用户行在文件里排在边界行**之前**，经 `logicalParentUuid` 才接得上。`session.measure` 在压缩后报了一次，但上下文 token 数没降（压得太低，摘要与重新注入的附件差不多大），不能当信号。
 - 订 `session.compact` 事件无用：它同样被 `cc-plugin-sec-default` 越过，每次都在会话里留一行「its session.compact hook was skipped」（系统行 + 一条排队的任务通知）。**Mods 不订它。**
-- 推论（写进 06）：手动压缩以 command 门的 `/compact` 那一行为信号，bridge 等文件写出后去尾部补读；自动压缩没有实时信号，「已压缩上下文」提示行只在重开时出现。**⚠ 与规格 User Story 8 的「对话里出现一行」只部分相符**（自动压缩要重开才看到），用户如不接受，06 需另找办法（例如每轮结束按字节偏移补读尾部，会多一次读文件）。
+- 推论（写进 06）：手动压缩以 command 门的 `/compact` 那一行为信号，bridge 等文件写出后去尾部补读；自动压缩没有实时信号，「已压缩上下文」提示行只在重开时出现。与 User Story 8 的「对话里出现一行」只部分相符（自动压缩要重开才看到）——**2026-12-02 用户确认接受**，不为此在一轮结束时补读文件。
 
 **工具结果与图片**
 

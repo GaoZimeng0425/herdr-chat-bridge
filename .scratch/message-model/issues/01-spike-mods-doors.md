@@ -23,6 +23,6 @@
 
 1. 撤回**有**信号（queue 门再报一次同文 = `popAll`），「这一轮结束就去掉」改成「撤回信号到就去掉、这一轮结束不去掉」（转成下一轮的那行在 `turn.complete` 之后才到）→ 改了规格「待落盘的用户消息」与 05。
 2. delivery 事件只带渲染文本，不带原文 / `source_uuid` / `commandMode` → 03、05 的实时一侧按「来源 composer + 渲染文本含原文」配对，正文取入队原文。
-3. 自动压缩在 Mods 侧没有信号；手动 `/compact` 有（command 门）。`session.compact` 事件不能订 → 06 改为手动压缩实时补读、自动压缩的提示行重开才出现（⚠ 与 User Story 8 部分不符，待用户确认）。
+3. 自动压缩在 Mods 侧没有信号；手动 `/compact` 有（command 门）。`session.compact` 事件不能订 → 06 改为手动压缩实时补读、自动压缩的提示行重开才出现（与 User Story 8 部分不符，2026-12-02 用户确认接受）。
 
 另：Code Mode 下工具真结果不在 `session.append` 里（合成 tool_result 为空串），图片在 Poll 的 tool_result 与用户行两种位置 → 03、08 加了对应条目。实验在一次性分支 `spike/mm-mods-doors` 上做（复用 `scripts/mods-spike/` 实验台，加了逐步驱动场景与数组门探测 Mods），分支与 worktree 已删、未合入。
