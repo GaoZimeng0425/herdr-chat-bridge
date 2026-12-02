@@ -9,3 +9,4 @@ val Context.bridgePrefs by preferencesDataStore("bridge")
 
 val bridgeUrlKey = stringPreferencesKey("url")
 val bridgeTokenKey = stringPreferencesKey("token")
+val fontScaleKey = stringPreferencesKey("fontScale")

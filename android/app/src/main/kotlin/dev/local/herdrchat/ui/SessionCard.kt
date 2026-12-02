@@ -285,8 +285,7 @@ fun StatusMarkView(mark: StatusMark, compact: Boolean = false) {
 fun ToolsBadge(text: String) {
     Box(
         modifier = Modifier
-            .defaultMinSize(minWidth = S.toolsBadgeMin)
-            .height(S.toolsBadgeMin)
+            .defaultMinSize(minWidth = S.toolsBadgeMin, minHeight = S.toolsBadgeMin)
             .background(C.ToolsBadgeBg, CircleShape)
             .padding(horizontal = 5.dp)
             .semantics { contentDescription = "并行工具 $text" },

@@ -48,6 +48,7 @@ typography:
   md-micro: "11sp medium（「已复制」md-success 色）；代码块语言名 = 正文 ×0.9 ×0.85 medium，primary 色 60%"
   micro-label: "11sp tertiary（微标注：排队/发送中/展开收起/turn 耗时签/会话页末尾「没装 Mods」提示行）"
   thinking: "md-row 刻度（思考块：行头「思考中 / 已思考」；进行中先露至多 4 行思路 + 带微光的「思考中」行；展开后限高 336 内滚）"
+  font-scale: "全 app 字体缩放四档（`ui/theme/Theme.kt` `FontScale`）：小 0.875× / 标准 1.0×（默认）/ 大 1.15× / 特大 1.35×；在 `HerdrTheme` 叠乘 `LocalDensity.fontScale`，只缩文字（sp）不缩间距与图标（dp），与系统字体大小叠乘，即刻生效、DataStore 持久化"
 rounded:
   row-card: 16dp
   avatar: 12dp
@@ -261,6 +262,10 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   **说完了与被打断**（mods-live-channel 07，2026-12-02）：回复进行中末尾有打字光标（`components.streaming-cursor`），
   turn_done 就停。被打断时已经显示的半截（正文、思考、工具卡）留在原处，直到下一轮开始（你的下一句、新的回复）
   才撤；其间迟到落盘的正式消息原位换掉它（打断后的工具卡约 1 秒后换成「失败」的正式卡）。留下的思考显示「已思考」。
+- **字体大小**（设置页，2026-12-02）：四档单选（小 0.875× / 标准 1.0× / 大 1.15× / 特大 1.35×，沿用 `SetRow` + tint 对勾），
+  上方配一张 `surface-row` 圆角预览卡以 `md-body` 正文刻度实时预览；切档即刻在顶层 `HerdrTheme` 叠乘
+  `LocalDensity.fontScale` 全 app 生效、写 `bridgePrefs` 持久化。设置页主体支持纵向滚动（`fadingEdges` + 底部 `list-clearance` 留白），
+  避免新增分组与大字号下底部被悬浮胶囊遮挡。
 - **聊天里的工具调用**（设置页，对齐 T3 Code 的 ToolCallVisibility，默认全部显示）：
   全部显示 / 隐藏成功的（逐条隐藏，只留进行中与失败的）/ 全部隐藏（只藏工具调用，思考
   保留）/ 仅最终回答（每一轮只留该轮最后一次工具调用之后的 AI 文本，用户消息照常）。

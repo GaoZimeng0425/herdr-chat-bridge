@@ -27,6 +27,7 @@ import dev.local.herdrchat.chat.bannerFor
 import dev.local.herdrchat.chat.clearBanner
 import dev.local.herdrchat.chat.dismiss
 import dev.local.herdrchat.chat.show
+import dev.local.herdrchat.fontScaleKey
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.BridgeState
@@ -36,6 +37,7 @@ import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.isCursorExpired
 import dev.local.herdrchat.net.isPromptResolved
+import dev.local.herdrchat.ui.theme.FontScale
 import dev.local.herdrchat.widget.WidgetRenderer
 import dev.local.herdrchat.widget.WidgetState
 import dev.local.herdrchat.widget.widgetRows
@@ -95,6 +97,8 @@ data class Snapshot(
     val favorites: List<FavoriteCommand> = emptyList(),
     /** 聊天里显示多少工具调用（对齐 T3 Code 的 ToolCallVisibility；审批/提问不受它影响）。 */
     val toolVisibility: ToolVisibility = ToolVisibility.ShowAll,
+    /** 全局字体缩放档位（设置页「字体大小」；与系统字体大小叠乘）。 */
+    val fontScale: FontScale = FontScale.Standard,
     /** 普通程序子会话只读终端画面（session-card-v2：按需读屏 + 手动刷新，无轮询）。 */
     val terminalScreenTerminal: String? = null,
     val terminalScreen: TerminalScreenUi = TerminalScreenUi.Loading,
@@ -147,6 +151,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
     })
     private var favorites: List<FavoriteCommand> = emptyList()
     private var toolVisibility: ToolVisibility = ToolVisibility.ShowAll
+    private var fontScale: FontScale = FontScale.Standard
 
     /** 命令清单 UI 态（当前打开会话的）。 */
     private var commandsUi: CommandCatalogUi = CommandCatalogUi.Idle
@@ -195,6 +200,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 val token = prefs[bridgeTokenKey].orEmpty()
                 if (url.isNotBlank() && token.isNotBlank()) client.connect(url, token)
                 toolVisibility = ToolVisibility.fromRaw(prefs[stringPreferencesKey("toolCallVisibility")])
+                fontScale = FontScale.fromRaw(prefs[fontScaleKey])
                 // 未配置 = 引导页：不弹横幅（已挂着的也撤下）
                 val onboarding = url.isBlank() || token.isBlank()
                 bannerGate.setOnboarding(onboarding)
@@ -493,6 +499,13 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     }
 
+    /** 字体大小档位：只落盘，由偏好收集器汇入快照并驱动顶层 HerdrTheme。 */
+    fun setFontScale(scale: FontScale) {
+        viewModelScope.launch {
+            context.bridgePrefs.edit { it[fontScaleKey] = scale.name }
+        }
+    }
+
     /** unary 调用：快败（deadline 已在客户端配好），失败记日志 + 可选回执处理，不打断 UI。 */
     private fun launchUnary(
         what: String,
@@ -556,6 +569,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             commands = commandsUi,
             favorites = favorites,
             toolVisibility = toolVisibility,
+            fontScale = fontScale,
             terminalScreenTerminal = terminalScreenTerminal,
             terminalScreen = terminalScreenUi,
             topSlot = topSlot,

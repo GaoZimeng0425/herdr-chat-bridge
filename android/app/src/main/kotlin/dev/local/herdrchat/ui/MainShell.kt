@@ -19,6 +19,7 @@ import dev.local.herdrchat.chat.ToolVisibility
 import dev.local.herdrchat.chat.needsYouCount
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.ui.theme.C
+import dev.local.herdrchat.ui.theme.FontScale
 import dev.local.herdrchat.ui.theme.HerdrTheme
 
 /** 主 Tab（页序即 pager 下标）。手机三 Tab；pad 双栏只有 Inbox/Spaces 两 tab + ⚙。 */
@@ -91,6 +92,8 @@ internal fun MainShell(
                         onScanPair = onScanPair,
                         toolVisibility = snapshot.toolVisibility,
                         onToolVisibilityChange = vm::setToolVisibility,
+                        fontScale = snapshot.fontScale,
+                        onFontScaleChange = vm::setFontScale,
                     )
                     sel == null -> EmptyState("从左侧选择一个会话")
                     else -> {
@@ -132,6 +135,7 @@ internal fun MainShell(
             },
             onOpen = onOpen,
             onToolVisibilityChange = vm::setToolVisibility,
+            onFontScaleChange = vm::setFontScale,
             onOpenSpace = onOpenSpace,
             onOpenSearch = onOpenSearch,
             onScanPair = onScanPair,
@@ -164,6 +168,7 @@ private fun PhoneTabs(
     onOpenSearch: () -> Unit,
     onDisconnect: () -> Unit,
     onToolVisibilityChange: (ToolVisibility) -> Unit = {},
+    onFontScaleChange: (FontScale) -> Unit = {},
 ) {
     val pagerState = rememberPagerState { MainTab.entries.size }
     LaunchedEffect(tab) { pagerState.scrollToPage(tab) } // 受控：状态只从 hoisted tab 来（瞬切无动画）
@@ -184,6 +189,8 @@ private fun PhoneTabs(
                     onScanPair = onScanPair,
                     toolVisibility = snapshot.toolVisibility,
                     onToolVisibilityChange = onToolVisibilityChange,
+                    fontScale = snapshot.fontScale,
+                    onFontScaleChange = onFontScaleChange,
                 )
             }
         }

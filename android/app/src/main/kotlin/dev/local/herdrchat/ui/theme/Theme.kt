@@ -12,12 +12,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -194,27 +197,51 @@ private class FlatPressNode(
     }
 }
 
+/**
+ * 字体大小档位（设置页「字体大小」）：在 app 内再缩放一档，与系统字体大小叠乘。口径同系统的
+ * 「字体大小」：只缩文字（sp），间距与图标（dp）不动。
+ */
+enum class FontScale(val label: String, val hint: String, val scale: Float) {
+    Small("小", "紧凑，信息更多", 0.875f),
+    Standard("标准", "默认字号", 1.0f),
+    Large("大", "更省眼", 1.15f),
+    ExtraLarge("特大", "远看也清晰", 1.35f),
+    ;
+
+    companion object {
+        fun fromRaw(raw: String?): FontScale = entries.firstOrNull { it.name == raw } ?: Standard
+    }
+
+    /** 把本档倍率叠到 [density] 的 fontScale 上；标准档原样返回，不触发多余重组。 */
+    fun applyTo(density: Density): Density =
+        if (this == Standard) density else Density(density.density, fontScale = density.fontScale * scale)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HerdrTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            background = C.Bg,
-            surface = C.Bg,
-            surfaceVariant = C.Surf,
-            secondaryContainer = C.Surf2,
-            primary = C.Tint,
-            onPrimary = C.OnLight,
-            error = C.Err,
-            onBackground = C.T1,
-            onSurface = C.T1,
-        ),
-    ) {
-        // 必须在 MaterialTheme 内部覆写：MaterialTheme 自己会提供默认 M3 ripple（Android 12+ 带雪花噪点与波纹动画）
-        CompositionLocalProvider(
-            LocalIndication provides FlatPressIndication,
-            LocalRippleConfiguration provides null,
-            content = content,
-        )
+fun HerdrTheme(fontScale: FontScale = FontScale.Standard, content: @Composable () -> Unit) {
+    val base = LocalDensity.current
+    val scaled = remember(fontScale, base) { fontScale.applyTo(base) }
+    CompositionLocalProvider(LocalDensity provides scaled) {
+        MaterialTheme(
+            colorScheme = darkColorScheme(
+                background = C.Bg,
+                surface = C.Bg,
+                surfaceVariant = C.Surf,
+                secondaryContainer = C.Surf2,
+                primary = C.Tint,
+                onPrimary = C.OnLight,
+                error = C.Err,
+                onBackground = C.T1,
+                onSurface = C.T1,
+            ),
+        ) {
+            // 必须在 MaterialTheme 内部覆写：MaterialTheme 自己会提供默认 M3 ripple（Android 12+ 带雪花噪点与波纹动画）
+            CompositionLocalProvider(
+                LocalIndication provides FlatPressIndication,
+                LocalRippleConfiguration provides null,
+                content = content,
+            )
+        }
     }
 }
