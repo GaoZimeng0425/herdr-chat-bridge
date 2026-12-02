@@ -26,7 +26,7 @@ HerdrBridgeKitProto 契约 / HerdrChatClient 客户端，mac app 与 iOS app 共
 - proto 是三端契约的单一源（符号链接同一文件）；`HerdrBridgeKit/Tests/Fixtures/` 是 Swift 测试
   的仓内输入（缺失要大声死，别静默空数组）。
 - git 提交身份：`-c user.name=GaoZimeng0425 -c user.email=gaozimeng0425@gmail.com`（个人仓库惯例，不改全局配置）。
-- 代码实施一律在 **worktree** 分支隔离，完成后合并回 main：worktree 建在仓库同级目录、按 `herdr-<slug>` 命名（分支 `feature/<slug>`；throwaway spike 可短名），多线并行互不踩；spec/工单/文档改动直接在 main。合并条件 = 验收标准过 + 整块做完后统一做一次单评审员 `/code-review` 过（不按单个 commit 或中间小切片逐次评审）；合并后删 worktree 和分支。
+- 代码实施一律在 **worktree** 分支隔离，完成后合并回 main：worktree 建在仓库同级目录、按 `herdr-<slug>` 命名（分支 `feature/<slug>`；throwaway spike 可短名），多线并行互不踩；spec/工单/文档改动直接在 main。合并条件 = 验收标准过 + 整块做完后统一做一次两轴 `/code-review` 过（不按单个 commit 或中间小切片逐次评审）；合并后删 worktree 和分支。
 - 改 UI 一律遵循 **`DESIGN.md`**（单点规范：token + 总规矩 + 交互态裁形 + Do's/Don'ts 全在表里）：token 改动与 `ui/theme/Theme.kt` 同 commit；标准件（Common/RowCard）覆盖不了的形态先补表再造，不私开同义新件；按压/涟漪/选中底必须裁进组件圆角（`DESIGN.md` 总规矩 7）。
 - CLI 跑 gradle：`JAVA_HOME=/opt/homebrew/opt/openjdk@17` + `ANDROID_HOME=~/Library/Android/sdk`（Android Studio 不受影响）。
 - 本机无 iOS 模拟器 runtime：`xcodebuild test` 跑不了，逻辑验证用 swiftc 编临时 harness；`ios/` 改 `project.yml` 后要 `xcodegen generate`，产物 `.xcodeproj` 提交进仓。
@@ -51,7 +51,7 @@ single-context：根 `GLOSSARY.md` + `docs/adr/`，由 `/domain-modeling` 在术
 1. `/grill-with-docs` 拷问打磨想法。有仓库就用它，不用 stateless 的 `/grill-me`。
 2. 有要 runnable 答案的设计问题（状态模型、UI 手感）：`/handoff` 出去 → 新会话 `/prototype` 做抛弃式原型 → `/handoff` 把结论带回来。
 3. 多会话工程：`/to-spec` 出规格 → `/to-tickets` 拆 tracer-bullet 工单（声明 blocking edges）→ 逐 ticket `/implement`（ticket 之间 `/clear`），或整体 `/implement-spec` 让 subagent 并行啃。单会话能装下的直接 `/implement`。
-4. 代码一律 `/tdd` 红绿切片驱动；**整块任务 / 整个 feature 全部做完、准备合回 main 时统一跑一次 `/code-review`**（单个 `reviewer` 子代理在一次报告里分 Spec 与 Standards 两节核对，不再拆两个评委，也不按单个 commit 或中间小票逐次评审，2026-12-02 用户拍板）——必须用项目版 `.agents/skills/code-review/`：Skill 工具可能命中家目录同名 TS 通用版，装错就直接读项目版 SKILL.md 照做。
+4. 代码一律 `/tdd` 红绿切片驱动；**整块任务 / 整个 feature 全部做完、准备合回 main 时统一跑一次 `/code-review`（Standards + Spec 两轴并行）**，不按单个 commit 或中间小切片逐次评审（2026-12-02 用户拍板）——必须用项目版 `.agents/skills/code-review/`：Skill 工具可能命中家目录同名 TS 通用版，装错就直接读项目版 SKILL.md 照做。
 5. `/retro` 收尾：改的是 agent 环境（指针、检查、标准），不是代码。
 
 匝道（汇入主流程）：
