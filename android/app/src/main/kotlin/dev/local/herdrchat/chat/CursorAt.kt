@@ -20,10 +20,11 @@ sealed interface CursorAt {
 /**
  * 光标落点（用户 2026-12-02 定「贴正文末尾」，DESIGN.md `streaming-cursor`）：只在回复进行中画；看列表末项——
  * 进行中的块（[shownLiveBlocks] 之后的，排在正式消息之后）有就看它，没有就看正式消息的最后一块。
+ * 排队的用户输入（[LiveBlock.queued]，回复进行中说的那句）不算末项：Claude 还在写这一轮，光标跟着这一轮走。
  */
 fun cursorPlacement(replying: Boolean, blocks: List<DisplayBlock>, live: List<LiveBlock>): CursorAt {
     if (!replying) return CursorAt.None
-    val lastLive = live.lastOrNull()
+    val lastLive = live.lastOrNull { !it.queued }
     if (lastLive != null) {
         return when (lastLive.kind) {
             BlockKind.TEXT -> CursorAt.LiveText(lastLive.id)

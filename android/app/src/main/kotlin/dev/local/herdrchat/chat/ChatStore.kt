@@ -30,6 +30,8 @@ data class LiveBlock(
     // 工具块（mods-live-channel 06）：真正的工具名与一句话说明；别的块为空
     val toolName: String = "",
     val summary: String = "",
+    // 用户输入块：回复进行中说的（排队，GLOSSARY「排队」）——要等这一轮结束才轮到它；光标不跟它走、气泡带排队小标
+    val queued: Boolean = false,
 )
 
 /**
@@ -232,8 +234,17 @@ class ChatStore {
             is BridgeEvent.ChatLive -> if (event.terminal == openTerminal) {
                 when (val live = event.live) {
                     is LiveEvent.Started -> {
+                        // 这一轮已经在回复时出现的用户输入 = 排队（Claude 还在写这一轮，那句要等它结束才轮到）
+                        val queued = live.kind == LiveEvent.BlockKind.USER_INPUT && replying
                         liveBlocks = liveBlocks +
-                            LiveBlock(live.blockId, live.kind, text = "", toolName = live.toolName, summary = live.summary)
+                            LiveBlock(
+                                live.blockId,
+                                live.kind,
+                                text = "",
+                                toolName = live.toolName,
+                                summary = live.summary,
+                                queued = queued,
+                            )
                         replying = true
                     }
                     is LiveEvent.Delta -> liveBlocks = liveBlocks.map {

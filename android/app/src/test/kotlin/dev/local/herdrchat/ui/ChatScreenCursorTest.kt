@@ -116,4 +116,15 @@ class ChatScreenCursorTest {
         show(listOf(user("u1", "问")), listOf(LiveBlock("b1", BlockKind.TEXT, "看：\n\n```kotlin\nval a = 1")), replying = true)
         cursors().assertCountEquals(1)
     }
+
+    @Test
+    fun `回复进行中你插的一句带排队小标 光标仍在正文后面一个`() {
+        show(
+            listOf(user("u1", "问")),
+            listOf(LiveBlock("b1", BlockKind.TEXT, "正在说"), LiveBlock("p1", BlockKind.USER_INPUT, "插一句", queued = true)),
+            replying = true,
+        )
+        cursors().assertCountEquals(1)
+        compose.onNodeWithText("排队中", substring = true).assertIsDisplayed()
+    }
 }
