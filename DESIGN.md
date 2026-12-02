@@ -112,6 +112,7 @@ large-screen:                   # 大屏形态（android-pad 02 票）：单断�
 components:
   row-card: "通用行卡壳（空间行共用），见 §Components"
   session-card: "会话卡片（Inbox / 空间详情 / pad 左列共用，session-card-v2）：沿用 RowCard 16dp 圆角与 surface-row 底，左中右三栏全部单行省略——左 36dp 空间头像（不挂点）；中 title / 空间 · tab（纯数字显 #N）/ 深灰小字「模型 · effort」+ 圆角竖折连线挂单层子会话行（图标 + 名 + 小状态点，每行独立可点）；右 相对时间 / 四态状态标记（需要你红点 8dp、回复中黄半环 11dp、完成未读绿点 8dp、完成已读与空闲灰空心圆 9dp，无状态短字）/ 浅橘圆形 tools 角标（为 0 隐，>99 显 99+）；底部贴边 3dp 上下文用量进度条（裁进圆角，<50% 绿 / 50–80% 黄 / ≥80% 红，窗口为 0 隐）"
+  chat-header: "会话页头部（单栏 push 的会话页与 pad 右栏共用，ui/chat/ChatHeader.kt）：返回钮（双栏不显）+ 标题（13.5sp semibold text-primary）；标题下副标题「项目目录 · 模型」（parity-1-discover 03）= `row-sub` 刻度、行高收紧到 16sp（紧贴标题），模型为空只显目录、两样都没有不出这一行；两行都单行省略"
   terminal-screen: "普通程序子会话只读终端画面页（session-card-v2）：顶栏返回 + 标题 + 手动刷新钮（不自动轮询）；主体用 md-card 底 + md-code-frame 圆角裁形 + 发丝边框，等宽 text-primary（md-caption 字号/行高）展示 ReadScreen 原文，支持横纵滚动与选中复制，无输入与按键交互"
   screen-header: "三屏大标题"
   section-header: "分组小标题（间距单点 18dp）"

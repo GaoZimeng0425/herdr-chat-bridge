@@ -137,4 +137,19 @@ class ChatScreenBehaviorTest {
         compose.onNodeWithText("输入 / 选命令 · 长按收藏成快捷").assertDoesNotExist()
         compose.onNodeWithText("发一句话 · 输入 / 选命令").assertIsDisplayed()
     }
+
+    // —— 会话头副标题（parity-1-discover 03）——
+
+    @Test
+    fun `会话头标题下显示项目目录和模型`() {
+        show(Snapshot(agents = listOf(Agent(terminal = "t1", title = "重构签名", cwd = "/Users/x/octok-client", model = "opus-5-5")), openTerminal = "t1"))
+        compose.onNodeWithText("重构签名").assertIsDisplayed()
+        compose.onNodeWithText("octok-client · opus-5-5").assertIsDisplayed()
+    }
+
+    @Test
+    fun `模型未知时副标题只有项目目录`() {
+        show(Snapshot(agents = listOf(Agent(terminal = "t1", title = "重构签名", cwd = "/Users/x/octok-client")), openTerminal = "t1"))
+        compose.onNodeWithText("octok-client").assertIsDisplayed()
+    }
 }

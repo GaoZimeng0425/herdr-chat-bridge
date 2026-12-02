@@ -36,7 +36,7 @@ private fun searchFields(a: Agent): List<String> = listOf(
     a.title,
     whereSpace(a.where),
     whereTab(a.where),
-    a.cwd.trimEnd('/').substringAfterLast('/'),
+    projectDir(a.cwd),
 )
 
 private fun String.hits(query: String): Boolean = contains(query, ignoreCase = true)
