@@ -8,7 +8,7 @@
 
 **Touches:** Mods（扩订门、去掉语义过滤、原样转发行与机械截断）；bridge 的 Mods 接收；投影层（追加与按编号修改）；协议（历史追加、历史改一条）；手机执行这两种操作
 
-**Status:** 实施完成、已合并部署，待真机验收（2026-12-02）
+**Status:** done（2026-12-03，Pad 真机验收通过）
 
 - [x] Mods 用一个 `session.append` 钩子的数组门订 prompt / response / tool-result / delivery / queue / command / notice（01 实测不出「hook 被跳过」），原样转发行（`door`、`origin`、`uuid` 一起带上）；不订 `session.compact`（被越过，订了会在会话里留提示行）；语义过滤（子代理请求不报、只报配得上的用户行等）移到投影层；机械处理：图片块的 `data` 一律省略并标明（留 `media_type` 与原长度），文字超长截断并标明
 - [x] 投影层按到达顺序把行接上，同一 `uuid` 去重（打开时正在写的交界处）；子代理的行不进主列表
