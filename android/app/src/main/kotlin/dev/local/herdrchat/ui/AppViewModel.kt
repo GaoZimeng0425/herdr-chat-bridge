@@ -134,8 +134,10 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private var toolVisibility: ToolVisibility = ToolVisibility.ShowAll
     private var newMessageModel = false
 
-    /** 命令清单 UI 态（当前打开会话的）。 */
+    /** 命令清单 UI 态（当前打开会话的）及请求代次保护，防旧慢回包覆写新清单。 */
     private var commandsUi: CommandCatalogUi = CommandCatalogUi.Idle
+    private var commandsJob: Job? = null
+    private var commandsSeq = 0L
     private var terminalScreenTerminal: String? = null
     private var terminalScreenUi: TerminalScreenUi = TerminalScreenUi.Loading
     private var screenJob: Job? = null
@@ -148,6 +150,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 (event is BridgeEvent.ChatReset && event.terminal == store.openTerminal)
             ) {
                 invalidateHistoryPaging()
+                if (event is BridgeEvent.ChatReset) {
+                    refreshCommands(event.terminal, reset = false)
+                }
             }
             // 横幅（parity-1-discover 05）：与事件到达前的会话表比较，先算再并入 store
             val banner = bannerFor(store.agents, event)
@@ -413,27 +418,42 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     }
 
-    /** 命令面板清单拉取（打开会话 / 失败重试 / 面板为空时刷新共用）。 */
-    fun refreshCommands(terminal: String) {
-        commandsUi = CommandCatalogUi.Loading
-        launchUnary(
-            "listCommands",
-            onFail = {
-                if (store.openTerminal == terminal) commandsUi = CommandCatalogUi.Failed
-            },
-        ) {
-            val entries = client.listCommands(terminal)
-            if (store.openTerminal == terminal) {
-                commandsUi = CommandCatalogUi.Ready(
-                    entries.map { PaletteCommand(it.name, it.description, if (it.hasScope()) it.scope else null) },
-                )
+    /**
+     * 命令面板清单拉取（打开会话 / 重试 / 开面板或会话重置时静默刷新共用）。
+     * `reset = true`（切会话）立刻清空并显 Loading；`reset = false` 时若已有非空列表则静默后台更新（不闪、失败保旧表）。
+     */
+    fun refreshCommands(terminal: String, reset: Boolean = true) {
+        val seq = ++commandsSeq
+        commandsJob?.cancel()
+        val keepExisting = !reset && commandsUi is CommandCatalogUi.Ready &&
+            (commandsUi as CommandCatalogUi.Ready).commands.isNotEmpty()
+        if (!keepExisting) {
+            commandsUi = CommandCatalogUi.Loading
+            publish()
+        }
+        commandsJob = viewModelScope.launch {
+            try {
+                val entries = client.listCommands(terminal)
+                if (commandsSeq == seq && store.openTerminal == terminal) {
+                    commandsUi = CommandCatalogUi.Ready(
+                        entries.map { PaletteCommand(it.name, it.description, if (it.hasScope()) it.scope else null) },
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "listCommands 失败: ${e.message}")
+                if (commandsSeq == seq && store.openTerminal == terminal && !keepExisting) {
+                    commandsUi = CommandCatalogUi.Failed
+                }
             }
+            if (commandsSeq == seq && store.openTerminal == terminal) publish()
         }
     }
 
-    /** 失败态 / 空态的「重试 / 刷新」。 */
+    /** 失败态 / 空态点击重试，或重新打开面板时静默拉最新清单。 */
     fun retryCommands() {
-        store.openTerminal?.let(::refreshCommands)
+        store.openTerminal?.let { refreshCommands(it, reset = false) }
     }
 
     /** 打开或手动刷新普通程序子会话的只读终端画面（session-card-v2：不自动轮询）。 */

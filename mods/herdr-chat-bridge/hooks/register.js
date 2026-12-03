@@ -100,7 +100,16 @@ async function readConfig($) {
 }
 
 async function refreshConfig($) {
-  config = await readConfig($);
+  const next = await readConfig($);
+  const changed = (next ? next.url : null) !== (config ? config.url : null)
+    || (next ? next.token : null) !== (config ? config.token : null);
+  config = next;
+  if (changed) {
+    // bridge 重启会换随机端口并重写 endpoint.json：即使空闲心跳拿到 200，新 bridge 也还没有报到与命令清单
+    synced = false;
+    commandsSynced = false;
+    lastCommandsHash = null;
+  }
 }
 
 async function currentSessionId($) {
@@ -167,15 +176,20 @@ function clipResult(content) {
   return text.length > RESULT_TEXT_MAX ? text.slice(0, RESULT_TEXT_MAX) : text;
 }
 
+// 不劈开 UTF-16 代理对的安全截断：落单的半个代理对 bridge 那头 JSON 解不开，整条上报会被拒
+function clipSurrogateSafe(text, max) {
+  if (text.length <= max) return text;
+  const code = text.charCodeAt(max - 1);
+  return text.slice(0, code >= 0xd800 && code <= 0xdbff ? max - 1 : max);
+}
+
 // 原样转发前的机械处理：拷一份，图片（base64 来源）的 data 省略、留格式与原长度；字符串超过 ROW_TEXT_MAX 截断。
 // 处理过的地方记进 marks（{ path, length, omitted? }），bridge 只记日志、不参与投影
 function clipRow(value, path, marks, depth) {
   if (typeof value === 'string') {
     if (value.length <= ROW_TEXT_MAX) return value;
     marks.push({ path: path, length: value.length });
-    // 不劈开代理对：落单的半个代理对 bridge 那头解不开，整条上报会被拒
-    const code = value.charCodeAt(ROW_TEXT_MAX - 1);
-    return value.slice(0, code >= 0xd800 && code <= 0xdbff ? ROW_TEXT_MAX - 1 : ROW_TEXT_MAX);
+    return clipSurrogateSafe(value, ROW_TEXT_MAX);
   }
   if (value === null || typeof value !== 'object') return value === undefined ? null : value;
   if (depth >= ROW_DEPTH_MAX) {
@@ -306,6 +320,7 @@ async function syncSession($, wait) {
   commandsSynced = false;
   lastCommandsHash = null;
   await send($, helloPayload($), wait);
+  syncCommands($, true).catch(() => {});
   return true;
 }
 
@@ -323,9 +338,7 @@ async function syncCommands($, force) {
   const items = [];
   for (const c of raw) {
     if (!c || typeof c.name !== 'string' || !c.name) continue;
-    const desc = typeof c.description === 'string'
-      ? (c.description.length > COMMAND_DESC_MAX ? c.description.slice(0, COMMAND_DESC_MAX) : c.description)
-      : '';
+    const desc = typeof c.description === 'string' ? clipSurrogateSafe(c.description, COMMAND_DESC_MAX) : '';
     items.push({
       name: c.name,
       description: desc,
@@ -485,8 +498,9 @@ export function register(on) {
   on('session.start', async ($, e, next) => {
     try {
       await refreshConfig($);
-      await syncSession($, true);
-      await syncCommands($, true);
+      if (!(await syncSession($, true))) {
+        await syncCommands($, true);
+      }
     } catch (err) {
       // 上报出任何错都不能挡住会话
     }

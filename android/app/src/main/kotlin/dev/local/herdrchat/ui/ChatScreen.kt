@@ -346,13 +346,10 @@ fun ChatScreen(
             val toggleSkillPalette = { paletteOpenedByButton = !paletteOpenedByButton }
             // 面板触发：手打 `/` 开头（草稿即过滤词），或点过 `+`（列全量）
             val paletteQueryText = paletteQueryFor(draft, paletteOpenedByButton)
-            // 面板打开时若清单还是空或上次拉取失败，自动补拉一次（覆盖会话刚启动或 /reload-plugins 场景）
+            // 每次打开面板向 bridge 拉一次最新清单（服务端纯内存读；已有列表时静默刷新不闪，空/失败时显加载）
             val paletteOpen = paletteQueryText != null
             LaunchedEffect(paletteOpen, snapshot.openTerminal) {
-                val empty = snapshot.commands is CommandCatalogUi.Ready && snapshot.commands.commands.isEmpty()
-                if (paletteOpen && (snapshot.commands is CommandCatalogUi.Failed || empty)) {
-                    onRetryCommands()
-                }
+                if (paletteOpen) onRetryCommands()
             }
             val pending = snapshot.prompt
             if (pending == null && snapshot.promptError != null) {

@@ -494,11 +494,15 @@ class ChatScreenComposerAndWaitingTest {
     }
 
     @Test
-    fun `清单为空时点加号开面板自动触发一次刷新`() {
-        val h = show(baseSnapshot(commands = CommandCatalogUi.Ready(emptyList())), initialDraft = "")
+    fun `点加号开面板触发一次命令清单刷新 关闭不重复触发`() {
+        val h = show(baseSnapshot(), initialDraft = "")
         assertEquals(0, h.commandRetries)
 
         compose.onNodeWithContentDescription("命令面板").performClick()
+        compose.waitForIdle()
+        assertEquals(1, h.commandRetries)
+
+        compose.onNodeWithContentDescription("关闭命令面板").performClick()
         compose.waitForIdle()
         assertEquals(1, h.commandRetries)
     }
