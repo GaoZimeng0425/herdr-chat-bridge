@@ -29,6 +29,9 @@ struct TranscriptProjection: Sendable {
   private var toolCards: [String: (entry: Int, part: Int)] = [:]
   /// 出现过的工具调用号（含不出卡的外壳）：结果行只有对得上它们才断开成组。
   private var toolCalls: Set<String> = []
+
+  /// 出过卡的调用号 → 调用所在那一行、结果所在那一行（还没到 = nil）的编号（tool-detail：按引用从会话文件取详情）。
+  private(set) var toolRows: [String: ToolRowRef] = [:]
   /// 上次 `takeChanges()` 时整串有几条；之后被改过的旧条目的下标。
   private var reported = 0
   private var touched: Set<Int> = []
@@ -100,7 +103,11 @@ struct TranscriptProjection: Sendable {
     let images = ImageRefValue.inToolResults(blocks, rowId: uuid)
     guard results.contains(where: { toolCalls.contains($0["tool_use_id"]?.string ?? "") }) || !images.isEmpty else { return }
     openAssistant = nil
-    for block in results { fillToolCard(block) }
+    for block in results {
+      // 结果那一行的编号记到它的调用上（tool-detail）
+      if let id = block["tool_use_id"]?.string { toolRows[id]?.result = uuid }
+      fillToolCard(block)
+    }
     // 工具看的图（08）：接在那次工具调用之后，单独一条只有图的 AI 条目（Code Mode 下在 Poll 的结果里，那张外壳卡不出）
     if !images.isEmpty {
       entries.append(ProjectedEntry(id: uuid, ts: row["timestamp"]?.string ?? "", kind: .assistant(images.map(ChatPart.image))))
@@ -205,7 +212,10 @@ struct TranscriptProjection: Sendable {
       parts.append(part)
       entries[index].kind = .assistant(parts)
       touched.insert(index)
-      if case .tool(let call) = part { toolCards[call.toolUseId] = (index, parts.count - 1) }
+      if case .tool(let call) = part {
+        toolCards[call.toolUseId] = (index, parts.count - 1)
+        if toolRows[call.toolUseId] == nil { toolRows[call.toolUseId] = ToolRowRef(call: uuid, result: nil) }
+      }
     }
   }
 

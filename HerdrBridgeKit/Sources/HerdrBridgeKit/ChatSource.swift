@@ -21,6 +21,11 @@ public protocol ChatSource: Sendable {
   /// FAILED_PRECONDITION（`image_unavailable`）。默认实现回 UNIMPLEMENTED（内存假源不提供）。
   func imageProjected(terminal: String, ref: Bridge_V1_ImageRef) async throws -> Bridge_V1_ProjectedImageReply?
 
+  /// 按引用取工具调用详情（tool-detail）：从这个终端上开着的 OpenProjected 流所读的会话文件里取出这次调用的详情。
+  /// nil = 无此终端；非 agent 抛 `notAnAgent`；拿不到（会话已换号、没有开着的流、调用号不在这条会话里、那两行还没写进
+  /// 会话文件）抛 FAILED_PRECONDITION（`tool_unavailable`）。默认实现回 UNIMPLEMENTED（内存假源不提供）。
+  func toolDetailProjected(terminal: String, toolUseId: String) async throws -> Bridge_V1_ProjectedToolDetailReply?
+
   /// 发一句话（真实现透传 hc terminal.send；假源只记账）。
   func send(terminal: String, text: String) async throws
 
@@ -56,6 +61,12 @@ public struct ProjectedSubscription: Sendable {
 extension ChatSource {
   public func imageProjected(terminal: String, ref: Bridge_V1_ImageRef) async throws -> Bridge_V1_ProjectedImageReply? {
     throw RPCError(code: .unimplemented, message: "imageProjected: 这个会话源不提供取图")
+  }
+
+  public func toolDetailProjected(terminal: String, toolUseId: String) async throws
+    -> Bridge_V1_ProjectedToolDetailReply?
+  {
+    throw RPCError(code: .unimplemented, message: "toolDetailProjected: 这个会话源不提供工具调用详情")
   }
 
   public func sessionInfo(terminal: String) async throws -> Bridge_V1_SessionInfoReply? {

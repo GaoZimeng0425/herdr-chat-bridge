@@ -85,6 +85,7 @@ class ChatScreenLoadEarlierTest {
                     onLoadEarlier = { onLoadEarlier() },
                     loadSessionInfo = null,
                     loadImage = null,
+                    loadToolDetail = null,
                 )
             }
         }

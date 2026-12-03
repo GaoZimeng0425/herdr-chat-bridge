@@ -95,17 +95,16 @@ private val group = listOf(
     tool("e", "Bash", "编译验证", failed),
 )
 
-/** 工作日志三层：单次调用（行即全部）/ 组头汇总 / 展开后的逐行（一行点开看输出）。 */
+/** 工作日志三层：单次调用（行即全部）/ 组头汇总 / 展开后的逐行（每一行点开看这次调用的详情，tool-detail）。 */
 @Preview(widthDp = 360, heightDp = 620)
 @Composable
 internal fun ToolLogPreview() {
     HerdrTheme {
         Column(Modifier.background(C.Bg).padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            ToolLogRow(tool("x", "WebSearch", "查 Compose LazyList 初值行为", ToolResult(ok = true)), live = false)
-            ToolLogGroup(tools = group, working = false)
-            ToolLogGroup(tools = group, working = false, initiallyExpanded = true)
-            ToolLogRow(tool("y", "Bash", "跑一遍单测", done), live = false, initiallyExpanded = true)
-            ToolLogRow(tool("z", "Bash", "编译验证", failed), live = false, initiallyExpanded = true)
+            ToolLogRow(tool("x", "WebSearch", "查 Compose LazyList 初值行为", ToolResult(ok = true)), live = false, onOpen = {})
+            ToolLogGroup(tools = group, working = false, onOpen = {})
+            ToolLogGroup(tools = group, working = false, initiallyExpanded = true, onOpen = {})
+            ToolLogRow(tool("z", "Bash", "编译验证", failed), live = false, onOpen = {})
         }
     }
 }

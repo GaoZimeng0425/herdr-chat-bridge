@@ -83,6 +83,7 @@ import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.PromptContent
 import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.SessionInfo
+import dev.local.herdrchat.net.ToolDetail
 import dev.local.herdrchat.net.ToolResult
 import dev.local.herdrchat.ui.chat.AutoLoadEarlier
 import dev.local.herdrchat.ui.chat.ChatHeader
@@ -95,6 +96,7 @@ import dev.local.herdrchat.ui.chat.SessionInfoDrawer
 import dev.local.herdrchat.ui.chat.StreamingCursorLine
 import dev.local.herdrchat.ui.chat.TextWithCursor
 import dev.local.herdrchat.ui.chat.ThinkingBlock
+import dev.local.herdrchat.ui.chat.ToolDetailDialog
 import dev.local.herdrchat.ui.chat.ToolLogGroup
 import dev.local.herdrchat.ui.chat.UserBubble
 import dev.local.herdrchat.ui.chat.WaitingReplyRow
@@ -105,6 +107,7 @@ import dev.local.herdrchat.ui.markdown.MdCodeFrame
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 
 /**
@@ -136,6 +139,8 @@ fun ChatScreen(
     loadSessionInfo: (suspend (terminal: String) -> SessionInfo)?,
     /** 按引用取图（message-model 08）；null = 图片一直是占位框（预览 / 测试）。必传：漏接时编译即报。 */
     loadImage: (suspend (terminal: String, ref: ImageRef) -> ByteArray)?,
+    /** 工具调用详情（tool-detail）：点一张已落盘的工具行时按调用号取；null = 行不可点（预览 / 测试）。必传：漏接时编译即报。 */
+    loadToolDetail: (suspend (terminal: String, toolUseId: String) -> ToolDetail)?,
     showBack: Boolean = true,
     onRetryCommands: () -> Unit = {},
 ) {
@@ -193,6 +198,14 @@ fun ChatScreen(
     // 会话里的图片（message-model 08）：换会话即换一份，滑到才取、取过的留着
     val images = remember(snapshot.openTerminal, loadImage) {
         ChatImages(loadImage?.let { load -> { ref: ImageRef -> load(snapshot.openTerminal.orEmpty(), ref) } })
+    }
+    // 工具调用详情（tool-detail）：点已落盘的工具行打开整屏详情，换会话即关
+    var detailFor by remember(snapshot.openTerminal) { mutableStateOf<Part.Tool?>(null) }
+    val loadTool = loadToolDetail
+    detailFor?.let { tool ->
+        if (loadTool != null) {
+            ToolDetailDialog(tool, snapshot.openTerminal.orEmpty(), load = loadTool, onClose = { detailFor = null })
+        }
     }
     Column(Modifier.fillMaxSize().imePadding()) {
         // 头部见 ChatHeader（双栏不显返回箭头）；顶栏属于输入框外面，按下即失焦
@@ -300,6 +313,7 @@ fun ChatScreen(
                                     is DisplayBlock.Tools -> ToolLogGroup(
                                         tools = block.tools,
                                         working = working || (replying && block.tools.any(::isLiveTool)),
+                                        onOpen = if (loadTool != null) ({ tool -> detailFor = tool }) else null,
                                     )
                                     is DisplayBlock.Notice -> NoticeRow(block.notice)
                                     is DisplayBlock.Images -> ChatImageColumn(block.refs, images)
@@ -714,6 +728,9 @@ private val LIVE_TEXT = "已补上 `ChatStore.liveBlocks`：\n\n" +
     "- `commit` 先撤掉块，再并入正式消息\n\n" +
     "接下来跑变异验证，把每条被守的行为逐个改坏，看测试会不会"
 
+/** 预览里的取详情：预览不点开工具行，给个永远不返回的即可——已落盘的行尾照常出箭头，同真机。 */
+internal val previewToolDetail: suspend (terminal: String, toolUseId: String) -> ToolDetail = { _, _ -> awaitCancellation() }
+
 @Composable
 internal fun chatScreenPreview(
     agent: Agent,
@@ -721,6 +738,7 @@ internal fun chatScreenPreview(
     liveBlocks: List<LiveBlock> = emptyList(),
     projectedCursor: ProjectedCursor = ProjectedCursor(),
     loadImage: (suspend (String, ImageRef) -> ByteArray)? = null,
+    loadToolDetail: (suspend (String, String) -> ToolDetail)? = previewToolDetail,
 ) {
     HerdrTheme {
         ChatScreen(
@@ -743,6 +761,7 @@ internal fun chatScreenPreview(
             onLoadEarlier = {},
             loadSessionInfo = null,
             loadImage = loadImage,
+            loadToolDetail = loadToolDetail,
         )
     }
 }

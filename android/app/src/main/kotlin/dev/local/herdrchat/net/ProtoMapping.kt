@@ -45,6 +45,26 @@ object ProtoMapping {
         skills = r.skillsList.toList(),
     )
 
+    /** 工具调用详情（tool-detail）：ok 缺省 = 结果还没到；对端以后新增的段种类按正文画。 */
+    fun toolDetail(r: Bridge.ProjectedToolDetailReply): ToolDetail = ToolDetail(
+        name = r.name,
+        summary = r.summary,
+        ok = if (r.hasOk()) r.ok else null,
+        sections = r.sectionsList.map { s ->
+            ToolDetailSection(
+                kind = when (s.kind) {
+                    Bridge.ProjectedToolSectionKind.PROJECTED_TOOL_SECTION_KIND_DIFF -> ToolDetailSection.Kind.Diff
+                    Bridge.ProjectedToolSectionKind.PROJECTED_TOOL_SECTION_KIND_FAILURE -> ToolDetailSection.Kind.Failure
+                    Bridge.ProjectedToolSectionKind.PROJECTED_TOOL_SECTION_KIND_NOTE -> ToolDetailSection.Kind.Note
+                    else -> ToolDetailSection.Kind.Text
+                },
+                title = s.title,
+                text = s.text,
+                omitted = s.omitted,
+            )
+        },
+    )
+
     fun space(s: Bridge.Space): Space = Space(
         name = s.name,
         terminals = s.terminals.toLong(),

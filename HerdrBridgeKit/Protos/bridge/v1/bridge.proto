@@ -27,7 +27,7 @@ package bridge.v1;
 
 import "google/protobuf/empty.proto";
 
-// 会话流：OpenProjected/HistoryProjected/ImageProjected/Send/Interrupt/AnswerPrompt/ReadScreen/SessionInfo。
+// 会话流：OpenProjected/HistoryProjected/ImageProjected/ToolDetailProjected/Send/Interrupt/AnswerPrompt/ReadScreen/SessionInfo。
 // 旧的 Open（ChatEvent：快照 + 追加 / 覆盖 + 进行中块事件）与 History（不透明游标）随 message-model 09 删除，
 // 编号与名字不复用（service 方法无编号；旧消息类型整段删除）。
 service ChatService {
@@ -56,6 +56,15 @@ service ChatService {
   // FAILED_PRECONDITION（message 前缀 image_unavailable）；会话文件读不了 → UNAVAILABLE（read_transcript_failed）。
   // 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
   rpc ImageProjected(ProjectedImageRequest) returns (ProjectedImageReply);
+
+  // 按引用取工具调用详情（tool-detail）：整串里的工具卡不带这次调用的完整内容，手机点开一张卡时拿它的调用号
+  // （ToolCall.tool_use_id）来取；bridge 从这个终端上开着的 OpenProjected 流所读的会话文件里找到这次调用的那一行与
+  // 结果那一行，在投影层拼好「怎么画」的分段（命令 / 文件 / 参数、输出 / 错误输出 / 改动 / 内容 / 结果 / 失败 / 说明，
+  // 超长的留头尾）。打开会话之后实时到的调用同样取得到（从打开时读到的末尾往后找）。
+  // 拿不到（会话已换号：/clear、/resume；这个终端上没有开着的会话流；调用号不在这条会话里；那两行还没写进会话文件）→
+  // FAILED_PRECONDITION（message 前缀 tool_unavailable，手机显示失败、可重试）；会话文件读不了 → UNAVAILABLE（read_transcript_failed）。
+  // 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+  rpc ToolDetailProjected(ProjectedToolDetailRequest) returns (ProjectedToolDetailReply);
 
   // 发一句话（透传 hc terminal.send）。ok（Empty 返回）= hc 收下，可能排队；bridge 同时记下「待落盘的发送」，
   // 开着这条会话的流上出「发送中」占位（live_reset），落盘后历史里追加正式那条——客户端请求返回即撤本地占位，不按文字对齐。
@@ -133,6 +142,37 @@ message ProjectedImageRequest {
 message ProjectedImageReply {
   bytes data = 1;         // 图片原始字节（已从会话文件里的 base64 解出）
   string media_type = 2;  // 如 image/png、image/jpeg
+}
+
+// 按引用取工具调用详情（tool-detail）：tool_use_id 原样带回整串里那张卡的调用号（ToolCall.tool_use_id）。
+message ProjectedToolDetailRequest {
+  string terminal = 1;
+  string tool_use_id = 2;
+}
+
+// 一次工具调用的完整详情（tool-detail）：投影层从会话文件里拼好，手机只照着画、不做任何判断。
+message ProjectedToolDetailReply {
+  string name = 1;       // 工具名（同卡片）
+  string summary = 2;    // 卡片上那一句摘要（同 ToolCall.summary）
+  optional bool ok = 3;  // 结果状态：true 成功、false 失败；缺省 = 结果还没到
+  repeated ProjectedToolSection sections = 4;  // 先「它干了什么」、后结果，按先后
+}
+
+// 详情的一段：标题由 bridge 给（命令 / 文件 / 参数 / 输出 / 错误输出 / 改动 / 内容 / 结果 / 失败 / 说明），正文是完整文本。
+message ProjectedToolSection {
+  ProjectedToolSectionKind kind = 1;
+  string title = 2;
+  string text = 3;
+  int64 omitted = 4;  // 正文中间省略了多少字（0 = 没省略）；省略处正文里有一行「…（中间省略 N 字）…」
+}
+
+// 段的种类 = 怎么画（tool-detail）。
+enum ProjectedToolSectionKind {
+  PROJECTED_TOOL_SECTION_KIND_UNSPECIFIED = 0;
+  PROJECTED_TOOL_SECTION_KIND_TEXT = 1;     // 等宽正文（命令、文件路径、参数、输出、内容、结果）
+  PROJECTED_TOOL_SECTION_KIND_DIFF = 2;     // 改动：统一差异（带 @@ 行头），逐行按 + / - 着色
+  PROJECTED_TOOL_SECTION_KIND_FAILURE = 3;  // 失败原因：小标题用失败色
+  PROJECTED_TOOL_SECTION_KIND_NOTE = 4;     // 说明：次级色的一两行
 }
 
 message SendRequest {

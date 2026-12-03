@@ -49,6 +49,61 @@ fileprivate nonisolated struct _GeneratedWithProtocGenSwiftVersion: SwiftProtobu
   typealias Version = _2
 }
 
+/// 段的种类 = 怎么画（tool-detail）。
+public nonisolated enum Bridge_V1_ProjectedToolSectionKind: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+
+  /// 等宽正文（命令、文件路径、参数、输出、内容、结果）
+  case text // = 1
+
+  /// 改动：统一差异（带 @@ 行头），逐行按 + / - 着色
+  case diff // = 2
+
+  /// 失败原因：小标题用失败色
+  case failure // = 3
+
+  /// 说明：次级色的一两行
+  case note // = 4
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .text
+    case 2: self = .diff
+    case 3: self = .failure
+    case 4: self = .note
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .text: return 1
+    case .diff: return 2
+    case .failure: return 3
+    case .note: return 4
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Bridge_V1_ProjectedToolSectionKind] = [
+    .unspecified,
+    .text,
+    .diff,
+    .failure,
+    .note,
+  ]
+
+}
+
 public nonisolated enum Bridge_V1_PromptOutcome: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case unspecified // = 0
@@ -286,6 +341,73 @@ public nonisolated struct Bridge_V1_ProjectedImageReply: Sendable {
 
   /// 如 image/png、image/jpeg
   public var mediaType: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// 按引用取工具调用详情（tool-detail）：tool_use_id 原样带回整串里那张卡的调用号（ToolCall.tool_use_id）。
+public nonisolated struct Bridge_V1_ProjectedToolDetailRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var terminal: String = String()
+
+  public var toolUseID: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// 一次工具调用的完整详情（tool-detail）：投影层从会话文件里拼好，手机只照着画、不做任何判断。
+public nonisolated struct Bridge_V1_ProjectedToolDetailReply: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// 工具名（同卡片）
+  public var name: String = String()
+
+  /// 卡片上那一句摘要（同 ToolCall.summary）
+  public var summary: String = String()
+
+  /// 结果状态：true 成功、false 失败；缺省 = 结果还没到
+  public var ok: Bool {
+    get {_ok ?? false}
+    set {_ok = newValue}
+  }
+  /// Returns true if `ok` has been explicitly set.
+  public var hasOk: Bool {self._ok != nil}
+  /// Clears the value of `ok`. Subsequent reads from it will return its default value.
+  public mutating func clearOk() {self._ok = nil}
+
+  /// 先「它干了什么」、后结果，按先后
+  public var sections: [Bridge_V1_ProjectedToolSection] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _ok: Bool? = nil
+}
+
+/// 详情的一段：标题由 bridge 给（命令 / 文件 / 参数 / 输出 / 错误输出 / 改动 / 内容 / 结果 / 失败 / 说明），正文是完整文本。
+public nonisolated struct Bridge_V1_ProjectedToolSection: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var kind: Bridge_V1_ProjectedToolSectionKind = .unspecified
+
+  public var title: String = String()
+
+  public var text: String = String()
+
+  /// 正文中间省略了多少字（0 = 没省略）；省略处正文里有一行「…（中间省略 N 字）…」
+  public var omitted: Int64 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -1620,6 +1742,10 @@ public nonisolated struct Bridge_V1_TaskStatusUpdated: Sendable {
 
 fileprivate nonisolated let _protobuf_package = "bridge.v1"
 
+nonisolated extension Bridge_V1_ProjectedToolSectionKind: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0PROJECTED_TOOL_SECTION_KIND_UNSPECIFIED\0\u{1}PROJECTED_TOOL_SECTION_KIND_TEXT\0\u{1}PROJECTED_TOOL_SECTION_KIND_DIFF\0\u{1}PROJECTED_TOOL_SECTION_KIND_FAILURE\0\u{1}PROJECTED_TOOL_SECTION_KIND_NOTE\0")
+}
+
 nonisolated extension Bridge_V1_PromptOutcome: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0PROMPT_OUTCOME_UNSPECIFIED\0\u{1}PROMPT_OUTCOME_ANSWERED\0\u{1}PROMPT_OUTCOME_ANSWERED_ELSEWHERE\0\u{1}PROMPT_OUTCOME_TIMED_OUT\0\u{1}PROMPT_OUTCOME_CANCELLED\0")
 }
@@ -1811,6 +1937,135 @@ nonisolated extension Bridge_V1_ProjectedImageReply: SwiftProtobuf.Message, Swif
   public static func ==(lhs: Bridge_V1_ProjectedImageReply, rhs: Bridge_V1_ProjectedImageReply) -> Bool {
     if lhs.data != rhs.data {return false}
     if lhs.mediaType != rhs.mediaType {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_ProjectedToolDetailRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ProjectedToolDetailRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{3}tool_use_id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.terminal) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.toolUseID) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.terminal.isEmpty {
+      try visitor.visitSingularStringField(value: self.terminal, fieldNumber: 1)
+    }
+    if !self.toolUseID.isEmpty {
+      try visitor.visitSingularStringField(value: self.toolUseID, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_ProjectedToolDetailRequest, rhs: Bridge_V1_ProjectedToolDetailRequest) -> Bool {
+    if lhs.terminal != rhs.terminal {return false}
+    if lhs.toolUseID != rhs.toolUseID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_ProjectedToolDetailReply: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ProjectedToolDetailReply"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}summary\0\u{1}ok\0\u{1}sections\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.summary) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self._ok) }()
+      case 4: try { try decoder.decodeRepeatedMessageField(value: &self.sections) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 1)
+    }
+    if !self.summary.isEmpty {
+      try visitor.visitSingularStringField(value: self.summary, fieldNumber: 2)
+    }
+    try { if let v = self._ok {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 3)
+    } }()
+    if !self.sections.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.sections, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_ProjectedToolDetailReply, rhs: Bridge_V1_ProjectedToolDetailReply) -> Bool {
+    if lhs.name != rhs.name {return false}
+    if lhs.summary != rhs.summary {return false}
+    if lhs._ok != rhs._ok {return false}
+    if lhs.sections != rhs.sections {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_ProjectedToolSection: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ProjectedToolSection"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}title\0\u{1}text\0\u{1}omitted\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularEnumField(value: &self.kind) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.title) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.text) }()
+      case 4: try { try decoder.decodeSingularInt64Field(value: &self.omitted) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.kind != .unspecified {
+      try visitor.visitSingularEnumField(value: self.kind, fieldNumber: 1)
+    }
+    if !self.title.isEmpty {
+      try visitor.visitSingularStringField(value: self.title, fieldNumber: 2)
+    }
+    if !self.text.isEmpty {
+      try visitor.visitSingularStringField(value: self.text, fieldNumber: 3)
+    }
+    if self.omitted != 0 {
+      try visitor.visitSingularInt64Field(value: self.omitted, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_ProjectedToolSection, rhs: Bridge_V1_ProjectedToolSection) -> Bool {
+    if lhs.kind != rhs.kind {return false}
+    if lhs.title != rhs.title {return false}
+    if lhs.text != rhs.text {return false}
+    if lhs.omitted != rhs.omitted {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

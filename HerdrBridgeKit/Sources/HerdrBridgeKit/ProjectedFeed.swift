@@ -22,8 +22,9 @@ final class ProjectedFeed: @unchecked Sendable {
   private var pending: [ProjectedInput] = []
   /// 手动压缩后补读会话文件尾部（message-model 06）；没有会话文件时为 nil。
   private var tail: CompactionTailReader?
-  /// 按引用取图（message-model 08）：打开时读的那份会话文件与带图片的行的位置；文件还没读完 / 没有会话文件为 nil。
-  private var images: ProjectedImageSource?
+  /// 按引用取行（message-model 08 取图、tool-detail 取工具调用详情）：打开时读的那份会话文件与可按引用取的行的位置；
+  /// 文件还没读完 / 没有会话文件为 nil。
+  private var file: ProjectedFileSource?
   /// 正在补读：这期间到的输入先攒着，补读的行接上之后再按到达先后接（与文件先后一致）。
   private var catchingUp = false
 
@@ -41,12 +42,12 @@ final class ProjectedFeed: @unchecked Sendable {
 
   /// 文件读完：依次接上最近行、订阅时的进行中快照、读文件期间攒下的事件，交出首条整串（含进行中全文与光标）。
   func start(
-    with read: TranscriptProjection, limit: Int, tail: CompactionTailReader? = nil, images: ProjectedImageSource? = nil
+    with read: TranscriptProjection, limit: Int, tail: CompactionTailReader? = nil, file: ProjectedFileSource? = nil
   ) -> Bridge_V1_ProjectedList {
     lock.lock()
     defer { lock.unlock() }
     self.tail = tail
-    self.images = images
+    self.file = file
     var projection = read
     var rest = feed(&projection, seedRows.map(ProjectedInput.row))
     seedRows = []
@@ -84,11 +85,19 @@ final class ProjectedFeed: @unchecked Sendable {
     return projection.flatMap { projectedPage($0.entries, before: id, limit: limit) }
   }
 
-  /// 按引用取图（message-model 08）：这条流打开时读的那份会话文件；文件还没读完或没有会话文件 → nil。
-  func imageSource() -> ProjectedImageSource? {
+  /// 按引用取行（message-model 08 取图、tool-detail 取详情）：这条流打开时读的那份会话文件；文件还没读完或没有会话文件 → nil。
+  func fileSource() -> ProjectedFileSource? {
     lock.lock()
     defer { lock.unlock() }
-    return images
+    return file
+  }
+
+  /// 一次调用的两行编号（tool-detail）：这条流常驻的整投影里有这个调用号 → 它的调用那一行、结果那一行；
+  /// 文件还没读完或整串里没有这个调用号 → nil。
+  func toolRow(_ id: String) -> ToolRowRef? {
+    lock.lock()
+    defer { lock.unlock() }
+    return projection?.toolRows[id]
   }
 
   /// 依次接上；接到一条要补读文件尾部的（手动压缩）就停下、开始补读，交回还没接的那些。

@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.local.herdrchat.chat.ToolKind
+import dev.local.herdrchat.chat.isLiveTool
 import dev.local.herdrchat.chat.toolGroupSummary
 import dev.local.herdrchat.chat.toolKind
 import dev.local.herdrchat.chat.toolLabel
@@ -50,7 +51,6 @@ import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.ui.AppToast
 import dev.local.herdrchat.ui.HerdrIcons
 import dev.local.herdrchat.ui.markdown.MarkdownContent
-import dev.local.herdrchat.ui.markdown.Mono
 import dev.local.herdrchat.ui.markdown.mdShimmer
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
@@ -81,16 +81,23 @@ private fun groupHeaderIcon(tools: List<Part.Tool>): ImageVector {
  * 一组工具调用（对齐 T3 Code 的 work log，三层）：
  * - 单次调用不设组头，直接是那一行；
  * - 多次调用默认收成一行组头——进行中显示当前在跑的那件事（带微光），结束后是整组汇总；
- * - 点组头展开成逐行列表（限高 [S.toolGroupMax]，超出内滚、溢出侧的边缘渐隐），再点某一行看详情。
+ * - 点组头展开成逐行列表（限高 [S.toolGroupMax]，超出内滚、溢出侧的边缘渐隐），再点某一行打开这次调用的详情（tool-detail）；
+ *   进行中的卡（还没落盘、没有调用号）点不开。
  * 审批 / 提问 / 错误提示不走这里（它们是独立面板，始终显示）。
  */
 @Composable
-internal fun ToolLogGroup(tools: List<Part.Tool>, working: Boolean, initiallyExpanded: Boolean = false) {
+internal fun ToolLogGroup(
+    tools: List<Part.Tool>,
+    working: Boolean,
+    initiallyExpanded: Boolean = false,
+    /** 点一行打开这次调用的详情（tool-detail）；null = 行不可点。 */
+    onOpen: ((Part.Tool) -> Unit)? = null,
+) {
     if (tools.isEmpty()) return
     val liveTool = if (working) tools.lastOrNull { it.result == null } else null
     val live = liveTool != null
     if (tools.size == 1) {
-        ToolLogRow(tools.single(), live = live)
+        ToolLogRow(tools.single(), live = live, onOpen = onOpen?.let { open -> { open(tools.single()) } })
         return
     }
     var expanded by rememberSaveable(tools.joinToString(",") { it.toolUseId }) { mutableStateOf(initiallyExpanded) }
@@ -110,15 +117,17 @@ internal fun ToolLogGroup(tools: List<Part.Tool>, working: Boolean, initiallyExp
                 .verticalScroll(scroll),
             verticalArrangement = Arrangement.spacedBy(S.toolGap),
         ) {
-            tools.forEach { ToolLogRow(it, live = false) }
+            tools.forEach { ToolLogRow(it, live = false, onOpen = onOpen?.let { open -> { open(it) } }) }
         }
     }
 }
 
-/** 单次工具调用：图标 + 标签（服务端给的摘要）+ 失败标记 + 展开箭头；点开看输出，长按复制。 */
+/**
+ * 单次工具调用：图标 + 标签（服务端给的摘要）+ 失败标记 + 展开箭头；点开看这次调用的详情（[onOpen]，进行中的卡没有、
+ * 点不开），长按复制摘要与预览。
+ */
 @Composable
-internal fun ToolLogRow(tool: Part.Tool, live: Boolean, initiallyExpanded: Boolean = false) {
-    var expanded by rememberSaveable(tool.toolUseId) { mutableStateOf(initiallyExpanded) }
+internal fun ToolLogRow(tool: Part.Tool, live: Boolean, onOpen: (() -> Unit)? = null) {
     var copied by remember { mutableStateOf(false) }
     // 「已复制」只亮一下（T3 1.2 秒后复位）
     LaunchedEffect(copied) {
@@ -130,39 +139,24 @@ internal fun ToolLogRow(tool: Part.Tool, live: Boolean, initiallyExpanded: Boole
     val preview = tool.result?.preview?.takeIf { it.isNotBlank() }
     val failed = tool.result?.ok == false
     val context = LocalContext.current
-    Column(Modifier.fillMaxWidth()) {
-        WorkLogRow(
-            icon = toolIcon(toolKind(tool.name)),
-            iconTint = if (failed) C.Danger.copy(alpha = 0.4f) else C.FgMuted,
-            live = live,
-            expanded = expanded,
-            failed = failed,
-            copied = copied,
-            label = toolLabel(tool),
-            onToggle = if (preview != null) ({ expanded = !expanded }) else null,
-            onLongPress = {
-                copyText(context, listOfNotNull(tool.summary.takeIf { it.isNotBlank() }, preview).joinToString("\n"))
-                copied = true
-            },
-        )
-        if (expanded && preview != null) {
-            Text(
-                preview,
-                fontFamily = Mono,
-                fontSize = Ty.captionSize,
-                lineHeight = Ty.captionLine,
-                color = C.FgMuted,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 1.75.dp, bottom = 3.5.dp, end = 8.dp) // T3 pt-0.5 pb-1 paddingRight 8
-                    .heightIn(max = S.toolDetailMax)
-                    .verticalScroll(rememberScrollState()),
-            )
-        }
-    }
+    WorkLogRow(
+        icon = toolIcon(toolKind(tool.name)),
+        iconTint = if (failed) C.Danger.copy(alpha = 0.4f) else C.FgMuted,
+        live = live,
+        expanded = false,
+        failed = failed,
+        copied = copied,
+        label = toolLabel(tool),
+        onToggle = if (isLiveTool(tool)) null else onOpen,
+        onLongPress = {
+            copyText(context, listOfNotNull(tool.summary.takeIf { it.isNotBlank() }, preview).joinToString("\n"))
+            copied = true
+        },
+    )
 }
 
-private const val COPIED_FEEDBACK_MS = 1_200L
+/** 「已复制」亮多久（工具行与工具详情页共用；T3 1.2 秒后复位）。 */
+internal const val COPIED_FEEDBACK_MS = 1_200L
 
 /**
  * 思考块（对齐 T3 的 thought 行与 reasoning 组）：
@@ -338,7 +332,7 @@ private fun Modifier.scrollEdges(state: ScrollState, edge: Dp = S.edgeFade): Mod
             }
         }
 
-private fun copyText(context: Context, text: String) {
+internal fun copyText(context: Context, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     clipboard.setPrimaryClip(ClipData.newPlainText("tool", text))
     AppToast.show(context, "已复制")

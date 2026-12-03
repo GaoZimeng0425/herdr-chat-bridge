@@ -74,6 +74,7 @@ class ChatScreenBehaviorTest {
                     onLoadEarlier = {},
                     loadSessionInfo = null,
                     loadImage = null,
+                    loadToolDetail = null,
                 )
             }
         }

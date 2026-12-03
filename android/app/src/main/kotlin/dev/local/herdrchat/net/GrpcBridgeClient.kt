@@ -188,6 +188,22 @@ class GrpcBridgeClient(
     }
 
     /**
+     * 按引用取工具调用详情（tool-detail，unary，deadline 同 history）：给整串里那张工具卡的调用号。拿不到（会话已换号、流已关、
+     * 那两行还没写进会话文件）抛 FAILED_PRECONDITION（message 前缀 tool_unavailable），调用方显示失败、可重试。
+     */
+    suspend fun toolDetailProjected(terminal: String, toolUseId: String): ToolDetail {
+        val ch = requireChannel()
+        val reply = unaryStub(ch, HISTORY_DEADLINE_SECONDS).toolDetailProjected(
+            Bridge.ProjectedToolDetailRequest.newBuilder()
+                .setTerminal(terminal)
+                .setToolUseId(toolUseId)
+                .build(),
+            authMetadata(),
+        )
+        return ProtoMapping.toolDetail(reply)
+    }
+
+    /**
      * 设置 / 删除自定义 label（unary，快败；值空串 = 删除该键）。写已读（`herdr.seen`）走这里：
      * 回执只代表 hc 收下，新值经 Watch 流的 updated 推回来，界面以推回的为准。
      */

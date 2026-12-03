@@ -57,6 +57,7 @@ class ChatScreenSessionInfoTest {
                     onLoadEarlier = {},
                     loadSessionInfo = load,
                     loadImage = null,
+                    loadToolDetail = null,
                 )
             }
         }

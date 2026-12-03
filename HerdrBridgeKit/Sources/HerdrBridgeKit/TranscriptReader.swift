@@ -15,8 +15,8 @@ struct TranscriptReadError: Error, CustomStringConvertible {
 struct ProjectionRead: Sendable {
   var projection: TranscriptProjection
   var endOffset: Int
-  /// 带图片的行在文件里的位置（uuid → 字节偏移；message-model 08 按引用取图用）
-  var imageRows: [String: Int] = [:]
+  /// 按引用取的行在文件里的位置（uuid → 字节偏移）：带图片的行（message-model 08 取图）、带工具调用 / 结果的行（tool-detail 取详情）
+  var rowOffsets: [String: Int] = [:]
 }
 
 /// 一次性读完整份会话文件，逐行喂投影层（message-model 02），交出整份投影（打开会话后它跟着流留在内存，实时一侧接着 apply）。
@@ -31,7 +31,7 @@ func readProjectionRead(path: String) throws -> ProjectionRead {
   var projection = TranscriptProjection()
   var branch = TranscriptBranch()
   var fed: [String] = []
-  var imageRows: [String: Int] = [:]
+  var rowOffsets: [String: Int] = [:]
   let end = try forEachTranscriptLine(path: path) { bytes, offset in
     autoreleasepool {
       guard mayBeProjectionRow(bytes) else {
@@ -42,12 +42,14 @@ func readProjectionRead(path: String) throws -> ProjectionRead {
       guard let row = HcJSON.parse(Data(bytes))?.object else { return }
       branch.record(row)
       if row["isSidechain"]?.bool != true, let uuid = row["uuid"]?.string { fed.append(uuid) }
-      if ImageRefValue.rowHasImages(row), let uuid = row["uuid"]?.string { imageRows[uuid] = offset }
+      if let uuid = row["uuid"]?.string, ImageRefValue.rowHasImages(row) || ToolRowRef.rowHasToolBlocks(row) {
+        rowOffsets[uuid] = offset
+      }
       projection.apply(row)
     }
   }
   guard let kept = branch.currentBranch(), !fed.allSatisfy(kept.contains) else {
-    return ProjectionRead(projection: projection, endOffset: end, imageRows: imageRows)
+    return ProjectionRead(projection: projection, endOffset: end, rowOffsets: rowOffsets)
   }
   var current = TranscriptProjection()
   try forEachTranscriptLine(path: path) { bytes, _ in
@@ -58,7 +60,7 @@ func readProjectionRead(path: String) throws -> ProjectionRead {
       current.apply(row)
     }
   }
-  return ProjectionRead(projection: current, endOffset: end, imageRows: imageRows)
+  return ProjectionRead(projection: current, endOffset: end, rowOffsets: rowOffsets)
 }
 
 /// 读文件里从 `offset` 起的那一行（到换行或文件末尾为止，不含换行）；偏移越界 → nil。

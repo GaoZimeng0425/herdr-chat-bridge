@@ -85,6 +85,7 @@ class PadShellTapBlurTest {
                                 onLoadEarlier = {},
                                 loadSessionInfo = null,
                                 loadImage = null,
+                                loadToolDetail = null,
                                 showBack = false,
                             )
                         }

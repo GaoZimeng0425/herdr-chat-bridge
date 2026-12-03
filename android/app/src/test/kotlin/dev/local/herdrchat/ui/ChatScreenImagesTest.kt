@@ -78,6 +78,7 @@ class ChatScreenImagesTest {
                     onLoadEarlier = {},
                     loadSessionInfo = null,
                     loadImage = load,
+                    loadToolDetail = null,
                 )
             }
         }

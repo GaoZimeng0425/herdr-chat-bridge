@@ -64,7 +64,7 @@ public actor HcChatSource: ChatSource {
       receive: { feed.receive($0) },
       switched: { failure.fail(RPCError(code: .unavailable, message: "session_switched: \(terminal)")) },
       page: { feed.page(before: $0, limit: $1) },
-      imageSource: { feed.imageSource() })
+      fileSource: { feed.fileSource() }, toolRow: { feed.toolRow($0) })
     if let sid = session?.sessionId {
       await live.subscribe(sessionId: sid, terminal: terminal, id: rowsId, subscriber)
     } else {
@@ -82,10 +82,10 @@ public actor HcChatSource: ChatSource {
     let tail = session?.transcriptPath.map {
       CompactionTailReader(path: $0.path, offset: read.endOffset, waits: options.compactionTailWaits)
     }
-    let images = session?.transcriptPath.map {
-      ProjectedImageSource(path: $0.path, offsets: read.imageRows, endOffset: read.endOffset)
+    let file = session?.transcriptPath.map {
+      ProjectedFileSource(path: $0.path, offsets: read.rowOffsets, endOffset: read.endOffset)
     }
-    let list = feed.start(with: read.projection, limit: limit, tail: tail, images: images)
+    let list = feed.start(with: read.projection, limit: limit, tail: tail, file: file)
     let dropPrompts = await approvals.subscribe(terminal: terminal) { continuation.yield($0) }
     continuation.onTermination = { _ in
       Task {
@@ -124,7 +124,7 @@ public actor HcChatSource: ChatSource {
   public func imageProjected(terminal: String, ref: Bridge_V1_ImageRef) async throws -> Bridge_V1_ProjectedImageReply? {
     guard let row = await hc.get(terminal) else { return nil }
     guard row.isAgent else { throw ChatSourceError.notAnAgent(terminal) }
-    guard let source = await live.imageSource(terminal: terminal) else {
+    guard let source = await live.fileSource(terminal: terminal) else {
       throw RPCError(code: .failedPrecondition, message: "image_unavailable: 这个终端上没有开着的会话（会话已换号或流已关），请重新打开会话")
     }
     let image: (data: Data, mediaType: String)?
@@ -144,9 +144,40 @@ public actor HcChatSource: ChatSource {
 
   /// 读文件（可能扫到会话文件末尾）不占着这个 actor：nonisolated + async，在全局执行器上跑，别的请求照常进来。
   nonisolated private static func readImage(
-    _ source: ProjectedImageSource, _ ref: Bridge_V1_ImageRef
+    _ source: ProjectedFileSource, _ ref: Bridge_V1_ImageRef
   ) async throws -> (data: Data, mediaType: String)? {
     try source.image(ref)
+  }
+
+  /// 按引用取工具调用详情（tool-detail）：从这个终端上开着的 OpenProjected 流打开时读的那份会话文件里取，读文件挪出
+  /// 这个 actor。没有开着的流（会话已换号、流已关）、调用号不在这条会话里、那两行还没写进会话文件 → FAILED_PRECONDITION
+  /// （`tool_unavailable`，手机显示失败、可重试）；文件读不了 → UNAVAILABLE（`read_transcript_failed`）。
+  public func toolDetailProjected(terminal: String, toolUseId: String) async throws -> Bridge_V1_ProjectedToolDetailReply? {
+    guard let row = await hc.get(terminal) else { return nil }
+    guard row.isAgent else { throw ChatSourceError.notAnAgent(terminal) }
+    guard let source = await live.fileSource(terminal: terminal) else {
+      throw RPCError(code: .failedPrecondition, message: "tool_unavailable: 这个终端上没有开着的会话（会话已换号或流已关），请重新打开会话")
+    }
+    guard let ref = await live.toolRow(terminal: terminal, id: toolUseId) else {
+      throw RPCError(code: .failedPrecondition, message: "tool_unavailable: 这次调用不在当前会话里（\(toolUseId)），请重新打开会话")
+    }
+    let detail: ToolDetailValue?
+    do {
+      detail = try await Self.readToolDetail(source, id: toolUseId, ref: ref)
+    } catch {
+      throw RPCError(code: .unavailable, message: "read_transcript_failed: \(error)")
+    }
+    guard let detail else {
+      throw RPCError(code: .failedPrecondition, message: "tool_unavailable: 会话文件里还没写进这次调用（\(toolUseId)）")
+    }
+    return toProto(detail)
+  }
+
+  /// 读文件（可能扫到会话文件末尾）不占着这个 actor，同 `readImage`。
+  nonisolated private static func readToolDetail(
+    _ source: ProjectedFileSource, id: String, ref: ToolRowRef
+  ) async throws -> ToolDetailValue? {
+    try source.toolDetail(id: id, ref: ref)
   }
 
   /// 发送前先把这句记成「待落盘的发送」（message-model 05：新路出「发送中」占位，多设备一致）——记在送进终端之前，

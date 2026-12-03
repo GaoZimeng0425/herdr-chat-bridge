@@ -37,6 +37,7 @@ import dev.local.herdrchat.net.ProjectedCursor
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.SessionInfo
+import dev.local.herdrchat.net.ToolDetail
 import dev.local.herdrchat.net.isCursorExpired
 import dev.local.herdrchat.net.isPromptResolved
 import dev.local.herdrchat.ui.theme.FontScale
@@ -289,6 +290,16 @@ class AppViewModel(private val context: Context) : ViewModel() {
         throw e
     } catch (e: Exception) {
         Log.w(TAG, "imageProjected 失败: ${e.message}")
+        throw e
+    }
+
+    /** 工具调用详情（tool-detail）：点开一张工具卡时才来取；失败抛出，详情页显示可重试。 */
+    suspend fun toolDetail(terminal: String, toolUseId: String): ToolDetail = try {
+        client.toolDetailProjected(terminal, toolUseId)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "toolDetail 失败: ${e.message}")
         throw e
     }
 

@@ -94,6 +94,7 @@ class ChatScreenLiveTest {
                     onLoadEarlier = {},
                     loadSessionInfo = null,
                     loadImage = null,
+                    loadToolDetail = null,
                 )
             }
         }

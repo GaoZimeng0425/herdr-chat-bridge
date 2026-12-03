@@ -49,6 +49,11 @@ enum ProjectionFixture {
   /// 顶层块（另有一条 isMeta 的 [Image: source] 行）、普通 Read 的工具结果里直接是图片块。图片数据是极小的真图。
   static let images: [String] = load("session-images")
 
+  /// 工具调用详情（tool-detail）：Code Mode 的外壳与合成行、成功的合成结果（content 为空、真结果在 toolUseResult：
+  /// Bash 的输出 / 错误输出 / 另存文件、Read 的文本与图片、Edit / Write 的改动、MCP 的对象、字符串、文字块数组）、
+  /// 失败的合成结果（content 是错误全文）、非 Code Mode 的调用（content 非空）、还没有结果的调用。
+  static let tools: [String] = load("session-tools")
+
   static func load(_ name: String) -> [String] {
     let path = URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

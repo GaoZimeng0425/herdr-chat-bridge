@@ -68,6 +68,19 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
     return reply
   }
 
+  func toolDetailProjected(
+    request: Bridge_V1_ProjectedToolDetailRequest,
+    context: ServerContext
+  ) async throws -> Bridge_V1_ProjectedToolDetailReply {
+    let reply = try await mapError {
+      try await source.toolDetailProjected(terminal: request.terminal, toolUseId: request.toolUseID)
+    }
+    guard let reply else {
+      throw RPCError(code: .notFound, message: "no_such_terminal: \(request.terminal)")
+    }
+    return reply
+  }
+
   func send(
     request: Bridge_V1_SendRequest,
     context: ServerContext

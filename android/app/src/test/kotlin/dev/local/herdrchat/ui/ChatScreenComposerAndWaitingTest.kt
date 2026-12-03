@@ -148,6 +148,7 @@ class ChatScreenComposerAndWaitingTest {
                     onLoadEarlier = {},
                     loadSessionInfo = null,
                     loadImage = null,
+                    loadToolDetail = null,
                     onRetryCommands = { harness.commandRetries += 1 },
                 )
             }
@@ -181,6 +182,7 @@ class ChatScreenComposerAndWaitingTest {
                     onLoadEarlier = {},
                     loadSessionInfo = null,
                     loadImage = null,
+                    loadToolDetail = null,
                     onRetryCommands = { harness.commandRetries += 1 },
                 )
             }

@@ -84,6 +84,19 @@ public enum Bridge_V1_ChatService: Sendable {
                 type: .unary
             )
         }
+        /// Namespace for "ToolDetailProjected" metadata.
+        public enum ToolDetailProjected: Sendable {
+            /// Request type for "ToolDetailProjected".
+            public typealias Input = Bridge_V1_ProjectedToolDetailRequest
+            /// Response type for "ToolDetailProjected".
+            public typealias Output = Bridge_V1_ProjectedToolDetailReply
+            /// Descriptor for "ToolDetailProjected".
+            public static let descriptor = GRPCCore.MethodDescriptor(
+                service: GRPCCore.ServiceDescriptor(fullyQualifiedService: "bridge.v1.ChatService"),
+                method: "ToolDetailProjected",
+                type: .unary
+            )
+        }
         /// Namespace for "Send" metadata.
         public enum Send: Sendable {
             /// Request type for "Send".
@@ -154,6 +167,7 @@ public enum Bridge_V1_ChatService: Sendable {
             OpenProjected.descriptor,
             HistoryProjected.descriptor,
             ImageProjected.descriptor,
+            ToolDetailProjected.descriptor,
             Send.descriptor,
             Interrupt.descriptor,
             AnswerPrompt.descriptor,
@@ -187,7 +201,7 @@ extension Bridge_V1_ChatService {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 会话流：OpenProjected/HistoryProjected/ImageProjected/Send/Interrupt/AnswerPrompt/ReadScreen/SessionInfo。
+    /// > 会话流：OpenProjected/HistoryProjected/ImageProjected/ToolDetailProjected/Send/Interrupt/AnswerPrompt/ReadScreen/SessionInfo。
     /// > 旧的 Open（ChatEvent：快照 + 追加 / 覆盖 + 进行中块事件）与 History（不透明游标）随 message-model 09 删除，
     /// > 编号与名字不复用（service 方法无编号；旧消息类型整段删除）。
     public protocol StreamingServiceProtocol: GRPCCore.RegistrableRPCService {
@@ -261,6 +275,30 @@ extension Bridge_V1_ChatService {
             request: GRPCCore.StreamingServerRequest<Bridge_V1_ProjectedImageRequest>,
             context: GRPCCore.ServerContext
         ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ProjectedImageReply>
+
+        /// Handle the "ToolDetailProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 按引用取工具调用详情（tool-detail）：整串里的工具卡不带这次调用的完整内容，手机点开一张卡时拿它的调用号
+        /// > （ToolCall.tool_use_id）来取；bridge 从这个终端上开着的 OpenProjected 流所读的会话文件里找到这次调用的那一行与
+        /// > 结果那一行，在投影层拼好「怎么画」的分段（命令 / 文件 / 参数、输出 / 错误输出 / 改动 / 内容 / 结果 / 失败 / 说明，
+        /// > 超长的留头尾）。打开会话之后实时到的调用同样取得到（从打开时读到的末尾往后找）。
+        /// > 拿不到（会话已换号：/clear、/resume；这个终端上没有开着的会话流；调用号不在这条会话里；那两行还没写进会话文件）→
+        /// > FAILED_PRECONDITION（message 前缀 tool_unavailable，手机显示失败、可重试）；会话文件读不了 → UNAVAILABLE（read_transcript_failed）。
+        /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+        ///
+        /// - Parameters:
+        ///   - request: A streaming request of `Bridge_V1_ProjectedToolDetailRequest` messages.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A streaming response of `Bridge_V1_ProjectedToolDetailReply` messages.
+        func toolDetailProjected(
+            request: GRPCCore.StreamingServerRequest<Bridge_V1_ProjectedToolDetailRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ProjectedToolDetailReply>
 
         /// Handle the "Send" method.
         ///
@@ -370,7 +408,7 @@ extension Bridge_V1_ChatService {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 会话流：OpenProjected/HistoryProjected/ImageProjected/Send/Interrupt/AnswerPrompt/ReadScreen/SessionInfo。
+    /// > 会话流：OpenProjected/HistoryProjected/ImageProjected/ToolDetailProjected/Send/Interrupt/AnswerPrompt/ReadScreen/SessionInfo。
     /// > 旧的 Open（ChatEvent：快照 + 追加 / 覆盖 + 进行中块事件）与 History（不透明游标）随 message-model 09 删除，
     /// > 编号与名字不复用（service 方法无编号；旧消息类型整段删除）。
     public protocol ServiceProtocol: Bridge_V1_ChatService.StreamingServiceProtocol {
@@ -444,6 +482,30 @@ extension Bridge_V1_ChatService {
             request: GRPCCore.ServerRequest<Bridge_V1_ProjectedImageRequest>,
             context: GRPCCore.ServerContext
         ) async throws -> GRPCCore.ServerResponse<Bridge_V1_ProjectedImageReply>
+
+        /// Handle the "ToolDetailProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 按引用取工具调用详情（tool-detail）：整串里的工具卡不带这次调用的完整内容，手机点开一张卡时拿它的调用号
+        /// > （ToolCall.tool_use_id）来取；bridge 从这个终端上开着的 OpenProjected 流所读的会话文件里找到这次调用的那一行与
+        /// > 结果那一行，在投影层拼好「怎么画」的分段（命令 / 文件 / 参数、输出 / 错误输出 / 改动 / 内容 / 结果 / 失败 / 说明，
+        /// > 超长的留头尾）。打开会话之后实时到的调用同样取得到（从打开时读到的末尾往后找）。
+        /// > 拿不到（会话已换号：/clear、/resume；这个终端上没有开着的会话流；调用号不在这条会话里；那两行还没写进会话文件）→
+        /// > FAILED_PRECONDITION（message 前缀 tool_unavailable，手机显示失败、可重试）；会话文件读不了 → UNAVAILABLE（read_transcript_failed）。
+        /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_ProjectedToolDetailRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A response containing a single `Bridge_V1_ProjectedToolDetailReply` message.
+        func toolDetailProjected(
+            request: GRPCCore.ServerRequest<Bridge_V1_ProjectedToolDetailRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.ServerResponse<Bridge_V1_ProjectedToolDetailReply>
 
         /// Handle the "Send" method.
         ///
@@ -551,7 +613,7 @@ extension Bridge_V1_ChatService {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 会话流：OpenProjected/HistoryProjected/ImageProjected/Send/Interrupt/AnswerPrompt/ReadScreen/SessionInfo。
+    /// > 会话流：OpenProjected/HistoryProjected/ImageProjected/ToolDetailProjected/Send/Interrupt/AnswerPrompt/ReadScreen/SessionInfo。
     /// > 旧的 Open（ChatEvent：快照 + 追加 / 覆盖 + 进行中块事件）与 History（不透明游标）随 message-model 09 删除，
     /// > 编号与名字不复用（service 方法无编号；旧消息类型整段删除）。
     public protocol SimpleServiceProtocol: Bridge_V1_ChatService.ServiceProtocol {
@@ -626,6 +688,30 @@ extension Bridge_V1_ChatService {
             request: Bridge_V1_ProjectedImageRequest,
             context: GRPCCore.ServerContext
         ) async throws -> Bridge_V1_ProjectedImageReply
+
+        /// Handle the "ToolDetailProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 按引用取工具调用详情（tool-detail）：整串里的工具卡不带这次调用的完整内容，手机点开一张卡时拿它的调用号
+        /// > （ToolCall.tool_use_id）来取；bridge 从这个终端上开着的 OpenProjected 流所读的会话文件里找到这次调用的那一行与
+        /// > 结果那一行，在投影层拼好「怎么画」的分段（命令 / 文件 / 参数、输出 / 错误输出 / 改动 / 内容 / 结果 / 失败 / 说明，
+        /// > 超长的留头尾）。打开会话之后实时到的调用同样取得到（从打开时读到的末尾往后找）。
+        /// > 拿不到（会话已换号：/clear、/resume；这个终端上没有开着的会话流；调用号不在这条会话里；那两行还没写进会话文件）→
+        /// > FAILED_PRECONDITION（message 前缀 tool_unavailable，手机显示失败、可重试）；会话文件读不了 → UNAVAILABLE（read_transcript_failed）。
+        /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+        ///
+        /// - Parameters:
+        ///   - request: A `Bridge_V1_ProjectedToolDetailRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A `Bridge_V1_ProjectedToolDetailReply` to respond with.
+        func toolDetailProjected(
+            request: Bridge_V1_ProjectedToolDetailRequest,
+            context: GRPCCore.ServerContext
+        ) async throws -> Bridge_V1_ProjectedToolDetailReply
 
         /// Handle the "Send" method.
         ///
@@ -764,6 +850,17 @@ extension Bridge_V1_ChatService.StreamingServiceProtocol {
             }
         )
         router.registerHandler(
+            forMethod: Bridge_V1_ChatService.Method.ToolDetailProjected.descriptor,
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_ProjectedToolDetailRequest>(),
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_ProjectedToolDetailReply>(),
+            handler: { request, context in
+                try await self.toolDetailProjected(
+                    request: request,
+                    context: context
+                )
+            }
+        )
+        router.registerHandler(
             forMethod: Bridge_V1_ChatService.Method.Send.descriptor,
             deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_SendRequest>(),
             serializer: GRPCProtobuf.ProtobufSerializer<SwiftProtobuf.Google_Protobuf_Empty>(),
@@ -851,6 +948,17 @@ extension Bridge_V1_ChatService.ServiceProtocol {
         context: GRPCCore.ServerContext
     ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ProjectedImageReply> {
         let response = try await self.imageProjected(
+            request: GRPCCore.ServerRequest(stream: request),
+            context: context
+        )
+        return GRPCCore.StreamingServerResponse(single: response)
+    }
+
+    public func toolDetailProjected(
+        request: GRPCCore.StreamingServerRequest<Bridge_V1_ProjectedToolDetailRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ProjectedToolDetailReply> {
+        let response = try await self.toolDetailProjected(
             request: GRPCCore.ServerRequest(stream: request),
             context: context
         )
@@ -959,6 +1067,19 @@ extension Bridge_V1_ChatService.SimpleServiceProtocol {
         )
     }
 
+    public func toolDetailProjected(
+        request: GRPCCore.ServerRequest<Bridge_V1_ProjectedToolDetailRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.ServerResponse<Bridge_V1_ProjectedToolDetailReply> {
+        return GRPCCore.ServerResponse<Bridge_V1_ProjectedToolDetailReply>(
+            message: try await self.toolDetailProjected(
+                request: request.message,
+                context: context
+            ),
+            metadata: [:]
+        )
+    }
+
     public func send(
         request: GRPCCore.ServerRequest<Bridge_V1_SendRequest>,
         context: GRPCCore.ServerContext
@@ -1036,7 +1157,7 @@ extension Bridge_V1_ChatService {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 会话流：OpenProjected/HistoryProjected/ImageProjected/Send/Interrupt/AnswerPrompt/ReadScreen/SessionInfo。
+    /// > 会话流：OpenProjected/HistoryProjected/ImageProjected/ToolDetailProjected/Send/Interrupt/AnswerPrompt/ReadScreen/SessionInfo。
     /// > 旧的 Open（ChatEvent：快照 + 追加 / 覆盖 + 进行中块事件）与 History（不透明游标）随 message-model 09 删除，
     /// > 编号与名字不复用（service 方法无编号；旧消息类型整段删除）。
     public protocol ClientProtocol: Sendable {
@@ -1124,6 +1245,35 @@ extension Bridge_V1_ChatService {
             deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_ProjectedImageReply>,
             options: GRPCCore.CallOptions,
             onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_ProjectedImageReply>) async throws -> Result
+        ) async throws -> Result where Result: Sendable
+
+        /// Call the "ToolDetailProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 按引用取工具调用详情（tool-detail）：整串里的工具卡不带这次调用的完整内容，手机点开一张卡时拿它的调用号
+        /// > （ToolCall.tool_use_id）来取；bridge 从这个终端上开着的 OpenProjected 流所读的会话文件里找到这次调用的那一行与
+        /// > 结果那一行，在投影层拼好「怎么画」的分段（命令 / 文件 / 参数、输出 / 错误输出 / 改动 / 内容 / 结果 / 失败 / 说明，
+        /// > 超长的留头尾）。打开会话之后实时到的调用同样取得到（从打开时读到的末尾往后找）。
+        /// > 拿不到（会话已换号：/clear、/resume；这个终端上没有开着的会话流；调用号不在这条会话里；那两行还没写进会话文件）→
+        /// > FAILED_PRECONDITION（message 前缀 tool_unavailable，手机显示失败、可重试）；会话文件读不了 → UNAVAILABLE（read_transcript_failed）。
+        /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_ProjectedToolDetailRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_ProjectedToolDetailRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_ProjectedToolDetailReply` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        func toolDetailProjected<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_ProjectedToolDetailRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_ProjectedToolDetailRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_ProjectedToolDetailReply>,
+            options: GRPCCore.CallOptions,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_ProjectedToolDetailReply>) async throws -> Result
         ) async throws -> Result where Result: Sendable
 
         /// Call the "Send" method.
@@ -1257,7 +1407,7 @@ extension Bridge_V1_ChatService {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 会话流：OpenProjected/HistoryProjected/ImageProjected/Send/Interrupt/AnswerPrompt/ReadScreen/SessionInfo。
+    /// > 会话流：OpenProjected/HistoryProjected/ImageProjected/ToolDetailProjected/Send/Interrupt/AnswerPrompt/ReadScreen/SessionInfo。
     /// > 旧的 Open（ChatEvent：快照 + 追加 / 覆盖 + 进行中块事件）与 History（不透明游标）随 message-model 09 删除，
     /// > 编号与名字不复用（service 方法无编号；旧消息类型整段删除）。
     public struct Client<Transport>: ClientProtocol where Transport: GRPCCore.ClientTransport {
@@ -1381,6 +1531,46 @@ extension Bridge_V1_ChatService {
             try await self.client.unary(
                 request: request,
                 descriptor: Bridge_V1_ChatService.Method.ImageProjected.descriptor,
+                serializer: serializer,
+                deserializer: deserializer,
+                options: options,
+                onResponse: handleResponse
+            )
+        }
+
+        /// Call the "ToolDetailProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 按引用取工具调用详情（tool-detail）：整串里的工具卡不带这次调用的完整内容，手机点开一张卡时拿它的调用号
+        /// > （ToolCall.tool_use_id）来取；bridge 从这个终端上开着的 OpenProjected 流所读的会话文件里找到这次调用的那一行与
+        /// > 结果那一行，在投影层拼好「怎么画」的分段（命令 / 文件 / 参数、输出 / 错误输出 / 改动 / 内容 / 结果 / 失败 / 说明，
+        /// > 超长的留头尾）。打开会话之后实时到的调用同样取得到（从打开时读到的末尾往后找）。
+        /// > 拿不到（会话已换号：/clear、/resume；这个终端上没有开着的会话流；调用号不在这条会话里；那两行还没写进会话文件）→
+        /// > FAILED_PRECONDITION（message 前缀 tool_unavailable，手机显示失败、可重试）；会话文件读不了 → UNAVAILABLE（read_transcript_failed）。
+        /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_ProjectedToolDetailRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_ProjectedToolDetailRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_ProjectedToolDetailReply` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        public func toolDetailProjected<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_ProjectedToolDetailRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_ProjectedToolDetailRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_ProjectedToolDetailReply>,
+            options: GRPCCore.CallOptions = .defaults,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_ProjectedToolDetailReply>) async throws -> Result = { response in
+                try response.message
+            }
+        ) async throws -> Result where Result: Sendable {
+            try await self.client.unary(
+                request: request,
+                descriptor: Bridge_V1_ChatService.Method.ToolDetailProjected.descriptor,
                 serializer: serializer,
                 deserializer: deserializer,
                 options: options,
@@ -1672,6 +1862,41 @@ extension Bridge_V1_ChatService.ClientProtocol {
         )
     }
 
+    /// Call the "ToolDetailProjected" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 按引用取工具调用详情（tool-detail）：整串里的工具卡不带这次调用的完整内容，手机点开一张卡时拿它的调用号
+    /// > （ToolCall.tool_use_id）来取；bridge 从这个终端上开着的 OpenProjected 流所读的会话文件里找到这次调用的那一行与
+    /// > 结果那一行，在投影层拼好「怎么画」的分段（命令 / 文件 / 参数、输出 / 错误输出 / 改动 / 内容 / 结果 / 失败 / 说明，
+    /// > 超长的留头尾）。打开会话之后实时到的调用同样取得到（从打开时读到的末尾往后找）。
+    /// > 拿不到（会话已换号：/clear、/resume；这个终端上没有开着的会话流；调用号不在这条会话里；那两行还没写进会话文件）→
+    /// > FAILED_PRECONDITION（message 前缀 tool_unavailable，手机显示失败、可重试）；会话文件读不了 → UNAVAILABLE（read_transcript_failed）。
+    /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+    ///
+    /// - Parameters:
+    ///   - request: A request containing a single `Bridge_V1_ProjectedToolDetailRequest` message.
+    ///   - options: Options to apply to this RPC.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func toolDetailProjected<Result>(
+        request: GRPCCore.ClientRequest<Bridge_V1_ProjectedToolDetailRequest>,
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_ProjectedToolDetailReply>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        try await self.toolDetailProjected(
+            request: request,
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_ProjectedToolDetailRequest>(),
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_ProjectedToolDetailReply>(),
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
     /// Call the "Send" method.
     ///
     /// > Source IDL Documentation:
@@ -1936,6 +2161,45 @@ extension Bridge_V1_ChatService.ClientProtocol {
             metadata: metadata
         )
         return try await self.imageProjected(
+            request: request,
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "ToolDetailProjected" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 按引用取工具调用详情（tool-detail）：整串里的工具卡不带这次调用的完整内容，手机点开一张卡时拿它的调用号
+    /// > （ToolCall.tool_use_id）来取；bridge 从这个终端上开着的 OpenProjected 流所读的会话文件里找到这次调用的那一行与
+    /// > 结果那一行，在投影层拼好「怎么画」的分段（命令 / 文件 / 参数、输出 / 错误输出 / 改动 / 内容 / 结果 / 失败 / 说明，
+    /// > 超长的留头尾）。打开会话之后实时到的调用同样取得到（从打开时读到的末尾往后找）。
+    /// > 拿不到（会话已换号：/clear、/resume；这个终端上没有开着的会话流；调用号不在这条会话里；那两行还没写进会话文件）→
+    /// > FAILED_PRECONDITION（message 前缀 tool_unavailable，手机显示失败、可重试）；会话文件读不了 → UNAVAILABLE（read_transcript_failed）。
+    /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+    ///
+    /// - Parameters:
+    ///   - message: request message to send.
+    ///   - metadata: Additional metadata to send, defaults to empty.
+    ///   - options: Options to apply to this RPC, defaults to `.defaults`.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func toolDetailProjected<Result>(
+        _ message: Bridge_V1_ProjectedToolDetailRequest,
+        metadata: GRPCCore.Metadata = [:],
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_ProjectedToolDetailReply>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        let request = GRPCCore.ClientRequest<Bridge_V1_ProjectedToolDetailRequest>(
+            message: message,
+            metadata: metadata
+        )
+        return try await self.toolDetailProjected(
             request: request,
             options: options,
             onResponse: handleResponse

@@ -100,6 +100,29 @@ sealed interface Part {
 data class ImageRef(val rowId: String, val block: Int, val inner: Int?, val mediaType: String, val bytes: Long)
 
 /**
+ * 工具调用详情（tool-detail，proto ProjectedToolDetailReply）：点开一张已落盘的工具卡时按调用号向 bridge 取，
+ * bridge 从会话文件里拼好、按「怎么画」分段。先「它干了什么」（命令 / 文件 / 参数），后结果；[ok] 为 null = 结果还没到。
+ */
+data class ToolDetail(val name: String, val summary: String, val ok: Boolean?, val sections: List<ToolDetailSection>)
+
+/** 详情的一段：[kind] 决定怎么画，标题与正文是 bridge 给的（正文超长时留头尾，[omitted] = 中间省了多少字）。 */
+data class ToolDetailSection(val kind: Kind, val title: String, val text: String, val omitted: Long = 0) {
+    enum class Kind {
+        /** 等宽正文（命令、文件路径、参数、输出、内容、结果）。 */
+        Text,
+
+        /** 改动：统一差异（带 @@ 行头），逐行按 + / - 着色。 */
+        Diff,
+
+        /** 失败原因：小标题用失败色。 */
+        Failure,
+
+        /** 说明：次级色的一两行。 */
+        Note,
+    }
+}
+
+/**
  * 任务变更（parity-1-discover 00）：TaskCreate / TaskUpdate 两个工具调用的结构化形态，
  * 客户端据此重建任务清单。编号不连续（从 TaskCreate 的结果文本读），不能数第几个。
  */
