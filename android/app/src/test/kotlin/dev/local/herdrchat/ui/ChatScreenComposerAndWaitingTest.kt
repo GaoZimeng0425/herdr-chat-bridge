@@ -476,7 +476,7 @@ class ChatScreenComposerAndWaitingTest {
     }
 
     @Test
-    fun `命令面板行右侧显示来源标签 且空清单打开面板会自动补拉一次`() {
+    fun `命令面板行左端来源图标徽 右端来源胶囊小签`() {
         val commands = listOf(
             PaletteCommand("compact", "压缩上下文", scope = "builtin"),
             PaletteCommand("slack:standup", "站会", scope = "plugin"),
@@ -487,10 +487,14 @@ class ChatScreenComposerAndWaitingTest {
 
         val nameBounds = compose.onNodeWithText("compact", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val tagBounds = compose.onNodeWithText("内置", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertTrue("来源标签应在命令名右侧", tagBounds.left > nameBounds.right)
-        compose.onNodeWithText("插件", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("技能", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("MCP", useUnmergedTree = true).assertIsDisplayed()
+        assertTrue("来源小签应在命令名右侧", tagBounds.left > nameBounds.right)
+        val badgeBounds = compose.onNodeWithContentDescription("内置", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("来源图标徽应在命令名左侧", badgeBounds.right < nameBounds.left)
+        assertEquals("图标徽是圆的", badgeBounds.width, badgeBounds.height, 0.5f)
+        for (label in listOf("插件", "技能", "MCP")) {
+            compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithContentDescription(label, useUnmergedTree = true).assertIsDisplayed()
+        }
     }
 
     @Test

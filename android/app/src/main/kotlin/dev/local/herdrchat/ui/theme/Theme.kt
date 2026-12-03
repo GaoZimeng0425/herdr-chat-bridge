@@ -41,6 +41,7 @@ object C {
     val T3 = Color(0xFF5F5F66)
     val Light = Color(0xFFF4F4F5) // 主按钮/发送键（浅色底黑字）
     val OnLight = Color(0xFF000000)
+    val TagBorder = Color(0xFF303036) // tag-border：描边小签的边框（2026-12-03 动到 Tag 时从内联收编）
 
     // 悬浮玻璃件（DESIGN.md glass token，pad 05 票：Haze 接入后 veil 降至「微微看到背后」）
     val GlassVeil = Color(0xE6000000) // 悬浮胶囊底 ≈90% 黑（用户拍板：透明度 10%=遮蔽 90%，微见背后）
@@ -93,6 +94,8 @@ object S {
     val contextBarHeight = 3.dp // spacing.context-bar-height：会话卡底部贴边用量进度条高度（session-card-v2）
     val statusIndicatorBox = 12.dp // spacing.status-indicator：会话卡右侧状态标记占位格
     val toolsBadgeMin = 18.dp // spacing.tools-badge-min：tools 圆形角标最小宽高
+    val iconBadge = 24.dp // spacing.icon-badge：图标徽外径（命令面板行的来源图标，全圆玻璃底）
+    val iconBadgeGlyph = 14.dp // spacing.icon-badge-glyph：图标徽里的图标
     val childConnectorRadius = 7.dp // spacing.child-connector：子会话竖折底左圆角
     val childConnectorStroke = 1.5.dp // spacing.child-connector：子会话竖折线宽
     val childRowIndent = 20.dp // spacing.child-connector：子会话行左侧竖折缩进

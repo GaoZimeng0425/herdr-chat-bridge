@@ -16,6 +16,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Psychology
@@ -89,4 +91,11 @@ object HerdrIcons {
 
     /** 只读终端画面页手动刷新。 */
     val Refresh = Icons.Rounded.Refresh
+
+    // —— 命令面板行的来源图标徽（2026-12-03） ——
+    /** 命令来源图标：内置=终端 / 插件=拼图 / 技能=闪电（与工具行同一枚）/ MCP=集线器。 */
+    val SourceBuiltin = Icons.Rounded.Terminal
+    val SourcePlugin = Icons.Rounded.Extension
+    val SourceSkill = Icons.Rounded.Bolt
+    val SourceMcp = Icons.Rounded.Hub
 }

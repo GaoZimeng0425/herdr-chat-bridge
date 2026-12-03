@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -51,6 +52,26 @@ internal fun DotLabelPreview() {
 @Composable
 internal fun TagPreview() {
     HerdrTheme { Tag(text = "waiting") }
+}
+
+/** 胶囊小签与图标徽（2026-12-03，命令面板行的来源标识）：四枚来源图标徽 + 胶囊签与默认描边签对照。 */
+@Preview
+@Composable
+internal fun TagPillAndIconBadgePreview() {
+    HerdrTheme {
+        Column(Modifier.background(C.Bg).padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconBadge(HerdrIcons.SourceBuiltin, "内置")
+                IconBadge(HerdrIcons.SourcePlugin, "插件")
+                IconBadge(HerdrIcons.SourceSkill, "技能")
+                IconBadge(HerdrIcons.SourceMcp, "MCP")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Tag(text = "插件", pill = true)
+                Tag(text = "waiting")
+            }
+        }
+    }
 }
 
 /** 列表渐隐（android-pad 03 票）：上下缘 fade，内容超出高度时可见。 */

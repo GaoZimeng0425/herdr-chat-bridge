@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,7 +34,8 @@ import dev.local.herdrchat.ui.theme.S
  * 命令面板：`/` 或 `+` 触发的候选列表。**不自带容器**——由 [ComposerBar] 的 panel 槽画在
  * 输入栏同一个胶囊的上半截（用户 2026-12-02 定：与 Composer 等宽同材质、是同一个组件）；
  * blocked 让位确认卡。清单来自 Claude Code Mods `$.command.list()`，按原生序全量列出，
- * 每行右端带来源标签（内置 / 插件 / 技能 / MCP）；点选 = 补全名字不提交；过滤 = 前缀>子串。
+ * 每行左端一枚来源图标徽、右端一枚胶囊小签（内置 / 插件 / 技能 / MCP，用户 2026-12-03 定）；
+ * 点选 = 补全名字不提交；过滤 = 前缀>子串。
  */
 @Composable
 internal fun CommandPalettePanel(
@@ -86,13 +88,23 @@ internal fun CommandPalettePanel(
     }
 }
 
-/** 面板行：左侧 name + description 单行摘要，右侧来源标签（内置 / 插件 / 技能 / MCP）。
+/** 来源 → 图标徽（与 [commandScopeLabel] 同一套来源词表；认不出的来源不出徽）。 */
+private fun PaletteCommand.sourceIcon(): ImageVector? = when (scope) {
+    "builtin" -> HerdrIcons.SourceBuiltin
+    "plugin" -> HerdrIcons.SourcePlugin
+    "user" -> HerdrIcons.SourceSkill
+    "mcp" -> HerdrIcons.SourceMcp
+    else -> null
+}
+
+/** 面板行：左端来源图标徽，中间 name + description 单行摘要，右端来源胶囊小签（内置 / 插件 / 技能 / MCP）。
  *  交互态裁形照总规矩 7（S.rowCard 同形）。 */
 @Composable
 private fun CommandRow(
     command: PaletteCommand,
     onPick: () -> Unit,
 ) {
+    val label = commandScopeLabel(command.scope)
     Row(
         Modifier
             .fillMaxWidth()
@@ -102,6 +114,7 @@ private fun CommandRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        command.sourceIcon()?.let { icon -> IconBadge(icon, label) }
         Column(Modifier.weight(1f)) {
             Text(
                 command.name,
@@ -122,9 +135,7 @@ private fun CommandRow(
                 )
             }
         }
-        commandScopeLabel(command.scope)?.let { label ->
-            Tag(label)
-        }
+        label?.let { Tag(it, pill = true) }
     }
 }
 

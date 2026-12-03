@@ -18,6 +18,7 @@ source-of-truth: "android/app/src/main/kotlin/dev/local/herdrchat/ui/theme/Theme
   tools-badge-fg: "#FDBA74"     # tools 圆形角标浅橘字（专用，非状态色；session-card-v2）
   context-bar-track: "#24242A"  # 会话卡底部 3dp 上下文用量进度条轨道（session-card-v2）
   child-connector: "#3A3A42"    # 子会话圆角竖折连线（session-card-v2）
+  tag-border: "#303036"         # 描边小签的边框（Tag；2026-12-03 动到 Tag 时从内联收编）
 identity-palette:               # space 身份色（识别实体，非状态）：按 space 名 hash 稳定取色
   - "#2E6E7E"                   # 青
   - "#3D5A99"                   # 蓝
@@ -67,6 +68,8 @@ spacing:
   context-bar-height: 3dp        # 会话卡底部贴边上下文用量进度条高度（裁进卡片圆角；session-card-v2）
   status-indicator: 12dp         # 会话卡右侧状态标记占位格（四态同一外径 8dp：红/绿实心点、黄/灰圆环 1.5dp 线宽；子会话行缩为 6.5dp/1.25dp。2026-12-02 用户拍板：尺寸一致、不要半环）
   tools-badge-min: 18dp          # tools 圆形角标最小宽高（超过 99 显「99+」）
+  icon-badge: 24dp               # 图标徽外径（命令面板行的来源图标，全圆玻璃底）
+  icon-badge-glyph: 14dp         # 图标徽里的图标
   child-connector: "线宽 1.5dp、底左圆角 7dp、缩进 20dp"  # 子会话竖折连线（session-card-v2）
   banner-outer: "16dp 水平 / 8dp 距顶（状态栏之下）"  # 顶部横幅外距（parity-1-discover 05）
   tab-badge-min: 16dp            # 胶囊 tab 角标最小宽高（超过 99 显「99+」；parity-1-discover 05）
@@ -116,7 +119,8 @@ components:
   screen-header: "三屏大标题"
   section-header: "分组小标题（间距单点 18dp）"
   dot-label: "状态点+文案"
-  tag: "描边小签"
+  tag: "描边小签（Common.kt Tag）：默认 rounded.tag 7dp 圆角、1dp tag-border 描边、内距 6×1、10.5sp secondary；pill = true = 胶囊小签（rounded.pill 全圆、内距 8×3——命令面板行的来源签，2026-12-03 用户定「右侧标签应该是胶囊形状」）"
+  icon-badge: "图标徽（Common.kt IconBadge）：icon-badge 24dp 全圆玻璃底（glass-pill 材质）里一枚 icon-badge-glyph 14dp secondary 图标，标示一行的类别，不是按钮、没有按压态；命令面板行的来源图标（内置=终端 / 插件=拼图 / 技能=闪电 / MCP=集线器，2026-12-03 用户定「左侧有个 icon 标识」）"
   fading-edges: "列表上下缘渐隐 modifier（Offscreen+DstIn 真 mask 不依赖背景色；android-pad 03 票；聊天消息列表同挂 05 票）"
   floating-tab-bar: "悬浮玻璃胶囊 Tab 栏（android-pad 05 票，用户拍板 liquid glass 悬浮形态）：底部居中不贴底不贴左右、列表穿行其下、选中项=chip 语言浅底黑字小胶囊；pad 双栏左栏底部胶囊行同款复用（02 票）。角标槽（parity-1-discover 05）：tab 文字右侧 6dp 一枚 `tab-badge`，Inbox 格 = 「需要你」组条数，为 0 不出；选中态与无障碍语义（Role.Tab + 选中/未选中）不变，角标另报「N 个需要你」"
   tab-badge: "胶囊 tab 角标（parity-1-discover 05）：状态红底（`C.Err` #F87171）+ 黑字（on-button-primary）10.5sp semibold、全圆、最小 tab-badge-min、左右内距 4dp；>99 显「99+」。红色 = 「需要你」的状态色，见总规矩 5 的例外"
@@ -189,7 +193,7 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   触发 / 抑制 / 替换是纯函数与小状态机 `chat/Banner.kt`（`bannerFor` / `BannerGate` / `TopSlot`），带测试。
 - **SpaceAvatar**（`ui/Common.kt`）：36dp 空间头像（身份色底 + 首字），会话卡与横幅共用。
 - **SpaceRow**（`ui/SpacesScreen.kt`）：空间行，Spaces 页与搜索页共用，见 frontmatter `space-row`。
-- **ScreenHeader / SectionHeader / DotLabel / Tag / EmptyState / LoadingState**（`ui/Common.kt`）：
+- **ScreenHeader / SectionHeader / DotLabel / Tag / IconBadge / EmptyState / LoadingState**（`ui/Common.kt`）：
   见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）；
   LoadingState 收口全部页面 / 面板加载态（会话快照、命令面板、终端读屏、Inbox 连接中）。
   （SourceBadge 已随 zcode 支持移除，2026-11-23。）
@@ -319,7 +323,8 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   分组 + tab 号序）。
 - **`/` 命令面板**（2026-12-03 切 Mods）：草稿以 `/` 开头（无空格段）或点 `+` → 候选列开在输入坞同一个胶囊的上半截
   （见「输入栏范式」：与 Composer 等宽同材质，不是独立 Sheet；blocked 让位确认卡）。清单直接来自 Claude Code Mods
-  `$.command.list()`（`CommandsService.List` 按终端读取），保留 Claude 原生顺序全量列出不截断；每行右端带来源小签
+  `$.command.list()`（`CommandsService.List` 按终端读取），保留 Claude 原生顺序全量列出不截断；每行左端一枚来源图标徽（`icon-badge`）、
+  右端一枚来源胶囊小签（`tag` 的胶囊形态）
   （`builtin`→`内置`、`plugin`→`插件`、`user`→`技能`、`mcp`→`MCP`）；过滤 = 前缀>子串；**点选 = 补全名字不提交**
   （参数补完手动发）；失败/空态可点重试（空态提示需装 Mods / `/reload-plugins`）。
 - **快捷 chips 行（收藏胶囊）已删**（2026-12-03 用户拍板删除）：不再在输入栏上方显示收藏胶囊行，面板条目不再长按收藏。
@@ -341,7 +346,6 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 ## 已知偏差（重构时收编，不新增）
 
 - BridgeClient.State→色 的 when 映射在 InboxScreen 与 SettingsScreen 各一份（2026-11-21 review 发现，重构时收 Common.kt）
-- Tag 边框 `0xFF303036` 未走 token 表（2026-11-21 review 发现，收编时机：下次动到时；RowCard 头像白字已于 parity-1-discover 01 收编为 `C.T1`）
 - rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、avatar 12dp、child-row 6dp、confirm-panel-top 26dp（ConfirmPanel / 选择题卡；命令面板 2026-12-02 起并入输入坞，改走 input-field）、confirm-choice 14dp 与 tag 7dp（stateless-bridge 11）；CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
 - `EmptyState` 内多余的一层 Column（无害，顺手清）
 - ConnState 可改为 DotLabel 变体（颜色映射不同，暂保留）

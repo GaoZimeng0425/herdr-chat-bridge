@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -29,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
@@ -151,17 +153,36 @@ fun DotLabel(color: Color, text: String, dotSize: Int = 7) {
     }
 }
 
-/** 描边小签（helpers / 排队小标）。 */
+/**
+ * 描边小签（helpers / 排队小标，DESIGN.md `tag`）：默认 7dp 圆角、内距 6×1；
+ * [pill] = 胶囊小签（全圆、内距 8×3——命令面板行的来源签，2026-12-03 用户定「右侧标签应该是胶囊形状」）。
+ */
 @Composable
-fun Tag(text: String, modifier: Modifier = Modifier) {
+fun Tag(text: String, modifier: Modifier = Modifier, pill: Boolean = false) {
     Text(
         text,
         fontSize = 10.5.sp,
         color = C.T2,
         modifier = modifier
-            .border(1.dp, Color(0xFF303036), S.tag)
-            .padding(horizontal = 6.dp, vertical = 1.dp),
+            .border(1.dp, C.TagBorder, if (pill) S.pill else S.tag)
+            .padding(horizontal = if (pill) 8.dp else 6.dp, vertical = if (pill) 3.dp else 1.dp),
     )
+}
+
+/**
+ * 图标徽（DESIGN.md `icon-badge`）：24dp 全圆玻璃底（`glass-pill` 材质）里一枚 14dp 图标，标示一行的类别；
+ * 不是按钮、没有按压态。第一个调用方 = 命令面板行的来源图标。
+ */
+@Composable
+fun IconBadge(icon: ImageVector, contentDescription: String?, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(S.iconBadge)
+            .pillGlass(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription, tint = C.T2, modifier = Modifier.size(S.iconBadgeGlyph))
+    }
 }
 
 /** 一个会话都没有时的空态文案（Inbox 与空词搜索页共用）：说清是没连上、hc 没通，还是真没有会话。 */
