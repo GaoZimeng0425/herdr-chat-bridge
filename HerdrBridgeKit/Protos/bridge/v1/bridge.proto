@@ -365,7 +365,17 @@ message ProjectedLiveBlock {
     string text = 2;            // 助手正在冒字的正文（到目前为止的全文）
     string thinking = 3;        // 思考中（到目前为止的显示文本，已按 2000 字截断；可为空串）
     ProjectedLiveTool tool = 4; // 正在跑的工具卡
+    // 你说的话还没落盘的占位（message-model 05）：永远排在进行中区域的最后（AI 的进行中块之后）。
+    // 落盘（普通用户行或插进这一轮的排队附件）后由整段重设撤掉、历史里同时追加正式那条；撤回也由整段重设撤掉。
+    ProjectedLiveUser user = 5;
   }
+}
+
+// 你说的话的占位（message-model 05）：手机发了、还没落盘（发送中），或回复中途说的、Claude 还没接收（等待中）。
+// 多设备一致：bridge 记下「待落盘的发送」，投影层出占位，每条打开会话的流看到同一个。
+message ProjectedLiveUser {
+  string text = 1;   // 你说的原文
+  bool waiting = 2;  // true = 等待中（回复中途说的、在等 Claude 接收，灰色）；false = 发送中
 }
 
 message ProjectedLiveTool {

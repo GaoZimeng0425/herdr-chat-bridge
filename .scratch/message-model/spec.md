@@ -192,6 +192,16 @@ Status: ready-for-agent
 
 ## 实施记录
 
+### 05 你说的话的占位（2026-12-03）
+
+占位在投影层进行中区域里（`ProjectedLiveArea.pending`，值类型 `PendingUserMessages`，`ProjectedPlaceholders.swift`），协议上是 `ProjectedLiveBlock.user`，
+出现 / 变化 / 撤掉一律走 `live_reset`。详见票 05 Comments。后续票要知道的：
+
+- 新路输入多了 `phoneSent` / `phoneSendFailed`（`HcChatSource.send` → `LiveSessions.recordSend`，只记在开着新路流的状态上）与 `promptSubmitted`（Mods 0.7.0 的 `prompt` 上报带 `queued`）。
+- 每一行 Mods 转发的行现在都交进行中区域（queue / delivery / prompt 门配占位）。
+- 09 删旧路时：`TranscriptProjection` 的 `queued / absorbed`（插入条目取原文）与 `PendingUserMessages` 的先后判断可合一；Mods 的 `prompt` 上报只剩 `queued` 有新路用。
+- bridge 中途重启不重放等待中的那句（Mods hello 里排队输入的状态不可靠），见票 05「有意的决定」。
+
 ### 04 冒字：进行中的块与光标（2026-12-03，ff `7b560c0`）
 
 进行中区域收进投影层的值类型 `ProjectedLiveArea`，`TranscriptProjection.apply(_ input:)` 是新路统一入口；`liveSnapshot` = 可见块 + 光标，

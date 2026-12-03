@@ -124,7 +124,8 @@ public struct ModsRow: Sendable, Equatable {
 /// - `delta`：一段正文（`kind = text`）或思考（`thinking`），接在 `step` 这一请求第 `block` 块的后面。
 ///   `block` 是响应里内容块的下标（有思考块时正文是 1）。思考片段可以是空串（Opus 5.5 / Sonnet 5.5 实测，05 票）。
 /// - `prompt`（05 票）：你发的一句话（`prompt.submit` 的原文；手机上发的经 hc 敲进终端，与 Mac 上敲的同一条路），
-///   `prompt` = Mods 给它的编号（这条会话里唯一）。比那一行用户记录的落盘早约 120–250 毫秒；回复进行中发的
+///   `prompt` = Mods 给它的编号（这条会话里唯一）。`queued`（Mods 0.7.0 起，可省略 = false）= 事件带着那一轮的
+///   turnId——回复进行中说的（新路出「等待中」占位，message-model 05）。比那一行用户记录的落盘早约 120–250 毫秒；回复进行中发的
 ///   （排队）要等这一轮结束才落盘。以 `/` 开头的命令 Mods 不报。hello 的 `blocks` 里它是
 ///   `{"kind":"user_input","prompt":"<编号>","text":"…"}`。
 /// - `append`：一行助手记录存进会话之前（会话文件要晚 0.1–8.7 秒才真写出它）。`message` 是事件原样给的
@@ -149,6 +150,10 @@ public struct ModsRow: Sendable, Equatable {
 ///   `clipped`（`[{path, length, omitted?}]`，给排查看的，bridge 不读、不参与投影）。截断过的超长正文实时显示截断版、重开显示全文
 ///   （一致性的已知例外，真实回复远小于上限）。
 ///   旧路的 `append` / `prompt` / `tool` 等照旧另报，09 删旧路时一起删。
+/// - `commands`：这条会话此刻的斜杠命令清单（手机 `/` 面板的数据源，2026-12-03 起不再扫磁盘）——
+///   `{"v":1,"ev":"commands","sid":…,"term":…,"t":…,"commands":[{"name":"compact","description":"…","source":"builtin"}]}`。
+///   Mods `$.command.list()` 的原样顺序与条目（`source` = builtin / plugin / user / mcp），每条说明至多 400 字。Mods 在会话启动、
+///   换会话、bridge 换地址、清单内容变了时各报一次；bridge 整份替换这份状态的清单，只给 `CommandsService.List` 读，不发给任何流。
 /// 同一会话的上报由 Mods 串行发出、按它看到的顺序到达。
 public struct ModsReport: Sendable, Equatable {
 
@@ -161,8 +166,8 @@ public struct ModsReport: Sendable, Equatable {
     case append(step: ModsStep?, uuid: String, message: [String: HcJSON])
     /// 一次工具调用开始执行（`id` = 调用号，`name` = 真正的工具名，`summary` = 按历史规则算的一句话说明）。
     case tool(id: String, name: String, summary: String)
-    /// 你发的一句话（`prompt` = Mods 给的输入编号）。
-    case prompt(id: String, text: String)
+    /// 你发的一句话（`prompt` = Mods 给的输入编号；`queued` = 事件带着那一轮的 turnId，回复进行中说的——message-model 05）。
+    case prompt(id: String, text: String, queued: Bool = false)
     /// 一行用户记录落盘（`prompts` = 它落的是哪几句输入：通常一句，排队的几句被合成一行落盘时是几句）。
     case userAppend(prompts: [String], uuid: String, message: [String: HcJSON])
     /// 一轮结束；`waiting` = 还在等落盘的用户输入编号。
@@ -206,7 +211,7 @@ extension ModsReport {
       return (message["content"]?.array ?? []).reduce(0) {
         $0 + ($1["text"]?.string ?? $1["thinking"]?.string ?? "").utf8.count
       }
-    case .prompt(_, let text): return text.utf8.count
+    case .prompt(_, let text, _): return text.utf8.count
     case .tool(_, let name, let summary): return name.utf8.count + summary.utf8.count
     case .turnDone: return 0
     case .row(let row): return HcJSON.object(row.message).encoded().count
@@ -272,7 +277,7 @@ extension ModsReport {
         let id = envelope["prompt"]?.string, !id.isEmpty,
         let text = envelope["text"]?.string
       else { return nil }
-      event = .prompt(id: id, text: text)
+      event = .prompt(id: id, text: text, queued: envelope["queued"]?.bool ?? false)
     case "row":
       guard
         let door = envelope["door"]?.string, !door.isEmpty,

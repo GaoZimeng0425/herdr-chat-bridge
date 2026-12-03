@@ -32,6 +32,8 @@ data class LiveBlock(
     // 工具块（mods-live-channel 06）：真正的工具名与一句话说明；别的块为空
     val toolName: String = "",
     val summary: String = "",
+    // 新消息模型（message-model 05）：你说的话的占位是等待中（回复中途说的、在等 Claude 接收）；发送中与旧路为 false
+    val waiting: Boolean = false,
 )
 
 /**
@@ -174,7 +176,7 @@ class ChatStore {
         val idx = messages.indexOfFirst { it.sendState == SendState.Sending && textOf(it.parts) == text }
         if (idx < 0) return
         messages = messages.toMutableList().also {
-            // 新消息模型：请求返回即撤（之后由投影层出它：03 起 Mods 送来的那一行到了就追加；发送中的占位 05 票做）
+            // 新消息模型：请求返回即撤——之后由投影层出它（05：「发送中 / 等待中」占位在进行中区域，落盘后换成正式那条），手机不按文字替换
             if (ok && projected) it.removeAt(idx) else it[idx] = it[idx].copy(sendState = state)
         }
     }
@@ -367,7 +369,7 @@ class ChatStore {
     private fun ChatMessage.toUi() = UiMessage(id = id, role = role, ts = ts, parts = parts, queued = queued)
 
     private fun ProjectedLiveBlock.toLiveBlock() =
-        LiveBlock(id = id, kind = kind, text = text, toolName = toolName, summary = summary)
+        LiveBlock(id = id, kind = kind, text = text, toolName = toolName, summary = summary, waiting = waiting)
 }
 
 /** 重连退避：1s 起、翻倍、封顶 30s（客户端契约；gRPC 内建重连外的流级重开节奏）。 */

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -66,6 +67,7 @@ import dev.local.herdrchat.chat.paletteQueryFor
 import dev.local.herdrchat.chat.projectedCursorAt
 import dev.local.herdrchat.chat.showWaitingReply
 import dev.local.herdrchat.chat.shownLiveBlocks
+import dev.local.herdrchat.chat.splitPlaceholders
 import dev.local.herdrchat.chat.streamingBlocks
 import dev.local.herdrchat.chat.turnLabels
 import dev.local.herdrchat.chat.visibleBlocks
@@ -73,6 +75,7 @@ import dev.local.herdrchat.chat.workingElapsed
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.LiveEvent.BlockKind
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.ProjectedCursor
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.PromptContent
 import dev.local.herdrchat.net.QuestionResponse
@@ -141,6 +144,8 @@ fun ChatScreen(
     val live = remember(snapshot.liveBlocks, snapshot.messages) {
         shownLiveBlocks(snapshot.liveBlocks, snapshot.messages)
     }
+    // 新消息模型（message-model 05）：你说的话的占位画在最后（光标单独一行之后），旧路不拆
+    val liveSplit = remember(live, snapshot.projectedCursor) { splitPlaceholders(live, snapshot.projectedCursor != null) }
     // 打字光标：新消息模型（message-model 04）照投影层给出的锚定画，不再自行推断；旧路走 cursorPlacement
     val cursorAt = remember(snapshot.projectedCursor, snapshot.replying, blocks, live) {
         snapshot.projectedCursor?.let { projectedCursorAt(it, blocks, live) }
@@ -308,15 +313,13 @@ fun ChatScreen(
                         }
                         // 进行中的块：各自和落盘后的正式消息同一个组件（正文两段式、思考折叠卡、你的话用户气泡），
                         // 落盘后换成正式消息时同一个下标、一样高（只是换了 key），列表不动
-                        items(live, key = { liveBlockKey(it.id) }) { block ->
-                            Column(Modifier.testTag(blockTestTag(liveBlockKey(block.id)))) {
-                                LiveBlockItem(block, cursor = cursorAt == CursorAt.LiveText(block.id), replying = snapshot.replying)
-                            }
-                        }
+                        liveItems(liveSplit.reply, cursorAt, snapshot.replying)
                         // Claude 还没出字：光标在 AI 的位置单独一行
                         if (cursorAt == CursorAt.Alone) {
                             item(key = "cursor") { StreamingCursorLine() }
                         }
+                        // 你说的话的占位（新消息模型 05：发送中 / 等待中）挂在最末尾
+                        liveItems(liveSplit.placeholders, cursorAt, snapshot.replying)
                         // 没装 Mods 的会话没有光标：处理空档由这一行微光兜底（光标在画时 waitingReply 必为 false）
                         if (waitingReply) {
                             item(key = WAITING_REPLY_KEY) {
@@ -449,8 +452,18 @@ private fun LiveBlockItem(block: LiveBlock, cursor: Boolean, replying: Boolean) 
             showQueued = false,
             // 没有发送状态，不会出「重试」
             onRetry = {},
+            waiting = block.waiting,
         )
         BlockKind.TEXT, BlockKind.TOOL -> AiStreaming(block.text, cursor = cursor)
+    }
+}
+
+/** 一段进行中的块接进列表（各带自己的 key 与测试标记）；[cursorAt] 决定光标贴在哪块正文后面。 */
+private fun LazyListScope.liveItems(blocks: List<LiveBlock>, cursorAt: CursorAt, replying: Boolean) {
+    items(blocks, key = { liveBlockKey(it.id) }) { block ->
+        Column(Modifier.testTag(blockTestTag(liveBlockKey(block.id)))) {
+            LiveBlockItem(block, cursor = cursorAt == CursorAt.LiveText(block.id), replying = replying)
+        }
     }
 }
 
@@ -685,11 +698,12 @@ private val LIVE_TEXT = "已补上 `ChatStore.liveBlocks`：\n\n" +
     "接下来跑变异验证，把每条被守的行为逐个改坏，看测试会不会"
 
 @Composable
-private fun chatScreenPreview(
+internal fun chatScreenPreview(
     agent: Agent,
     vararg messages: UiMessage,
     liveBlocks: List<LiveBlock> = emptyList(),
     replying: Boolean = false,
+    projectedCursor: ProjectedCursor? = null,
 ) {
     HerdrTheme {
         ChatScreen(
@@ -699,6 +713,7 @@ private fun chatScreenPreview(
                 messages = messages.toList(),
                 liveBlocks = liveBlocks,
                 replying = replying,
+                projectedCursor = projectedCursor,
             ),
             draft = "",
             onDraftChange = {},
@@ -714,9 +729,9 @@ private fun chatScreenPreview(
     }
 }
 
-private fun previewAgent(state: String) = Agent(terminal = "t1", title = "herdr-chat-bridge", state = state)
+internal fun previewAgent(state: String) = Agent(terminal = "t1", title = "herdr-chat-bridge", state = state)
 
-private fun previewUser(text: String) = UiMessage(id = "u-" + text.hashCode(), role = "user", ts = "", parts = listOf(Part.Text(text)))
+internal fun previewUser(text: String) = UiMessage(id = "u-" + text.hashCode(), role = "user", ts = "", parts = listOf(Part.Text(text)))
 
 private fun previewAi(id: String, text: String) = UiMessage(id = id, role = "assistant", ts = "", parts = listOf(Part.Text(text)))
 

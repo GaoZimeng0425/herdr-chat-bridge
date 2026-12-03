@@ -232,11 +232,19 @@ public actor HcChatSource: ChatSource {
     }
   }
 
+  /// 发送前先把这句记成「待落盘的发送」（message-model 05：新路出「发送中」占位，多设备一致）——记在送进终端之前，
+  /// Mods 报来的 prompt.submit 不会抢在它前面；没送到终端（含终端不在、不是 agent）就撤回。
   public func send(terminal: String, text: String) async throws {
-    try await forwardToHc(
-      terminal: terminal, method: "terminal.send", failPrefix: "hc send",
-      params: ["terminal": .string(terminal), "text": .string(text)]
-    )
+    await live.recordSend(terminal: terminal, text: text)
+    do {
+      try await forwardToHc(
+        terminal: terminal, method: "terminal.send", failPrefix: "hc send",
+        params: ["terminal": .string(terminal), "text": .string(text)]
+      )
+    } catch {
+      await live.recordSend(terminal: terminal, text: text, sent: false)
+      throw error
+    }
   }
 
   public func interrupt(terminal: String) async throws {

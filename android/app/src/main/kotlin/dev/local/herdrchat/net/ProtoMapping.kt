@@ -106,6 +106,8 @@ object ProtoMapping {
             ProjectedLiveBlock(id = b.id, kind = LiveEvent.BlockKind.THINKING, text = b.thinking)
         Bridge.ProjectedLiveBlock.KindCase.TOOL ->
             ProjectedLiveBlock(id = b.id, kind = LiveEvent.BlockKind.TOOL, toolName = b.tool.name, summary = b.tool.summary)
+        Bridge.ProjectedLiveBlock.KindCase.USER ->
+            ProjectedLiveBlock(id = b.id, kind = LiveEvent.BlockKind.USER_INPUT, text = b.user.text, waiting = b.user.waiting)
         else -> null
     }
 

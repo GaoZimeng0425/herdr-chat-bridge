@@ -28,6 +28,19 @@ fun shownLiveBlocks(liveBlocks: List<LiveBlock>, messages: List<UiMessage>): Lis
     }
 }
 
+/** 进行中区域按画的位置分两段：Claude 的进行中块（光标贴着它们）与你说的话的占位。 */
+data class LiveSplit(val reply: List<LiveBlock>, val placeholders: List<LiveBlock>)
+
+/**
+ * 新消息模型（message-model 05）：你说的话的占位（发送中 / 等待中）永远画在最后——Claude 正在写的块、单独一行的光标之后
+ * （DESIGN.md `user-bubble-waiting`）。旧路的用户输入块照开始的先后，不拆。
+ */
+fun splitPlaceholders(live: List<LiveBlock>, projected: Boolean): LiveSplit {
+    if (!projected) return LiveSplit(live, emptyList())
+    val (placeholders, reply) = live.partition { it.kind == BlockKind.USER_INPUT }
+    return LiveSplit(reply, placeholders)
+}
+
 /** 进行中的工具调用的调用号前缀：临时块 id 前面加上它，与正式调用号（`toolu_…` / `repl_…`）分开。 */
 private const val LIVE_TOOL_PREFIX = "live:"
 

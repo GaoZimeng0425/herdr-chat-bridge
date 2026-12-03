@@ -187,4 +187,31 @@ class ChatStoreProjectedTest {
         assertFalse(store.replying)
         assertEquals(ProjectedCursor(false, ProjectedCursor.Anchor.None), store.projectedCursor)
     }
+
+    @Test
+    fun `自己那句只在发送请求返回前临时显示 之后照服务端的占位画 不做文字替换`() {
+        val store = ChatStore()
+        store.open("tA", projected = true)
+        store.onEvent(list(user("u1", "一")))
+        store.send("帮我看看")
+        // 请求还没返回时服务端的「发送中」占位先到：同一句不出两条
+        val sending = ProjectedLiveBlock("b1", LiveEvent.BlockKind.USER_INPUT, text = "帮我看看")
+        store.onEvent(BridgeEvent.ProjectedLiveReset("tA", listOf(sending), ProjectedCursor()))
+        assertEquals(emptyList<LiveBlock>(), shownLiveBlocks(store.liveBlocks, store.messages))
+        // 请求返回：本地那句撤掉，服务端占位接着显示
+        store.markSendResult("帮我看看", ok = true)
+        assertEquals(listOf("user u1 一"), store.shape())
+        assertEquals(listOf(LiveBlock("b1", LiveEvent.BlockKind.USER_INPUT, "帮我看看")), shownLiveBlocks(store.liveBlocks, store.messages))
+
+        // 回复中途：服务端把它换成「等待中」
+        val waiting = sending.copy(waiting = true)
+        store.onEvent(BridgeEvent.ProjectedLiveReset("tA", listOf(waiting), ProjectedCursor(replying = true)))
+        assertEquals(listOf(LiveBlock("b1", LiveEvent.BlockKind.USER_INPUT, "帮我看看", waiting = true)), store.liveBlocks)
+
+        // 被插入：历史追加正式那条、整段重设撤掉占位——手机不按文字找、不替换
+        store.onEvent(BridgeEvent.ProjectedAppended("tA", user("q1", "帮我看看")))
+        assertEquals(listOf("user u1 一", "user q1 帮我看看"), store.shape())
+        store.onEvent(BridgeEvent.ProjectedLiveReset("tA", emptyList(), ProjectedCursor(replying = true)))
+        assertEquals(emptyList<LiveBlock>(), store.liveBlocks)
+    }
 }

@@ -8,6 +8,8 @@
 // 一次工具调用开始执行（tool：tool.call 的真正工具名与截断过的入参——用户环境里模型调的是 REPL 外壳，
 // 里面每次调用各报一条），工具调用那一行与工具结果那一行落盘时（append：response 门的 tool_use、
 // tool-result 门的 tool_result；引擎补写的合成行带 synthetic，06）。
+// 另有一份不是会话内容的清单：斜杠命令（commands：$.command.list() 的原样列表，每条说明截到 COMMAND_DESC_MAX 字）——
+// 会话启动、换会话、bridge 换地址、清单内容变了（/reload-plugins 等）时各报一次，手机 `/` 面板的数据源。
 // 体积（06 定）：入参里每个字符串至多 INPUT_TEXT_MAX 字、结果至多 RESULT_TEXT_MAX 字——手机上只用得到预览，
 // 完整内容走会话文件这条历史通道，MB 级的工具输出永远不经过这里。
 //
@@ -25,11 +27,13 @@
 //   · 片段必须逐段 yield 往上透传，最后 return 结束值，否则吞掉模型输出；
 //   · 带 agentId 的是子代理的请求与记录（带着主会话号报上来），一律不报；
 //   · 流式路径上（turn.step）的上报一律不等回包：等的话模型请求会被 bridge 的快慢拖住；
+//   · `$.command` 这类 `$` 上的命名空间不能当值读（`typeof $.command.list` 过不了官方 `claude plugin validate`：
+//     「$.command is used as a value」），只能在调用处直接 `$.command.list()`，取不到就当没有；
 //   · 心跳用 $.clock.every（实测间隔 5001–5003 毫秒，空闲、跑长工具、/clear 之后都照常）：bridge 重启后，
 //     开着的会话靠它在一个间隔内重新被认出。
 
 const REPORT_VERSION = 1;
-const PLUGIN_VERSION = '0.7.0';
+const PLUGIN_VERSION = '0.8.0';
 const TOKEN_HEADER = 'X-Herdr-Mods-Token';
 // bridge 的地址与口令：Mac app 写在 Mods 目录里的生成文件
 const CONFIG_FILE = 'endpoint.json';
@@ -609,7 +613,8 @@ export function register(on) {
         await syncSession($, false);
         // queuedIn：回复进行中发的（事件带着那一轮的 turnId）——排队，留到落盘
         liveBlocks.set(promptKey(id), { prompt: id, kind: 'user_input', text: text, queuedIn: e.turnId || null });
-        if (config) await report($, 'prompt', { prompt: id, text: text }, false);
+        // queued（0.7.0，message-model 05）：事件带着 turnId = 回复进行中说的，新路据此出「等待中」占位
+        if (config) await report($, 'prompt', { prompt: id, text: text, queued: !!e.turnId }, false);
       }
     } catch (err) {
       // 不挡你的输入
