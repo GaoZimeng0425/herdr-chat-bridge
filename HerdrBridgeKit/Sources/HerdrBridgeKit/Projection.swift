@@ -87,7 +87,7 @@ struct TranscriptProjection: Sendable {
       appendNotice(.interrupted, id: uuid, row: row)
       return
     }
-    if let text = Self.spoken(userInputText(row)) ?? Self.pastedImageText(row) {
+    if let text = Self.slashCommand(row) ?? Self.spoken(userInputText(row)) ?? Self.pastedImageText(row) {
       openAssistant = nil
       guard spokenIds.insert(uuid).inserted else { return }
       entries.append(ProjectedEntry(id: uuid, ts: row["timestamp"]?.string ?? "", kind: .user(text)))
@@ -112,14 +112,30 @@ struct TranscriptProjection: Sendable {
   }
 
   /// 剥过系统标签的用户原文里，还不是「你说的话」的：打断标记（另出提示行）、命令的 caveat 说明
-  /// （文件里它是 isMeta；Mods 的 command 门看得到它，却不带 isMeta——按正文认，两条路同一口径）、
-  /// 斜杠命令那一行（剥掉命令名后只剩 `<command-args>`；06 起不出气泡，`/compact` 的结果是边界处的提示行）。
+  /// （文件里它是 isMeta；Mods 的 command 门看得到它，却不带 isMeta——按正文认，两条路同一口径）。
   private static func spoken(_ text: String?) -> String? {
     guard let text else { return nil }
     if text.hasPrefix("<local-command-caveat>") { return nil }
     if isInterruptText(text) { return nil }
-    if text.hasPrefix("<command-args>"), text.hasSuffix("</command-args>") { return nil }
     return text
+  }
+
+  /// 斜杠命令那一行（`<command-name>/x</command-name>…<command-args>…</command-args>`）显示成「/命令名 参数」
+  /// （06，用户拍板 2026-12-03：原样标签不可读，整行藏掉又看不到自己敲过的命令）；没参数就只有命令名。
+  private static func slashCommand(_ row: [String: HcJSON]) -> String? {
+    guard row["isMeta"]?.bool != true, case .string(let content)? = row["message"]?["content"],
+      let name = tagged("command-name", in: content), !name.isEmpty
+    else { return nil }
+    let args = tagged("command-args", in: content) ?? ""
+    return args.isEmpty ? name : "\(name) \(args)"
+  }
+
+  /// `<tag>…</tag>` 里的文字（去掉首尾空白）；没有这个标签 → nil。
+  private static func tagged(_ tag: String, in text: String) -> String? {
+    guard let open = text.range(of: "<\(tag)>"),
+      let close = text.range(of: "</\(tag)>", range: open.upperBound..<text.endIndex)
+    else { return nil }
+    return text[open.upperBound..<close.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   /// 打断标记：`[Request interrupted by user]` 或 `[Request interrupted by user for tool use]`。

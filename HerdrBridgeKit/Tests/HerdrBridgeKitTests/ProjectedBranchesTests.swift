@@ -118,6 +118,26 @@ struct ProjectedBranchesTests {
     }
   }
 
+  /// 斜杠命令那一行（用户拍板 2026-12-03）：显示成「/命令名 参数」的用户气泡，没参数就只有命令名；
+  /// 命令的 caveat 说明与本地命令的回显不出。
+  @Test func slashCommandsShowAsNameAndArgs() async throws {
+    let mods = ModsLiveChannelTests()
+    try await mods.withWorld(lines: []) { world in
+      let stream = ProjectedLiveTests.open(world)
+      _ = await stream.events(1)
+      await world.ingest([
+        ProjectedLiveTests.userRow(world, door: "command", "c1", [ProjectedLiveTests.text("<local-command-caveat>Caveat: …</local-command-caveat>")]),
+        ProjectedLiveTests.userRow(world, door: "command", "m1", [ProjectedLiveTests.text("<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args></command-args>")]),
+        ProjectedLiveTests.userRow(world, door: "command", "o1", [ProjectedLiveTests.text("<local-command-stdout>Set model to opus</local-command-stdout>")]),
+        ProjectedLiveTests.userRow(world, door: "command", "r1", [ProjectedLiveTests.text("<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>123  </command-args>")]),
+      ])
+      #expect(await stream.shapes(3) == ["list[]", "+user m1 /model", "+user r1 /review 123"])
+      try await Task.sleep(for: .milliseconds(100))
+      #expect(await stream.box.count == 3)
+      stream.close()
+    }
+  }
+
   /// Mods 转发的合成助手行（response 门，origin.model 是 <synthetic>）。
   static func synthetic(_ world: ModsLiveChannelTests.World, _ uuid: String, _ text: String) -> ModsReport {
     ProjectedLiveTests.row(
@@ -144,14 +164,15 @@ struct ProjectedBranchesTests {
       await world.ingest(doors)
       try await writer.value
       await world.ingest(ModsDoorSimulator.reports(for: [lines[13]], world: world))
-      let got = await stream.shapes(3)
+      let got = await stream.shapes(4)
       #expect(got == [
         "list[user c001 先做 A / ai c002 A 做完了。 / user c004 再做 B / ai c005 B 做完了。]",
         "+notice c007 compacted",
+        "+user c010 /compact",
         "+user c013 接着做 C",
       ])
       try await Task.sleep(for: .milliseconds(100))
-      #expect(await stream.box.count == 3)
+      #expect(await stream.box.count == 4)
       stream.close()
     }
   }
@@ -175,7 +196,7 @@ struct ProjectedBranchesTests {
       let reopened = ProjectedLiveTests.open(world)
       let list = await reopened.shapes(1)
       #expect(list == [
-        "list[user c001 先做 A / ai c002 A 做完了。 / user c004 再做 B / ai c005 B 做完了。 / notice c007 compacted / user c013 接着做 C]",
+        "list[user c001 先做 A / ai c002 A 做完了。 / user c004 再做 B / ai c005 B 做完了。 / notice c007 compacted / user c010 /compact / user c013 接着做 C]",
       ])
       reopened.close()
     }
@@ -191,10 +212,11 @@ struct ProjectedBranchesTests {
       _ = await stream.events(1)
       try world.appendFile(Array(lines[4..<13]))
       await world.ingest(ModsDoorSimulator.reports(for: Array(lines[6..<14]), world: world))
-      let got = await stream.shapes(3)
+      let got = await stream.shapes(4)
       #expect(got == [
         "list[user c001 先做 A / ai c002 A 做完了。 / user c004 再做 B]",
         "+notice c007 compacted",
+        "+user c010 /compact",
         "+user c013 接着做 C",
       ])
       stream.close()
@@ -221,6 +243,7 @@ struct ProjectedBranchesTests {
       "user c004 再做 B",
       "ai c005 B 做完了。",
       "notice c007 compacted",
+      "user c010 /compact",
       "user c013 接着做 C",
       "ai c014 C 做完了。",
       "user c016 再做 D",
