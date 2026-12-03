@@ -28,6 +28,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowAppWidgetManager
+import java.util.Calendar
 
 /**
  * 桌面状态小部件（Robolectric 真实 inflate RemoteViews + 真实 WorkManager）：
@@ -131,15 +132,33 @@ class StatusWidgetTest {
     }
 
     @Test
-    fun `离线保数据 顶栏标离线与真实年龄`() {
-        val now = System.currentTimeMillis()
+    fun `离线保数据 顶栏标离线与数据时刻`() {
         val view = render(
             WidgetSize.Compact,
-            WidgetState(online = false, snapshotAt = now - 61_000, rows = listOf(row("t1", "blocked"))),
+            WidgetState(online = false, snapshotAt = todayAt(20, 58), rows = listOf(row("t1", "blocked"))),
         )
-        assertEquals("离线 · 1 分钟前", view.text(R.id.age))
+        assertEquals("离线 · 更新 20:58", view.text(R.id.age))
         assertEquals("t1 标题", view.text(R.id.row0_title))
     }
+
+    @Test
+    fun `顶栏报快照的绝对时刻 而不是会过期的相对年龄`() {
+        // RemoteViews 不会自己重绘：相对年龄「刚刚」会一直挂着，数据其实已经放了几分钟
+        // （2026-12-03 用户反馈「widget 一直显示老数据」）。绝对时刻是静态文字，不会说谎。
+        val view = render(
+            WidgetSize.Compact,
+            WidgetState(online = true, snapshotAt = todayAt(20, 58), rows = listOf(row("t1", "working"))),
+        )
+        assertEquals("更新 20:58", view.text(R.id.age))
+    }
+
+    /** 今天某时刻的毫秒值：渲染按设备时区取时分，测试也按设备时区造时间。 */
+    private fun todayAt(hour: Int, minute: Int): Long = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, hour)
+        set(Calendar.MINUTE, minute)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
 
     // —— 行预算跟格子高度走（行数优先）：装得下几行出几行；装不下就减行，同一行数下计数行
     //    留得住就留（多一行胜过计数）；连一行都放不下也只出一行。不截断 ——
