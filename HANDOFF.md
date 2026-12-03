@@ -73,6 +73,18 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **工具调用详情 `tool-detail` 已合并（2026-12-03，合并回 main，worktree 已删）**：用户 12-02 报「工具卡只有截断一行、点不开」。
+  现在点任何一张**已落盘**的工具行，整屏打开这次调用的详情：它干了什么（命令 / 文件 / 参数）与结果（输出 / 错误输出 / 改动 / 文件内容 / 结果 / 失败原因），
+  改动逐行 +/- 着色，长文分块懒加载、每段超 6 万字留头尾，顶栏一键复制整份；拿不到时「点按重试」。行内 210dp 预览展开与 `md-tool-detail-max` 删除；
+  长按行复制不变；进行中的卡点不开。
+  - 做法（照 08 图片）：整串不变，点开时手机拿调用号调新的一元请求 `ToolDetailProjected`；bridge 从这条流打开时读的会话文件里取行
+    （`ProjectedFileSource`：08 的按引用取图推广成「按引用取行」，图片与详情共用），`ProjectedToolDetail` 按工具形状拼分段（纯函数）。
+    Code Mode 下成功结果的 `content` 为空、真结果在行顶层 `toolUseResult`——详情就是从这里来的。
+  - 协议只加不改（`ProjectedToolDetailRequest` / `Reply` / `Section` + 段种类枚举）；iOS 编译通过、界面不跟。规格与实施记录在 `.scratch/tool-detail/`。
+  - 验证：Swift 主缝 `ProjectedToolDetailTests` 14 条 + 夹具 `session-tools`，全量 75 + 388；Android 558 全绿 + spotlessCheck；变异 39 个全杀；
+    两轴评审 Standards 首轮不通过（2 个 P2：加载态没用 `LoadingState`、总规矩 5 没补）/ Spec 2 个 P3 → 返修后复审通过。截图基线新增 4 张（600 / 840）、`ToolLogPreview` 重录。
+  - **待用户真机走查**（手机 + Pad，装从 main 出的 APK）：Code Mode 会话里点 Bash / Edit / Read 各一行；实时刚发生的调用点开（文件没写到时是「点按重试」）；复制；长按行仍复制。
+  - 已知边界：进行中的工具卡没有详情；外壳工具（REPL / Poll）不出卡；另存的完整输出文件在 Mac 上、手机打不开；详情里没有搜索 / 语法高亮 / 分享。
 - **设置页「字体大小」四档已合并（2026-12-03，合并回 main，worktree 已删）**：
   用户要「设置里应该有字体大小调整」。`ui/theme/Theme.kt` `FontScale`（小 0.875× / 标准 / 大 1.15× / 特大 1.35×），
   `HerdrTheme(fontScale)` 在系统 sp→dp **换算结果**上乘档位倍率（只缩 sp；Android 14+ 系统字体放大后换算是非线性的，
@@ -146,9 +158,6 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   hc 报 blocked 但没有 hook 挂起时（如信任文件夹）现在不出任何卡，只能去 Mac 处理。
   Swift 全量 `--no-parallel` 435 条、Android 全量 451 条全绿；评审首轮 REQUEST-CHANGES（P1 已修），复审因子代理撞额度中断、返修由主会话自审。
   部署租约仍归 main。**待用户**：手机 / Pad 装从 main 出的 APK；AGENTS.md 硬规则里「promptParser 读屏解析」那句已过时，待改。
-- **工具调用详情（12-02 用户报，方向已同意，未动手）**：app 上工具卡只有截断一行、点不开。数据事实已钉死——REPL 合成行的
-  `tool_result` 成功时 `content` 为空，但行顶层 `toolUseResult` 存着完整结构化结果（Bash 的 stdout/stderr、Edit 的 structuredPatch、
-  Read 的文件内容），失败时 `content` 是完整错误文本；大输出 Claude 自己截成「开头 + 末尾」约 3 万字。下一步出 spec / 票再实现。
 - **会话卡片改版 `session-card-v2` 已收官并合回 main（2026-12-01，merge `6aa4162`；主体 `3131379`、评审返修 `9a4d573`、复审 nit `81fe65d`；已从 main 部署 23:07 的包）**：
   规格与实施记录（核实结论、有意的决定、测试数字、评审记录、**真机眼验清单 9 条**）都在 `.scratch/session-card-v2/spec.md`。
   协议：`Agent.helpers` 改名 `tools`（编号 12 不变），新增 `effort` / `context_used_tokens` / `context_window_tokens` / `is_agent`；
