@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.View
 import android.widget.TextView
@@ -219,6 +220,42 @@ class StatusWidgetTest {
         assertEquals(secondary, filled.findViewById<TextView>(R.id.summary).currentTextColor)
         val empty = render(WidgetSize.Compact, state = null)
         assertEquals(secondary, empty.findViewById<TextView>(R.id.empty_text).currentTextColor)
+    }
+
+    @Test
+    fun `容器底在白壁纸上也承得住正文色`() {
+        // 容器是半透明的：落在它上面的字（顶栏 / 空态 / 计数行）实际坐在「容器叠壁纸」上，壁纸越浅越糊
+        // （2026-12-03 用户反馈「透明背景看不清文字」：黑 45% 时白壁纸上 secondary 对比度只有约 1.2:1）。
+        // 按最坏的纯白壁纸合成，对 secondary 正文色至少 4.5:1（WCAG AA 正文线）。
+        val view = render(WidgetSize.Compact, null)
+        val container = (view.background as GradientDrawable).color?.defaultColor ?: 0
+        val onWhite = compositeOverWhite(container)
+        val ratio = contrastRatio(onWhite, view.findViewById<TextView>(R.id.empty_text).currentTextColor)
+        assertTrue("容器 #${Integer.toHexString(container)} 叠白底后对比度 $ratio", ratio >= 4.5)
+    }
+
+    /** 半透明色叠在纯白上之后的实际底色（launcher 把 widget 画在壁纸上就是这一步）。 */
+    private fun compositeOverWhite(argb: Int): Int {
+        val alpha = (argb ushr 24) and 0xFF
+        fun channel(shift: Int) = (((argb ushr shift) and 0xFF) * alpha + 255 * (255 - alpha)) / 255
+        return (0xFF shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
+    }
+
+    /** WCAG 对比度。 */
+    private fun contrastRatio(a: Int, b: Int): Double {
+        val la = luminance(a)
+        val lb = luminance(b)
+        return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+    }
+
+    private fun luminance(argb: Int): Double {
+        fun linear(v: Int): Double {
+            val c = v / 255.0
+            return if (c <= 0.03928) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear((argb shr 16) and 0xFF) +
+            0.7152 * linear((argb shr 8) and 0xFF) +
+            0.0722 * linear(argb and 0xFF)
     }
 
     // —— 推送：桌面上摆了哪种就更新哪种，行预算按各实例的格子高度 ——
