@@ -48,3 +48,23 @@ bridge 按会话文件路径记住读到哪儿（`SessionFactsScan`：累计状�
 - bridge 那几项还在取、或取失败时只显示 Agent 已有的几行，不出加载 / 错误态（DESIGN 已登记）。
 - 头部标题区整块可点（不止副标题），末尾一枚 12dp 下箭头提示；pad 右栏同样可点。
 - 抽屉用 M3 `ModalBottomSheet` 承载（下滑 / 点遮罩 / 返回键关），外形同确认卡（Sheet 底 + 26dp 顶圆角）。
+
+### 验证与评审
+
+- 测试：bridge 主缝 `SessionInfoLoopbackTests`（fake hc + 临时会话文件 → 真实 gRPC 客户端：起点 / 缓存两数 / 权限模式 / 技能、同一回复多行只算一次、sidechain 不算、续读追加行 / 截短重写从头算、未知终端 NOT_FOUND、无记录全空）；
+  Android 行规则纯函数 `SessionInfoRowsTest`、映射 `ProtoMappingTest`、行为 `ChatScreenSessionInfoTest`（点头部弹出、抽屉开着时 turn / 状态变化再取而关着不取、取失败仍出 Agent 那几行）、截图基线 `SessionInfoFull` / `SessionInfoAgentOnly` 两张新增；
+  头部加下箭头后重录 ChatHeader 4 张、会话页预览 7 张、PadShell 3 张（逐张看过对比图，差异只在下箭头）。
+- 变异：bridge 5 个（不按 id 去重、sidechain 也算、技能不去重、权限取第一条、截短不重算）+ Android 4 个（不随 turn 重取、头部不可点、跳过确认不标红、抽屉丢 bridge 项），**9 个全杀**。
+- 性能：218MB 会话 debug 构建整读约 7 秒、31MB 约 0.85 秒——所以做了按文件续读；之后每次只读新追加的部分。
+- 全量（合并 main 后、返修后）：Swift `--no-parallel` 70 + 440 全绿；Android `testDebugUnitTest` 590 条 + `spotlessCheck` 全绿；iOS `xcodebuild` BUILD SUCCEEDED。
+- 评审（项目版 code-review 两轴，整块一次）：Standards REQUEST-CHANGES / Spec REQUEST-CHANGES——同一处实漏：手机单栏（`MainActivity`）的会话页没传取数函数，手机抽屉只出 Agent 那几行（行为测试直接注入，测不到）。
+  返修：`loadSessionInfo` 改成必传参数（以后漏接编译即报）、取数与抽屉状态抽成 `SessionInfoDrawer`、技能折行由 `InfoRow.maxLines` 定（不再在 UI 里比较标签字符串）、VM 注释归位且取数失败记日志、缓存逐出注释说清。复审 APPROVE-WITH-NITS。
+  未改：`ChatScreen.kt` 仍超 800 行（既有，本票净减）；`sessionDuration` 与用量页剩余时长措辞不同（「分」/「分钟」，照各自原型）；预览里 `maxLines = 3` 写死。
+
+### 真机验收清单（待用户）
+
+1. 手机与 Pad 上点会话页标题区（标题或副标题，末尾有小下箭头）→ 底部弹出「会话信息」抽屉；下滑 / 点遮罩 / 返回键能关。
+2. 抽屉各行与 Mac 上该会话的状态栏对得上：模型 · effort、分支、上下文「N%（已用 / 窗口）」、会话时长、缓存命中、权限模式、后台在跑数（为 0 不出）、用过的技能。
+   时长与缓存命中口径见上（状态栏的数来自 Claude Code 自己，可能差几分钟 / 零点几个百分点）。
+3. 以 `--dangerously-skip-permissions`（bypass）开的会话，权限模式一行是红字「跳过所有确认」；普通会话是「默认（逐项确认）」。
+4. 抽屉开着时让那条会话跑一轮（发一句话），结束后抽屉里的缓存命中 / 技能跟着变；第一次在大会话上打开时 bridge 那几行可能晚一两秒出现。
