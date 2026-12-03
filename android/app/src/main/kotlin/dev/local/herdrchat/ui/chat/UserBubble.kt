@@ -48,7 +48,13 @@ import dev.local.herdrchat.ui.theme.Ty
  * （DESIGN.md `user-bubble-waiting`）。
  */
 @Composable
-internal fun UserBubble(message: UiMessage, showQueued: Boolean, onRetry: () -> Unit, waiting: Boolean = false) {
+internal fun UserBubble(
+    message: UiMessage,
+    showQueued: Boolean,
+    onRetry: () -> Unit,
+    waiting: Boolean = false,
+    images: ChatImages = ChatImages.Placeholder,
+) {
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         Surface(
             color = C.Bubble,
@@ -65,7 +71,7 @@ internal fun UserBubble(message: UiMessage, showQueued: Boolean, onRetry: () -> 
                         is Segment.Reasoning -> ThinkingBlock(text = segment.text, streaming = false)
                         is Segment.Tools -> ToolLogGroup(tools = segment.tools, working = false)
                         // 你粘贴的图（message-model 08）：画在文字之后
-                        is Segment.Images -> ChatImageColumn(segment.refs, Modifier.padding(top = 6.dp))
+                        is Segment.Images -> ChatImageColumn(segment.refs, images, Modifier.padding(top = 6.dp))
                     }
                 }
                 if (showQueued) {

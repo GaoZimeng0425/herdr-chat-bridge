@@ -293,7 +293,6 @@ class AppViewModel(private val context: Context) : ViewModel() {
         publish()
     }
 
-    /** 会话信息抽屉取数（session-info 02）：失败记日志后照样抛出，抽屉保持已有显示。 */
     /** 按引用取图（message-model 08）：会话页滑到那张图时才来取；失败抛出，图片框显示可重试。 */
     suspend fun projectedImage(terminal: String, ref: ImageRef): ByteArray = try {
         client.imageProjected(terminal, ref)
@@ -304,6 +303,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
         throw e
     }
 
+    /** 会话信息抽屉取数（session-info 02）：失败记日志后照样抛出，抽屉保持已有显示。 */
     suspend fun sessionInfo(terminal: String): SessionInfo = try {
         client.sessionInfo(terminal)
     } catch (e: kotlinx.coroutines.CancellationException) {

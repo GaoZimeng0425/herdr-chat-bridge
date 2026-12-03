@@ -151,6 +151,23 @@ struct ProjectedImagesTests {
     }
   }
 
+  /// 打开后会话文件被改写（位置全挪了）：按记下的位置读到的行对不上就不认，明确失败，绝不给出别的图。
+  @Test func rewrittenFileIsUnavailableNeverAnotherImage() async throws {
+    try await mods.withWorld(lines: ProjectionFixture.images) { world in
+      let stream = ProjectedLiveTests.open(world)
+      let ref = try #require(await firstRefs(stream).first)
+      #expect(ref.rowID.hasPrefix("i007"))
+      // 改写成另一份：i007 原来的位置上正好是另一行，结构相同（同一处有一张图），只是 uuid 与图不同
+      let lines = ProjectionFixture.images
+      let index = try #require(lines.firstIndex { $0.contains("\"uuid\":\"i007") })
+      let other = lines[index].replacingOccurrences(of: "\"uuid\":\"i007", with: "\"uuid\":\"x007")
+      let rewritten = (lines[..<index] + [other]).joined(separator: "\n") + "\n"
+      try Data(rewritten.utf8).write(to: world.jsonl)
+      await expectUnavailable { _ = try await fetch(world, ref) }
+      stream.close()
+    }
+  }
+
   /// 未知终端 → NOT_FOUND。
   @Test func unknownTerminalIsNotFound() async throws {
     try await mods.withWorld(lines: []) { world in

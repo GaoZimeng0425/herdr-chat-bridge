@@ -23,7 +23,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -92,7 +91,6 @@ import dev.local.herdrchat.ui.chat.ChatImageColumn
 import dev.local.herdrchat.ui.chat.ChatImages
 import dev.local.herdrchat.ui.chat.EarlierLoadingBadge
 import dev.local.herdrchat.ui.chat.FollowListTail
-import dev.local.herdrchat.ui.chat.LocalChatImages
 import dev.local.herdrchat.ui.chat.NoticeRow
 import dev.local.herdrchat.ui.chat.SessionInfoDrawer
 import dev.local.herdrchat.ui.chat.StreamingCursorLine
@@ -204,243 +202,242 @@ fun ChatScreen(
     val images = remember(snapshot.openTerminal, loadImage) {
         ChatImages(loadImage?.let { load -> { ref: ImageRef -> load(snapshot.openTerminal.orEmpty(), ref) } })
     }
-    CompositionLocalProvider(LocalChatImages provides images) {
-        Column(Modifier.fillMaxSize().imePadding()) {
-            // 头部见 ChatHeader（双栏不显返回箭头）；顶栏属于输入框外面，按下即失焦
-            ChatHeader(
-                title = agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
-                subtitle = agent?.let { chatSubtitle(it.cwd, it.branch, it.model) }.orEmpty(),
-                showBack = showBack,
-                onBack = onBack,
-                modifier = Modifier.blurOnPress(),
-                onOpenInfo = if (agent != null) ({ infoOpen = true }) else null,
-            )
+    Column(Modifier.fillMaxSize().imePadding()) {
+        // 头部见 ChatHeader（双栏不显返回箭头）；顶栏属于输入框外面，按下即失焦
+        ChatHeader(
+            title = agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
+            subtitle = agent?.let { chatSubtitle(it.cwd, it.branch, it.model) }.orEmpty(),
+            showBack = showBack,
+            onBack = onBack,
+            modifier = Modifier.blurOnPress(),
+            onOpenInfo = if (agent != null) ({ infoOpen = true }) else null,
+        )
 
-            // 消息区三态：失败重试 > 加载中 > 空会话 > 消息列表（快照黑洞/断流时不再无声空白）。
-            // 整区包一层 Box 挂「按下即失焦」：在消息区任何位置按下都收起输入框焦点与软键盘，不消费手势
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .blurOnPress(),
-            ) {
-                when {
-                    snapshot.openFailed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("会话加载失败", fontSize = 13.sp, color = C.T2)
-                            Text(
-                                "重试",
-                                fontSize = 13.sp,
-                                color = C.Tint,
-                                modifier = Modifier.padding(top = 10.dp).clickable { onReopen() },
-                            )
-                        }
-                    }
-                    snapshot.loading -> LoadingState("会话加载中…")
-                    // 列表是空的、且末尾既没有光标也没有等待行（列表为空而 Mods 报在回复时光标单独一行，
-                    // 不能被「空会话」占位吞掉）才是空会话
-                    blocks.isEmpty() && live.isEmpty() && cursorAt == CursorAt.None && !waitingReply ->
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("空会话 · 从手机发第一句", fontSize = 13.sp, color = C.T3)
-                                if (noMods) NoModsHint(Modifier.padding(start = 18.dp, top = 10.dp, end = 18.dp))
-                            }
-                        }
-                    else -> {
-                        // 进入会话首帧就落在末项（2026-11-28 真机反馈：不要从顶部动画滚下来）：
-                        // 列表状态等消息就绪后才建、初值即末项——末项不够高时测量阶段自己回补成
-                        // 贴底（LazyListMeasure 的 scroll-back），不经过任何滚动调用；按会话重建。
-                        // 末项是进行中的块时落在它的尾部：新片段从底下长出来，落在开头就看不到
-                        val listState = remember(snapshot.openTerminal) {
-                            LazyListState(
-                                firstVisibleItemIndex = lastIndex.coerceAtLeast(0),
-                                firstVisibleItemScrollOffset = if (live.isNotEmpty()) LIVE_TAIL_OFFSET else 0,
-                            )
-                        }
-                        // 自己发了一句（或重发）：不管刚才翻到哪，回到末尾——发完要看得见自己那条。
-                        // 本地占位的 id 每次发送都是新的；跟随器看到上一刻不在列表里的占位才反应
-                        val comeBackKeys = snapshot.messages.filter { it.sendState != null }.map { it.id }.toSet()
-                        FollowListTail(listState, contentKey = contentKey, comeBackKeys = comeBackKeys)
-                        // 自动加载的「同游标只试一次」闸门键：用服务端游标；游标为空（旧 bridge）时退到首块 key
-                        val pageToken = snapshot.historyCursor.ifEmpty { blocks.firstOrNull()?.key.orEmpty() }
-                        AutoLoadEarlier(
-                            listState = listState,
-                            blocks = blocks,
-                            moreHistory = snapshot.moreHistory,
-                            loadingEarlier = snapshot.loadingEarlier,
-                            pageToken = pageToken,
-                            onLoadEarlier = { onLoadEarlier { msg -> AppToast.show(context, msg) } },
+        // 消息区三态：失败重试 > 加载中 > 空会话 > 消息列表（快照黑洞/断流时不再无声空白）。
+        // 整区包一层 Box 挂「按下即失焦」：在消息区任何位置按下都收起输入框焦点与软键盘，不消费手势
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .blurOnPress(),
+        ) {
+            when {
+                snapshot.openFailed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("会话加载失败", fontSize = 13.sp, color = C.T2)
+                        Text(
+                            "重试",
+                            fontSize = 13.sp,
+                            color = C.Tint,
+                            modifier = Modifier.padding(top = 10.dp).clickable { onReopen() },
                         )
-                        LazyColumn(
-                            // 消息列表渐隐（pad 05 票用户拍板：最新在底也淡出融入输入区；上缘对头部行）
-                            Modifier.fillMaxSize().fadingEdges(),
-                            state = listState,
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            // 底部留出渐隐高度：滚到底时末块完整露出，不被淡出（spacing.chat-list-bottom）
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                                start = 18.dp,
-                                top = 6.dp,
-                                end = 18.dp,
-                                bottom = S.chatListBottom,
-                            ),
-                        ) {
-                            items(blocks, key = { it.key }) { block ->
-                                // turn 耗时小签（07 票）：turn 尾块右下小字；working 中不显示（末块还在变）
-                                // testTag 让行为测试能按整块量位置（滚到底时末块是否完整露出渐隐之上）
-                                Column(Modifier.testTag(blockTestTag(block.key))) {
-                                    when (block) {
-                                        is DisplayBlock.User -> UserBubble(
-                                            block.message,
-                                            // 排队小标（01 票）：queued 消息 + 会话 working 才显示，idle 自然消失
-                                            showQueued = block.message.queued && working,
-                                            onRetry = onRetry,
-                                        )
-                                        is DisplayBlock.Rich -> {
-                                            val cursorHere = cursorAt == CursorAt.Message(block.key)
-                                            AiRich(
-                                                text = block.text,
-                                                // 光标贴着它时也按流式画（末块纯文本，光标才贴得到字后面）
-                                                streaming = (block.messageId == lastAssistantId && working) || cursorHere,
-                                                cursor = cursorHere,
-                                            )
-                                        }
-                                        is DisplayBlock.Reasoning -> ThinkingBlock(
-                                            text = block.text,
-                                            // 「思考中」只标流式末块：同消息被正文隔开的较早思考块仍显「已思考」
-                                            streaming = block.key == blocks.lastOrNull()?.key &&
-                                                block.messageId == lastAssistantId && working,
-                                        )
-                                        // 有进行中的工具卡、且这一轮还在进行 = 它正在跑（不看会话状态：卡片在、Mods 没说完就是在跑）；
-                                        // 一轮结束后留下的卡（被打断，合成行约 1 秒后才落盘，07 票）不再带微光
-                                        is DisplayBlock.Tools -> ToolLogGroup(
-                                            tools = block.tools,
-                                            working = working || (snapshot.replying && block.tools.any(::isLiveTool)),
-                                        )
-                                        is DisplayBlock.Notice -> NoticeRow(block.notice)
-                                        is DisplayBlock.Images -> ChatImageColumn(block.refs)
-                                    }
-                                    // working 抑制锚「正在流式的 turn」（尾块消息=最后一条 assistant）而非
-                                    // 位置末块——working 中排队发消息（新 user 块垫后）不会让半程值露出
-                                    val blockMsgId = when (block) {
-                                        is DisplayBlock.Rich -> block.messageId
-                                        is DisplayBlock.Reasoning -> block.lastMessageId.ifBlank { block.messageId }
-                                        is DisplayBlock.Tools -> block.lastMessageId
-                                        is DisplayBlock.User -> block.message.id
-                                        is DisplayBlock.Notice -> block.key
-                                        is DisplayBlock.Images -> block.messageId
-                                    }
-                                    val streamingTurn = working && blockMsgId == lastAssistantId
-                                    turnLabelsMap[block.key]?.takeIf { !streamingTurn }?.let {
-                                        Text(
-                                            it,
-                                            fontSize = 11.sp,
-                                            color = C.T3,
-                                            textAlign = TextAlign.End,
-                                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                                        )
-                                    }
-                                }
-                            }
-                            // 进行中的块：各自和落盘后的正式消息同一个组件（正文两段式、思考折叠卡、你的话用户气泡），
-                            // 落盘后换成正式消息时同一个下标、一样高（只是换了 key），列表不动
-                            liveItems(liveSplit.reply, cursorAt, snapshot.replying)
-                            // Claude 还没出字：光标在 AI 的位置单独一行
-                            if (cursorAt == CursorAt.Alone) {
-                                item(key = "cursor") { StreamingCursorLine() }
-                            }
-                            // 你说的话的占位（新消息模型 05：发送中 / 等待中）挂在最末尾
-                            liveItems(liveSplit.placeholders, cursorAt, snapshot.replying)
-                            // 没装 Mods 的会话没有光标：处理空档由这一行微光兜底（光标在画时 waitingReply 必为 false）
-                            if (waitingReply) {
-                                item(key = WAITING_REPLY_KEY) {
-                                    Column(Modifier.testTag(blockTestTag(WAITING_REPLY_KEY))) { WaitingReplyRow() }
-                                }
-                            }
-                            if (noMods) {
-                                item(key = "no-mods") { NoModsHint() }
-                            }
-                        }
-                        if (snapshot.loadingEarlier) {
-                            EarlierLoadingBadge(Modifier.align(Alignment.TopCenter))
-                        }
                     }
                 }
-            }
-
-            // 底部区：确认卡 > `/` 或 `+` 命令面板；挂起确认时确认卡盖住输入栏（草稿 per-terminal 持久化，
-            // 卡撤后原样回来）。命令面板经 ComposerBar 的 panel 槽与输入栏合成同一个胶囊
-            Column {
-                // 点选命令：面板关掉，命令拼进草稿（用户已写的字跟在命令后面，不丢）
-                val pickCommand: (String) -> Unit = { name ->
-                    paletteOpenedByButton = false
-                    onDraftChange(applyCommand(draft, name))
-                }
-                // `+` 只切面板开关，草稿一个字都不动（用户 2026-12-02 定：别往输入框里塞 `/`）
-                val toggleSkillPalette = { paletteOpenedByButton = !paletteOpenedByButton }
-                // 面板只在输入框聚焦时开（用户 2026-12-03 定：composer blur，这个浮动窗口也关闭）：
-                // 手打 `/` 的草稿还在，重新聚焦就再出现；`+` 开的那次随失焦关掉，不自己回来
-                val paletteQueryText = if (composerFocused) paletteQueryFor(draft, paletteOpenedByButton) else null
-                // 每次打开面板向 bridge 拉一次最新清单（服务端纯内存读；已有列表时静默刷新不闪，空/失败时显加载）
-                val paletteOpen = paletteQueryText != null
-                LaunchedEffect(paletteOpen, snapshot.openTerminal) {
-                    if (paletteOpen) onRetryCommands()
-                }
-                val pending = snapshot.prompt
-                if (pending == null && snapshot.promptError != null) {
-                    // 卡已撤（多半别处先答了）：提示挂在卡外，后到的设备也看得见
-                    PromptErrorLine(snapshot.promptError)
-                }
-                if (pending != null) {
-                    ConfirmPanel(
-                        prompt = pending,
-                        error = snapshot.promptError,
-                        answering = snapshot.promptAnswering,
-                        onAnswer = onAnswer,
-                        onAnswerQuestion = onAnswerQuestion,
+                snapshot.loading -> LoadingState("会话加载中…")
+                // 列表是空的、且末尾既没有光标也没有等待行（列表为空而 Mods 报在回复时光标单独一行，
+                // 不能被「空会话」占位吞掉）才是空会话
+                blocks.isEmpty() && live.isEmpty() && cursorAt == CursorAt.None && !waitingReply ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("空会话 · 从手机发第一句", fontSize = 13.sp, color = C.T3)
+                            if (noMods) NoModsHint(Modifier.padding(start = 18.dp, top = 10.dp, end = 18.dp))
+                        }
+                    }
+                else -> {
+                    // 进入会话首帧就落在末项（2026-11-28 真机反馈：不要从顶部动画滚下来）：
+                    // 列表状态等消息就绪后才建、初值即末项——末项不够高时测量阶段自己回补成
+                    // 贴底（LazyListMeasure 的 scroll-back），不经过任何滚动调用；按会话重建。
+                    // 末项是进行中的块时落在它的尾部：新片段从底下长出来，落在开头就看不到
+                    val listState = remember(snapshot.openTerminal) {
+                        LazyListState(
+                            firstVisibleItemIndex = lastIndex.coerceAtLeast(0),
+                            firstVisibleItemScrollOffset = if (live.isNotEmpty()) LIVE_TAIL_OFFSET else 0,
+                        )
+                    }
+                    // 自己发了一句（或重发）：不管刚才翻到哪，回到末尾——发完要看得见自己那条。
+                    // 本地占位的 id 每次发送都是新的；跟随器看到上一刻不在列表里的占位才反应
+                    val comeBackKeys = snapshot.messages.filter { it.sendState != null }.map { it.id }.toSet()
+                    FollowListTail(listState, contentKey = contentKey, comeBackKeys = comeBackKeys)
+                    // 自动加载的「同游标只试一次」闸门键：用服务端游标；游标为空（旧 bridge）时退到首块 key
+                    val pageToken = snapshot.historyCursor.ifEmpty { blocks.firstOrNull()?.key.orEmpty() }
+                    AutoLoadEarlier(
+                        listState = listState,
+                        blocks = blocks,
+                        moreHistory = snapshot.moreHistory,
+                        loadingEarlier = snapshot.loadingEarlier,
+                        pageToken = pageToken,
+                        onLoadEarlier = { onLoadEarlier { msg -> AppToast.show(context, msg) } },
                     )
-                    return@Column
-                }
-                // 标准输入栏（chatv2 01 票三态）：计时每秒跳一次（仅 working 时起闹钟）
-                var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-                LaunchedEffect(working) {
-                    while (working) {
-                        nowMs = System.currentTimeMillis()
-                        delay(1000)
+                    LazyColumn(
+                        // 消息列表渐隐（pad 05 票用户拍板：最新在底也淡出融入输入区；上缘对头部行）
+                        Modifier.fillMaxSize().fadingEdges(),
+                        state = listState,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        // 底部留出渐隐高度：滚到底时末块完整露出，不被淡出（spacing.chat-list-bottom）
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            start = 18.dp,
+                            top = 6.dp,
+                            end = 18.dp,
+                            bottom = S.chatListBottom,
+                        ),
+                    ) {
+                        items(blocks, key = { it.key }) { block ->
+                            // turn 耗时小签（07 票）：turn 尾块右下小字；working 中不显示（末块还在变）
+                            // testTag 让行为测试能按整块量位置（滚到底时末块是否完整露出渐隐之上）
+                            Column(Modifier.testTag(blockTestTag(block.key))) {
+                                when (block) {
+                                    is DisplayBlock.User -> UserBubble(
+                                        block.message,
+                                        // 排队小标（01 票）：queued 消息 + 会话 working 才显示，idle 自然消失
+                                        showQueued = block.message.queued && working,
+                                        onRetry = onRetry,
+                                        images = images,
+                                    )
+                                    is DisplayBlock.Rich -> {
+                                        val cursorHere = cursorAt == CursorAt.Message(block.key)
+                                        AiRich(
+                                            text = block.text,
+                                            // 光标贴着它时也按流式画（末块纯文本，光标才贴得到字后面）
+                                            streaming = (block.messageId == lastAssistantId && working) || cursorHere,
+                                            cursor = cursorHere,
+                                        )
+                                    }
+                                    is DisplayBlock.Reasoning -> ThinkingBlock(
+                                        text = block.text,
+                                        // 「思考中」只标流式末块：同消息被正文隔开的较早思考块仍显「已思考」
+                                        streaming = block.key == blocks.lastOrNull()?.key &&
+                                            block.messageId == lastAssistantId && working,
+                                    )
+                                    // 有进行中的工具卡、且这一轮还在进行 = 它正在跑（不看会话状态：卡片在、Mods 没说完就是在跑）；
+                                    // 一轮结束后留下的卡（被打断，合成行约 1 秒后才落盘，07 票）不再带微光
+                                    is DisplayBlock.Tools -> ToolLogGroup(
+                                        tools = block.tools,
+                                        working = working || (snapshot.replying && block.tools.any(::isLiveTool)),
+                                    )
+                                    is DisplayBlock.Notice -> NoticeRow(block.notice)
+                                    is DisplayBlock.Images -> ChatImageColumn(block.refs, images)
+                                }
+                                // working 抑制锚「正在流式的 turn」（尾块消息=最后一条 assistant）而非
+                                // 位置末块——working 中排队发消息（新 user 块垫后）不会让半程值露出
+                                val blockMsgId = when (block) {
+                                    is DisplayBlock.Rich -> block.messageId
+                                    is DisplayBlock.Reasoning -> block.lastMessageId.ifBlank { block.messageId }
+                                    is DisplayBlock.Tools -> block.lastMessageId
+                                    is DisplayBlock.User -> block.message.id
+                                    is DisplayBlock.Notice -> block.key
+                                    is DisplayBlock.Images -> block.messageId
+                                }
+                                val streamingTurn = working && blockMsgId == lastAssistantId
+                                turnLabelsMap[block.key]?.takeIf { !streamingTurn }?.let {
+                                    Text(
+                                        it,
+                                        fontSize = 11.sp,
+                                        color = C.T3,
+                                        textAlign = TextAlign.End,
+                                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                    )
+                                }
+                            }
+                        }
+                        // 进行中的块：各自和落盘后的正式消息同一个组件（正文两段式、思考折叠卡、你的话用户气泡），
+                        // 落盘后换成正式消息时同一个下标、一样高（只是换了 key），列表不动
+                        liveItems(liveSplit.reply, cursorAt, snapshot.replying)
+                        // Claude 还没出字：光标在 AI 的位置单独一行
+                        if (cursorAt == CursorAt.Alone) {
+                            item(key = "cursor") { StreamingCursorLine() }
+                        }
+                        // 你说的话的占位（新消息模型 05：发送中 / 等待中）挂在最末尾
+                        liveItems(liveSplit.placeholders, cursorAt, snapshot.replying)
+                        // 没装 Mods 的会话没有光标：处理空档由这一行微光兜底（光标在画时 waitingReply 必为 false）
+                        if (waitingReply) {
+                            item(key = WAITING_REPLY_KEY) {
+                                Column(Modifier.testTag(blockTestTag(WAITING_REPLY_KEY))) { WaitingReplyRow() }
+                            }
+                        }
+                        if (noMods) {
+                            item(key = "no-mods") { NoModsHint() }
+                        }
+                    }
+                    if (snapshot.loadingEarlier) {
+                        EarlierLoadingBadge(Modifier.align(Alignment.TopCenter))
                     }
                 }
-                val elapsed = if (working) workingElapsed(nowMs, agent?.stateSince ?: 0L) else null
-                ComposerBar(
-                    draft = draft,
-                    onDraftChange = onDraftChange,
-                    working = working,
-                    failed = snapshot.messages.lastOrNull { it.sendState == SendState.Failed } != null,
-                    elapsed = elapsed,
-                    onSend = { text ->
-                        paletteOpenedByButton = false
-                        onSend(text)
-                    },
-                    onInterrupt = onInterrupt,
-                    onRetry = onRetry,
-                    onTogglePalette = toggleSkillPalette,
-                    // 输入框失焦 = 面板关（`+` 开的那次一并收掉）；聚焦状态回来时手打 `/` 的面板自己再出现
-                    onInputFocusChanged = { focused ->
-                        if (composerFocused != focused) composerFocused = focused
-                        if (!focused && paletteOpenedByButton) paletteOpenedByButton = false
-                    },
-                    panel = if (paletteQueryText != null) {
-                        {
-                            CommandPalettePanel(
-                                state = snapshot.commands,
-                                query = paletteQueryText,
-                                onPick = pickCommand,
-                                onRetry = onRetryCommands,
-                            )
-                        }
-                    } else {
-                        null
-                    },
-                )
             }
+        }
+
+        // 底部区：确认卡 > `/` 或 `+` 命令面板；挂起确认时确认卡盖住输入栏（草稿 per-terminal 持久化，
+        // 卡撤后原样回来）。命令面板经 ComposerBar 的 panel 槽与输入栏合成同一个胶囊
+        Column {
+            // 点选命令：面板关掉，命令拼进草稿（用户已写的字跟在命令后面，不丢）
+            val pickCommand: (String) -> Unit = { name ->
+                paletteOpenedByButton = false
+                onDraftChange(applyCommand(draft, name))
+            }
+            // `+` 只切面板开关，草稿一个字都不动（用户 2026-12-02 定：别往输入框里塞 `/`）
+            val toggleSkillPalette = { paletteOpenedByButton = !paletteOpenedByButton }
+            // 面板只在输入框聚焦时开（用户 2026-12-03 定：composer blur，这个浮动窗口也关闭）：
+            // 手打 `/` 的草稿还在，重新聚焦就再出现；`+` 开的那次随失焦关掉，不自己回来
+            val paletteQueryText = if (composerFocused) paletteQueryFor(draft, paletteOpenedByButton) else null
+            // 每次打开面板向 bridge 拉一次最新清单（服务端纯内存读；已有列表时静默刷新不闪，空/失败时显加载）
+            val paletteOpen = paletteQueryText != null
+            LaunchedEffect(paletteOpen, snapshot.openTerminal) {
+                if (paletteOpen) onRetryCommands()
+            }
+            val pending = snapshot.prompt
+            if (pending == null && snapshot.promptError != null) {
+                // 卡已撤（多半别处先答了）：提示挂在卡外，后到的设备也看得见
+                PromptErrorLine(snapshot.promptError)
+            }
+            if (pending != null) {
+                ConfirmPanel(
+                    prompt = pending,
+                    error = snapshot.promptError,
+                    answering = snapshot.promptAnswering,
+                    onAnswer = onAnswer,
+                    onAnswerQuestion = onAnswerQuestion,
+                )
+                return@Column
+            }
+            // 标准输入栏（chatv2 01 票三态）：计时每秒跳一次（仅 working 时起闹钟）
+            var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(working) {
+                while (working) {
+                    nowMs = System.currentTimeMillis()
+                    delay(1000)
+                }
+            }
+            val elapsed = if (working) workingElapsed(nowMs, agent?.stateSince ?: 0L) else null
+            ComposerBar(
+                draft = draft,
+                onDraftChange = onDraftChange,
+                working = working,
+                failed = snapshot.messages.lastOrNull { it.sendState == SendState.Failed } != null,
+                elapsed = elapsed,
+                onSend = { text ->
+                    paletteOpenedByButton = false
+                    onSend(text)
+                },
+                onInterrupt = onInterrupt,
+                onRetry = onRetry,
+                onTogglePalette = toggleSkillPalette,
+                // 输入框失焦 = 面板关（`+` 开的那次一并收掉）；聚焦状态回来时手打 `/` 的面板自己再出现
+                onInputFocusChanged = { focused ->
+                    if (composerFocused != focused) composerFocused = focused
+                    if (!focused && paletteOpenedByButton) paletteOpenedByButton = false
+                },
+                panel = if (paletteQueryText != null) {
+                    {
+                        CommandPalettePanel(
+                            state = snapshot.commands,
+                            query = paletteQueryText,
+                            onPick = pickCommand,
+                            onRetry = onRetryCommands,
+                        )
+                    }
+                } else {
+                    null
+                },
+            )
         }
     }
 }

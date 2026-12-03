@@ -100,7 +100,7 @@ public actor HcChatSource: ChatSource {
         receive: { feed.receive($0) },
         switched: { failure.fail(RPCError(code: .unavailable, message: "session_switched: \(terminal)")) },
         page: { feed.page(before: $0, limit: $1) },
-        images: { feed.imageSource() }))
+        imageSource: { feed.imageSource() }))
     }
     let read: ProjectionRead
     do {
@@ -284,6 +284,7 @@ public actor HcChatSource: ChatSource {
     }
   }
 
+  /// 读文件（可能扫到会话文件末尾）不占着这个 actor：nonisolated + async，在全局执行器上跑，别的请求照常进来。
   nonisolated private static func readImage(
     _ source: ProjectedImageSource, _ ref: Bridge_V1_ImageRef
   ) async throws -> (data: Data, mediaType: String)? {

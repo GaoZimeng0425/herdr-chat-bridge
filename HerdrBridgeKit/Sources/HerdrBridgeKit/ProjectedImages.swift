@@ -13,11 +13,17 @@ public struct ImageRefValue: Equatable, Sendable {
   /// 约略字节数：base64 长度 × 3 / 4（Mods 那一路只知道长度，不知道末尾补了几个 =）
   let bytes: Int
 
-  /// 这一块是不是 base64 来源的图片块；是就给出引用。
-  static func of(_ block: HcJSON, rowId: String, block index: Int, inner: Int? = nil) -> ImageRefValue? {
+  /// base64 来源的图片块的 source（文件里带 `data`，Mods 送来的带 `length`）；别的块 → nil。
+  static func base64Source(_ block: HcJSON) -> HcJSON? {
     guard block["type"]?.string == "image", let source = block["source"], source["type"]?.string == "base64" else {
       return nil
     }
+    return source
+  }
+
+  /// 这一块是不是 base64 来源的图片块；是就给出引用。
+  static func of(_ block: HcJSON, rowId: String, block index: Int, inner: Int? = nil) -> ImageRefValue? {
+    guard let source = base64Source(block) else { return nil }
     let length = source["data"]?.string?.utf8.count ?? source["length"]?.double.map { Int($0) } ?? 0
     return ImageRefValue(
       rowId: rowId, block: index, inner: inner, mediaType: source["media_type"]?.string ?? "", bytes: length * 3 / 4)
@@ -72,8 +78,8 @@ struct ProjectedImageSource: Sendable {
       guard let inner = block["content"]?.array, inner.indices.contains(Int(ref.inner)) else { return nil }
       block = inner[Int(ref.inner)]
     }
-    guard block["type"]?.string == "image", let source = block["source"], source["type"]?.string == "base64",
-      let encoded = source["data"]?.string, let data = Data(base64Encoded: encoded)
+    guard let source = ImageRefValue.base64Source(block), let encoded = source["data"]?.string,
+      let data = Data(base64Encoded: encoded)
     else { return nil }
     return (data, source["media_type"]?.string ?? "")
   }

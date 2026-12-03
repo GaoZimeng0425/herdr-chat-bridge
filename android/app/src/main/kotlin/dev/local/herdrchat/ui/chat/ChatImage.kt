@@ -24,7 +24,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,11 +57,15 @@ sealed interface ImageState {
 /**
  * 一个会话页里的图片（message-model 08）：按引用向 bridge 取、解码、在会话页开着时留着。只有图片框进入组合（列表滑到它）
  * 时才取，同一张同一时刻只取一次；取失败停在失败态，等点按重试，不自动重试。[load] 为 null（预览 / 不取图的场合）时一直是占位。
+ * 解码好的图最多留 [MAX_LOADED_IMAGES] 张：超了放掉最早取到的（回到占位，再滑到时重取），截图多的长会话不至于撑爆内存。
  */
 @Stable
 class ChatImages(private val load: (suspend (ImageRef) -> ByteArray)?) {
     private val states = mutableStateMapOf<ImageRef, ImageState>()
     private val inFlight = mutableSetOf<ImageRef>()
+
+    /** 已取到的图，按取到的先后排（最早的在前）。 */
+    private val loadedOrder = ArrayDeque<ImageRef>()
 
     fun state(ref: ImageRef): ImageState = states[ref] ?: ImageState.Loading
 
@@ -71,7 +74,8 @@ class ChatImages(private val load: (suspend (ImageRef) -> ByteArray)?) {
         val fetch = load ?: return
         if (states[ref] != null || !inFlight.add(ref)) return
         try {
-            states[ref] = decode(fetch(ref))?.let { ImageState.Loaded(it) } ?: ImageState.Failed
+            val bitmap = decode(fetch(ref))
+            if (bitmap == null) states[ref] = ImageState.Failed else keep(ref, bitmap)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -79,6 +83,13 @@ class ChatImages(private val load: (suspend (ImageRef) -> ByteArray)?) {
         } finally {
             inFlight.remove(ref)
         }
+    }
+
+    private fun keep(ref: ImageRef, bitmap: ImageBitmap) {
+        states[ref] = ImageState.Loaded(bitmap)
+        loadedOrder.remove(ref)
+        loadedOrder.addLast(ref)
+        while (loadedOrder.size > MAX_LOADED_IMAGES) states.remove(loadedOrder.removeFirst())
     }
 
     /** 点按重试：回到占位，图片框的取图效果随之重来。 */
@@ -101,11 +112,14 @@ class ChatImages(private val load: (suspend (ImageRef) -> ByteArray)?) {
         }
 
         private const val MAX_DECODE_EDGE = 2048
+
+        /** 不取图的场合（预览、没有图片来源的气泡）：一直是占位。 */
+        val Placeholder = ChatImages(null)
     }
 }
 
-/** 会话页提供的那一份（[ChatImages]）；没提供时一直是占位。 */
-val LocalChatImages = staticCompositionLocalOf { ChatImages(null) }
+/** 一个会话页最多留几张解码好的图（每张长边 ≤ 2048，最坏约 16 MB）。 */
+internal const val MAX_LOADED_IMAGES = 24
 
 internal const val IMAGE_DESCRIPTION = "图片（点开全屏）"
 internal const val IMAGE_FAILED_LABEL = "图片加载失败 · 点按重试"
@@ -130,8 +144,7 @@ internal fun imageLabel(ref: ImageRef): String {
  * 进入组合即取（列表滑到它）；点已取到的图全屏看（`image-viewer`）。按压裁进圆角（总规矩 7）。
  */
 @Composable
-fun ChatImage(ref: ImageRef, modifier: Modifier = Modifier) {
-    val images = LocalChatImages.current
+fun ChatImage(ref: ImageRef, images: ChatImages, modifier: Modifier = Modifier) {
     val state = images.state(ref)
     LaunchedEffect(ref, state) {
         if (state == ImageState.Loading) images.ensure(ref)
@@ -170,9 +183,9 @@ fun ChatImage(ref: ImageRef, modifier: Modifier = Modifier) {
 
 /** 一块里连着的几张图（工具看的、或你一次粘贴的几张）：竖排，间距 6。 */
 @Composable
-fun ChatImageColumn(refs: List<ImageRef>, modifier: Modifier = Modifier) {
+fun ChatImageColumn(refs: List<ImageRef>, images: ChatImages, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (ref in refs) ChatImage(ref)
+        for (ref in refs) ChatImage(ref, images)
     }
 }
 
