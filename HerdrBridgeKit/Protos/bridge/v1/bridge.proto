@@ -80,14 +80,13 @@ service AgentsService {
   rpc Label(LabelRequest) returns (google.protobuf.Empty);
 }
 
-// 命令面板清单（command-palette 01）：列该终端所在项目可执行的 skills，手机 `/` 面板的数据源。
-// 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `）仍走 ChatService.Send
-// 送文本进会话。zcode 清单源已随 zcode 支持移除（2026-11-23），现仅 Claude。
+// 命令面板清单：列该终端由 Claude Code Mods（`$.command.list()`）上报的当前可用命令，
+// 手机 `/` 面板的数据源。保留 Claude 原生顺序，不做重排或过滤。
+// 发送通道零改动——选中后面板在客户端拼模板（`/name `）仍走 ChatService.Send 送文本进会话。
 service CommandsService {
-  // workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
+  // 按终端从实时会话台读取 Mods 上报的命令清单（Mods 未报到时返回空列表）。
   // 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
-  // 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。
-  // 清单 = 磁盘实况：Claude 侧 skill 发现在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
+  // 拉取失败，可重试。
   rpc List(ListCommandsRequest) returns (ListCommandsReply);
 }
 
@@ -162,17 +161,17 @@ message LabelRequest {
 
 message ListCommandsRequest {
   reserved 1, 2; reserved "source", "workspace_path";  // 来源维度随 zcode 移除；路径改由服务端推导
-  string terminal = 3;  // 终端 id；服务端用该终端 cwd 扫描（cwd 空 = 仅扫用户级）
+  string terminal = 3;  // 终端 id；服务端从该终端的实时会话状态取 Mods 上报的命令清单
 }
 
 message ListCommandsReply {
-  repeated CommandInfo commands = 1;  // 按 name 稳定排序；同名去重（项目级 > 用户级 > 系统级）
+  repeated CommandInfo commands = 1;  // 保留 Claude `$.command.list()` 原生顺序
 }
 
 message CommandInfo {
   string name = 1;
-  string description = 2;      // 可空（skill 没写 description）
-  optional string scope = 3;   // "project" | "user" | "system"
+  string description = 2;      // 可空
+  optional string scope = 3;   // Mods source："builtin" | "plugin" | "user" | "mcp"
 }
 
 // ── Open 流事件 ──────────────────────────────────────────────

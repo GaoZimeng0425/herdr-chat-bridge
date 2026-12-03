@@ -169,6 +169,8 @@ public struct ModsReport: Sendable, Equatable {
     case turnDone(aborted: Bool, waiting: [String] = [])
     /// 原样转发的一行会话记录（message-model 03，新路用；旧路不看它）。
     case row(ModsRow)
+    /// 当前会话的斜杠命令清单（Mods `$.command.list()`，保留 Claude 原生顺序）。
+    case commands([CatalogCommand])
   }
 
   public static let version = 1
@@ -208,6 +210,8 @@ extension ModsReport {
     case .tool(_, let name, let summary): return name.utf8.count + summary.utf8.count
     case .turnDone: return 0
     case .row(let row): return HcJSON.object(row.message).encoded().count
+    case .commands(let items):
+      return items.reduce(0) { $0 + $1.name.utf8.count + $1.description.utf8.count }
     }
   }
 
@@ -292,6 +296,17 @@ extension ModsReport {
       // 有一个编号认不出就整条认不出：宁可这一轮的块都留到下一次心跳对齐，也不按残缺的集合去撤
       guard let waiting = ids(envelope["prompts"]) else { return nil }
       event = .turnDone(aborted: envelope["aborted"]?.bool ?? false, waiting: waiting)
+    case "commands":
+      guard let list = envelope["commands"]?.array else { return nil }
+      var parsed: [CatalogCommand] = []
+      parsed.reserveCapacity(list.count)
+      for item in list {
+        guard let name = item["name"]?.string, !name.isEmpty else { return nil }
+        let description = item["description"]?.string ?? ""
+        let scope = item["source"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        parsed.append(CatalogCommand(name: name, description: description, scope: scope))
+      }
+      event = .commands(parsed)
     default:
       return nil
     }

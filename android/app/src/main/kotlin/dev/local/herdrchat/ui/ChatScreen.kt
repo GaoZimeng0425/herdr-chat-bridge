@@ -56,7 +56,6 @@ import dev.local.herdrchat.chat.StreamBlock
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.chat.applyCommand
 import dev.local.herdrchat.chat.chatSubtitle
-import dev.local.herdrchat.chat.chipsFor
 import dev.local.herdrchat.chat.composerButton
 import dev.local.herdrchat.chat.composerPlaceholder
 import dev.local.herdrchat.chat.cursorPlacement
@@ -124,7 +123,6 @@ fun ChatScreen(
     onAnswerQuestion: (requestId: String, responses: List<QuestionResponse>) -> Unit,
     onLoadEarlier: (onExpired: (String) -> Unit) -> Unit,
     showBack: Boolean = true,
-    onToggleFavorite: (String) -> Unit = {},
     onRetryCommands: () -> Unit = {},
 ) {
     val agent = snapshot.agents.firstOrNull { it.terminal == snapshot.openTerminal }
@@ -336,13 +334,10 @@ fun ChatScreen(
             }
         }
 
-        // 底部区（chatv2 04 票停靠式 + cmdpal 02 票）：确认卡 > `/` 或 `+` 命令面板 > 快捷
-        // chips 行；挂起确认时确认卡盖住输入栏（stateless-bridge 11 用户拍板，推翻 04 票
-        // 「输入栏常驻」）——草稿 per-terminal 持久化，卡撤后原样回来。命令面板不再停靠在
-        // 输入栏上方，而是经 ComposerBar 的 panel 槽与输入栏合成同一个胶囊（用户 2026-12-02 定：
-        // 两者等宽同材质，是同一个组件，不是贴邻的两块）
+        // 底部区：确认卡 > `/` 或 `+` 命令面板；挂起确认时确认卡盖住输入栏（草稿 per-terminal 持久化，
+        // 卡撤后原样回来）。命令面板经 ComposerBar 的 panel 槽与输入栏合成同一个胶囊
         Column {
-            // 点选 skill：面板关掉，命令拼进草稿（用户已写的字跟在命令后面，不丢）
+            // 点选命令：面板关掉，命令拼进草稿（用户已写的字跟在命令后面，不丢）
             val pickCommand: (String) -> Unit = { name ->
                 paletteOpenedByButton = false
                 onDraftChange(applyCommand(draft, name))
@@ -351,6 +346,14 @@ fun ChatScreen(
             val toggleSkillPalette = { paletteOpenedByButton = !paletteOpenedByButton }
             // 面板触发：手打 `/` 开头（草稿即过滤词），或点过 `+`（列全量）
             val paletteQueryText = paletteQueryFor(draft, paletteOpenedByButton)
+            // 面板打开时若清单还是空或上次拉取失败，自动补拉一次（覆盖会话刚启动或 /reload-plugins 场景）
+            val paletteOpen = paletteQueryText != null
+            LaunchedEffect(paletteOpen, snapshot.openTerminal) {
+                val empty = snapshot.commands is CommandCatalogUi.Ready && snapshot.commands.commands.isEmpty()
+                if (paletteOpen && (snapshot.commands is CommandCatalogUi.Failed || empty)) {
+                    onRetryCommands()
+                }
+            }
             val pending = snapshot.prompt
             if (pending == null && snapshot.promptError != null) {
                 // 卡已撤（多半别处先答了）：提示挂在卡外，后到的设备也看得见
@@ -365,13 +368,6 @@ fun ChatScreen(
                     onAnswerQuestion = onAnswerQuestion,
                 )
                 return@Column
-            }
-            // 面板开着时 chips 让位：面板就长在输入栏同一个胶囊里，上面不再叠一行
-            if (paletteQueryText == null) {
-                CommandChipsRow(
-                    names = chipsFor(snapshot.favorites),
-                    onPick = pickCommand,
-                )
             }
             // 标准输入栏（chatv2 01 票三态）：计时每秒跳一次（仅 working 时起闹钟）
             var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -400,9 +396,7 @@ fun ChatScreen(
                         CommandPalettePanel(
                             state = snapshot.commands,
                             query = paletteQueryText,
-                            favorites = snapshot.favorites,
                             onPick = pickCommand,
-                            onToggleFavorite = onToggleFavorite,
                             onRetry = onRetryCommands,
                         )
                     }

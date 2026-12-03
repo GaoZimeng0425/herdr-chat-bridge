@@ -78,7 +78,7 @@ public struct BridgeServer: Sendable {
   public static func start(
     agents: any AgentSource,
     chat: any ChatSource,
-    commands: (any CommandLister)? = nil,
+    commands: (any CommandSource)? = nil,
     config: Config = Config()
   ) async throws -> BridgeServer {
     for attempt in 0..<5 {
@@ -103,7 +103,7 @@ public struct BridgeServer: Sendable {
         AgentsService(source: agents),
       ]
       if let commands {
-        services.append(CommandsService(agents: agents, catalog: CommandCatalog(lister: commands)))
+        services.append(CommandsService(agents: agents, commands: commands))
       }
       let server = GRPCServer(
         transport: transport,

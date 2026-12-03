@@ -70,7 +70,7 @@ class ChatScreenComposerAndWaitingTest {
         .around(compose)
 
     private val sampleCommands = listOf(
-        PaletteCommand("code-review", "两轴代码评审", scope = "project"),
+        PaletteCommand("code-review", "两轴代码评审", scope = "builtin"),
         PaletteCommand("tdd", "红绿切片驱动", scope = "user"),
     )
 
@@ -112,6 +112,7 @@ class ChatScreenComposerAndWaitingTest {
         val draft: MutableState<String>,
         val sent: MutableList<String> = mutableListOf(),
         var retries: Int = 0,
+        var commandRetries: Int = 0,
         var backs: Int = 0,
         var answers: Int = 0,
     ) {
@@ -146,6 +147,7 @@ class ChatScreenComposerAndWaitingTest {
                     onAnswer = { _, _ -> harness.answers += 1 },
                     onAnswerQuestion = { _, _ -> harness.answers += 1 },
                     onLoadEarlier = {},
+                    onRetryCommands = { harness.commandRetries += 1 },
                 )
             }
         }
@@ -176,6 +178,7 @@ class ChatScreenComposerAndWaitingTest {
                     onAnswer = { _, _ -> harness.answers += 1 },
                     onAnswerQuestion = { _, _ -> harness.answers += 1 },
                     onLoadEarlier = {},
+                    onRetryCommands = { harness.commandRetries += 1 },
                 )
             }
         }
@@ -470,6 +473,34 @@ class ChatScreenComposerAndWaitingTest {
         assertEquals(dock.top + px(5), panel.top, 0.5f)
         // 面板在上、输入行在下：面板内容的 5dp 内距 + 1dp 发丝线 + 输入行的 5dp 内距
         assertEquals(panel.bottom + px(11), input.top, 0.5f)
+    }
+
+    @Test
+    fun `命令面板行右侧显示来源标签 且空清单打开面板会自动补拉一次`() {
+        val commands = listOf(
+            PaletteCommand("compact", "压缩上下文", scope = "builtin"),
+            PaletteCommand("slack:standup", "站会", scope = "plugin"),
+            PaletteCommand("archify", "架构图", scope = "user"),
+            PaletteCommand("docs:search", "查文档", scope = "mcp"),
+        )
+        show(baseSnapshot(commands = CommandCatalogUi.Ready(commands)), initialDraft = "/")
+
+        val nameBounds = compose.onNodeWithText("compact", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val tagBounds = compose.onNodeWithText("内置", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("来源标签应在命令名右侧", tagBounds.left > nameBounds.right)
+        compose.onNodeWithText("插件", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("技能", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("MCP", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `清单为空时点加号开面板自动触发一次刷新`() {
+        val h = show(baseSnapshot(commands = CommandCatalogUi.Ready(emptyList())), initialDraft = "")
+        assertEquals(0, h.commandRetries)
+
+        compose.onNodeWithContentDescription("命令面板").performClick()
+        compose.waitForIdle()
+        assertEquals(1, h.commandRetries)
     }
 
     @Test

@@ -457,17 +457,20 @@ struct LoopbackContractTests {
     }
   }
 
-  // MARK: - Commands List（command-palette 01；stateless-bridge 08：workspace 按终端 cwd 推导）
+  // MARK: - Commands List（由 Mods 上报经 CommandSource 按终端提供，保留 Claude 原生顺序）
 
-  /// 计数假清单源：记录调用。
-  actor CountingCommandLister: CommandLister {
+  /// 内存清单源：按终端返回预设清单并记录查询。
+  actor StubCommandSource: CommandSource {
+    private var byTerminal: [String: [CatalogCommand]]
     private var calls: [String] = []
 
-    func list(workspace: String?) async throws -> [CatalogCommand] {
-      calls.append("\(workspace ?? "")")
-      return [
-        CatalogCommand(name: "alpha", description: "claude-条目", scope: "project")
-      ]
+    init(_ byTerminal: [String: [CatalogCommand]] = [:]) {
+      self.byTerminal = byTerminal
+    }
+
+    func commands(for terminal: String) async throws -> [CatalogCommand] {
+      calls.append(terminal)
+      return byTerminal[terminal] ?? []
     }
 
     func recordedCalls() -> [String] { calls }
@@ -477,44 +480,34 @@ struct LoopbackContractTests {
     .with { $0.terminal = terminal; $0.cwd = cwd }
   }
 
-  @Test func commandsListScansTerminalCwdAndCacheAbsorbsRepeat() async throws {
-    let lister = CountingCommandLister()
-    let agents = InMemoryAgentSource(agents: [agent("t1", cwd: "/tmp/ws")])
-    try await withServer(agents: agents, commands: lister) { server, _, _ in
+  @Test func commandsListPreservesNativeOrderAndScopesPerTerminal() async throws {
+    let source = StubCommandSource([
+      "t1": [
+        CatalogCommand(name: "zebra", description: "用户技能", scope: "user"),
+        CatalogCommand(name: "compact", description: "压缩上下文", scope: "builtin"),
+        CatalogCommand(name: "slack:standup", description: "站会总结", scope: "plugin"),
+        CatalogCommand(name: "docs:query", description: "查文档", scope: "mcp"),
+      ]
+    ])
+    let agents = InMemoryAgentSource(agents: [agent("t1", cwd: "/tmp/ws"), agent("t2", cwd: "/tmp/ws")])
+    try await withServer(agents: agents, commands: source) { server, _, _ in
       try await withClient(server) { client in
         let commands = Bridge_V1_CommandsService.Client(wrapping: client)
         let reply = try await commands.list(.with { $0.terminal = "t1" }, options: options)
-        #expect(reply.commands.map(\.name) == ["alpha"])
-        #expect(reply.commands.first?.scope == "project")
-        // TTL 内重复 List = 缓存命中，不重复扫描
-        _ = try await commands.list(.with { $0.terminal = "t1" }, options: options)
-        #expect(await lister.recordedCalls() == ["/tmp/ws"])
-      }
-    }
-  }
-
-  @Test func commandsListReturnsSkillsUnderTerminalCwd() async throws {
-    let fixtures = ClaudeSkillScannerTests.fixtureRoot
-    let proj = fixtures.appendingPathComponent("proj").path
-    let emptyHome = FileManager.default.temporaryDirectory
-      .appendingPathComponent("cmd-home-\(UUID().uuidString)")
-    let agents = InMemoryAgentSource(agents: [agent("t1", cwd: proj), agent("t2", cwd: "")])
-    try await withServer(agents: agents, commands: SystemCommandLister(home: emptyHome)) { server, _, _ in
-      try await withClient(server) { client in
-        let commands = Bridge_V1_CommandsService.Client(wrapping: client)
-        let inProject = try await commands.list(.with { $0.terminal = "t1" }, options: options)
-        #expect(inProject.commands.contains { $0.name == "alpha-full" })
-        #expect(inProject.commands.allSatisfy { $0.scope == "project" })
-        // cwd 未知的终端只扫用户级（假家目录为空）
-        let noCwd = try await commands.list(.with { $0.terminal = "t2" }, options: options)
-        #expect(noCwd.commands.isEmpty)
+        // 严格保留原生顺序（zebra 在 compact 前），不按字母重排
+        #expect(reply.commands.map(\.name) == ["zebra", "compact", "slack:standup", "docs:query"])
+        #expect(reply.commands.map(\.scope) == ["user", "builtin", "plugin", "mcp"])
+        // 另一终端 Mods 未报到 → 空清单
+        let empty = try await commands.list(.with { $0.terminal = "t2" }, options: options)
+        #expect(empty.commands.isEmpty)
+        #expect(await source.recordedCalls() == ["t1", "t2"])
       }
     }
   }
 
   @Test func commandsListUnknownTerminalIsNotFound() async throws {
-    let lister = CountingCommandLister()
-    try await withServer(commands: lister) { server, _, _ in
+    let source = StubCommandSource(["t1": [CatalogCommand(name: "compact", description: "", scope: "builtin")]])
+    try await withServer(commands: source) { server, _, _ in
       try await withClient(server) { client in
         let commands = Bridge_V1_CommandsService.Client(wrapping: client)
         do {
@@ -523,20 +516,20 @@ struct LoopbackContractTests {
         } catch let error as RPCError {
           #expect(error.code == .notFound)
         }
-        #expect(await lister.recordedCalls().isEmpty, "未知终端不扫描")
+        #expect(await source.recordedCalls().isEmpty, "未知终端不查清单源")
       }
     }
   }
 
   @Test func commandsListFailurePropagatesAsUnavailableForRetry() async throws {
     // 失败如实透传（不吞空清单），UI 显示「清单拉取失败可重试」
-    struct FailingLister: CommandLister {
-      func list(workspace: String?) async throws -> [CatalogCommand] {
-        throw RPCError(code: .unavailable, message: "清单拉取失败 (exit 3)")
+    struct FailingCommands: CommandSource {
+      func commands(for terminal: String) async throws -> [CatalogCommand] {
+        throw RPCError(code: .unavailable, message: "清单拉取失败")
       }
     }
     let agents = InMemoryAgentSource(agents: [agent("t1", cwd: "/tmp/ws")])
-    try await withServer(agents: agents, commands: FailingLister()) { server, _, _ in
+    try await withServer(agents: agents, commands: FailingCommands()) { server, _, _ in
       try await withClient(server) { client in
         let commands = Bridge_V1_CommandsService.Client(wrapping: client)
         do {
@@ -564,7 +557,7 @@ extension LoopbackContractTests {
   func withServer(
     agents: InMemoryAgentSource = .init(),
     chat: InMemoryChatSource = .init(),
-    commands: (any CommandLister)? = nil,
+    commands: (any CommandSource)? = nil,
     _ body: (BridgeServer, InMemoryAgentSource, InMemoryChatSource) async throws -> Void
   ) async throws {
     let server = try await BridgeServer.start(agents: agents, chat: chat, commands: commands)

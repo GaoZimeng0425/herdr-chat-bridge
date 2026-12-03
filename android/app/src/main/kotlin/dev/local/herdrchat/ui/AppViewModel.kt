@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.Log
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.local.herdrchat.bridgePrefs
@@ -13,8 +12,6 @@ import dev.local.herdrchat.bridgeUrlKey
 import dev.local.herdrchat.chat.BannerGate
 import dev.local.herdrchat.chat.ChatStore
 import dev.local.herdrchat.chat.DraftStore
-import dev.local.herdrchat.chat.FavoriteCommand
-import dev.local.herdrchat.chat.FavoriteStore
 import dev.local.herdrchat.chat.LiveBlock
 import dev.local.herdrchat.chat.PaletteCommand
 import dev.local.herdrchat.chat.SEEN_LABEL
@@ -93,10 +90,8 @@ data class Snapshot(
     val token: String = "",
     /** 当前会话草稿（chatv2 01 票：per-terminal，DataStore 持久化）。 */
     val draft: String = "",
-    /** 命令面板清单（cmdpal 02 票）：按打开会话的终端拉取（服务端用其 cwd 扫描）。 */
+    /** 命令面板清单：按打开会话的终端拉取（由 Mods `$.command.list()` 上报）。 */
     val commands: CommandCatalogUi = CommandCatalogUi.Idle,
-    /** 命令收藏（全局列表）。 */
-    val favorites: List<FavoriteCommand> = emptyList(),
     /** 聊天里显示多少工具调用（对齐 T3 Code 的 ToolCallVisibility；审批/提问不受它影响）。 */
     val toolVisibility: ToolVisibility = ToolVisibility.ShowAll,
     /** 设置里的「新消息模型（试验）」（message-model 02，默认关）：开着时打开会话走 OpenProjected、按整串画。 */
@@ -136,22 +131,6 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private var currentDraft = ""
     private var draftWriteJob: Job? = null
 
-    // 命令收藏（cmdpal 02 票）：全局列表（name）存 DataStore，toggle 即落盘
-    private val favoriteStore = FavoriteStore(object : FavoriteStore.Persist {
-        private val key = stringSetPreferencesKey("cmdpal.favorites")
-
-        // 旧存量是 "source|name" 编码（zcode 移除前）：读时剥前缀迁移，写只存裸 name
-        private fun decode(raw: String): FavoriteCommand? =
-            FavoriteCommand(name = raw.substringAfter('|', raw))
-
-        override suspend fun read(): List<FavoriteCommand> =
-            context.bridgePrefs.data.first()[key].orEmpty().mapNotNull(::decode)
-
-        override suspend fun write(favorites: List<FavoriteCommand>) {
-            context.bridgePrefs.edit { it[key] = favorites.map { it.name }.toSet() }
-        }
-    })
-    private var favorites: List<FavoriteCommand> = emptyList()
     private var toolVisibility: ToolVisibility = ToolVisibility.ShowAll
     private var newMessageModel = false
 
@@ -209,10 +188,6 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 if (onboarding) topSlot = topSlot.clearBanner()
                 publish(url = url, token = token)
             }
-        }
-        viewModelScope.launch {
-            favorites = favoriteStore.restore()
-            publish()
         }
     }
 
@@ -438,31 +413,27 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     }
 
-    /** 命令面板清单拉取（打开会话 / 失败重试共用；spec 决策 2：服务端 60s TTL 兜重复）。 */
+    /** 命令面板清单拉取（打开会话 / 失败重试 / 面板为空时刷新共用）。 */
     fun refreshCommands(terminal: String) {
         commandsUi = CommandCatalogUi.Loading
         launchUnary(
             "listCommands",
-            onFail = { commandsUi = CommandCatalogUi.Failed },
+            onFail = {
+                if (store.openTerminal == terminal) commandsUi = CommandCatalogUi.Failed
+            },
         ) {
             val entries = client.listCommands(terminal)
-            commandsUi = CommandCatalogUi.Ready(
-                entries.map { PaletteCommand(it.name, it.description, if (it.hasScope()) it.scope else null) },
-            )
+            if (store.openTerminal == terminal) {
+                commandsUi = CommandCatalogUi.Ready(
+                    entries.map { PaletteCommand(it.name, it.description, if (it.hasScope()) it.scope else null) },
+                )
+            }
         }
     }
 
-    /** 失败态的「重试」。 */
+    /** 失败态 / 空态的「重试 / 刷新」。 */
     fun retryCommands() {
         store.openTerminal?.let(::refreshCommands)
-    }
-
-    /** 面板条目长按收藏/取消（全局列表）。 */
-    fun toggleFavorite(name: String) {
-        viewModelScope.launch {
-            favorites = favoriteStore.toggle(name)
-            publish()
-        }
     }
 
     /** 打开或手动刷新普通程序子会话的只读终端画面（session-card-v2：不自动轮询）。 */
@@ -574,7 +545,6 @@ class AppViewModel(private val context: Context) : ViewModel() {
             token = token ?: _snapshot.value.token,
             draft = currentDraft,
             commands = commandsUi,
-            favorites = favorites,
             toolVisibility = toolVisibility,
             newMessageModel = newMessageModel,
             terminalScreenTerminal = terminalScreenTerminal,

@@ -29,7 +29,7 @@
 //     开着的会话靠它在一个间隔内重新被认出。
 
 const REPORT_VERSION = 1;
-const PLUGIN_VERSION = '0.6.0';
+const PLUGIN_VERSION = '0.7.0';
 const TOKEN_HEADER = 'X-Herdr-Mods-Token';
 // bridge 的地址与口令：Mac app 写在 Mods 目录里的生成文件
 const CONFIG_FILE = 'endpoint.json';
@@ -55,6 +55,8 @@ const ROW_DOORS = ['prompt', 'response', 'tool-result', 'delivery', 'queue', 'co
 const ROW_TEXT_MAX = 65536;
 // 原样转发的行往下最多拷几层（更深的成 null 并标明；真实的行不到 10 层）
 const ROW_DEPTH_MAX = 32;
+// 斜杠命令清单里每条说明最多带多少字（面板只显示单行摘要，防超长 skill 说明撑大上报）
+const COMMAND_DESC_MAX = 400;
 
 // 模块级状态：同一会话的各个 hook 共享，模块重载时归零
 let config = null;
@@ -70,6 +72,9 @@ let helloTimer = null;
 // bridge 那头有没有这条会话：上一声 hello 发出去了才是 true；任何一次上报没发出去就回到 false——之后每条
 // 上报之前都先排一声 hello，hello 没发成功之前别的上报不发（发了也是白发，还会让 bridge 先看到没有报到的增量）
 let synced = false;
+// 命令清单是否已同步给 bridge，以及上次上报的指纹（没变化时不重发；断连 / 换会话 / 列表变了再发）
+let commandsSynced = false;
+let lastCommandsHash = null;
 // 你发的每句话的编号：会话内递增，带上模块起来的时刻，模块重载后也不和之前的撞
 const PROMPT_EPOCH = Date.now().toString(36);
 let promptSeq = 0;
@@ -270,8 +275,11 @@ async function deliver($, payload) {
   const ok = await post($, payload);
   if (ok) {
     if (payload.ev === 'hello') synced = true;
+    else if (payload.ev === 'commands') commandsSynced = true;
   } else {
     synced = false;
+    commandsSynced = false;
+    lastCommandsHash = null;
     refreshConfig($).catch(() => {});
   }
   return ok;
@@ -295,8 +303,40 @@ async function syncSession($, wait) {
   lastTerm = await currentTerminal($);
   liveBlocks.clear();
   synced = false;
+  commandsSynced = false;
+  lastCommandsHash = null;
   await send($, helloPayload($), wait);
   return true;
+}
+
+// 上报当前会话的斜杠命令清单（$.command.list()，保留 Claude 原生顺序）。
+// 仅在首次 / 断连恢复 / 换会话 / 清单内容有变化（如 /reload-plugins、/reload-skills、MCP 变更）时发送。
+async function syncCommands($, force) {
+  if (!config || !lastSid) return;
+  let raw;
+  try {
+    raw = await $.command.list();
+  } catch (err) {
+    return;
+  }
+  if (!Array.isArray(raw)) return;
+  const items = [];
+  for (const c of raw) {
+    if (!c || typeof c.name !== 'string' || !c.name) continue;
+    const desc = typeof c.description === 'string'
+      ? (c.description.length > COMMAND_DESC_MAX ? c.description.slice(0, COMMAND_DESC_MAX) : c.description)
+      : '';
+    items.push({
+      name: c.name,
+      description: desc,
+      source: typeof c.source === 'string' ? c.source : '',
+    });
+  }
+  const hash = JSON.stringify(items);
+  if (!force && commandsSynced && hash === lastCommandsHash) return;
+  lastCommandsHash = hash;
+  commandsSynced = false;
+  await report($, 'commands', { commands: items }, false);
 }
 
 // 入队一条事件上报：bridge 那头还没有这条会话的话，先补一声 hello 排在它前面
@@ -361,8 +401,11 @@ function startHeartbeat($) {
         lastTerm = await currentTerminal($);
         liveBlocks.clear();
         synced = false;
+        commandsSynced = false;
+        lastCommandsHash = null;
       }
       send($, helloPayload($), false);
+      await syncCommands($, false);
     } catch (err) {
       // 这一声算了，下一个间隔再来
     }
@@ -443,6 +486,7 @@ export function register(on) {
     try {
       await refreshConfig($);
       await syncSession($, true);
+      await syncCommands($, true);
     } catch (err) {
       // 上报出任何错都不能挡住会话
     }

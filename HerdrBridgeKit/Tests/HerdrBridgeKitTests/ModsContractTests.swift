@@ -66,6 +66,7 @@ struct ModsContractTests {
       "plugin", "blocks",  // hello（04 票：心跳与失败后的补报带着进行中的各块）
       "tool", "id", "name", "input", "synthetic",  // 工具卡片（06 票）
       "door", "origin", "clipped",  // 原样转发的行（message-model 03）
+      "commands", "description", "source",  // 斜杠命令清单（$.command.list()）
     ] {
       #expect(Self.script.contains("\(field):"), "Mods 的上报里找不到字段 \(field)")
     }
@@ -82,7 +83,7 @@ struct ModsContractTests {
 
   /// 脚本里发出去的事件名，bridge 的解析都认得。
   @Test func everyEventTheModsSendsIsParsed() {
-    let names = ["hello", "delta", "append", "prompt", "tool", "turn_done", "row"]
+    let names = ["hello", "delta", "append", "prompt", "tool", "turn_done", "row", "commands"]
     for name in names {
       let sent = Self.script.contains("envelope('\(name)'") || Self.script.contains("report($, '\(name)'")
       #expect(sent, "Mods 不再发 \(name) 了？bridge 这边的解析和实时会话台要跟着改")

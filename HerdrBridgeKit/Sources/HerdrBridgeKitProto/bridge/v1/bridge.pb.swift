@@ -466,7 +466,7 @@ public nonisolated struct Bridge_V1_ListCommandsRequest: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// 终端 id；服务端用该终端 cwd 扫描（cwd 空 = 仅扫用户级）
+  /// 终端 id；服务端从该终端的实时会话状态取 Mods 上报的命令清单
   public var terminal: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -479,7 +479,7 @@ public nonisolated struct Bridge_V1_ListCommandsReply: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// 按 name 稳定排序；同名去重（项目级 > 用户级 > 系统级）
+  /// 保留 Claude `$.command.list()` 原生顺序
   public var commands: [Bridge_V1_CommandInfo] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -494,10 +494,10 @@ public nonisolated struct Bridge_V1_CommandInfo: Sendable {
 
   public var name: String = String()
 
-  /// 可空（skill 没写 description）
+  /// 可空
   public var description_p: String = String()
 
-  /// "project" | "user" | "system"
+  /// Mods source："builtin" | "plugin" | "user" | "mcp"
   public var scope: String {
     get {_scope ?? String()}
     set {_scope = newValue}

@@ -113,6 +113,8 @@ public actor LiveSessions {
     var projectedLive = ProjectedLiveArea()
     /// 本轮已通过 `row` 落盘的工具调用号（用于挡住先落盘后到的 `tool.call` 与 `hello` 重开工具卡）；一轮结束清空。
     var projectedLandedTools: Set<String> = []
+    /// Mods `$.command.list()` 上报的当前会话命令清单（保留 Claude 原生顺序）。
+    var commands: [CatalogCommand] = []
   }
 
   /// 一条开着的 OpenProjected 流（新路）。`switched`：终端换了会话——这条流该结束、让手机重开（重开 = 重发整串）。
@@ -405,6 +407,8 @@ public actor LiveSessions {
       send(&entry, terminal: terminal, .turnDone)
       entry.projectedLandedTools = []
       forwardProjected(.turnDone(aborted: aborted), to: &entry)
+    case .commands(let list):
+      entry.commands = list
     }
   }
 
@@ -747,7 +751,7 @@ public actor LiveSessions {
     guard let entry = sessions[key] else { return }
     if entry.subscribers.isEmpty && !entry.connected && entry.blocks.isEmpty && entry.recent.isEmpty
       && entry.normalizer.messages.isEmpty && entry.projectedSubscribers.isEmpty && entry.recentRows.isEmpty
-      && entry.projectedLive.blocks.isEmpty
+      && entry.projectedLive.blocks.isEmpty && entry.commands.isEmpty
     {
       sessions[key] = nil
     }
@@ -854,5 +858,18 @@ public actor LiveSessions {
 
   func modsConnected(sessionId: String) -> Bool {
     sessions.contains { $0.key.sessionId == sessionId && $0.value.connected }
+  }
+}
+
+extension LiveSessions: CommandSource {
+
+  /// 这个终端当前会话由 Mods 上报的斜杠命令清单（保留 Claude 原生顺序；Mods 未报到时为空）。
+  public func commands(for terminal: String) -> [CatalogCommand] {
+    if let sid = terminalSessions[terminal]?.sessionId,
+      let entry = sessions[Key(sessionId: sid, terminal: terminal)]
+    {
+      return entry.commands
+    }
+    return sessions.first(where: { $0.key.terminal == terminal && !$0.value.commands.isEmpty })?.value.commands ?? []
   }
 }

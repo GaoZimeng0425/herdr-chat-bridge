@@ -170,6 +170,7 @@ struct LiveModsEndToEndTests {
     case .tool: return "tool"
     case .turnDone: return "turn_done"
     case .row: return "row"
+    case .commands: return "commands"
     }
   }
 
@@ -182,6 +183,7 @@ struct LiveModsEndToEndTests {
     case .hello(_, let blocks): return blocks.reduce(0) { $0 + $1.text.utf8.count }
     case .turnDone: return 0
     case .row(let row): return HcJSON.object(row.message).encoded().count
+    case .commands(let items): return items.reduce(0) { $0 + $1.name.utf8.count + $1.description.utf8.count }
     }
   }
 
