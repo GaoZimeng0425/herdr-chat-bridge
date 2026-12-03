@@ -10,6 +10,9 @@
 // tool-result 门的 tool_result；引擎补写的合成行带 synthetic，06）。
 // 另有一份不是会话内容的清单：斜杠命令（commands：$.command.list() 的原样列表，每条说明截到 COMMAND_DESC_MAX 字）——
 // 会话启动、换会话、bridge 换地址、清单内容变了（/reload-plugins 等）时各报一次，手机 `/` 面板的数据源。
+// 还有账户用量（usage：session.measure 的 rateLimits 原样，5 小时 / 7 天窗口的已用百分比与重置时刻，session-info 03）——
+// 每次 session.measure 都过一遍：窗口挪了（整 1 个点）立刻报，没挪最多每分钟重报一次刷新测得时刻；会话启动、换会话、bridge 换地址后用 $.session.usage() 补报一次。
+// 不另起定时器（心跳只在还没补报成功时顺手再试）。
 // 体积（06 定）：入参里每个字符串至多 INPUT_TEXT_MAX 字、结果至多 RESULT_TEXT_MAX 字——手机上只用得到预览，
 // 完整内容走会话文件这条历史通道，MB 级的工具输出永远不经过这里。
 //
@@ -33,7 +36,7 @@
 //     开着的会话靠它在一个间隔内重新被认出。
 
 const REPORT_VERSION = 1;
-const PLUGIN_VERSION = '0.8.0';
+const PLUGIN_VERSION = '0.9.0';
 const TOKEN_HEADER = 'X-Herdr-Mods-Token';
 // bridge 的地址与口令：Mac app 写在 Mods 目录里的生成文件
 const CONFIG_FILE = 'endpoint.json';
@@ -79,6 +82,21 @@ let synced = false;
 // 命令清单是否已同步给 bridge，以及上次上报的指纹（没变化时不重发；断连 / 换会话 / 列表变了再发）
 let commandsSynced = false;
 let lastCommandsHash = null;
+// 账户用量是否已同步给 bridge，以及上次上报的指纹（同上：没变化时不重发）
+let usageSynced = false;
+let lastUsageHash = null;
+let lastUsageAt = 0;
+// 用量读数没变也每隔这么久重报一次：bridge 记的测得时刻跟着往前走，手机上「N 分钟前更新」不把数据说旧
+const USAGE_REFRESH_MS = 60000;
+
+// bridge 那头的登记全部作废（换地址、发失败、换会话）：报到、命令清单、用量都要重新补
+function resetSyncState() {
+  synced = false;
+  commandsSynced = false;
+  lastCommandsHash = null;
+  usageSynced = false;
+  lastUsageHash = null;
+}
 // 你发的每句话的编号：会话内递增，带上模块起来的时刻，模块重载后也不和之前的撞
 const PROMPT_EPOCH = Date.now().toString(36);
 let promptSeq = 0;
@@ -110,9 +128,7 @@ async function refreshConfig($) {
   config = next;
   if (changed) {
     // bridge 重启会换随机端口并重写 endpoint.json：即使空闲心跳拿到 200，新 bridge 也还没有报到与命令清单
-    synced = false;
-    commandsSynced = false;
-    lastCommandsHash = null;
+    resetSyncState();
   }
 }
 
@@ -294,10 +310,9 @@ async function deliver($, payload) {
   if (ok) {
     if (payload.ev === 'hello') synced = true;
     else if (payload.ev === 'commands') commandsSynced = true;
+    else if (payload.ev === 'usage') usageSynced = true;
   } else {
-    synced = false;
-    commandsSynced = false;
-    lastCommandsHash = null;
+    resetSyncState();
     refreshConfig($).catch(() => {});
   }
   return ok;
@@ -320,11 +335,10 @@ async function syncSession($, wait) {
   lastSid = sid;
   lastTerm = await currentTerminal($);
   liveBlocks.clear();
-  synced = false;
-  commandsSynced = false;
-  lastCommandsHash = null;
+  resetSyncState();
   await send($, helloPayload($), wait);
   syncCommands($, true).catch(() => {});
+  syncUsage($, true).catch(() => {});
   return true;
 }
 
@@ -354,6 +368,48 @@ async function syncCommands($, force) {
   lastCommandsHash = hash;
   commandsSynced = false;
   await report($, 'commands', { commands: items }, false);
+}
+
+// 账户用量（session-info 03）：rateLimits 的每一项 { kind, percentUsed, resetsAt? } 原样报，认不出的项丢掉；
+// 一项都没有（非订阅会话、还没有 API 响应）不报——bridge 手上那份不该被一个空读数清掉；但算「已同步」，心跳不为它反复读。
+function usageLimits(rateLimits) {
+  if (!Array.isArray(rateLimits)) return [];
+  const limits = [];
+  for (const w of rateLimits) {
+    if (!w || typeof w.kind !== 'string' || !w.kind || typeof w.percentUsed !== 'number') continue;
+    const hasReset = typeof w.resetsAt === 'string' && w.resetsAt !== '';
+    limits.push(hasReset
+      ? { kind: w.kind, percentUsed: w.percentUsed, resetsAt: w.resetsAt }
+      : { kind: w.kind, percentUsed: w.percentUsed });
+  }
+  return limits;
+}
+
+async function reportUsage($, rateLimits, force) {
+  if (!config || !lastSid) return;
+  const limits = usageLimits(rateLimits);
+  if (limits.length === 0) {
+    usageSynced = true;
+    return;
+  }
+  const hash = JSON.stringify(limits);
+  const recent = Date.now() - lastUsageAt < USAGE_REFRESH_MS;
+  if (!force && usageSynced && hash === lastUsageHash && recent) return;
+  lastUsageHash = hash;
+  lastUsageAt = Date.now();
+  usageSynced = false;
+  await report($, 'usage', { limits: limits }, false);
+}
+
+// 补报：读 $.session.usage()（不计 breakdown 时不花钱）。会话启动、换会话、bridge 换地址后各一次
+async function syncUsage($, force) {
+  let usage;
+  try {
+    usage = await $.session.usage();
+  } catch (err) {
+    return;
+  }
+  await reportUsage($, usage && usage.rateLimits, force);
 }
 
 // 入队一条事件上报：bridge 那头还没有这条会话的话，先补一声 hello 排在它前面
@@ -417,12 +473,12 @@ function startHeartbeat($) {
         lastSid = sid;
         lastTerm = await currentTerminal($);
         liveBlocks.clear();
-        synced = false;
-        commandsSynced = false;
-        lastCommandsHash = null;
+        resetSyncState();
       }
       send($, helloPayload($), false);
       await syncCommands($, false);
+      // 用量没补报成功（bridge 刚换地址、上一次发失败）才再读一次；平时全靠 session.measure 推
+      if (!usageSynced) await syncUsage($, false);
     } catch (err) {
       // 这一声算了，下一个间隔再来
     }
@@ -504,6 +560,7 @@ export function register(on) {
       await refreshConfig($);
       if (!(await syncSession($, true))) {
         await syncCommands($, true);
+        await syncUsage($, true);
       }
     } catch (err) {
       // 上报出任何错都不能挡住会话
@@ -512,6 +569,17 @@ export function register(on) {
       startHeartbeat($);
     } catch (err) {
       // 起不了心跳：实时内容照常报，只是 bridge 重启后要等下一次上报才重新认出
+    }
+    return next(e);
+  });
+
+  // 引擎测了一次会话用量（每轮结束、限额窗口挪动整 1 个点时）：限额窗口变了就报账户用量。只观察，不等回包
+  on('session.measure', ($, e, next) => {
+    try {
+      // 每次测量都过一遍：窗口挪了立刻报，没挪则最多每 USAGE_REFRESH_MS 报一次（只为刷新测得时刻）
+      reportUsage($, e.rateLimits, false).catch(() => {});
+    } catch (err) {
+      // 上报出任何错都不能挡住会话
     }
     return next(e);
   });

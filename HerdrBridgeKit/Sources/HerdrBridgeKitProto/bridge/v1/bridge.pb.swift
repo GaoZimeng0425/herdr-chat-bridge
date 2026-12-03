@@ -1521,6 +1521,15 @@ public nonisolated struct Bridge_V1_AgentEvent: Sendable {
     set {kind = .status(newValue)}
   }
 
+  /// 账户用量的最新一份读数（整份替换；session-info 03）
+  public var usage: Bridge_V1_AccountUsage {
+    get {
+      if case .usage(let v)? = kind {return v}
+      return Bridge_V1_AccountUsage()
+    }
+    set {kind = .usage(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Kind: Equatable, Sendable {
@@ -1532,8 +1541,47 @@ public nonisolated struct Bridge_V1_AgentEvent: Sendable {
     case gone(String)
     /// bridge/hc 连接状态（首条快照后紧跟一条，hc 连上/断开各推一条）
     case status(Bridge_V1_BridgeStatus)
+    /// 账户用量的最新一份读数（整份替换；session-info 03）
+    case usage(Bridge_V1_AccountUsage)
 
   }
+
+  public init() {}
+}
+
+/// 账户用量（session-info 03）：Claude 订阅的限额窗口，Claude Code Mods 在 session.measure 时推给
+/// bridge（与状态栏同一份数，来自最近一次 API 响应的限额头）。各会话报的是同一个账户，bridge 只留最新一份。
+public nonisolated struct Bridge_V1_AccountUsage: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// Mods 给的原样顺序；非空
+  public var windows: [Bridge_V1_UsageWindow] = []
+
+  /// Mods 测得这份读数的时刻（Unix 毫秒）；久无会话活动时会偏旧
+  public var measuredAtMs: Int64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Bridge_V1_UsageWindow: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// five_hour / seven_day / spend_limit（网关）；原样透传，客户端只显示认得的
+  public var kind: String = String()
+
+  /// 已用百分比 0–100（一位小数）；spend_limit 超额时可过 100
+  public var percentUsed: Double = 0
+
+  /// 重置时刻（Unix 毫秒）；0 = 未知
+  public var resetsAtMs: Int64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 }
@@ -1713,6 +1761,14 @@ public nonisolated struct Bridge_V1_Agent: @unchecked Sendable {
   public var isAgent: Bool {
     get {_storage._isAgent}
     set {_uniqueStorage()._isAgent = newValue}
+  }
+
+  /// 会话 cwd 所在 git 仓库的当前分支（session-info 01）：bridge 不跑 git，从 cwd 往上找 .git、
+  /// 读 HEAD（.git 是文件时跟 gitdir: 指向）；分离 HEAD 为提交号前 7 位；
+  /// 不在仓库 / 读不了 / 非 agent 子终端为空串。随 hc 事件重算，无定时器
+  public var branch: String {
+    get {_storage._branch}
+    set {_uniqueStorage()._branch = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -4161,7 +4217,7 @@ nonisolated extension Bridge_V1_ProjectedAssistant: SwiftProtobuf.Message, Swift
 
 nonisolated extension Bridge_V1_AgentEvent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentEvent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}snapshot\0\u{1}updated\0\u{1}gone\0\u{1}status\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}snapshot\0\u{1}updated\0\u{1}gone\0\u{1}status\0\u{1}usage\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -4216,6 +4272,19 @@ nonisolated extension Bridge_V1_AgentEvent: SwiftProtobuf.Message, SwiftProtobuf
           self.kind = .status(v)
         }
       }()
+      case 5: try {
+        var v: Bridge_V1_AccountUsage?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .usage(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .usage(v)
+        }
+      }()
       default: break
       }
     }
@@ -4243,6 +4312,10 @@ nonisolated extension Bridge_V1_AgentEvent: SwiftProtobuf.Message, SwiftProtobuf
       guard case .status(let v)? = self.kind else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
     }()
+    case .usage?: try {
+      guard case .usage(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+    }()
     case nil: break
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -4250,6 +4323,81 @@ nonisolated extension Bridge_V1_AgentEvent: SwiftProtobuf.Message, SwiftProtobuf
 
   public static func ==(lhs: Bridge_V1_AgentEvent, rhs: Bridge_V1_AgentEvent) -> Bool {
     if lhs.kind != rhs.kind {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_AccountUsage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".AccountUsage"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}windows\0\u{3}measured_at_ms\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.windows) }()
+      case 2: try { try decoder.decodeSingularInt64Field(value: &self.measuredAtMs) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.windows.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.windows, fieldNumber: 1)
+    }
+    if self.measuredAtMs != 0 {
+      try visitor.visitSingularInt64Field(value: self.measuredAtMs, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_AccountUsage, rhs: Bridge_V1_AccountUsage) -> Bool {
+    if lhs.windows != rhs.windows {return false}
+    if lhs.measuredAtMs != rhs.measuredAtMs {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_UsageWindow: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".UsageWindow"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{3}percent_used\0\u{3}resets_at_ms\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.kind) }()
+      case 2: try { try decoder.decodeSingularDoubleField(value: &self.percentUsed) }()
+      case 3: try { try decoder.decodeSingularInt64Field(value: &self.resetsAtMs) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.kind.isEmpty {
+      try visitor.visitSingularStringField(value: self.kind, fieldNumber: 1)
+    }
+    if self.percentUsed.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.percentUsed, fieldNumber: 2)
+    }
+    if self.resetsAtMs != 0 {
+      try visitor.visitSingularInt64Field(value: self.resetsAtMs, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_UsageWindow, rhs: Bridge_V1_UsageWindow) -> Bool {
+    if lhs.kind != rhs.kind {return false}
+    if lhs.percentUsed != rhs.percentUsed {return false}
+    if lhs.resetsAtMs != rhs.resetsAtMs {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -4377,7 +4525,7 @@ nonisolated extension Bridge_V1_Space: SwiftProtobuf.Message, SwiftProtobuf._Mes
 
 nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Agent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}title\0\u{1}where\0\u{1}space\0\u{1}cwd\0\u{1}app\0\u{1}state\0\u{3}state_since\0\u{1}turn\0\u{3}with_transcript\0\u{1}pinned\0\u{1}tools\0\u{1}seen\0\u{2}\u{3}parent\0\u{1}model\0\u{1}effort\0\u{3}context_used_tokens\0\u{3}context_window_tokens\0\u{3}is_agent\0\u{b}index\0\u{b}source\0\u{c}\u{e}\u{1}\u{c}\u{f}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}title\0\u{1}where\0\u{1}space\0\u{1}cwd\0\u{1}app\0\u{1}state\0\u{3}state_since\0\u{1}turn\0\u{3}with_transcript\0\u{1}pinned\0\u{1}tools\0\u{1}seen\0\u{2}\u{3}parent\0\u{1}model\0\u{1}effort\0\u{3}context_used_tokens\0\u{3}context_window_tokens\0\u{3}is_agent\0\u{1}branch\0\u{b}index\0\u{b}source\0\u{c}\u{e}\u{1}\u{c}\u{f}\u{1}")
 
   fileprivate class _StorageClass {
     var _terminal: String = String()
@@ -4399,6 +4547,7 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
     var _contextUsedTokens: Int64 = 0
     var _contextWindowTokens: Int64 = 0
     var _isAgent: Bool = false
+    var _branch: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -4428,6 +4577,7 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
       _contextUsedTokens = source._contextUsedTokens
       _contextWindowTokens = source._contextWindowTokens
       _isAgent = source._isAgent
+      _branch = source._branch
     }
   }
 
@@ -4465,6 +4615,7 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
         case 19: try { try decoder.decodeSingularInt64Field(value: &_storage._contextUsedTokens) }()
         case 20: try { try decoder.decodeSingularInt64Field(value: &_storage._contextWindowTokens) }()
         case 21: try { try decoder.decodeSingularBoolField(value: &_storage._isAgent) }()
+        case 22: try { try decoder.decodeSingularStringField(value: &_storage._branch) }()
         default: break
         }
       }
@@ -4530,6 +4681,9 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
       if _storage._isAgent != false {
         try visitor.visitSingularBoolField(value: _storage._isAgent, fieldNumber: 21)
       }
+      if !_storage._branch.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._branch, fieldNumber: 22)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -4558,6 +4712,7 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
         if _storage._contextUsedTokens != rhs_storage._contextUsedTokens {return false}
         if _storage._contextWindowTokens != rhs_storage._contextWindowTokens {return false}
         if _storage._isAgent != rhs_storage._isAgent {return false}
+        if _storage._branch != rhs_storage._branch {return false}
         return true
       }
       if !storagesAreEqual {return false}

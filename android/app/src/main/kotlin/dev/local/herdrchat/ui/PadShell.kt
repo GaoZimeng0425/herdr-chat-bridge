@@ -64,6 +64,7 @@ fun PadShell(
     onSetSearch: (Boolean) -> Unit,
     hazeState: HazeState? = null,
     autoFocusSearch: Boolean = true,
+    onOpenUsage: () -> Unit = {},
 ) {
     val navigator = rememberListDetailPaneScaffoldNavigator(
         scaffoldDirective = paneScaffoldDirectiveFor(info),
@@ -86,6 +87,7 @@ fun PadShell(
                     onSetSearch = onSetSearch,
                     hazeState = hazeState,
                     autoFocusSearch = autoFocusSearch,
+                    onOpenUsage = onOpenUsage,
                 )
             }
         },
@@ -117,6 +119,7 @@ private fun PadListPane(
     onSetSearch: (Boolean) -> Unit,
     hazeState: HazeState?,
     autoFocusSearch: Boolean,
+    onOpenUsage: () -> Unit,
 ) {
     // 系统返回键先收起左栏搜索（回到 Inbox），不越级退出
     BackHandler(enabled = searchOpen && leftTab == 0) { onSetSearch(false) }
@@ -145,7 +148,7 @@ private fun PadListPane(
                             autoFocus = autoFocusSearch,
                         )
                     } else {
-                        InboxScreen(snapshot, onOpen = onSelect, onOpenSearch = { onSetSearch(true) })
+                        InboxScreen(snapshot, onOpen = onSelect, onOpenSearch = { onSetSearch(true) }, onOpenUsage = onOpenUsage)
                     }
                     else ->
                         if (drilledSpace == null) {
@@ -168,11 +171,12 @@ private fun PadListPane(
             ),
             selected = leftTab,
             onSelect = onSelectTab,
+            hazeState = hazeState,
             trailing = { PadSettingsCog(settingsOpen, onToggleSettings) },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 14.dp) // glass.tab-bottom
-                .then(floatingTabGlass(hazeState)),
+                // glass.tab-bottom
+                .padding(bottom = 14.dp),
         )
     }
 }

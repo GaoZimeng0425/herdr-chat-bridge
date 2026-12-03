@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -36,7 +39,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,6 +85,53 @@ fun Modifier.pillGlass(shape: Shape = S.pill): Modifier =
     clip(shape)
         .background(C.PillFill, shape)
         .border(1.dp, C.PillStroke, shape)
+
+/**
+ * 单选分段钮（DESIGN.md `segmented-choice`）：一行里选一个、选项名都短的单选——玻璃胶囊容器里若干段，
+ * 选中段浅底黑字（与悬浮 Tab 栏同一个「选中 = chip 语言」），未选段 secondary 色。按压裁进段的全圆
+ * （总规矩 7），无动画；无障碍是单选钮组。选项名长、要带说明句的单选仍用逐行单选（设置页 `SetRow` + tint 对勾）。
+ */
+@Composable
+fun <T> SegmentedChoice(
+    options: List<T>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    label: (T) -> String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier
+            .pillGlass()
+            .padding(S.segmentOuter)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(S.segmentGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        options.forEach { option ->
+            val on = option == selected
+            Box(
+                Modifier
+                    .widthIn(min = S.segmentMin)
+                    .clip(S.pill) // 总规矩 7：裁形在 background / selectable 之前
+                    .background(if (on) C.Light else Color.Transparent, S.pill)
+                    // 按压反馈取主题的 LocalIndication（纯色按压底）
+                    .selectable(selected = on, role = Role.RadioButton) { onSelect(option) }
+                    .padding(horizontal = S.segmentPaddingH, vertical = S.segmentPaddingV),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label(option),
+                    fontSize = 13.sp,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (on) C.OnLight else C.T2,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
 
 /** 统一清除输入框焦点并收起软键盘。 */
 internal fun dismissInput(

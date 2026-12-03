@@ -176,6 +176,8 @@ public struct ModsReport: Sendable, Equatable {
     case row(ModsRow)
     /// 当前会话的斜杠命令清单（Mods `$.command.list()`，保留 Claude 原生顺序）。
     case commands([CatalogCommand])
+    /// 账户的限额窗口（session-info 03）：账户级、不属于哪条会话，分流进 `AccountUsageBoard`。
+    case usage([UsageWindow])
   }
 
   public static let version = 1
@@ -217,6 +219,8 @@ extension ModsReport {
     case .row(let row): return HcJSON.object(row.message).encoded().count
     case .commands(let items):
       return items.reduce(0) { $0 + $1.name.utf8.count + $1.description.utf8.count }
+    // 粗估：每个窗口约 kind 十来字节 + 两个数，按 32 字节计
+    case .usage(let windows): return windows.count * 32
     }
   }
 
@@ -312,6 +316,15 @@ extension ModsReport {
         parsed.append(CatalogCommand(name: name, description: description, scope: scope))
       }
       event = .commands(parsed)
+    case "usage":
+      // 有一项认不出就整条认不出：宁可等下一次测量，也不拿残缺的窗口去盖手上那份
+      guard let list = envelope["limits"]?.array else { return nil }
+      var windows: [UsageWindow] = []
+      for item in list {
+        guard let window = usageWindow(item) else { return nil }
+        windows.append(window)
+      }
+      event = .usage(windows)
     default:
       return nil
     }
@@ -322,6 +335,28 @@ extension ModsReport {
       time: envelope["t"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date(),
       event: event
     )
+  }
+
+  /// `{kind, percentUsed, resetsAt?}`：`resetsAt` 是 ISO 8601（带不带毫秒都认），给了却认不出算整项认不出。
+  private static func usageWindow(_ json: HcJSON) -> UsageWindow? {
+    guard
+      let kind = json["kind"]?.string, !kind.isEmpty,
+      let percent = json["percentUsed"]?.double
+    else { return nil }
+    var resetsAt: Date?
+    if let raw = json["resetsAt"], raw != .null {
+      guard let text = raw.string, let date = parseISODate(text) else { return nil }
+      resetsAt = date
+    }
+    return UsageWindow(kind: kind, percentUsed: percent, resetsAt: resetsAt)
+  }
+
+  private static let isoWithFraction = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+  private static let isoPlain = Date.ISO8601FormatStyle()
+
+  /// 引擎给的 resetsAt 带不带毫秒都收（值类型的 FormatStyle，可静态共用）。
+  private static func parseISODate(_ text: String) -> Date? {
+    (try? isoWithFraction.parse(text)) ?? (try? isoPlain.parse(text))
   }
 
   private static func step(_ json: HcJSON) -> ModsStep? {

@@ -22,6 +22,7 @@ class ProtoMappingTest {
             .setTools(3)
             .setSeen(4)
             .setEffort("high")
+            .setBranch("feature/si-01")
             .setContextUsedTokens(120_000)
             .setContextWindowTokens(1_000_000)
             .setIsAgent(true)
@@ -39,6 +40,7 @@ class ProtoMappingTest {
         assertEquals(3L, mapped.tools)
         assertEquals(4L, mapped.seen)
         assertEquals("high", mapped.effort)
+        assertEquals("feature/si-01", mapped.branch)
         assertEquals(120_000L, mapped.contextUsedTokens)
         assertEquals(1_000_000L, mapped.contextWindowTokens)
         assertTrue(mapped.isAgent)
@@ -107,6 +109,30 @@ class ProtoMappingTest {
         assertEquals(
             BridgeEvent.BridgeStatusChanged(BridgeStatus(hcConnected = false, bridgeVersion = "0.2.0", hcVersion = "")),
             ProtoMapping.watchEvent(status),
+        )
+    }
+
+    @Test
+    fun `watch 的账户用量整份映射 重置时刻 0 原样保留`() {
+        val usage = Bridge.AgentEvent.newBuilder()
+            .setUsage(
+                Bridge.AccountUsage.newBuilder()
+                    .setMeasuredAtMs(1_796_278_000_000)
+                    .addWindows(Bridge.UsageWindow.newBuilder().setKind("five_hour").setPercentUsed(47.5).setResetsAtMs(1_796_281_800_000))
+                    .addWindows(Bridge.UsageWindow.newBuilder().setKind("seven_day").setPercentUsed(64.0)),
+            )
+            .build()
+        assertEquals(
+            BridgeEvent.AccountUsageChanged(
+                AccountUsage(
+                    windows = listOf(
+                        UsageWindow(kind = "five_hour", percentUsed = 47.5, resetsAtMs = 1_796_281_800_000),
+                        UsageWindow(kind = "seven_day", percentUsed = 64.0, resetsAtMs = 0),
+                    ),
+                    measuredAtMs = 1_796_278_000_000,
+                ),
+            ),
+            ProtoMapping.watchEvent(usage),
         )
     }
 

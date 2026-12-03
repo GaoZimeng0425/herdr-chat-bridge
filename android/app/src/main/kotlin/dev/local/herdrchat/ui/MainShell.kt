@@ -19,6 +19,7 @@ import dev.local.herdrchat.chat.ToolVisibility
 import dev.local.herdrchat.chat.needsYouCount
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.ui.theme.C
+import dev.local.herdrchat.ui.theme.FontScale
 import dev.local.herdrchat.ui.theme.HerdrTheme
 
 /** 主 Tab（页序即 pager 下标）。手机三 Tab；pad 双栏只有 Inbox/Spaces 两 tab + ⚙。 */
@@ -58,6 +59,7 @@ internal fun MainShell(
     searchOpen: Boolean,
     onSetSearch: (Boolean) -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenUsage: () -> Unit = {},
 ) {
     val info = currentWindowAdaptiveInfo()
     if (padLayoutMode(info.windowSizeClass.minWidthDp) == PadLayoutMode.TwoPane) {
@@ -81,6 +83,7 @@ internal fun MainShell(
             onDrill = onDrill,
             searchOpen = searchOpen,
             onSetSearch = onSetSearch,
+            onOpenUsage = onOpenUsage,
             hazeState = hazeState,
             detail = { sel, settingsShown ->
                 when {
@@ -91,6 +94,8 @@ internal fun MainShell(
                         onScanPair = onScanPair,
                         toolVisibility = snapshot.toolVisibility,
                         onToolVisibilityChange = vm::setToolVisibility,
+                        fontScale = snapshot.fontScale,
+                        onFontScaleChange = vm::setFontScale,
                         newMessageModel = snapshot.newMessageModel,
                         onNewMessageModelChange = vm::setNewMessageModel,
                     )
@@ -133,9 +138,11 @@ internal fun MainShell(
             },
             onOpen = onOpen,
             onToolVisibilityChange = vm::setToolVisibility,
+            onFontScaleChange = vm::setFontScale,
             onNewMessageModelChange = vm::setNewMessageModel,
             onOpenSpace = onOpenSpace,
             onOpenSearch = onOpenSearch,
+            onOpenUsage = onOpenUsage,
             onScanPair = onScanPair,
             onConnect = vm::connect,
             onDisconnect = vm::disconnect,
@@ -165,7 +172,9 @@ private fun PhoneTabs(
     onConnect: (String, String) -> Unit,
     onOpenSearch: () -> Unit,
     onDisconnect: () -> Unit,
+    onOpenUsage: () -> Unit = {},
     onToolVisibilityChange: (ToolVisibility) -> Unit = {},
+    onFontScaleChange: (FontScale) -> Unit = {},
     onNewMessageModelChange: (Boolean) -> Unit = {},
 ) {
     val pagerState = rememberPagerState { MainTab.entries.size }
@@ -178,7 +187,7 @@ private fun PhoneTabs(
             modifier = Modifier.fillMaxSize().hazeSource(hazeState),
         ) { page ->
             when (MainTab.entries[page]) {
-                MainTab.Inbox -> InboxScreen(snapshot, onOpen = onOpen, onOpenSearch = onOpenSearch)
+                MainTab.Inbox -> InboxScreen(snapshot, onOpen = onOpen, onOpenSearch = onOpenSearch, onOpenUsage = onOpenUsage)
                 MainTab.Spaces -> SpacesScreen(snapshot, onOpenSpace = onOpenSpace)
                 MainTab.Settings -> SettingsScreen(
                     snapshot,
@@ -187,6 +196,8 @@ private fun PhoneTabs(
                     onScanPair = onScanPair,
                     toolVisibility = snapshot.toolVisibility,
                     onToolVisibilityChange = onToolVisibilityChange,
+                    fontScale = snapshot.fontScale,
+                    onFontScaleChange = onFontScaleChange,
                     newMessageModel = snapshot.newMessageModel,
                     onNewMessageModelChange = onNewMessageModelChange,
                 )
@@ -198,10 +209,11 @@ private fun PhoneTabs(
             },
             selected = tab,
             onSelect = onSelectTab,
+            hazeState = hazeState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 14.dp) // glass.tab-bottom
-                .then(floatingTabGlass(hazeState)),
+                // glass.tab-bottom
+                .padding(bottom = 14.dp),
         )
     }
 }

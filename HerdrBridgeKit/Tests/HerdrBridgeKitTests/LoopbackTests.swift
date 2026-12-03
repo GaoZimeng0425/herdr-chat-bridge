@@ -646,6 +646,8 @@ extension LoopbackContractTests {
         return "gone:\(terminal)"
       case .status(let status):
         return "status:hc=\(status.hcConnected ? "up" : "down") bridge=\(status.bridgeVersion) hcVersion='\(status.hcVersion)'"
+      case .usage(let usage):
+        return "usage:\(usage.windows.map(\.kind))"
       case nil:
         return "nil"
       }

@@ -78,6 +78,8 @@ service AgentsService {
   // Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
   // 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
   // 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
+  // 账户用量（session-info 03）：bridge 手上有读数时第三条是 usage，此后每份新读数推一条；
+  // 没有读数（没装 Mods、非订阅、bridge 刚启动还没人报）就不推，客户端不显示用量。
   // agents 列表收进全部 live agent，以及有 parent 的非 agent 终端（is_agent=false，状态未指定）；
   // 没有 parent 的非 agent 终端仍不收。不嵌套的客户端一律跳过 is_agent=false 的条目。
   // 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
@@ -456,7 +458,21 @@ message AgentEvent {
     Agent updated = 2;           // 按 terminal 覆盖单条
     string gone = 3;             // 终端结束或被移除：terminal id
     BridgeStatus status = 4;     // bridge/hc 连接状态（首条快照后紧跟一条，hc 连上/断开各推一条）
+    AccountUsage usage = 5;      // 账户用量的最新一份读数（整份替换；session-info 03）
   }
+}
+
+// 账户用量（session-info 03）：Claude 订阅的限额窗口，Claude Code Mods 在 session.measure 时推给
+// bridge（与状态栏同一份数，来自最近一次 API 响应的限额头）。各会话报的是同一个账户，bridge 只留最新一份。
+message AccountUsage {
+  repeated UsageWindow windows = 1;  // Mods 给的原样顺序；非空
+  int64 measured_at_ms = 2;          // Mods 测得这份读数的时刻（Unix 毫秒）；久无会话活动时会偏旧
+}
+
+message UsageWindow {
+  string kind = 1;          // five_hour / seven_day / spend_limit（网关）；原样透传，客户端只显示认得的
+  double percent_used = 2;  // 已用百分比 0–100（一位小数）；spend_limit 超额时可过 100
+  int64 resets_at_ms = 3;   // 重置时刻（Unix 毫秒）；0 = 未知
 }
 
 // bridge 自身状态（stateless-bridge 07）：服务端先监听再连 hc，hc 未连接期间
@@ -511,6 +527,10 @@ message Agent {
   int64 context_used_tokens = 19;    // 最近一条真实助手消息 usage 的 input + cache_creation + cache_read；取不到为 0
   int64 context_window_tokens = 20;  // 按模型短名查表得出的上下文窗口大小；查不到为 0（窗口为 0 时客户端不显示进度条）
   bool is_agent = 21;                // true = 上报过状态的 agent；false = 有 parent 的非 agent 子终端（普通程序）
+  // 会话 cwd 所在 git 仓库的当前分支（session-info 01）：bridge 不跑 git，从 cwd 往上找 .git、
+  // 读 HEAD（.git 是文件时跟 gitdir: 指向）；分离 HEAD 为提交号前 7 位；
+  // 不在仓库 / 读不了 / 非 agent 子终端为空串。随 hc 事件重算，无定时器
+  string branch = 22;
 }
 
 enum AgentState {

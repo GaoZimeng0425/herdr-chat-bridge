@@ -2145,6 +2145,8 @@ extension Bridge_V1_AgentsService {
         /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
         /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
         /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
+        /// > 账户用量（session-info 03）：bridge 手上有读数时第三条是 usage，此后每份新读数推一条；
+        /// > 没有读数（没装 Mods、非订阅、bridge 刚启动还没人报）就不推，客户端不显示用量。
         /// > agents 列表收进全部 live agent，以及有 parent 的非 agent 终端（is_agent=false，状态未指定）；
         /// > 没有 parent 的非 agent 终端仍不收。不嵌套的客户端一律跳过 is_agent=false 的条目。
         /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
@@ -2200,6 +2202,8 @@ extension Bridge_V1_AgentsService {
         /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
         /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
         /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
+        /// > 账户用量（session-info 03）：bridge 手上有读数时第三条是 usage，此后每份新读数推一条；
+        /// > 没有读数（没装 Mods、非订阅、bridge 刚启动还没人报）就不推，客户端不显示用量。
         /// > agents 列表收进全部 live agent，以及有 parent 的非 agent 终端（is_agent=false，状态未指定）；
         /// > 没有 parent 的非 agent 终端仍不收。不嵌套的客户端一律跳过 is_agent=false 的条目。
         /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
@@ -2253,6 +2257,8 @@ extension Bridge_V1_AgentsService {
         /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
         /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
         /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
+        /// > 账户用量（session-info 03）：bridge 手上有读数时第三条是 usage，此后每份新读数推一条；
+        /// > 没有读数（没装 Mods、非订阅、bridge 刚启动还没人报）就不推，客户端不显示用量。
         /// > agents 列表收进全部 live agent，以及有 parent 的非 agent 终端（is_agent=false，状态未指定）；
         /// > 没有 parent 的非 agent 终端仍不收。不嵌套的客户端一律跳过 is_agent=false 的条目。
         /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
@@ -2400,6 +2406,8 @@ extension Bridge_V1_AgentsService {
         /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
         /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
         /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
+        /// > 账户用量（session-info 03）：bridge 手上有读数时第三条是 usage，此后每份新读数推一条；
+        /// > 没有读数（没装 Mods、非订阅、bridge 刚启动还没人报）就不推，客户端不显示用量。
         /// > agents 列表收进全部 live agent，以及有 parent 的非 agent 终端（is_agent=false，状态未指定）；
         /// > 没有 parent 的非 agent 终端仍不收。不嵌套的客户端一律跳过 is_agent=false 的条目。
         /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
@@ -2473,6 +2481,8 @@ extension Bridge_V1_AgentsService {
         /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
         /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
         /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
+        /// > 账户用量（session-info 03）：bridge 手上有读数时第三条是 usage，此后每份新读数推一条；
+        /// > 没有读数（没装 Mods、非订阅、bridge 刚启动还没人报）就不推，客户端不显示用量。
         /// > agents 列表收进全部 live agent，以及有 parent 的非 agent 终端（is_agent=false，状态未指定）；
         /// > 没有 parent 的非 agent 终端仍不收。不嵌套的客户端一律跳过 is_agent=false 的条目。
         /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
@@ -2550,6 +2560,8 @@ extension Bridge_V1_AgentsService.ClientProtocol {
     /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
     /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
     /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
+    /// > 账户用量（session-info 03）：bridge 手上有读数时第三条是 usage，此后每份新读数推一条；
+    /// > 没有读数（没装 Mods、非订阅、bridge 刚启动还没人报）就不推，客户端不显示用量。
     /// > agents 列表收进全部 live agent，以及有 parent 的非 agent 终端（is_agent=false，状态未指定）；
     /// > 没有 parent 的非 agent 终端仍不收。不嵌套的客户端一律跳过 is_agent=false 的条目。
     /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。
@@ -2616,6 +2628,8 @@ extension Bridge_V1_AgentsService.ClientProtocol {
     /// > Watch：首条事件必为全量快照（agents 整表替换 + spaces 全量，含无 agent 的空间），
     /// > 随后 updated/gone 增量；hc 快照重建时重推 snapshot 事件（agents 与 spaces 一起刷新）。
     /// > 第二条必为 status（BridgeStatus），此后 hc 连上/断开各推一条 status。
+    /// > 账户用量（session-info 03）：bridge 手上有读数时第三条是 usage，此后每份新读数推一条；
+    /// > 没有读数（没装 Mods、非订阅、bridge 刚启动还没人报）就不推，客户端不显示用量。
     /// > agents 列表收进全部 live agent，以及有 parent 的非 agent 终端（is_agent=false，状态未指定）；
     /// > 没有 parent 的非 agent 终端仍不收。不嵌套的客户端一律跳过 is_agent=false 的条目。
     /// > 对齐 WS v1.2 的 agents/agent.update/agent.gone/spaces 帧。

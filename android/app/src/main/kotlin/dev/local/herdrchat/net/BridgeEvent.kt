@@ -16,6 +16,9 @@ sealed interface BridgeEvent {
     /** bridge/hc 连接状态与版本（Watch 第二条，hc 连上/断开各一条）。 */
     data class BridgeStatusChanged(val status: BridgeStatus) : BridgeEvent
 
+    /** 账户用量的最新一份读数（Watch 流，bridge 有读数时第三条起；session-info 03）：整份替换。 */
+    data class AccountUsageChanged(val usage: AccountUsage) : BridgeEvent
+
     /**
      * Open 流首条（及 reset 后同流新快照）：整表替换该终端的消息。
      * [before] = 更早一页的不透明游标（原样带回 History；空 = 没有更早）。

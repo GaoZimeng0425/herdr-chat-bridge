@@ -3,6 +3,7 @@ package dev.local.herdrchat.ui
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Inbox
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WrapText
 
 /**
@@ -36,6 +38,10 @@ import androidx.compose.material.icons.rounded.WrapText
 object HerdrIcons {
     val Back = Icons.AutoMirrored.Filled.ArrowBack
     val Send = Icons.AutoMirrored.Filled.Send
+
+    /** 可点的行内信息件尾巴（Inbox 用量小条的 ›）与用量页额度用完的警告（session-info 03）。 */
+    val Forward = Icons.AutoMirrored.Rounded.KeyboardArrowRight
+    val Warning = Icons.Rounded.Warning
 
     /** 输入栏左端 +：呼出 / 收起命令面板（与输入 `/` 同一面板，2026-12-02）。 */
     val Add = Icons.Filled.Add

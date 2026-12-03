@@ -139,7 +139,8 @@ public actor HcAgentSource: AgentSource {
 
   /// 终端 → 协议 Agent。agent 终端一次倒读会话 jsonl 末尾取齐状态起点、模型、effort 与上下文用量
   /// （deriveTranscriptTail）；blocked 有挂起审批时状态起点改取最早那条的产生时刻（10 票）。
-  /// 非 agent 子终端不读会话文件。
+  /// 分支每次现读 cwd 所在仓库的 HEAD（session-info 01，随 hc 事件重算、无定时器）。
+  /// 非 agent 子终端不读会话文件、不读分支。
   private func agentView(_ t: HcTerminal) async -> Bridge_V1_Agent {
     guard t.isAgent else {
       return toAgent(t, hasTranscript: false)
@@ -148,7 +149,7 @@ public actor HcAgentSource: AgentSource {
     if t.status?.state == .blocked, let since = await pendingSince(t.address) {
       tail.stateSince = since
     }
-    return toAgent(t, hasTranscript: transcriptOf(t), tail: tail)
+    return toAgent(t, hasTranscript: transcriptOf(t), tail: tail, branch: readGitBranch(cwd: t.sessionCwd))
   }
 
   /// 快照里的 agents：live agent 以及有 parent 的非 agent 子终端（HcTerminal.isListedInWatch）。

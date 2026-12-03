@@ -14,10 +14,10 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import dev.local.herdrchat.R
+import dev.local.herdrchat.awaitUntil
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,14 +70,6 @@ class StatusWidgetTest {
         val id = shadow.createWidget(size.receiver, R.layout.widget_status)
         awaitUntil("onUpdate 首渲染") { shadow.getViewFor(id).findViewById<TextView>(R.id.empty_text)?.text == "未连接 · 打开 app 检查" }
         return id
-    }
-
-    private fun awaitUntil(what: String, condition: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + 5_000
-        while (!condition()) {
-            if (System.currentTimeMillis() > deadline) fail("等「$what」超时")
-            Thread.sleep(20)
-        }
     }
 
     private fun minHeightOption(dp: Int) = sizeOption(minHeightDp = dp)

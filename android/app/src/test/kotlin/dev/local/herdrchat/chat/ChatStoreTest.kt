@@ -1,5 +1,6 @@
 package dev.local.herdrchat.chat
 
+import dev.local.herdrchat.net.AccountUsage
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.BridgeStatus
@@ -8,6 +9,7 @@ import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.PromptContent
 import dev.local.herdrchat.net.Space
+import dev.local.herdrchat.net.UsageWindow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -70,6 +72,27 @@ class ChatStoreTest {
         assertEquals(false, store.bridgeStatus?.hcConnected)
         store.onEvent(BridgeEvent.BridgeStatusChanged(BridgeStatus(true, "0.2.0", "0.1.21")))
         assertEquals("0.1.21", store.bridgeStatus?.hcVersion)
+    }
+
+    @Test
+    fun `账户用量未到为 null 到达后整份替换`() {
+        val store = ChatStore()
+        assertNull(store.accountUsage)
+        val first = AccountUsage(listOf(UsageWindow("five_hour", 40.0, 0)), measuredAtMs = 1)
+        store.onEvent(BridgeEvent.AccountUsageChanged(first))
+        assertEquals(first, store.accountUsage)
+        val next = AccountUsage(listOf(UsageWindow("seven_day", 64.0, 0)), measuredAtMs = 2)
+        store.onEvent(BridgeEvent.AccountUsageChanged(next))
+        assertEquals(next, store.accountUsage)
+    }
+
+    @Test
+    fun `新 Watch 流的快照清掉上一条流的用量读数`() {
+        // bridge 重启后内存里没有读数：新流不会补发 usage，手机不能还挂着旧小条
+        val store = ChatStore()
+        store.onEvent(BridgeEvent.AccountUsageChanged(AccountUsage(listOf(UsageWindow("five_hour", 40.0, 0)), measuredAtMs = 1)))
+        store.onEvent(BridgeEvent.AgentsSnapshot(emptyList(), emptyList()))
+        assertNull(store.accountUsage)
     }
 
     @Test

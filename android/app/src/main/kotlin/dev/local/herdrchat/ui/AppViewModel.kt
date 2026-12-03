@@ -25,6 +25,7 @@ import dev.local.herdrchat.chat.bannerFor
 import dev.local.herdrchat.chat.clearBanner
 import dev.local.herdrchat.chat.dismiss
 import dev.local.herdrchat.chat.show
+import dev.local.herdrchat.fontScaleKey
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.BridgeState
@@ -36,6 +37,8 @@ import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.isCursorExpired
 import dev.local.herdrchat.net.isPromptResolved
 import dev.local.herdrchat.newMessageModelKey
+import dev.local.herdrchat.ui.theme.FontScale
+import dev.local.herdrchat.usageReminderKey
 import dev.local.herdrchat.widget.WidgetRenderer
 import dev.local.herdrchat.widget.WidgetState
 import dev.local.herdrchat.widget.widgetRows
@@ -97,8 +100,14 @@ data class Snapshot(
     val commands: CommandCatalogUi = CommandCatalogUi.Idle,
     /** 聊天里显示多少工具调用（对齐 T3 Code 的 ToolCallVisibility；审批/提问不受它影响）。 */
     val toolVisibility: ToolVisibility = ToolVisibility.ShowAll,
+    /** 全局字体缩放档位（设置页「字体大小」；与系统字体大小叠乘）。 */
+    val fontScale: FontScale = FontScale.Standard,
     /** 设置里的「新消息模型（试验）」（message-model 02，默认关）：开着时打开会话走 OpenProjected、按整串画。 */
     val newMessageModel: Boolean = false,
+    /** 账户用量（session-info 03）：bridge 转来的最新一份读数；null = 还没有（Inbox 不显示小条）。 */
+    val accountUsage: dev.local.herdrchat.net.AccountUsage? = null,
+    /** 用量页「额度恢复时提醒我」开关（本票只存设置，提醒怎么发另议）。 */
+    val usageReminder: Boolean = false,
     /** 普通程序子会话只读终端画面（session-card-v2：按需读屏 + 手动刷新，无轮询）。 */
     val terminalScreenTerminal: String? = null,
     val terminalScreen: TerminalScreenUi = TerminalScreenUi.Loading,
@@ -136,7 +145,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
     private var prefsLoaded = false
     private var toolVisibility: ToolVisibility = ToolVisibility.ShowAll
+    private var fontScale: FontScale = FontScale.Standard
     private var newMessageModel = false
+    private var usageReminder = false
 
     /** 命令清单 UI 态（当前打开会话的）及请求代次保护，防旧慢回包覆写新清单。 */
     private var commandsUi: CommandCatalogUi = CommandCatalogUi.Idle
@@ -194,7 +205,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 val token = prefs[bridgeTokenKey].orEmpty()
                 if (url.isNotBlank() && token.isNotBlank()) client.connect(url, token)
                 toolVisibility = ToolVisibility.fromRaw(prefs[stringPreferencesKey("toolCallVisibility")])
+                fontScale = FontScale.fromRaw(prefs[fontScaleKey])
                 newMessageModel = prefs[newMessageModelKey] ?: false
+                usageReminder = prefs[usageReminderKey] ?: false
                 prefsLoaded = true
                 // 未配置 = 引导页：不弹横幅（已挂着的也撤下）
                 val onboarding = url.isBlank() || token.isBlank()
@@ -510,10 +523,22 @@ class AppViewModel(private val context: Context) : ViewModel() {
         store.openTerminal?.let(::openChat) ?: publish()
     }
 
+    /** 用量页「额度恢复时提醒我」（session-info 03）：只落盘，由偏好收集器汇入快照；提醒怎么发另议。 */
+    fun setUsageReminder(on: Boolean) {
+        viewModelScope.launch { context.bridgePrefs.edit { it[usageReminderKey] = on } }
+    }
+
     /** 工具调用可见性：只落盘，由偏好收集器汇入快照。 */
     fun setToolVisibility(visibility: ToolVisibility) {
         viewModelScope.launch {
             context.bridgePrefs.edit { it[stringPreferencesKey("toolCallVisibility")] = visibility.name }
+        }
+    }
+
+    /** 字体大小档位：只落盘，由偏好收集器汇入快照并驱动顶层 HerdrTheme。 */
+    fun setFontScale(scale: FontScale) {
+        viewModelScope.launch {
+            context.bridgePrefs.edit { it[fontScaleKey] = scale.name }
         }
     }
 
@@ -581,7 +606,10 @@ class AppViewModel(private val context: Context) : ViewModel() {
             draft = currentDraft,
             commands = commandsUi,
             toolVisibility = toolVisibility,
+            fontScale = fontScale,
             newMessageModel = newMessageModel,
+            accountUsage = store.accountUsage,
+            usageReminder = usageReminder,
             terminalScreenTerminal = terminalScreenTerminal,
             terminalScreen = terminalScreenUi,
             topSlot = topSlot,

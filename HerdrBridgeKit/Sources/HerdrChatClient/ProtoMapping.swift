@@ -23,6 +23,9 @@ public enum ProtoMapping {
       return .bridgeStatus(BridgeStatus(
         hcConnected: s.hcConnected, bridgeVersion: s.bridgeVersion, hcVersion: s.hcVersion
       ))
+    case .usage:
+      // 账户用量只做 Android（AGENTS.md「当前范围」）：iOS 跳过
+      return nil
     case nil:
       return nil
     }
@@ -46,6 +49,7 @@ public enum ProtoMapping {
       parent: a.parent,
       model: a.model,
       effort: a.effort,
+      branch: a.branch,
       contextUsedTokens: a.contextUsedTokens,
       contextWindowTokens: a.contextWindowTokens,
       isAgent: a.isAgent

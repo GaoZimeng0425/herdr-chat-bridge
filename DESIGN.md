@@ -32,7 +32,7 @@ typography:
   screen-title: "19sp semibold"
   row-title: "14.5sp medium（行名称，层级靠字重不靠字号；单行省略）"
   row-sub: "12sp secondary（位置「空间 / tab」/ 统计 / 子会话名；单行省略）"
-  row-meta: "11sp tertiary（会话卡第三行「模型 · effort」/ 相对时间；单行省略）"
+  row-meta: "11sp tertiary（会话卡第三行「分支 · 模型 · effort」/ 相对时间；单行省略）"
   section-header: "11.5sp tertiary（分组标题）"
   tag: "10.5sp（描边小签；tools 角标同字号 semibold）"
   bubble-user: "按 md-body 走 markdown（primary 色）"
@@ -48,6 +48,8 @@ typography:
   md-micro: "11sp medium（「已复制」md-success 色）；代码块语言名 = 正文 ×0.9 ×0.85 medium，primary 色 60%"
   micro-label: "11sp tertiary（微标注：排队/发送中/展开收起/turn 耗时签/会话页末尾「没装 Mods」提示行/提示行 notice-row）"
   thinking: "md-row 刻度（思考块：行头「思考中 / 已思考」；进行中先露至多 4 行思路 + 带微光的「思考中」行；展开后限高 336 内滚）"
+  segmented-label: "13sp（分段钮文字；选中 semibold 浅底黑字 on-button-primary，未选 secondary）"
+  font-scale: "app 内文字缩放四档（`ui/theme/Theme.kt` `FontScale`；桌面小部件与系统 Toast 不在其中）：小 0.875× / 标准 1.0×（默认）/ 大 1.15× / 特大 1.35×；`HerdrTheme` 在系统给的 sp→dp 换算结果上乘本档倍率（`LocalDensity`），只缩文字（sp）不缩间距与图标（dp），与系统字体大小叠乘——Android 14+ 系统字体放大后的换算是非线性的，所以是乘结果而不是按 fontScale 重算（重算会让倍率随字号漂移）；即刻生效、DataStore 持久化"
 rounded:
   row-card: 16dp
   avatar: 12dp
@@ -66,6 +68,8 @@ spacing:
   section-indent: 34dp           # 分组标题左缩进（对齐卡片内文字）
   avatar: 36dp                   # 方圆角头像（不再挂未读点）
   context-bar-height: 3dp        # 会话卡底部贴边上下文用量进度条高度（裁进卡片圆角；session-card-v2）
+  usage-chip-bar: "46×5dp 全圆"   # Inbox 标题行账户用量小条里的进度条（session-info 03）
+  usage-bar-height: 6dp          # 用量页每个窗口的进度条高（全圆；session-info 03）
   status-indicator: 12dp         # 会话卡右侧状态标记占位格（四态同一外径 8dp：红/绿实心点、黄/灰圆环 1.5dp 线宽；子会话行缩为 6.5dp/1.25dp。2026-12-02 用户拍板：尺寸一致、不要半环）
   tools-badge-min: 18dp          # tools 圆形角标最小宽高（超过 99 显「99+」）
   icon-badge: 24dp               # 图标徽外径（命令面板行的来源图标，全圆玻璃底）
@@ -93,6 +97,10 @@ spacing:
   chat-list-bottom: 34dp         # 聊天列表底部预留（fade.list-bottom 28 + 余量 6——滚到底时末块完整露出在渐隐之上；2026-11-28 真机反馈）
   streaming-cursor-width: 2dp    # 打字光标竖条宽（mods-live-channel 07，components.streaming-cursor）
   follow-slack: 32dp             # 会话页跟随列表末尾：一次滚动停下来时末项底下藏着不超过这么多就继续跟（mods-live-channel 03，TailFollow）
+  segment-min: 52dp             # 分段钮每段最小宽（Common.SegmentedChoice；长标签各段自行撑宽）
+  segment-outer: 4dp            # 分段钮玻璃胶囊容器内距
+  segment-gap: 2dp              # 分段钮段间距
+  segment-padding: "12dp 横 / 8dp 纵"  # 分段钮段内距
 fade:
   list-top: 20dp                 # 列表上缘渐隐（android-pad 03 票；真 alpha mask 标准件）
   list-bottom: 28dp              # 列表下缘渐隐
@@ -113,8 +121,8 @@ large-screen:                   # 大屏形态（android-pad 02 票）：单断�
 components:
   row-card: "通用行卡壳（空间行共用），见 §Components"
   user-bubble-waiting: "等待中占位（message-model 05，新消息模型）：用户气泡整只 50% 不透明度（C.WaitingAlpha）+ 气泡内末尾一行 11sp secondary「等待中」；发送中占位就是普通用户气泡"
-  session-card: "会话卡片（Inbox / 空间详情 / pad 左列共用，session-card-v2）：沿用 RowCard 16dp 圆角与 surface-row 底，左中右三栏全部单行省略——左 36dp 空间头像（不挂点）；中 title / 空间 · tab（纯数字显 #N）/ 深灰小字「模型 · effort」+ 圆角竖折连线挂单层子会话行（图标 + 名 + 小状态点，每行独立可点）；右 相对时间 / 四态状态标记（同一外径 8dp：需要你红实心点、回复中黄圆环、完成未读绿实心点、完成已读与空闲灰圆环，无状态短字）/ 浅橘圆形 tools 角标（为 0 隐，>99 显 99+）；底部贴边 3dp 上下文用量进度条（裁进圆角，<50% 绿 / 50–80% 黄 / ≥80% 红，窗口为 0 隐）"
-  chat-header: "会话页头部（单栏 push 的会话页与 pad 右栏共用，ui/chat/ChatHeader.kt）：返回钮（双栏不显）+ 标题（13.5sp semibold text-primary）；标题下副标题「项目目录 · 模型」（parity-1-discover 03）= `row-sub` 刻度、行高收紧到 16sp（紧贴标题），模型为空只显目录、两样都没有不出这一行；两行都单行省略"
+  session-card: "会话卡片（Inbox / 空间详情 / pad 左列共用，session-card-v2）：沿用 RowCard 16dp 圆角与 surface-row 底，左中右三栏全部单行省略——左 36dp 空间头像（不挂点）；中 title / 空间 · tab（纯数字显 #N）/ 深灰小字「分支 · 模型 · effort」（缺哪项不显示哪项、不留孤立分隔点；session-info 01）+ 圆角竖折连线挂单层子会话行（图标 + 名 + 小状态点，每行独立可点）；右 相对时间 / 四态状态标记（同一外径 8dp：需要你红实心点、回复中黄圆环、完成未读绿实心点、完成已读与空闲灰圆环，无状态短字）/ 浅橘圆形 tools 角标（为 0 隐，>99 显 99+）；底部贴边 3dp 上下文用量进度条（裁进圆角，<50% 绿 / 50–80% 黄 / ≥80% 红，窗口为 0 隐）"
+  chat-header: "会话页头部（单栏 push 的会话页与 pad 右栏共用，ui/chat/ChatHeader.kt）：返回钮（双栏不显）+ 标题（13.5sp semibold text-primary）；标题下副标题「项目目录 · 分支 · 模型」（parity-1-discover 03；分支 session-info 01）= `row-sub` 刻度、行高收紧到 16sp（紧贴标题），缺哪项不显示哪项、不留孤立分隔点，三样都没有不出这一行；两行都单行省略"
   terminal-screen: "普通程序子会话只读终端画面页（session-card-v2）：顶栏返回 + 标题 + 手动刷新钮（不自动轮询）；主体用 md-card 底 + md-code-frame 圆角裁形 + 发丝边框，等宽 text-primary（md-caption 字号/行高）展示 ReadScreen 原文，支持横纵滚动与选中复制，无输入与按键交互"
   screen-header: "三屏大标题"
   section-header: "分组小标题（间距单点 18dp）"
@@ -127,9 +135,12 @@ components:
   top-banner: "顶部横幅（parity-1-discover 05）：挂在根布局顶部全局插槽（`TopSlotHost`，内容来自应用状态；演示条之后同挂这里），悬浮于整屏之上不挤压内容、pad 横跨两栏；外距 banner-outer。卡形 = row-card 16dp 圆角 + glass.veil 底 + glass.stroke 描边（与胶囊同材质，背后有内容但不走 Haze）；内容 = 36dp 空间头像（与会话卡同一件 SpaceAvatar）+ 标题（row-title 单行省略）/ 事件文案（row-sub：「需要你」「出错了，需要你」「完成了」）+ 右侧 8dp 状态点（需要你 / 出错 红、完成 绿）。整卡可点 = 打开该会话并消失，按压裁进圆角；5 秒自动消失；同一时刻只一条，新来的替换旧的；无动画（瞬现瞬隐）"
   glass-pill: "玻璃胶囊控件材质（Common.kt `Modifier.pillGlass`；2026-12-02 用户拍板「button 和 tab 都改成玻璃胶囊」的第一步——只换皮不动结构）：clip → 半透明提亮底（glass.pill-fill）→ 1dp 发丝描边（glass.pill-stroke），按压反馈裁进胶囊（总规矩 7）。单行的用全圆 `pill`（确认卡作答键与读屏选项、设置「断开连接」、引导页「连接」、扫码页「手动输入」），输入坞用 `input-field`（命令面板打开时合成同一个胶囊的上半截，中间的发丝线也用 `glass.pill-stroke`）、多行的选择题选项行与文本框用 `confirm-choice`。不走 Haze——这些控件背后没有内容。主按钮（发送键 / 选中 tab / 引导页「扫码配对」/ 终端页「重试」）仍浅底黑字；Tab 栏外层已是玻璃胶囊，里面的 tab 不单独套玻璃（套了只是多盖一层黑）。第二步（输入栏浮到消息列表之上、真模糊）另立票"
   empty-state: "空态占位"
+  usage-chip: "账户用量小条（session-info 03）：Inbox 标题行右侧、连接状态之前；bridge 给过读数才出。全圆可点（按压裁进 pill），左 usage-chip-bar 进度条（context-bar-track 轨道，填充按用量分档：<50% 绿 / 50–80% 黄 / ≥80% 红，与上下文进度条同一套）+ 11.5sp secondary「5h 47%」+ tertiary 14dp 右箭头（HerdrIcons.Forward）；取 5 小时窗口，没有就取 7 天；重置时刻已过按 0% 算（本地钟每 30 秒重算，不向 bridge 取数）。点开进用量页"
+  usage-page: "用量页（session-info 03，取 parity-wireframe C4 的子集：整页推，不做线框里的刷新钮 / 套餐行 / 各会话上下文余量）：顶栏返回 + 「用量」；额度用完时顶部一行 15dp err 色警告图标（HerdrIcons.Warning）+ 13sp err 色「5 小时额度已用完，15:10 恢复」（隔天带日期）；SectionHeader「Claude 额度」下 5 小时 / 7 天各一行（14.5sp primary 标题 + 右侧 12.5sp secondary「47% · 1 小时 8 分后重置」，用完转 err 色；下面一条 usage-bar-height 全圆进度条，配色同 usage-chip）；一行 12sp tertiary「N 分钟前更新（来自 Claude Code 最近一次请求）」；SectionHeader「提醒」下「额度恢复时提醒我」开关行（设置页同款 SetRow，只存设置）。没有读数时 EmptyState。手机与 pad 都整页推（同 terminal-screen）"
   search-box: "搜索框（parity-1-discover 04）：surface-row 底 + input-field 24dp 圆角整条裁形，左 16dp 放大镜（text-tertiary）+ 14sp 文字；两种形态同一外形——Inbox 标题下常驻的入口（只读，占位「搜索会话、空间、目录」，整条可点进搜索页）与搜索页顶部的输入框（返回钮 + 输入框，进页自动聚焦弹键盘，回车只收起键盘，有词时右端圆形清除钮，按压裁进圆角）"
   space-row: "空间行（RowCard 消费者，Spaces 页与搜索页空间组共用）：空间头像 + 名 + 「N 个会话 · M 个终端 · 最热状态」/ 空空间置灰「M 个终端 · 没有在跑的会话」+ 最热状态点 + ›"
   loading-state: "标准加载态（ui/Common.kt 的 LoadingState，2026-12-02 统一）：16dp tint 转圈 + 13sp secondary 说明文字；整区居中（会话快照加载、终端读屏、Inbox 连接中空态）、面板内紧凑行（命令面板加载），或 compact 极轻变体（12dp 转圈 + 11.5sp secondary，供会话页顶部「加载更早…」悬浮胶囊）。所有「正在加载」一律用它，不再各处私写转圈或纯灰字"
+  segmented-choice: "单选分段钮（ui/Common.kt `SegmentedChoice`，2026-12-02 用户定「选择应该是 toggle button」）：一行里选一个、选项名都短的单选——玻璃胶囊容器（`glass-pill` 材质，内距 segment-outer）里若干段，每段不窄于 segment-min、内距 segment-padding、段间 segment-gap；选中段 = 全圆浅底黑字（on-button-primary）semibold，未选段 = secondary 色；按压裁进段的全圆（总规矩 7），无动画；无障碍 = 单选钮组（selectableGroup + Role.RadioButton）。选项名长、要带说明句的单选仍用逐行单选（设置页 SetRow + tint 对勾）"
   markdown: "会话页 markdown 渲染器（ui/markdown）：commonmark 同步解析 + 自己逐块渲染，首帧即有真实高度；不用 compose-richtext（它的解析在副作用里异步做，首帧为空，「列表初值即末块」的落点会偏到更早的消息；且不公开语法树）"
   md-code-frame: "代码块：头部栏（语言名 + 自动换行开关 + 复制）+ 等宽正文；单遍线性扫描语法高亮（GitHub Dark 配色：注释/字符串/数字/关键字/函数调用五类）"
   tool-log: "工具调用的工作日志（T3 Code 三层）：单次调用 = 一行；多次调用默认收成一行组头——进行中显示当前在跑的那件事、「图标 + 标签」整体带微光（一道 72dp 宽的亮带从图标扫到文字末尾，扫 1.35s 停 1.45s），结束后是整组汇总（按种类计数，按优先级取前两类的描述，其余并成「另有 N 个操作」，最多三段）；组头图标 = 全组同一种工具时用该种图标，混合组用统一的锤子图标，组头不带失败标记。点开是逐行列表（限高 256 内滚，只在溢出的那一侧有 12 的边缘渐隐），再点某行看输出（md-caption，限高 210）。行 = 21dp 图标格（图标 14，种类：命令=终端 / 读取=眼睛 / 修改=铅笔 / 搜索=放大镜 / 联网=地球 / 子任务=机器人 / 计划=对勾 / 提问=对话 / 技能=闪电 / 其它=扳手）+ 单行标签（服务端给的调用摘要，空白折叠、上限 200 字）+ 右侧「已复制」（1.2 秒后消失）/ 失败 ✕ / 展开箭头（均 11dp，占 14dp 格）；最小高 28、行距 1、按下裁 6dp；长按复制"
@@ -155,7 +166,7 @@ components:
 2. **卡片底色统一 `surface-row`**——不用底色区分强调；强调只靠分组位置 + 状态点。
 3. **不用分割线**——分组靠留白 + SectionHeader。
 4. **tint 只做点缀**（勾/spinner/链接），不大面积铺；主按钮一律浅底黑字，次级按钮与选项一律玻璃胶囊（`glass-pill`，2026-12-02 用户拍板）。
-5. 状态色只用在 ≤8dp 的小点与圆环、会话卡底部的用量进度条、以及胶囊 Inbox 格的「需要你」计数角标（`tab-badge`）上。会话页消息件有两处例外，
+5. 状态色只用在 ≤8dp 的小点与圆环、用量进度条（`UsageBar`：会话卡底部上下文条、账户用量小条与用量页的窗口条，同一套分档）、用量页额度用完的警告行与用完窗口的百分比（err，session-info 03）、以及胶囊 Inbox 格的「需要你」计数角标（`tab-badge`）上。会话页消息件有两处例外，
    照 T3 Code：失败的工具用 `md-danger`（图标 40% 透明度 + 11dp 的 ✕）、「已复制」用 `md-success`
    文字——它们是 `md-*` token，不是列表状态色。`tools-badge-*` 是浅橘专用色，也不占状态色。
 6. **身份色**（identity-palette）只用于 space 头像底——区分实体用的稳定色
@@ -187,6 +198,9 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   session-card-v2），同 `S.rowCard` + `C.Surf` 卡壳，内含左中右三栏（每行单行省略）、右侧四态状态标记
   （未读 = 完成且 `turn > seen`，以 8dp 绿色实心点表达，头像白点与状态短字已移除；不另设组、同组内未读在前）、
   浅橘圆形 tools 角标、圆角竖折子会话区、以及裁进卡片圆角的底部 3dp 上下文用量进度条。
+- **UsageChip / UsageScreen**（`ui/InboxScreen.kt` / `ui/UsageScreen.kt`，session-info 03）：账户用量小条与用量页，见 frontmatter `usage-chip` / `usage-page`。
+- **UsageBar**（`ui/UsageBar.kt`）：用量进度条标准件——`context-bar-track` 底轨 + 按比例填充、按用量分档上色。会话卡上下文条、用量小条、用量页三处共用，尺寸与是否全圆由调用处的 Modifier 给；不再私写「轨道 + 填充」两层 Box。同文件 `rememberTickingNow`：按时刻算的显示（剩余时间、已重置）用的本地钟。
+  显示规则（认得哪些窗口、重置已过按 0%、剩余时间与用完警告的写法）是纯函数 `chat/AccountUsageModel.kt`，带测试；分档配色与上下文进度条共用 `usageToneFor` / `ContextTone.color()`。
 - **SearchEntry / SearchField**（`ui/SearchScreen.kt`，parity-1-discover 04）：搜索框两形态，见 frontmatter `search-box`。
   搜索页 = 返回钮 + 输入框 + 两组结果（SectionHeader「会话」= SessionCard，Inbox 同序摊平不带组标题；「空间」= SpaceRow），
   两组都空时 EmptyState「没有匹配的会话或空间」。过滤是纯函数 `chat/SessionSearch.kt`。
@@ -194,9 +208,10 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   触发 / 抑制 / 替换是纯函数与小状态机 `chat/Banner.kt`（`bannerFor` / `BannerGate` / `TopSlot`），带测试。
 - **SpaceAvatar**（`ui/Common.kt`）：36dp 空间头像（身份色底 + 首字），会话卡与横幅共用。
 - **SpaceRow**（`ui/SpacesScreen.kt`）：空间行，Spaces 页与搜索页共用，见 frontmatter `space-row`。
-- **ScreenHeader / SectionHeader / DotLabel / Tag / IconBadge / EmptyState / LoadingState**（`ui/Common.kt`）：
+- **ScreenHeader / SectionHeader / DotLabel / Tag / IconBadge / EmptyState / LoadingState / SegmentedChoice**（`ui/Common.kt`）：
   见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）；
-  LoadingState 收口全部页面 / 面板加载态（会话快照、命令面板、终端读屏、Inbox 连接中）。
+  LoadingState 收口全部页面 / 面板加载态（会话快照、命令面板、终端读屏、Inbox 连接中）；
+  SegmentedChoice = 单选分段钮（frontmatter `segmented-choice`，2026-12-02）。
   （SourceBadge 已随 zcode 支持移除，2026-11-23。）
 - **会话页消息件**（`ui/chat/` 与 `ui/markdown/`，出现第二个调用方再抽）：
   MarkdownContent + MdCodeFrame（见 frontmatter `markdown` / `md-code-frame`）、
@@ -269,6 +284,11 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   **说完了与被打断**（mods-live-channel 07，2026-12-02）：回复进行中末尾有打字光标（`components.streaming-cursor`），
   turn_done 就停。被打断时已经显示的半截（正文、思考、工具卡）留在原处，直到下一轮开始（你的下一句、新的回复）
   才撤；其间迟到落盘的正式消息原位换掉它（打断后的工具卡约 1 秒后换成「失败」的正式卡）。留下的思考显示「已思考」。
+- **字体大小**（设置页，2026-12-02）：一行——左 label「字体大小」，右 `segmented-choice` 四档（小 0.875× / 标准 1.0× / 大 1.15× / 特大 1.35×）；
+  用户同日否掉逐行打勾的单选（「选择应该是 toggle button」）。并排放不下时（窄屏 + 大字号，含系统字号放大）改成
+  label 在上、分段钮靠右在下（`SettingsScreen` 私有的 `LabelControlRow`），不挤坏控件；已知边界：360dp 宽 + 系统 2.0× + 特大时
+  分段钮本身比整行还宽。下面一张 `surface-row` 圆角预览卡以 `md-body` 正文刻度实时预览；
+  切档即刻在顶层 `HerdrTheme` 全局生效（见 typography `font-scale`）、写 `bridgePrefs` 持久化。
 - **聊天里的工具调用**（设置页，对齐 T3 Code 的 ToolCallVisibility，默认全部显示）：
   全部显示 / 隐藏成功的（逐条隐藏，只留进行中与失败的）/ 全部隐藏（只藏工具调用，思考
   保留）/ 仅最终回答（每一轮只留该轮最后一次工具调用之后的 AI 文本，用户消息照常）。

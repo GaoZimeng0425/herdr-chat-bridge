@@ -10,6 +10,7 @@ import bridge.v1.snapshotOrNull
 import bridge.v1.statusOrNull
 import bridge.v1.updateOrNull
 import bridge.v1.updatedOrNull
+import bridge.v1.usageOrNull
 
 /**
  * proto ↔ 渲染模型的唯一换算点（06 票）。纯函数、无 Android 依赖，单测直接钉。
@@ -35,6 +36,7 @@ object ProtoMapping {
         parent = a.parent,
         model = a.model,
         effort = a.effort,
+        branch = a.branch,
         contextUsedTokens = a.contextUsedTokens,
         contextWindowTokens = a.contextWindowTokens,
         isAgent = a.isAgent,
@@ -177,6 +179,12 @@ object ProtoMapping {
                 hcConnected = ev.status.hcConnected,
                 bridgeVersion = ev.status.bridgeVersion,
                 hcVersion = ev.status.hcVersion,
+            ),
+        )
+        ev.usageOrNull != null -> BridgeEvent.AccountUsageChanged(
+            AccountUsage(
+                windows = ev.usage.windowsList.map { UsageWindow(kind = it.kind, percentUsed = it.percentUsed, resetsAtMs = it.resetsAtMs) },
+                measuredAtMs = ev.usage.measuredAtMs,
             ),
         )
         else -> null

@@ -7,13 +7,13 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.ListenableWorker
 import androidx.work.testing.TestListenableWorkerBuilder
+import dev.local.herdrchat.awaitUntil
 import dev.local.herdrchat.bridgePrefs
 import dev.local.herdrchat.bridgeUrlKey
 import dev.local.herdrchat.ui.AppViewModel
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -49,14 +49,6 @@ class RefreshWorkerTest {
         } finally {
             vm.viewModelScope.cancel()
             context.bridgePrefs.edit { it.clear() }
-        }
-    }
-
-    private fun awaitUntil(what: String, condition: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + 5_000
-        while (!condition()) {
-            if (System.currentTimeMillis() > deadline) fail("等「$what」超时")
-            Thread.sleep(20)
         }
     }
 }

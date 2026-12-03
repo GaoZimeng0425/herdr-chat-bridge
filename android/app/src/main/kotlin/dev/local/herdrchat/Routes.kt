@@ -26,6 +26,10 @@ data object Search
 @Serializable
 data class Chat(val terminal: String)
 
+/** 用量页（session-info 03）：点 Inbox 标题行的小条进入；手机与 pad 都整页推（同只读终端画面）。 */
+@Serializable
+data object Usage
+
 /** 普通程序子会话只读终端画面页（session-card-v2）。 */
 @Serializable
 data class TerminalScreen(val terminal: String)

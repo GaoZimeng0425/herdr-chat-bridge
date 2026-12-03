@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -38,7 +38,7 @@ import dev.local.herdrchat.chat.ContextUsage
 import dev.local.herdrchat.chat.SessionCardItem
 import dev.local.herdrchat.chat.StatusMark
 import dev.local.herdrchat.chat.contextUsageFor
-import dev.local.herdrchat.chat.formatModelEffort
+import dev.local.herdrchat.chat.formatCardMeta
 import dev.local.herdrchat.chat.formatToolsCount
 import dev.local.herdrchat.chat.formatWhere
 import dev.local.herdrchat.chat.statusMarkFor
@@ -51,7 +51,7 @@ import kotlin.math.roundToInt
 /**
  * 会话卡片 v2（Inbox / 空间详情 / pad 左列共用，session-card-v2）：
  * - 左：36dp 空间首字母头像（空间身份色，不再挂点）
- * - 中：第一行 title / 第二行「空间 / tab」（纯数字显 #N）/ 第三行深灰小字「模型 · effort」/
+ * - 中：第一行 title / 第二行「空间 / tab」（纯数字显 #N）/ 第三行深灰小字「分支 · 模型 · effort」/
  *   单层子会话行（圆角竖折连线，每行独立可点）——全部单行省略、绝不折行
  * - 右：相对时间 / 四态状态标记（未读由绿点表达，无状态短字）/ 浅橘圆形 tools 角标
  * - 底：贴边 3dp 上下文用量进度条（裁进 16dp 卡片圆角；窗口为 0 不显示）
@@ -65,7 +65,7 @@ fun SessionCard(
     val agent = item.agent
     val spacePrefix = whereSpace(agent.where)
     val whereText = formatWhere(agent.where)
-    val metaText = formatModelEffort(agent.model, agent.effort)
+    val metaText = formatCardMeta(agent.branch, agent.model, agent.effort)
     val timeText = relTime(agent.stateSince)
     val toolsText = formatToolsCount(agent.tools)
     val usage = contextUsageFor(agent.contextUsedTokens, agent.contextWindowTokens)
@@ -285,8 +285,7 @@ fun StatusMarkView(mark: StatusMark, compact: Boolean = false) {
 fun ToolsBadge(text: String) {
     Box(
         modifier = Modifier
-            .defaultMinSize(minWidth = S.toolsBadgeMin)
-            .height(S.toolsBadgeMin)
+            .defaultMinSize(minWidth = S.toolsBadgeMin, minHeight = S.toolsBadgeMin)
             .background(C.ToolsBadgeBg, CircleShape)
             .padding(horizontal = 5.dp)
             .semantics { contentDescription = "并行工具 $text" },
@@ -307,27 +306,21 @@ fun ToolsBadge(text: String) {
 /** 卡片底部贴边 3dp 上下文用量进度条：按用量上色（绿/黄/红），由外层卡片 clip 裁进底圆角。 */
 @Composable
 private fun ContextUsageBar(usage: ContextUsage) {
-    val fill = when (usage.tone) {
-        ContextTone.Low -> C.Ok
-        ContextTone.Medium -> C.Warn
-        ContextTone.High -> C.Err
-    }
     // 读屏念出用量（「上下文已用 N%」）；没有窗口（usage 为 null）时整条不出现
     val percent = (usage.ratio * 100).roundToInt()
-    Box(
-        modifier = Modifier
+    UsageBar(
+        usage.ratio,
+        usage.tone,
+        Modifier
             .fillMaxWidth()
             .height(S.contextBarHeight)
-            .background(C.ContextBarTrack)
             .semantics { contentDescription = "上下文已用 $percent%" },
-    ) {
-        if (usage.ratio > 0f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(usage.ratio)
-                    .fillMaxHeight()
-                    .background(fill),
-            )
-        }
-    }
+    )
+}
+
+/** 用量分档的颜色（上下文进度条与账户用量小条 / 用量页共用）：绿 / 黄 / 红。 */
+internal fun ContextTone.color(): Color = when (this) {
+    ContextTone.Low -> C.Ok
+    ContextTone.Medium -> C.Warn
+    ContextTone.High -> C.Err
 }
