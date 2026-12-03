@@ -49,6 +49,16 @@ class WidgetListFactoryTest {
     }
 
     @Test
+    fun `离线快照里的行不算数`() {
+        runBlocking {
+            // 连不上小部件就该为空：旧版本存过「离线 + 旧行」的快照，列表也不能把它拿出来显示
+            context.writeWidgetState(WidgetState(online = false, rows = listOf(WidgetRow("t1", "标题", "M / 1", "idle"))))
+            val factory = WidgetListFactory(context).apply { onDataSetChanged() }
+            assertEquals(0, factory.count)
+        }
+    }
+
+    @Test
     fun `每行 = 色点 标题 位置 没标题用终端名`() {
         runBlocking {
             context.writeWidgetState(

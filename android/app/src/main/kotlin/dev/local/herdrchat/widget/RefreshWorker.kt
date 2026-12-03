@@ -40,11 +40,10 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
                 )
             },
             onFailure = {
-                // 拉取失败（离网 / 隧道没起来等）：保留旧数据只标离线；snapshotAt 不动，数据时刻保持真实。
-                // 失败原因必须留痕——桌面上只看得到「离线」，不留日志就无从判断是哪一段断了
+                // 拉取失败（离网 / 隧道没起来等）：清空行、报「连不上」，不留旧数据（2026-12-03 用户拍板）。
+                // 失败原因必须留痕——桌面上只看得到「连不上」，不留日志就无从判断是哪一段断了
                 Log.w("RefreshWorker", "拉取 agents 失败", it)
-                val cur = applicationContext.readWidgetState() ?: WidgetState()
-                applicationContext.writeWidgetState(cur.copy(online = false))
+                applicationContext.markWidgetOffline()
             },
         )
         WidgetRenderer.push(applicationContext)

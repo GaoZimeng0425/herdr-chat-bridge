@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 /**
  * 桌面状态小部件（方案 A「同构 Inbox」：黑底多卡、无组头——色点+排序即分组，
  * 2026-11-21 用户拍板）。Glance 行内元素做不了圆角，渲染层走经典 RemoteViews；
- * 数据通路不变：渲染最后已知快照，刷新走 Worker 短连接 + 15min 周期兜底。
+ * 数据通路不变：渲染最后一份快照（连不上就清空报错、不留旧数据），刷新走 Worker 短连接 + 15min 周期兜底。
  * 色值/圆角镜像 DESIGN.md token（xml 侧与 Theme.kt 同 commit 纪律）。
  * 尺寸是独立 provider（桌面选择器里各占一条），行为全在本类，子类只提供一个 ComponentName；
  * 两种尺寸共用一份布局：顶栏固定，下面是可滚动的行列表（2026-12-03 用户拍板「改为滚动」，
@@ -111,17 +111,18 @@ object WidgetRenderer {
         }.onFailure { Log.w(TAG, "widget 重排失败", it) }
     }
 
-    /** 顶栏 + 行列表 + 点击模板；出不出列表由快照里有没有会话决定。 */
+    /** 顶栏 + 行列表 + 点击模板；出不出列表由快照是不是「在线且有会话」决定——连不上一律清空报错。 */
     fun render(context: Context, state: WidgetState?): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_status)
-        // 顶栏三态：未连接（从未有快照）/ 离线（有历史数据但拉取失败）/ 在线；后两态带数据时刻
-        val updatedAt = state?.let { snapshotTimeLabel(System.currentTimeMillis(), it.snapshotAt) }
+        val now = System.currentTimeMillis()
+        // 顶栏：未连接（从未有快照）/ 离线（连不上，带上次成功的时刻）/ 在线（带数据时刻）
         views.setTextViewText(
             R.id.age,
             when {
                 state == null -> "未连接"
-                state.online -> "更新 $updatedAt"
-                else -> "离线 · 更新 $updatedAt"
+                state.online -> "更新 ${snapshotTimeLabel(now, state.snapshotAt)}"
+                state.snapshotAt > 0 -> "离线 · 上次 ${snapshotTimeLabel(now, state.snapshotAt)}"
+                else -> "离线"
             },
         )
         views.setImageViewResource(R.id.online_dot, if (state?.online == true) R.drawable.dot_ok else R.drawable.dot_err)
@@ -131,15 +132,15 @@ object WidgetRenderer {
         views.setRemoteAdapter(R.id.rows, WidgetListService.intent(context))
         views.setPendingIntentTemplate(R.id.rows, openChatPending(context))
 
-        val rows = state?.rows.orEmpty()
+        val rows = state.displayedRows()
         if (rows.isEmpty()) {
-            // 空态文案区分：从未连过（引导查 app）/ 有连接但 0 agent（安好）
+            // 空态文案：从未连过（引导查 app）/ 有连接但 0 agent（安好）/ 连不上（报错，不留旧数据）
             views.setTextViewText(
                 R.id.empty_text,
                 when {
                     state == null -> "未连接 · 打开 app 检查"
                     state.online -> "全部安好"
-                    else -> "离线 · 暂无数据"
+                    else -> "连不上 Mac · 点「刷新」重试"
                 },
             )
         }

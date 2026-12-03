@@ -34,7 +34,7 @@ class WidgetListFactory(private val context: Context) : RemoteViewsService.Remot
     override fun onCreate() = Unit
 
     override fun onDataSetChanged() {
-        rows = runBlocking { context.readWidgetState()?.rows.orEmpty() }
+        rows = runBlocking { context.readWidgetState().displayedRows() } // 离线快照不算数：连不上列表就是空的
     }
 
     override fun onDestroy() = Unit

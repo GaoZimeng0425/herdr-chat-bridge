@@ -107,12 +107,22 @@ class StatusWidgetTest {
     }
 
     @Test
-    fun `离线保数据 行照出 顶栏标离线与数据时刻`() {
+    fun `离线不留旧数据 清空并报连不上 顶栏报上次成功的时刻`() {
+        // 2026-12-03 用户拍板：连不上（比如 Pad 上的 Tailscale 被杀）小部件就应该为空、应该报错，不保留上一份数据
         val view = render(
             WidgetState(online = false, snapshotAt = todayAt(20, 58), rows = listOf(row("t1", "blocked"))),
         )
-        assertEquals(View.VISIBLE, view.visibility(R.id.rows))
-        assertEquals("离线 · 更新 20:58", view.text(R.id.age))
+        assertEquals(View.GONE, view.visibility(R.id.rows))
+        assertEquals(View.VISIBLE, view.visibility(R.id.empty_text))
+        assertEquals("连不上 Mac · 点「刷新」重试", view.text(R.id.empty_text))
+        assertEquals("离线 · 上次 20:58", view.text(R.id.age))
+    }
+
+    @Test
+    fun `离线且从没成功过 顶栏只报离线`() {
+        val view = render(WidgetState(online = false, snapshotAt = 0))
+        assertEquals("离线", view.text(R.id.age))
+        assertEquals("连不上 Mac · 点「刷新」重试", view.text(R.id.empty_text))
     }
 
     @Test
@@ -215,6 +225,13 @@ class StatusWidgetTest {
         for (id in listOf(regular, compact)) {
             assertEquals(View.GONE, shadow.getViewFor(id).visibility(R.id.rows))
             assertEquals("全部安好", shadow.getViewFor(id).text(R.id.empty_text))
+        }
+
+        WidgetRenderer.push(context, WidgetState(online = false, snapshotAt = todayAt(20, 58), rows = listOf(row("t1", "blocked")))) // 连不上
+
+        for (id in listOf(regular, compact)) {
+            assertEquals(View.GONE, shadow.getViewFor(id).visibility(R.id.rows))
+            assertEquals("连不上 Mac · 点「刷新」重试", shadow.getViewFor(id).text(R.id.empty_text))
         }
     }
 

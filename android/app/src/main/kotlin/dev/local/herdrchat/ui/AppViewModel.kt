@@ -43,6 +43,7 @@ import dev.local.herdrchat.ui.theme.FontScale
 import dev.local.herdrchat.usageReminderKey
 import dev.local.herdrchat.widget.WidgetRenderer
 import dev.local.herdrchat.widget.WidgetState
+import dev.local.herdrchat.widget.markWidgetOffline
 import dev.local.herdrchat.widget.widgetRows
 import dev.local.herdrchat.widget.writeWidgetState
 import kotlinx.coroutines.Dispatchers
@@ -114,6 +115,9 @@ data class Snapshot(
 class AppViewModel(private val context: Context) : ViewModel() {
     private companion object {
         const val TAG = "AppViewModel"
+
+        /** 连不上多久才让小部件清空报错：短于这段的连接抖动不算断线。 */
+        const val NOT_READY_GRACE_MS = 8_000L
     }
 
     private val store = ChatStore()
@@ -173,6 +177,14 @@ class AppViewModel(private val context: Context) : ViewModel() {
         onState = { state ->
             connState = state
             publish()
+            // 连不上要让小部件跟着为空报错（2026-12-03 用户拍板，不留旧数据）。留一段宽限再写：
+            // 刚启动还在连、或重连时短暂离开 READY，都不该让桌面上闪一下错误
+            if (state != BridgeState.Ready) {
+                viewModelScope.launch {
+                    delay(NOT_READY_GRACE_MS)
+                    if (connState != BridgeState.Ready) markWidgetOffline()
+                }
+            }
         },
         onReady = {
             // 重连成功：自动重开当前会话（整串回来前 UI 转圈——弱网恢复语义）
@@ -564,20 +576,24 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
     private var lastWidgetWrite = 0L
 
-    /** agent 面变化 → 写 widget 快照并推送重绘（2s 节流；连不上且无数据时不冲掉最后好数据）。 */
+    /** agent 面变化 → 写 widget 快照并推送重绘（2s 节流）。只在连得上时写；连不上走 [markWidgetOffline]。 */
     private fun writeWidgetSnapshot() {
+        if (connState != BridgeState.Ready) return
         val now = System.currentTimeMillis()
         if (now - lastWidgetWrite < 2_000) return
-        if (connState != BridgeState.Ready && store.agents.isEmpty()) return
         lastWidgetWrite = now
-        val state = WidgetState(
-            online = connState == BridgeState.Ready,
-            snapshotAt = now,
-            rows = widgetRows(store.agents),
-        )
+        val state = WidgetState(online = true, snapshotAt = now, rows = widgetRows(store.agents))
         viewModelScope.launch(Dispatchers.IO) {
             context.writeWidgetState(state)
             WidgetRenderer.push(context) // app 存活期推送秒级刷 widget
+        }
+    }
+
+    /** 连不上：小部件清空报错，不留旧数据（与刷新 Worker 拉取失败走同一个写入口）。 */
+    private fun markWidgetOffline() {
+        viewModelScope.launch(Dispatchers.IO) {
+            context.markWidgetOffline()
+            WidgetRenderer.push(context)
         }
     }
 
