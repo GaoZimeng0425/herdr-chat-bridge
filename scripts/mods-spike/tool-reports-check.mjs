@@ -20,9 +20,10 @@ const $ = {
 };
 const next = async (e) => e;
 async function fire(name, e, door) {
-  const h = handlers.find((x) => x.name === name && (door === undefined || x.door === door));
+  const h = handlers.find((x) => x.name === name && (door === undefined || x.door === door || (Array.isArray(x.door) && x.door.includes(door))));
   assert.ok(h, '没有订阅 ' + name + (door ? '（' + door + ' 门）' : ''));
-  return h.fn($, e, next);
+  // 真实事件带 door（数组门的钩子按它分派）；这里按门触发时补上
+  return h.fn($, door !== undefined && e && e.door === undefined ? Object.assign({ door }, e) : e, next);
 }
 async function settle() { for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 1)); }
 
@@ -70,7 +71,9 @@ assert.equal(results.length, 2);
 assert.deepEqual(results.map((r) => r.json.message.content[0].content.length), [2000, 2000], '结果截到 2000 字');
 assert.equal(results[1].json.message.content[0].is_error, true);
 assert.deepEqual(results[0].json.prompts, []);
-const biggest = Math.max(...reports.map((r) => r.body.length));
+// 旧路的上报（原样转发的行按自己的上限截，见 row-reports-check.mjs）
+const biggest = Math.max(...reports.filter((r) => r.json.ev !== 'row').map((r) => r.body.length));
 assert.ok(biggest < 8 * 1024, '最大的一条上报 ' + biggest + ' 字节');
+assert.ok(reports.filter((r) => r.json.ev === 'row').every((r) => r.body.length < 70 * 1024), '原样转发的行：每个字符串截到 64K 字');
 console.log('最大一条 ' + biggest + ' 字节（喂进去的入参与结果各 2 MB）');
 console.log('OK');

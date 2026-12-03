@@ -70,7 +70,7 @@ class ChatScreenComposerAndWaitingTest {
         .around(compose)
 
     private val sampleCommands = listOf(
-        PaletteCommand("code-review", "两轴代码评审", scope = "project"),
+        PaletteCommand("code-review", "两轴代码评审", scope = "builtin"),
         PaletteCommand("tdd", "红绿切片驱动", scope = "user"),
     )
 
@@ -112,6 +112,7 @@ class ChatScreenComposerAndWaitingTest {
         val draft: MutableState<String>,
         val sent: MutableList<String> = mutableListOf(),
         var retries: Int = 0,
+        var commandRetries: Int = 0,
         var backs: Int = 0,
         var answers: Int = 0,
     ) {
@@ -146,6 +147,7 @@ class ChatScreenComposerAndWaitingTest {
                     onAnswer = { _, _ -> harness.answers += 1 },
                     onAnswerQuestion = { _, _ -> harness.answers += 1 },
                     onLoadEarlier = {},
+                    onRetryCommands = { harness.commandRetries += 1 },
                 )
             }
         }
@@ -176,6 +178,7 @@ class ChatScreenComposerAndWaitingTest {
                     onAnswer = { _, _ -> harness.answers += 1 },
                     onAnswerQuestion = { _, _ -> harness.answers += 1 },
                     onLoadEarlier = {},
+                    onRetryCommands = { harness.commandRetries += 1 },
                 )
             }
         }
@@ -373,27 +376,76 @@ class ChatScreenComposerAndWaitingTest {
         compose.onNodeWithText("第 1 条消息").assertIsDisplayed()
     }
 
-    // —— `+` 开关命令面板（用户 2026-12-02 定：`+` 只切面板，不往草稿里写 `/`）——
+    // —— `+` 开关命令面板（用户 2026-12-02 定：`+` 只切面板，不往草稿里写 `/`；
+    //    2026-12-03 定：点 `+` 输入框进入聚焦态，输入框失焦面板即关，`+` 不用蓝色）——
 
     @Test
-    fun `点加号开面板 草稿一个字不动 列全量 再点收起`() {
+    fun `点加号输入框进入聚焦态并开面板 草稿一个字不动 列全量 再点收起`() {
         val h = show(baseSnapshot(), initialDraft = "")
+        val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
 
         compose.onNodeWithContentDescription("命令面板").performClick()
         compose.waitForIdle()
 
-        // 面板开着、列全量；输入框仍是空的（没有偷偷塞进去一个 `/`）
+        // 点 `+` 是输入栏里的操作：输入框聚焦，面板开着、列全量；输入框仍是空的（没有偷偷塞进去一个 `/`）
+        input.assertIsFocused()
         compose.onNodeWithText("code-review").assertIsDisplayed()
         compose.onNodeWithText("tdd").assertIsDisplayed()
         assertEquals("", h.draft.value)
         compose.onNodeWithText("/").assertDoesNotExist()
 
-        // 再点 `+`：收起
+        // 再点 `+`：面板收起，输入框还聚焦着
         compose.onNodeWithContentDescription("关闭命令面板").performClick()
         compose.waitForIdle()
 
         compose.onNodeWithText("code-review").assertDoesNotExist()
         assertEquals("", h.draft.value)
+        input.assertIsFocused()
+    }
+
+    @Test
+    fun `加号开的面板 点输入框外面就随失焦关掉 再点输入框也不自己回来`() {
+        show(baseSnapshot(), initialDraft = "")
+        val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
+
+        compose.onNodeWithContentDescription("命令面板").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("code-review").assertIsDisplayed()
+
+        // 点消息区（输入框外面）：输入框失焦，面板跟着关
+        compose.onNodeWithText("有什么可以帮你？").performClick()
+        compose.waitForIdle()
+        input.assertIsNotFocused()
+        compose.onNodeWithText("code-review").assertDoesNotExist()
+
+        // 重新聚焦：`+` 开的那次不自己回来，`+` 回到「命令面板」
+        input.performClick()
+        compose.waitForIdle()
+        input.assertIsFocused()
+        compose.onNodeWithText("code-review").assertDoesNotExist()
+        compose.onNodeWithContentDescription("命令面板").assertExists()
+    }
+
+    @Test
+    fun `手打斜杠开的面板 失焦即关 重新聚焦又出现`() {
+        show(baseSnapshot(), initialDraft = "")
+        val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
+
+        input.performTextInput("/")
+        compose.waitForIdle()
+        compose.onNodeWithText("code-review").assertIsDisplayed()
+
+        // 点顶栏：输入框失焦，面板跟着关（草稿里的 `/` 还在）
+        compose.onNodeWithText("测试会话").performClick()
+        compose.waitForIdle()
+        input.assertIsNotFocused()
+        compose.onNodeWithText("code-review").assertDoesNotExist()
+
+        // 再点输入框：草稿还是 `/` 开头，面板回来
+        input.performClick()
+        compose.waitForIdle()
+        input.assertIsFocused()
+        compose.onNodeWithText("code-review").assertIsDisplayed()
     }
 
     @Test
@@ -410,7 +462,7 @@ class ChatScreenComposerAndWaitingTest {
     }
 
     @Test
-    fun `加号开着的面板不跟草稿联动 打字或改成闭合命令都不收起 只由加号关`() {
+    fun `加号开着的面板不跟草稿联动 打字或改成闭合命令都不收起`() {
         val h = show(baseSnapshot(), initialDraft = "")
         val input = compose.onNodeWithTag(COMPOSER_INPUT_TAG)
 
@@ -470,6 +522,45 @@ class ChatScreenComposerAndWaitingTest {
         assertEquals(dock.top + px(5), panel.top, 0.5f)
         // 面板在上、输入行在下：面板内容的 5dp 内距 + 1dp 发丝线 + 输入行的 5dp 内距
         assertEquals(panel.bottom + px(11), input.top, 0.5f)
+    }
+
+    @Test
+    fun `命令面板行左端来源图标徽 右端来源胶囊小签`() {
+        val commands = listOf(
+            PaletteCommand("compact", "压缩上下文", scope = "builtin"),
+            PaletteCommand("slack:standup", "站会", scope = "plugin"),
+            PaletteCommand("archify", "架构图", scope = "user"),
+            PaletteCommand("docs:search", "查文档", scope = "mcp"),
+        )
+        show(baseSnapshot(commands = CommandCatalogUi.Ready(commands)), initialDraft = "/")
+        // 面板只在输入框聚焦时开：先点一下输入框
+        compose.onNodeWithTag(COMPOSER_INPUT_TAG).performClick()
+        compose.waitForIdle()
+
+        val nameBounds = compose.onNodeWithText("compact", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val tagBounds = compose.onNodeWithText("内置", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("来源小签应在命令名右侧", tagBounds.left > nameBounds.right)
+        val badgeBounds = compose.onNodeWithContentDescription("内置", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("来源图标徽应在命令名左侧", badgeBounds.right < nameBounds.left)
+        assertEquals("图标徽是圆的", badgeBounds.width, badgeBounds.height, 0.5f)
+        for (label in listOf("插件", "技能", "MCP")) {
+            compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithContentDescription(label, useUnmergedTree = true).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `点加号开面板触发一次命令清单刷新 关闭不重复触发`() {
+        val h = show(baseSnapshot(), initialDraft = "")
+        assertEquals(0, h.commandRetries)
+
+        compose.onNodeWithContentDescription("命令面板").performClick()
+        compose.waitForIdle()
+        assertEquals(1, h.commandRetries)
+
+        compose.onNodeWithContentDescription("关闭命令面板").performClick()
+        compose.waitForIdle()
+        assertEquals(1, h.commandRetries)
     }
 
     @Test
@@ -619,8 +710,9 @@ class ChatScreenComposerAndWaitingTest {
         val h = show(baseSnapshot(loading = true))
         compose.onNodeWithText("会话加载中…").assertIsDisplayed()
 
-        // 2. 命令面板加载态
+        // 2. 命令面板加载态（面板只在输入框聚焦时开）
         h.snapshot.value = baseSnapshot(commands = CommandCatalogUi.Loading)
+        compose.onNodeWithTag(COMPOSER_INPUT_TAG).performClick()
         h.draft.value = "/"
         compose.waitForIdle()
         compose.onNodeWithText("命令清单加载中…").assertIsDisplayed()

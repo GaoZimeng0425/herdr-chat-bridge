@@ -37,8 +37,9 @@ service ChatService {
 
   // 打开会话·新消息模型（message-model 02，手机设置里「新消息模型（试验）」打开时走这条；旧 Open 照旧是默认）。
   // 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
-  // 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
-  // 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
+  // 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
+  // 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
+  // 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt / resolved，语义同 Open）。错误码同 Open。
   // OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
   rpc OpenProjected(OpenRequest) returns (stream ProjectedEvent);
 
@@ -79,14 +80,13 @@ service AgentsService {
   rpc Label(LabelRequest) returns (google.protobuf.Empty);
 }
 
-// 命令面板清单（command-palette 01）：列该终端所在项目可执行的 skills，手机 `/` 面板的数据源。
-// 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `）仍走 ChatService.Send
-// 送文本进会话。zcode 清单源已随 zcode 支持移除（2026-11-23），现仅 Claude。
+// 命令面板清单：列该终端由 Claude Code Mods（`$.command.list()`）上报的当前可用命令，
+// 手机 `/` 面板的数据源。保留 Claude 原生顺序，不做重排或过滤。
+// 发送通道零改动——选中后面板在客户端拼模板（`/name `）仍走 ChatService.Send 送文本进会话。
 service CommandsService {
-  // workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
+  // 按终端从实时会话台读取 Mods 上报的命令清单（Mods 未报到时返回空列表）。
   // 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
-  // 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。
-  // 清单 = 磁盘实况：Claude 侧 skill 发现在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
+  // 拉取失败，可重试。
   rpc List(ListCommandsRequest) returns (ListCommandsReply);
 }
 
@@ -161,17 +161,17 @@ message LabelRequest {
 
 message ListCommandsRequest {
   reserved 1, 2; reserved "source", "workspace_path";  // 来源维度随 zcode 移除；路径改由服务端推导
-  string terminal = 3;  // 终端 id；服务端用该终端 cwd 扫描（cwd 空 = 仅扫用户级）
+  string terminal = 3;  // 终端 id；服务端从该终端的实时会话状态取 Mods 上报的命令清单
 }
 
 message ListCommandsReply {
-  repeated CommandInfo commands = 1;  // 按 name 稳定排序；同名去重（项目级 > 用户级 > 系统级）
+  repeated CommandInfo commands = 1;  // 保留 Claude `$.command.list()` 原生顺序
 }
 
 message CommandInfo {
   string name = 1;
-  string description = 2;      // 可空（skill 没写 description）
-  optional string scope = 3;   // "project" | "user" | "system"
+  string description = 2;      // 可空
+  optional string scope = 3;   // Mods source："builtin" | "plugin" | "user" | "mcp"
 }
 
 // ── Open 流事件 ──────────────────────────────────────────────
@@ -327,12 +327,72 @@ message ProjectedEvent {
     ProjectedList list = 1;         // 首条：整串，客户端整体替换
     ChatPrompt prompt = 2;          // 同 ChatEvent.prompt
     PromptResolved resolved = 3;    // 同 ChatEvent.resolved
+    // 历史追加一条（message-model 03）：接在整串末尾。客户端已有同编号的一条时按 updated 处理（不出两条）。
+    ProjectedEntry appended = 4;
+    // 历史按编号改一条（03）：同编号的那条整条换成它（工具结果回填、同一段 AI 回复长出新块）。
+    // 客户端没有这一条（在打开时 limit 之外）就忽略。
+    ProjectedEntry updated = 5;
+    // 进行中接字（message-model 04）：往指定进行中块末尾追加文本（块列表与光标不变时的轻量增量）。
+    ProjectedLiveDelta live_delta = 6;
+    // 进行中整段重设（04）：整体替换进行中区域与光标（新块出现、进行中的块被落盘行取代、一轮结束、光标移动等）。
+    ProjectedLiveState live_reset = 7;
   }
 }
 
 message ProjectedList {
   repeated ProjectedEntry entries = 1;  // 旧 → 新
   bool more = 2;                        // 还有更早的条目（翻页 07 票做）
+  // 打开这一刻的进行中区域（正在说的那段到目前为止的全文、思考中、正在跑的工具卡）与光标状态（message-model 04）。
+  ProjectedLiveState live = 3;
+}
+
+// 进行中接字：把 text 接在对应进行中块的末尾（客户端找不到该 id 时忽略）。
+message ProjectedLiveDelta {
+  string id = 1;    // 进行中块的临时编号
+  string text = 2;  // 接在已有内容之后的文本
+}
+
+// 进行中区域的完整快照与光标锚定：客户端照此整体替换进行中块列表与光标，不做任何推断。
+message ProjectedLiveState {
+  repeated ProjectedLiveBlock blocks = 1;  // 挂在列表末尾，按开始的先后
+  ProjectedCursor cursor = 2;              // 光标状态：是否在回复 + 锚定位置
+}
+
+// 一块进行中的内容（还没落盘、或一轮结束留下的半截）：编号在一轮之内唯一。
+message ProjectedLiveBlock {
+  string id = 1;
+  oneof kind {
+    string text = 2;            // 助手正在冒字的正文（到目前为止的全文）
+    string thinking = 3;        // 思考中（到目前为止的显示文本，已按 2000 字截断；可为空串）
+    ProjectedLiveTool tool = 4; // 正在跑的工具卡
+    // 你说的话还没落盘的占位（message-model 05）：永远排在进行中区域的最后（AI 的进行中块之后）。
+    // 落盘（普通用户行或插进这一轮的排队附件）后由整段重设撤掉、历史里同时追加正式那条；撤回也由整段重设撤掉。
+    ProjectedLiveUser user = 5;
+  }
+}
+
+// 你说的话的占位（message-model 05）：手机发了、还没落盘（发送中），或回复中途说的、Claude 还没接收（等待中）。
+// 多设备一致：bridge 记下「待落盘的发送」，投影层出占位，每条打开会话的流看到同一个。
+message ProjectedLiveUser {
+  string text = 1;   // 你说的原文
+  bool waiting = 2;  // true = 等待中（回复中途说的、在等 Claude 接收，灰色）；false = 发送中
+}
+
+message ProjectedLiveTool {
+  string name = 1;     // 真正的工具名
+  string summary = 2;  // 一句话说明（入参摘要）
+}
+
+// 打字光标状态（message-model 04）：由投影层算好，手机不再自行推断。
+// replying = 这一轮是否还在回复（控制思考中 / 进行中工具卡的微光，一轮结束含被打断为 false）。
+// anchor 不设 = 不画打字光标（不在回复，或末项是自带微光的思考块 / 工具卡）。
+message ProjectedCursor {
+  bool replying = 1;
+  oneof anchor {
+    string entry_id = 2;       // 贴在这条已落盘的 AI 条目的末段正文之后
+    string live_block_id = 3;  // 贴在这块进行中的正文最后一个字之后
+    bool standalone = 4;       // Claude 还没出字：在列表末尾单独画一行（值为 true）
+  }
 }
 
 // 一条：稳定编号 + 怎么画。
@@ -342,7 +402,22 @@ message ProjectedEntry {
   oneof kind {
     ProjectedUser user = 3;            // 用户气泡
     ProjectedAssistant assistant = 4;  // AI 块：正文 / 思考 / 工具卡，照旧的样式画
+    ProjectedNotice notice = 5;        // 提示行（message-model 06）：已压缩上下文、打断、API 出错
   }
+}
+
+// 提示行（message-model 06）：对话里的一行说明，不是谁说的话。编号取它那一行的 uuid（压缩边界行、打断标记行、
+// API 出错行）。自动压缩的提示行只在重新打开会话时出现（Mods 侧没有自动压缩的信号）。
+message ProjectedNotice {
+  NoticeKind kind = 1;
+  string text = 2;  // API 出错时为 Claude Code 给的原文（如「API Error: …」「You've hit your limit…」）；其余为空
+}
+
+enum NoticeKind {
+  NOTICE_KIND_UNSPECIFIED = 0;
+  NOTICE_KIND_COMPACTED = 1;    // 已压缩上下文（压缩边界）
+  NOTICE_KIND_INTERRUPTED = 2;  // 被打断（在 Mac 上按了 Esc，含打断工具调用）
+  NOTICE_KIND_API_ERROR = 3;    // API 出错（重试用尽、额度用完、未登录等，Claude Code 合成的那一行）
 }
 
 message ProjectedUser {
@@ -416,6 +491,10 @@ message Agent {
   int64 context_used_tokens = 19;    // 最近一条真实助手消息 usage 的 input + cache_creation + cache_read；取不到为 0
   int64 context_window_tokens = 20;  // 按模型短名查表得出的上下文窗口大小；查不到为 0（窗口为 0 时客户端不显示进度条）
   bool is_agent = 21;                // true = 上报过状态的 agent；false = 有 parent 的非 agent 子终端（普通程序）
+  // 会话 cwd 所在 git 仓库的当前分支（session-info 01）：bridge 不跑 git，从 cwd 往上找 .git、
+  // 读 HEAD（.git 是文件时跟 gitdir: 指向）；分离 HEAD 为提交号前 7 位；
+  // 不在仓库 / 读不了 / 非 agent 子终端为空串。随 hc 事件重算，无定时器
+  string branch = 22;
 }
 
 enum AgentState {

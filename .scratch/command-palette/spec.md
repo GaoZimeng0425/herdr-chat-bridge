@@ -1,5 +1,10 @@
 # command-palette — 手机端命令/skill 快捷执行
 
+> **2026-12-03 修订（用户拍板，推翻决策 1 与决策 5）**：清单口径改为 Claude Code Mods 的 `$.command.list()`——内置 / 插件 /
+> 用户 / MCP 四类命令按 Claude 原生顺序全量列出，每行右端带来源小签（内置 / 插件 / 技能 / MCP）。bridge 侧的磁盘扫描器
+> `ClaudeSkillScanner` 与 `CommandCatalog` 缓存整套删除；清单由 Mods 上报、存在实时会话台里，`CommandsService.List` 按终端直读。
+> 快捷 chips 行（收藏胶囊）与面板条目的长按收藏整套删除。下文决策 1、决策 5 与「二期候选」里的内置命令条目按此理解，正文不逐句改。
+
 > 2026-11-23 拍板（用户「好」）。形态两件套此前已拍板：`/` 触发候选面板 + 常用命令快捷
 > chips。事实依据=zcode-agent spike 08 全部实测（`.scratch/zcode-agent/issues/08` +
 > `samples/06`），本 spec 不重复推导。

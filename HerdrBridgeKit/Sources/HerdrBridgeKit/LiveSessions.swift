@@ -104,7 +104,30 @@ public actor LiveSessions {
     /// 之前几轮落盘的消息（有界），给「文件还没写出来」时打开的流重放。
     var recent: [ChatMsg] = []
     var subscribers: [UUID: Subscriber] = [:]
+    /// 新路（message-model 03 / 04）：开着的 OpenProjected 流各登记一个，Mods 送来的行与流式事件原样交给它们。
+    var projectedSubscribers: [UUID: ProjectedSubscriber] = [:]
+    /// 最近原样转发的行（有界）：会话文件比 Mods 的上报晚写，打开时文件里还没有的，订阅时先补给它（按 uuid 去重）。
+    var recentRows: [ModsRow] = []
+    var recentRowBytes = 0
+    /// 新路进行中区域的当前快照（与投影层同一套值类型）：后来打开会话时据此补发正在说的那段全文与光标。
+    var projectedLive = ProjectedLiveArea()
+    /// 本轮已通过 `row` 落盘的工具调用号（用于挡住先落盘后到的 `tool.call` 与 `hello` 重开工具卡）；一轮结束清空。
+    var projectedLandedTools: Set<String> = []
+    /// Mods `$.command.list()` 上报的当前会话命令清单（保留 Claude 原生顺序）。
+    var commands: [CatalogCommand] = []
   }
+
+  /// 一条开着的 OpenProjected 流（新路）。`switched`：终端换了会话——这条流该结束、让手机重开（重开 = 重发整串）。
+  struct ProjectedSubscriber: Sendable {
+    let seed: @Sendable ([ModsRow], ProjectedLiveArea) -> Void
+    let receive: @Sendable (ProjectedInput) -> Void
+    let switched: @Sendable () -> Void
+  }
+
+  /// 每份状态留多少行最近原样转发的行：盖住「Mods 报了、文件还没写出来」的窗口（实测 0.1–8.7 秒）。
+  /// 条数与字节两道上限，先到先丢最旧的（没人开着新路时也留着：Mods 不知道手机开没开试验开关）。
+  static let recentRowLimit = 128
+  static let recentRowBytes = 1 << 20
 
   private struct ParkedItem {
     var report: ModsReport
@@ -149,8 +172,9 @@ public actor LiveSessions {
   /// 一份上报进来：上报入口解析之后交进来（HTTP 收到的对象原样），测试也从解析之后那个口直接喂。
   /// 只入队、马上返回——处理按到达顺序排在后面做（中间要查终端，会让出 actor）。
   public func ingest(_ report: ModsReport) {
-    // 子代理的上报带着主会话号和 agentId（票 00 实测）：Mods 侧丢，这里再挡一道
-    guard report.agentId == nil else { return }
+    // 子代理的上报带着主会话号和 agentId（票 00 实测）：Mods 侧丢，这里再挡一道。原样转发的行（新路）不在这里挑：
+    // 子代理的行进不进主列表归投影层
+    if case .row = report.event {} else { guard report.agentId == nil else { return } }
     queue.append(.report(ParkedItem(report: report, at: options.now(), bytes: report.sizeEstimate)))
     kick()
   }
@@ -299,6 +323,20 @@ public actor LiveSessions {
 
   private func apply(_ report: ModsReport, to entry: inout Entry, terminal: String) {
     switch report.event {
+    case .row(let row):
+      // 新路：原样交给开着的 OpenProjected 流，旧路的状态一概不动
+      entry.recentRows.append(row)
+      entry.recentRowBytes += report.sizeEstimate
+      while entry.recentRows.count > Self.recentRowLimit || entry.recentRowBytes > Self.recentRowBytes,
+        let oldest = entry.recentRows.first
+      {
+        entry.recentRows.removeFirst()
+        entry.recentRowBytes -= HcJSON.object(oldest.message).encoded().count
+      }
+      if row.agentId == nil, row.door == "response" {
+        entry.projectedLandedTools.formUnion(ProjectedLiveArea.toolUseIds(in: row.message))
+      }
+      forwardProjected(.row(row), to: &entry)
     case .hello(let plugin, let carried):
       // Mods 报到（会话启动、心跳、失败后的补报），并交代它手上进行中的各块：把手上的对齐成那一份。
       // 心跳不结束这一轮——这一轮里已落盘的消息、归一化状态都不动，否则每 5 秒一次心跳就把正在显示的内容清掉
@@ -312,13 +350,16 @@ public actor LiveSessions {
       // bridge 在一轮中途重启：Mods 补报时手上有回复的块（不只是排队的话），这一轮还在说
       if carried.contains(where: { $0.kind != .userInput }) { entry.turnActive = true }
       alignBlocks(carried, in: &entry, terminal: terminal)
+      forwardProjected(.hello(blocks: carried), to: &entry)
     case .tool(let id, let name, let summary):
       beginTurn(&entry, terminal: terminal)
       // 一次工具调用开始执行：开一张卡。同一个调用号只开一次（REPL 读超长输出时一个调用号下连着十几次 tool.call）；
       // 调用那一行已经落盘的（不经 REPL 的环境里它先于 tool.call）已是正式卡片，不再开
       let key = ModsBlockKey.tool(id)
-      guard !entry.blocks.contains(where: { $0.key == key }), !entry.normalizer.hasTool(id) else { break }
-      start(&entry, key: key, kind: .tool, text: "", toolName: name, summary: summary, terminal: terminal)
+      if !entry.blocks.contains(where: { $0.key == key }) && !entry.normalizer.hasTool(id) {
+        start(&entry, key: key, kind: .tool, text: "", toolName: name, summary: summary, terminal: terminal)
+      }
+      forwardProjected(.tool(id: id, name: name, summary: summary), to: &entry)
     case .delta(let step, let blockIndex, let kind, let text):
       beginTurn(&entry, terminal: terminal)
       let key = ModsBlockKey.response(step: step, block: blockIndex)
@@ -327,7 +368,10 @@ public actor LiveSessions {
       } else {
         start(&entry, key: key, kind: kind, text: text, terminal: terminal)
       }
-    case .prompt(let id, let text):
+      forwardProjected(.delta(step: step, block: blockIndex, kind: kind, text: text), to: &entry)
+    case .prompt(let id, let text, let queued):
+      // 新路（message-model 05）：你说的话的占位由投影层出；命令与任务通知不是你说的话
+      if spokenText(text) != nil { forwardProjected(.promptSubmitted(text: text, queued: queued), to: &entry) }
       beginTurn(&entry, terminal: terminal)
       // 与历史同一口径（spokenText）：剥掉系统标签后是空的、或是后台任务通知，就不是你说的话
       let key = ModsBlockKey.prompt(id)
@@ -356,14 +400,24 @@ public actor LiveSessions {
           return step != nil && block.key.step == step && LiveSessions.order(block.kind) <= frontier
         },
         in: &entry, terminal: terminal)
-    case .turnDone(_, let waiting):
+    case .turnDone(let aborted, let waiting):
       // 这一轮结束（含被打断，07 票）：已经显示出来的半截留在屏幕上，到下一轮开始才撤（beginTurn）；
       // 没有可显示的（空的思考、没被等着的用户输入）现在就撤。
       // 回复进行中发的那几句（排队）要等这一轮结束才落盘：Mods 说还在等的照常留着
       let stale = finishTurn(&entry, keeping: Set(waiting.map { ModsBlockKey.prompt($0) }))
       if !stale.isEmpty { send(&entry, terminal: terminal, .drop(stale)) }
       send(&entry, terminal: terminal, .turnDone)
+      entry.projectedLandedTools = []
+      forwardProjected(.turnDone(aborted: aborted), to: &entry)
+    case .commands(let list):
+      entry.commands = list
     }
+  }
+
+  /// 更新新路进行中快照（给后来打开的流补发用），并原样转交给当前开着的所有 OpenProjected 流。
+  private func forwardProjected(_ input: ProjectedInput, to entry: inout Entry) {
+    entry.projectedLive.apply(input, landedTools: entry.projectedLandedTools)
+    for subscriber in entry.projectedSubscribers.values { subscriber.receive(input) }
   }
 
   /// 一行记录落盘：喂给这一轮的归一化，撤掉被它取代的进行中的块，发落盘取代。这一行显示不出来（空的思考行、
@@ -660,6 +714,38 @@ public actor LiveSessions {
     return entry.connected
   }
 
+  /// 新路（message-model 03 / 04）：OpenProjected 流登记到「这个终端上的这条会话」。登记的同一拍先把最近原样转发的行
+  /// 与此刻进行中快照作为种子交给它，之后到的事件逐条转交。
+  func subscribeProjected(sessionId: String, terminal: String, id: UUID, _ subscriber: ProjectedSubscriber) {
+    let key = Key(sessionId: sessionId, terminal: terminal)
+    var entry = sessions[key] ?? Entry()
+    subscriber.seed(entry.recentRows, entry.projectedLive)
+    entry.projectedSubscribers[id] = subscriber
+    sessions[key] = entry
+  }
+
+  func unsubscribeProjected(terminal: String, id: UUID) {
+    guard
+      let key = sessions.first(where: { $0.key.terminal == terminal && $0.value.projectedSubscribers[id] != nil })?.key,
+      var entry = sessions[key]
+    else { return }
+    entry.projectedSubscribers[id] = nil
+    sessions[key] = entry
+    pruneIfIdle(key)
+  }
+
+  /// 手机发了一句（message-model 05）：记下「待落盘的发送」，投影层出「发送中」占位，开着这条会话的每条新路流都看到。
+  /// 只记在这个终端上开着新路流的那份状态上（旧路不受影响）；不记的：Mods 没为它报到（没有 Mods 就等不到落盘，占位会一直挂着）、
+  /// 以 `/` 开头的命令（不落成一句话，Mods 也不报它的 prompt.submit）。`sent: false` = 没送到终端，撤回。
+  func recordSend(terminal: String, text: String, sent: Bool = true) {
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/") else { return }
+    for (key, value) in sessions where key.terminal == terminal && value.connected && !value.projectedSubscribers.isEmpty {
+      var entry = value
+      forwardProjected(sent ? .phoneSent(text) : .phoneSendFailed(text), to: &entry)
+      sessions[key] = entry
+    }
+  }
+
   /// 这个终端最近一次换会话的序号（0 = 没记录）：订阅时用来判断读文件期间有没有又换过。
   func lastSwitch(terminal: String) -> Int {
     terminalSessions[terminal]?.lastSwitch ?? 0
@@ -672,9 +758,14 @@ public actor LiveSessions {
     else { return }
     entry.subscribers[id] = nil
     sessions[key] = entry
-    // 没人开着、Mods 也没报到过、什么都没留下的条目不占地方
+    pruneIfIdle(key)
+  }
+
+  private func pruneIfIdle(_ key: Key) {
+    guard let entry = sessions[key] else { return }
     if entry.subscribers.isEmpty && !entry.connected && entry.blocks.isEmpty && entry.recent.isEmpty
-      && entry.normalizer.messages.isEmpty
+      && entry.normalizer.messages.isEmpty && entry.projectedSubscribers.isEmpty && entry.recentRows.isEmpty
+      && entry.projectedLive.isEmpty && entry.commands.isEmpty
     {
       sessions[key] = nil
     }
@@ -690,6 +781,7 @@ public actor LiveSessions {
     }
     for key in sessions.keys where key.terminal == terminal && key.sessionId != sid {
       guard let entry = sessions.removeValue(forKey: key) else { continue }
+      for subscriber in entry.projectedSubscribers.values { subscriber.switched() }
       guard !entry.subscribers.isEmpty else { continue }
       let from = key.sessionId ?? "（未知）"
       options.log("mods: 终端 \(terminal) 的会话从 \(from) 换成了 \(sid)，重开 \(entry.subscribers.count) 条流")
@@ -743,6 +835,7 @@ public actor LiveSessions {
         let stale = entry.blocks.map(\.id)
         if !stale.isEmpty { send(&entry, terminal: terminal, .drop(stale)) }
         if entry.connected { send(&entry, terminal: terminal, .modsState(false)) }
+        for subscriber in entry.projectedSubscribers.values { subscriber.receive(.terminalGone) }
       }
     }
   }
@@ -779,5 +872,18 @@ public actor LiveSessions {
 
   func modsConnected(sessionId: String) -> Bool {
     sessions.contains { $0.key.sessionId == sessionId && $0.value.connected }
+  }
+}
+
+extension LiveSessions: CommandSource {
+
+  /// 这个终端当前会话由 Mods 上报的斜杠命令清单（保留 Claude 原生顺序；Mods 未报到时为空）。
+  public func commands(for terminal: String) -> [CatalogCommand] {
+    if let sid = terminalSessions[terminal]?.sessionId,
+      let entry = sessions[Key(sessionId: sid, terminal: terminal)]
+    {
+      return entry.commands
+    }
+    return sessions.first(where: { $0.key.terminal == terminal && !$0.value.commands.isEmpty })?.value.commands ?? []
   }
 }

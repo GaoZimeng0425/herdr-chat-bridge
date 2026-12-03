@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -33,6 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -56,7 +60,6 @@ import dev.local.herdrchat.chat.StreamBlock
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.chat.applyCommand
 import dev.local.herdrchat.chat.chatSubtitle
-import dev.local.herdrchat.chat.chipsFor
 import dev.local.herdrchat.chat.composerButton
 import dev.local.herdrchat.chat.composerPlaceholder
 import dev.local.herdrchat.chat.cursorPlacement
@@ -64,8 +67,10 @@ import dev.local.herdrchat.chat.displayBlocks
 import dev.local.herdrchat.chat.isLiveTool
 import dev.local.herdrchat.chat.liveToolMessage
 import dev.local.herdrchat.chat.paletteQueryFor
+import dev.local.herdrchat.chat.projectedCursorAt
 import dev.local.herdrchat.chat.showWaitingReply
 import dev.local.herdrchat.chat.shownLiveBlocks
+import dev.local.herdrchat.chat.splitPlaceholders
 import dev.local.herdrchat.chat.streamingBlocks
 import dev.local.herdrchat.chat.turnLabels
 import dev.local.herdrchat.chat.visibleBlocks
@@ -73,6 +78,7 @@ import dev.local.herdrchat.chat.workingElapsed
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.LiveEvent.BlockKind
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.ProjectedCursor
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.PromptContent
 import dev.local.herdrchat.net.QuestionResponse
@@ -81,6 +87,7 @@ import dev.local.herdrchat.ui.chat.AutoLoadEarlier
 import dev.local.herdrchat.ui.chat.ChatHeader
 import dev.local.herdrchat.ui.chat.EarlierLoadingBadge
 import dev.local.herdrchat.ui.chat.FollowListTail
+import dev.local.herdrchat.ui.chat.NoticeRow
 import dev.local.herdrchat.ui.chat.StreamingCursorLine
 import dev.local.herdrchat.ui.chat.TextWithCursor
 import dev.local.herdrchat.ui.chat.ThinkingBlock
@@ -123,13 +130,14 @@ fun ChatScreen(
     onAnswerQuestion: (requestId: String, responses: List<QuestionResponse>) -> Unit,
     onLoadEarlier: (onExpired: (String) -> Unit) -> Unit,
     showBack: Boolean = true,
-    onToggleFavorite: (String) -> Unit = {},
     onRetryCommands: () -> Unit = {},
 ) {
     val agent = snapshot.agents.firstOrNull { it.terminal == snapshot.openTerminal }
     val context = LocalContext.current
     // `+` 开的面板（与手打 `/` 互不干扰）；换会话时关掉
     var paletteOpenedByButton by remember(snapshot.openTerminal) { mutableStateOf(false) }
+    // 输入框此刻是否聚焦：面板只在聚焦时开（失焦即关，用户 2026-12-03 定）
+    var composerFocused by remember { mutableStateOf(false) }
     // 进行中的工具卡（mods-live-channel 06）接在正式消息后面一起分组：与同一次回复里已落盘的工具并成一组
     val blocks = remember(snapshot.messages, snapshot.liveBlocks, snapshot.toolVisibility) {
         val withLiveTools = snapshot.messages + listOfNotNull(liveToolMessage(snapshot.liveBlocks))
@@ -142,8 +150,13 @@ fun ChatScreen(
     val live = remember(snapshot.liveBlocks, snapshot.messages) {
         shownLiveBlocks(snapshot.liveBlocks, snapshot.messages)
     }
-    // 打字光标（mods-live-channel 07）：回复进行中，贴在末项 AI 正文的最后一个字后面；末项是你的话时单独一行
-    val cursorAt = remember(snapshot.replying, blocks, live) { cursorPlacement(snapshot.replying, blocks, live) }
+    // 新消息模型（message-model 05）：你说的话的占位画在最后（光标单独一行之后），旧路不拆
+    val liveSplit = remember(live, snapshot.projectedCursor) { splitPlaceholders(live, snapshot.projectedCursor != null) }
+    // 打字光标：新消息模型（message-model 04）照投影层给出的锚定画，不再自行推断；旧路走 cursorPlacement
+    val cursorAt = remember(snapshot.projectedCursor, snapshot.replying, blocks, live) {
+        snapshot.projectedCursor?.let { projectedCursorAt(it, blocks, live) }
+            ?: cursorPlacement(snapshot.replying, blocks, live)
+    }
     // 「等待回复…」行：光标优先（用户 2026-12-02 定）——光标在画时它不出现；只有没装 Mods 的会话
     // （光标永远不会亮）才靠它表达处理空档。判定与让位规则见 showWaitingReply
     val waitingReply = remember(working, snapshot.replying, cursorAt, snapshot.prompt, blocks, snapshot.liveBlocks, snapshot.modsConnected) {
@@ -177,7 +190,7 @@ fun ChatScreen(
         // 头部见 ChatHeader（双栏不显返回箭头）；顶栏属于输入框外面，按下即失焦
         ChatHeader(
             title = agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
-            subtitle = agent?.let { chatSubtitle(it.cwd, it.model) }.orEmpty(),
+            subtitle = agent?.let { chatSubtitle(it.cwd, it.branch, it.model) }.orEmpty(),
             showBack = showBack,
             onBack = onBack,
             modifier = Modifier.blurOnPress(),
@@ -283,6 +296,7 @@ fun ChatScreen(
                                         tools = block.tools,
                                         working = working || (snapshot.replying && block.tools.any(::isLiveTool)),
                                     )
+                                    is DisplayBlock.Notice -> NoticeRow(block.notice)
                                 }
                                 // working 抑制锚「正在流式的 turn」（尾块消息=最后一条 assistant）而非
                                 // 位置末块——working 中排队发消息（新 user 块垫后）不会让半程值露出
@@ -291,6 +305,7 @@ fun ChatScreen(
                                     is DisplayBlock.Reasoning -> block.lastMessageId.ifBlank { block.messageId }
                                     is DisplayBlock.Tools -> block.lastMessageId
                                     is DisplayBlock.User -> block.message.id
+                                    is DisplayBlock.Notice -> block.key
                                 }
                                 val streamingTurn = working && blockMsgId == lastAssistantId
                                 turnLabelsMap[block.key]?.takeIf { !streamingTurn }?.let {
@@ -306,15 +321,13 @@ fun ChatScreen(
                         }
                         // 进行中的块：各自和落盘后的正式消息同一个组件（正文两段式、思考折叠卡、你的话用户气泡），
                         // 落盘后换成正式消息时同一个下标、一样高（只是换了 key），列表不动
-                        items(live, key = { liveBlockKey(it.id) }) { block ->
-                            Column(Modifier.testTag(blockTestTag(liveBlockKey(block.id)))) {
-                                LiveBlockItem(block, cursor = cursorAt == CursorAt.LiveText(block.id), replying = snapshot.replying)
-                            }
-                        }
+                        liveItems(liveSplit.reply, cursorAt, snapshot.replying)
                         // Claude 还没出字：光标在 AI 的位置单独一行
                         if (cursorAt == CursorAt.Alone) {
                             item(key = "cursor") { StreamingCursorLine() }
                         }
+                        // 你说的话的占位（新消息模型 05：发送中 / 等待中）挂在最末尾
+                        liveItems(liveSplit.placeholders, cursorAt, snapshot.replying)
                         // 没装 Mods 的会话没有光标：处理空档由这一行微光兜底（光标在画时 waitingReply 必为 false）
                         if (waitingReply) {
                             item(key = WAITING_REPLY_KEY) {
@@ -332,21 +345,24 @@ fun ChatScreen(
             }
         }
 
-        // 底部区（chatv2 04 票停靠式 + cmdpal 02 票）：确认卡 > `/` 或 `+` 命令面板 > 快捷
-        // chips 行；挂起确认时确认卡盖住输入栏（stateless-bridge 11 用户拍板，推翻 04 票
-        // 「输入栏常驻」）——草稿 per-terminal 持久化，卡撤后原样回来。命令面板不再停靠在
-        // 输入栏上方，而是经 ComposerBar 的 panel 槽与输入栏合成同一个胶囊（用户 2026-12-02 定：
-        // 两者等宽同材质，是同一个组件，不是贴邻的两块）
+        // 底部区：确认卡 > `/` 或 `+` 命令面板；挂起确认时确认卡盖住输入栏（草稿 per-terminal 持久化，
+        // 卡撤后原样回来）。命令面板经 ComposerBar 的 panel 槽与输入栏合成同一个胶囊
         Column {
-            // 点选 skill：面板关掉，命令拼进草稿（用户已写的字跟在命令后面，不丢）
+            // 点选命令：面板关掉，命令拼进草稿（用户已写的字跟在命令后面，不丢）
             val pickCommand: (String) -> Unit = { name ->
                 paletteOpenedByButton = false
                 onDraftChange(applyCommand(draft, name))
             }
             // `+` 只切面板开关，草稿一个字都不动（用户 2026-12-02 定：别往输入框里塞 `/`）
             val toggleSkillPalette = { paletteOpenedByButton = !paletteOpenedByButton }
-            // 面板触发：手打 `/` 开头（草稿即过滤词），或点过 `+`（列全量）
-            val paletteQueryText = paletteQueryFor(draft, paletteOpenedByButton)
+            // 面板只在输入框聚焦时开（用户 2026-12-03 定：composer blur，这个浮动窗口也关闭）：
+            // 手打 `/` 的草稿还在，重新聚焦就再出现；`+` 开的那次随失焦关掉，不自己回来
+            val paletteQueryText = if (composerFocused) paletteQueryFor(draft, paletteOpenedByButton) else null
+            // 每次打开面板向 bridge 拉一次最新清单（服务端纯内存读；已有列表时静默刷新不闪，空/失败时显加载）
+            val paletteOpen = paletteQueryText != null
+            LaunchedEffect(paletteOpen, snapshot.openTerminal) {
+                if (paletteOpen) onRetryCommands()
+            }
             val pending = snapshot.prompt
             if (pending == null && snapshot.promptError != null) {
                 // 卡已撤（多半别处先答了）：提示挂在卡外，后到的设备也看得见
@@ -361,13 +377,6 @@ fun ChatScreen(
                     onAnswerQuestion = onAnswerQuestion,
                 )
                 return@Column
-            }
-            // 面板开着时 chips 让位：面板就长在输入栏同一个胶囊里，上面不再叠一行
-            if (paletteQueryText == null) {
-                CommandChipsRow(
-                    names = chipsFor(snapshot.favorites),
-                    onPick = pickCommand,
-                )
             }
             // 标准输入栏（chatv2 01 票三态）：计时每秒跳一次（仅 working 时起闹钟）
             var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -391,14 +400,17 @@ fun ChatScreen(
                 onInterrupt = onInterrupt,
                 onRetry = onRetry,
                 onTogglePalette = toggleSkillPalette,
+                // 输入框失焦 = 面板关（`+` 开的那次一并收掉）；聚焦状态回来时手打 `/` 的面板自己再出现
+                onInputFocusChanged = { focused ->
+                    if (composerFocused != focused) composerFocused = focused
+                    if (!focused && paletteOpenedByButton) paletteOpenedByButton = false
+                },
                 panel = if (paletteQueryText != null) {
                     {
                         CommandPalettePanel(
                             state = snapshot.commands,
                             query = paletteQueryText,
-                            favorites = snapshot.favorites,
                             onPick = pickCommand,
-                            onToggleFavorite = onToggleFavorite,
                             onRetry = onRetryCommands,
                         )
                     }
@@ -454,8 +466,18 @@ private fun LiveBlockItem(block: LiveBlock, cursor: Boolean, replying: Boolean) 
             showQueued = false,
             // 没有发送状态，不会出「重试」
             onRetry = {},
+            waiting = block.waiting,
         )
         BlockKind.TEXT, BlockKind.TOOL -> AiStreaming(block.text, cursor = cursor)
+    }
+}
+
+/** 一段进行中的块接进列表（各带自己的 key 与测试标记）；[cursorAt] 决定光标贴在哪块正文后面。 */
+private fun LazyListScope.liveItems(blocks: List<LiveBlock>, cursorAt: CursorAt, replying: Boolean) {
+    items(blocks, key = { liveBlockKey(it.id) }) { block ->
+        Column(Modifier.testTag(blockTestTag(liveBlockKey(block.id)))) {
+            LiveBlockItem(block, cursor = cursorAt == CursorAt.LiveText(block.id), replying = replying)
+        }
     }
 }
 
@@ -515,7 +537,11 @@ private fun AiStreaming(text: String, cursor: Boolean = false) {
  *
  * 命令面板开着时经 [panel] 槽画在**同一个胶囊的上半截**（面板在上、1dp 发丝线、输入行在下——
  * 用户 2026-12-02 定：面板与输入栏等宽同材质，是同一个组件；此前面板是贴屏幕边的 Sheet，
- * 和输入栏毫无关系）；面板关着时就是单行胶囊。[panel] 非空即「面板开着」，`+` 的高亮跟着它走。
+ * 和输入栏毫无关系）；面板关着时就是单行胶囊。[panel] 非空即「面板开着」，`+` 的高亮跟着它走
+ * （开着转 primary 色——用户 2026-12-03 定「`+` 不要蓝色」）。
+ *
+ * 点 `+` = 输入框进入聚焦态（键盘弹出）再开 / 关面板（用户 2026-12-03 定）；输入框的聚焦变化经
+ * [onInputFocusChanged] 报给调用方——面板只在聚焦时开，失焦即关由调用方收尾。
  */
 @Composable
 internal fun ComposerBar(
@@ -528,12 +554,14 @@ internal fun ComposerBar(
     onInterrupt: (reportError: (String) -> Unit) -> Unit,
     onRetry: () -> Unit,
     onTogglePalette: () -> Unit = {},
+    onInputFocusChanged: (Boolean) -> Unit = {},
     panel: (@Composable () -> Unit)? = null,
 ) {
     val button = composerButton(working, draftBlank = draft.isBlank())
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val inputFocus = remember { FocusRequester() }
     // 用 TextFieldValue 托管选区：外部写入（点 `+` 填 `/`、点选 skill 补全、切换会话恢复草稿）时
     // 将光标置到末尾，避免聚焦态点 `+` 后继续打字插到 `/` 前面；普通键入与手动移动光标完全保留。
     // 草稿经 VM 异步回流：键入时先写 fieldValue、draft 下一帧才追上——所以只在 draft 相对
@@ -571,13 +599,18 @@ internal fun ComposerBar(
                 Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onTogglePalette),
+                    .clickable {
+                        // 点 `+` 是输入栏里的操作：输入框先进入聚焦态（键盘弹出），再开 / 关面板
+                        inputFocus.requestFocus()
+                        keyboardController?.show()
+                        onTogglePalette()
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     HerdrIcons.Add,
                     contentDescription = if (panel != null) "关闭命令面板" else "命令面板",
-                    tint = if (panel != null) C.Tint else C.T2,
+                    tint = if (panel != null) C.T1 else C.T2,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -590,7 +623,11 @@ internal fun ComposerBar(
                     fieldValue = next
                     if (textChanged) onDraftChange(next.text)
                 },
-                modifier = Modifier.weight(1f).testTag(COMPOSER_INPUT_TAG),
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(inputFocus)
+                    .onFocusChanged { onInputFocusChanged(it.isFocused) }
+                    .testTag(COMPOSER_INPUT_TAG),
                 cursorBrush = SolidColor(C.Tint),
                 textStyle = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, color = C.T1),
                 maxLines = 4,
@@ -690,11 +727,12 @@ private val LIVE_TEXT = "已补上 `ChatStore.liveBlocks`：\n\n" +
     "接下来跑变异验证，把每条被守的行为逐个改坏，看测试会不会"
 
 @Composable
-private fun chatScreenPreview(
+internal fun chatScreenPreview(
     agent: Agent,
     vararg messages: UiMessage,
     liveBlocks: List<LiveBlock> = emptyList(),
     replying: Boolean = false,
+    projectedCursor: ProjectedCursor? = null,
 ) {
     HerdrTheme {
         ChatScreen(
@@ -704,6 +742,7 @@ private fun chatScreenPreview(
                 messages = messages.toList(),
                 liveBlocks = liveBlocks,
                 replying = replying,
+                projectedCursor = projectedCursor,
             ),
             draft = "",
             onDraftChange = {},
@@ -719,9 +758,9 @@ private fun chatScreenPreview(
     }
 }
 
-private fun previewAgent(state: String) = Agent(terminal = "t1", title = "herdr-chat-bridge", state = state)
+internal fun previewAgent(state: String) = Agent(terminal = "t1", title = "herdr-chat-bridge", state = state)
 
-private fun previewUser(text: String) = UiMessage(id = "u-" + text.hashCode(), role = "user", ts = "", parts = listOf(Part.Text(text)))
+internal fun previewUser(text: String) = UiMessage(id = "u-" + text.hashCode(), role = "user", ts = "", parts = listOf(Part.Text(text)))
 
 private fun previewAi(id: String, text: String) = UiMessage(id = id, role = "assistant", ts = "", parts = listOf(Part.Text(text)))
 

@@ -192,6 +192,44 @@ Status: ready-for-agent
 
 ## 实施记录
 
+### 05 你说的话的占位（2026-12-03）
+
+占位在投影层进行中区域里（`ProjectedLiveArea.pending`，值类型 `PendingUserMessages`，`ProjectedPlaceholders.swift`），协议上是 `ProjectedLiveBlock.user`，
+出现 / 变化 / 撤掉一律走 `live_reset`。详见票 05 Comments。后续票要知道的：
+
+- 新路输入多了 `phoneSent` / `phoneSendFailed`（`HcChatSource.send` → `LiveSessions.recordSend`，只记在开着新路流的状态上）与 `promptSubmitted`（Mods 0.7.0 的 `prompt` 上报带 `queued`）。
+- 每一行 Mods 转发的行现在都交进行中区域（queue / delivery / prompt 门配占位）。
+- 09 删旧路时：`TranscriptProjection` 的 `queued / absorbed`（插入条目取原文）与 `PendingUserMessages` 的先后判断可合一；Mods 的 `prompt` 上报只剩 `queued` 有新路用。
+- bridge 中途重启不重放等待中的那句（Mods hello 里排队输入的状态不可靠），见票 05「有意的决定」。
+
+### 04 冒字：进行中的块与光标（2026-12-03，ff `7b560c0`）
+
+进行中区域收进投影层的值类型 `ProjectedLiveArea`，`TranscriptProjection.apply(_ input:)` 是新路统一入口；`liveSnapshot` = 可见块 + 光标，
+`takeLiveChange()` 与上次做差决定发 `live_delta`（纯接字）还是 `live_reset`。首条整串自带 `live`（打开即补发全文）。详见票 04 Comments。后续票要知道的：
+
+- 新路的输入是 `ProjectedInput`（row / delta / tool / hello / turnDone / terminalGone），实时会话台只搬运；`LiveSessions` 每份状态另留
+  `projectedLive` 快照给后来打开的流补发。
+- `ModsRow.step` 只在主会话非合成 response 门行上有值（Mods 0.6.0 带的），投影层按「哪次请求的第几块」撤掉被落盘行取代的进行中的块；
+  工具卡按调用号；`projectedLandedTools` 挡住先落盘后到的 `tool.call`。
+- 光标锚定 `ProjectedCursor`：`replying` + `entry_id` / `live_block_id` / `standalone` / 不设（思考块、工具卡自带微光）。手机只做编号 → 渲染项的对应。
+- **进行中的状态机是旧路 `LiveSessions` 的同形副本**（两路并存到 09）。09 删旧路时 `Block` / `alignBlocks` / `finishTurn` / `land` 整片删，
+  `ProjectedLiveArea` 成为唯一一份；Standards 轴留下的去重意见（同一 row 两套入口、`landedTools` 外挂、`ProjectedLiveBlockValue` 命名）一并在 09 收。
+- 05 的「等待中」占位：`liveSnapshot` 目前只出正文 / 思考 / 工具卡（`userInput` 在 `visibleBlocks` 里是 nil），占位从 `queued` 出时要在这里加一种块。
+
+### 03 实时：Mods 送来的行接在后面（2026-12-02）
+
+Mods 0.5.0 一个数组门钩子原样转发行（`row` 上报）→ 实时会话台交给开着 `OpenProjected` 的流 → 每条流一份常驻的整投影（`ProjectedFeed`）
+apply、发 `appended` / `updated`。详见票 03 Comments。后续票要知道的：
+
+- 实时一侧的入口是 `TranscriptProjection.apply(mods:)`：按门把请求形态还原成文件行、再走同一个 `apply`；queue / delivery 两门的配对状态
+  （`queued` / `absorbed`）也在投影值里——05 的「等待中」占位从 `queued` 出即可。
+- 整串变化只有「末尾加一条」「按编号改一条」（`takeChanges()`）；04 的进行中的块（接字 / 整段重设）另加事件。
+- 工具结果预览两边都只取 `content`（不是票面写的 `tool.call` 返回值 / `toolUseResult`），见票 03「有意的决定」。
+- 为两条路一致改了 02 的两条规则：调用号没出现过的工具结果不断组；caveat 与打断标记不算用户消息（06 把打断变提示行时从这里接）。
+- 一致性性质测试的 Mods 一侧由 `ModsDoorSimulator`（`ProjectionConsistencyTests.swift`）按 01 的「门与文件行的对应」生成；新夹具加进
+  `fixtures` 即受约束。
+- 终端换会话时 OpenProjected 流以 `UNAVAILABLE`（`session_switched`）结束、手机重开；整份投影随流放掉。07 翻页从 `ProjectedFeed` 手上的投影取。
+
 ### 02 打通：打开会话时历史按新投影显示（2026-12-02，merge `f725df2`）
 
 投影层 `Projection.swift`（`TranscriptProjection`，逐行 apply 的纯值类型）+ 新 RPC `OpenProjected`（首条整串 `ProjectedList`，之后只有确认卡事件）+ Android 设置「新消息模型（试验）」。详见票 02 Comments。后续票要知道的：

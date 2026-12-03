@@ -4,7 +4,10 @@ import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.ChatMessage
 import dev.local.herdrchat.net.LiveEvent
+import dev.local.herdrchat.net.Notice
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.ProjectedCursor
+import dev.local.herdrchat.net.ProjectedLiveBlock
 import dev.local.herdrchat.net.Prompt
 
 /** 本地占位气泡的发送状态（客户端契约：发送中 → 已发出 → 回声替换）。 */
@@ -19,6 +22,8 @@ data class UiMessage(
     val sendState: SendState? = null,
     // 排队输入（服务端消息才有意义；「queued && working」→ 气泡排队小标，idle 自然消失）
     val queued: Boolean = false,
+    // 提示行（message-model 06）：role = "notice" 的消息才有
+    val notice: Notice? = null,
 )
 
 /** 进行中的块：还没落盘的内容，挂在列表末尾，不参与按编号的合并（落盘后被正式消息取代）。 */
@@ -30,6 +35,8 @@ data class LiveBlock(
     // 工具块（mods-live-channel 06）：真正的工具名与一句话说明；别的块为空
     val toolName: String = "",
     val summary: String = "",
+    // 新消息模型（message-model 05）：你说的话的占位是等待中（回复中途说的、在等 Claude 接收）；发送中与旧路为 false
+    val waiting: Boolean = false,
 )
 
 /**
@@ -75,6 +82,10 @@ class ChatStore {
     var replying: Boolean = false
         private set
 
+    /** 新消息模型（message-model 04）：投影层给出的光标锚定；旧路为 null（由手机自行推断）。 */
+    var projectedCursor: ProjectedCursor? = null
+        private set
+
     /** 卡片上显示的那一条：最新到达的（较早的多半是电脑上已答、tool_result 还没落盘的）。 */
     val prompt: Prompt? get() = prompts.lastOrNull()
 
@@ -111,8 +122,8 @@ class ChatStore {
     private var localSeq = 0L
 
     /**
-     * 这条会话走新消息模型（message-model 02，设置里的试验开关）：列表只由整串（[BridgeEvent.ProjectedList]）整体替换，
-     * 手机不合并、不去重；本地只在发送请求返回前显示自己刚发的那句。
+     * 这条会话走新消息模型（message-model 02，设置里的试验开关）：列表只由整串（[BridgeEvent.ProjectedList]）整体替换、
+     * 之后照「历史追加一条 / 按编号改一条」（03）改，手机不合并、不去重、不判断语义；本地只在发送请求返回前显示自己刚发的那句。
      */
     private var projected = false
 
@@ -123,6 +134,7 @@ class ChatStore {
         messages = emptyList()
         liveBlocks = emptyList()
         replying = false
+        projectedCursor = if (projected) ProjectedCursor() else null
         modsConnected = null
         prompts = emptyList()
         promptError = null
@@ -167,7 +179,7 @@ class ChatStore {
         val idx = messages.indexOfFirst { it.sendState == SendState.Sending && textOf(it.parts) == text }
         if (idx < 0) return
         messages = messages.toMutableList().also {
-            // 新消息模型：请求返回即撤（之后由投影层出它，03 / 05 票起实时；本票要重开才看得到）
+            // 新消息模型：请求返回即撤——之后由投影层出它（05：「发送中 / 等待中」占位在进行中区域，落盘后换成正式那条），手机不按文字替换
             if (ok && projected) it.removeAt(idx) else it[idx] = it[idx].copy(sendState = state)
         }
     }
@@ -210,6 +222,7 @@ class ChatStore {
                 // 在途内容随整体替换一起清：服务端在快照后面紧跟重放（落盘消息 + 每个进行中的块）
                 liveBlocks = emptyList()
                 replying = false
+                projectedCursor = null
                 modsConnected = event.modsConnected
                 loading = false
                 openFailed = false
@@ -217,17 +230,46 @@ class ChatStore {
                 loadingEarlier = false
                 cursor = event.before
             }
-            // 新消息模型：整串整体替换、照画。翻页 07 票做，这里不进自动加载；新流不带 Mods 状态，不出提示
+            // 新消息模型：整串整体替换、照画（04 起同时带进行中块全文与光标）。翻页 07 票做；新流不带 Mods 状态
             is BridgeEvent.ProjectedList -> if (event.terminal == openTerminal) {
                 messages = event.entries.map { it.toUi() }
-                liveBlocks = emptyList()
-                replying = false
+                liveBlocks = event.liveBlocks.map { it.toLiveBlock() }
+                replying = event.cursor.replying
+                projectedCursor = event.cursor
                 modsConnected = null
                 loading = false
                 openFailed = false
                 moreHistory = false
                 loadingEarlier = false
                 cursor = ""
+            }
+            // 新消息模型：历史追加一条（接在末尾，自己刚发还没回执的那句仍留在最底下；同编号已在 = 按改处理）
+            is BridgeEvent.ProjectedAppended -> if (event.terminal == openTerminal) {
+                val entry = event.entry.toUi()
+                val idx = messages.indexOfFirst { it.id == entry.id }
+                messages = if (idx >= 0) {
+                    messages.toMutableList().also { it[idx] = entry }
+                } else {
+                    val pending = messages.takeLastWhile { it.sendState != null }
+                    messages.dropLast(pending.size) + entry + pending
+                }
+            }
+            // 新消息模型：历史按编号改一条（没有这一条就忽略）
+            is BridgeEvent.ProjectedUpdated -> if (event.terminal == openTerminal) {
+                val idx = messages.indexOfFirst { it.id == event.entry.id }
+                if (idx >= 0) messages = messages.toMutableList().also { it[idx] = event.entry.toUi() }
+            }
+            // 新消息模型（04）：进行中接字——往指定编号的进行中块末尾接文本
+            is BridgeEvent.ProjectedLiveDelta -> if (event.terminal == openTerminal) {
+                liveBlocks = liveBlocks.map {
+                    if (it.id == event.blockId) it.copy(text = it.text + event.text) else it
+                }
+            }
+            // 新消息模型（04）：进行中整段重设——整体替换进行中块与光标
+            is BridgeEvent.ProjectedLiveReset -> if (event.terminal == openTerminal) {
+                liveBlocks = event.blocks.map { it.toLiveBlock() }
+                replying = event.cursor.replying
+                projectedCursor = event.cursor
             }
             is BridgeEvent.HistoryPage -> if (event.terminal == openTerminal) {
                 val older = event.messages.map { it.toUi() }
@@ -327,7 +369,10 @@ class ChatStore {
     private fun textOf(parts: List<Part>): String =
         parts.filterIsInstance<Part.Text>().joinToString("\n") { it.text }
 
-    private fun ChatMessage.toUi() = UiMessage(id = id, role = role, ts = ts, parts = parts, queued = queued)
+    private fun ChatMessage.toUi() = UiMessage(id = id, role = role, ts = ts, parts = parts, queued = queued, notice = notice)
+
+    private fun ProjectedLiveBlock.toLiveBlock() =
+        LiveBlock(id = id, kind = kind, text = text, toolName = toolName, summary = summary, waiting = waiting)
 }
 
 /** 重连退避：1s 起、翻倍、封顶 30s（客户端契约；gRPC 内建重连外的流级重开节奏）。 */

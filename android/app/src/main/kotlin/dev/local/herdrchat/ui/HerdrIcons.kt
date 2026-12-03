@@ -7,7 +7,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.rounded.Bolt
@@ -17,6 +16,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Psychology
@@ -41,9 +42,6 @@ object HerdrIcons {
 
     /** 回复中的发送键变停止键（2026-11-21 真机反馈拍板）。 */
     val Stop = Icons.Filled.Stop
-
-    /** 面板已收藏标记（cmdpal 02 票；长按切换）。 */
-    val Star = Icons.Filled.Star
 
     // —— 主 Tab 图标（手机三 Tab 与 pad 双栏左栏胶囊行共用，02 票） ——
     val Inbox = Icons.Filled.Inbox
@@ -93,4 +91,11 @@ object HerdrIcons {
 
     /** 只读终端画面页手动刷新。 */
     val Refresh = Icons.Rounded.Refresh
+
+    // —— 命令面板行的来源图标徽（2026-12-03） ——
+    /** 命令来源图标：内置=终端 / 插件=拼图 / 技能=闪电（与工具行同一枚）/ MCP=集线器。 */
+    val SourceBuiltin = Icons.Rounded.Terminal
+    val SourcePlugin = Icons.Rounded.Extension
+    val SourceSkill = Icons.Rounded.Bolt
+    val SourceMcp = Icons.Rounded.Hub
 }

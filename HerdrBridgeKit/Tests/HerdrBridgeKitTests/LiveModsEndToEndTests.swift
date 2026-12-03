@@ -169,6 +169,8 @@ struct LiveModsEndToEndTests {
     case .prompt: return "prompt"
     case .tool: return "tool"
     case .turnDone: return "turn_done"
+    case .row: return "row"
+    case .commands: return "commands"
     }
   }
 
@@ -176,10 +178,12 @@ struct LiveModsEndToEndTests {
   func reportBytes(_ report: ModsReport) -> Int {
     switch report.event {
     case .append(_, _, let message), .userAppend(_, _, let message): return HcJSON.object(message).encoded().count
-    case .delta(_, _, _, let text), .prompt(_, let text): return text.utf8.count
+    case .delta(_, _, _, let text), .prompt(_, let text, _): return text.utf8.count
     case .tool(_, let name, let summary): return name.utf8.count + summary.utf8.count
     case .hello(_, let blocks): return blocks.reduce(0) { $0 + $1.text.utf8.count }
     case .turnDone: return 0
+    case .row(let row): return HcJSON.object(row.message).encoded().count
+    case .commands(let items): return items.reduce(0) { $0 + $1.name.utf8.count + $1.description.utf8.count }
     }
   }
 

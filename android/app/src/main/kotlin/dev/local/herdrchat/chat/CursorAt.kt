@@ -1,6 +1,7 @@
 package dev.local.herdrchat.chat
 
 import dev.local.herdrchat.net.LiveEvent.BlockKind
+import dev.local.herdrchat.net.ProjectedCursor
 
 /** 打字光标画在哪（mods-live-channel 07）。 */
 sealed interface CursorAt {
@@ -32,8 +33,26 @@ fun cursorPlacement(replying: Boolean, blocks: List<DisplayBlock>, live: List<Li
         }
     }
     return when (val last = blocks.lastOrNull()) {
-        null, is DisplayBlock.User -> CursorAt.Alone
+        null, is DisplayBlock.User, is DisplayBlock.Notice -> CursorAt.Alone
         is DisplayBlock.Rich -> CursorAt.Message(last.key)
         is DisplayBlock.Reasoning, is DisplayBlock.Tools -> CursorAt.None
+    }
+}
+
+/**
+ * 新消息模型（message-model 04）光标翻译：由投影层直接给出是否在回复与锚定目标，手机不再自行推断，
+ * 只把目标编号对应到屏幕上的渲染项。
+ */
+fun projectedCursorAt(cursor: ProjectedCursor, blocks: List<DisplayBlock>, live: List<LiveBlock>): CursorAt {
+    if (!cursor.replying) return CursorAt.None
+    return when (val anchor = cursor.anchor) {
+        ProjectedCursor.Anchor.None -> CursorAt.None
+        ProjectedCursor.Anchor.Standalone -> CursorAt.Alone
+        is ProjectedCursor.Anchor.LiveBlock ->
+            if (live.any { it.id == anchor.blockId }) CursorAt.LiveText(anchor.blockId) else CursorAt.None
+        is ProjectedCursor.Anchor.Entry ->
+            blocks.lastOrNull { it is DisplayBlock.Rich && it.messageId == anchor.entryId }
+                ?.let { CursorAt.Message(it.key) }
+                ?: CursorAt.None
     }
 }

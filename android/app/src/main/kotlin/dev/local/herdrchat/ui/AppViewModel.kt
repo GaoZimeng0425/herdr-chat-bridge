@@ -13,8 +13,6 @@ import dev.local.herdrchat.bridgeUrlKey
 import dev.local.herdrchat.chat.BannerGate
 import dev.local.herdrchat.chat.ChatStore
 import dev.local.herdrchat.chat.DraftStore
-import dev.local.herdrchat.chat.FavoriteCommand
-import dev.local.herdrchat.chat.FavoriteStore
 import dev.local.herdrchat.chat.LiveBlock
 import dev.local.herdrchat.chat.PaletteCommand
 import dev.local.herdrchat.chat.SEEN_LABEL
@@ -33,6 +31,7 @@ import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.net.GrpcBridgeClient
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.ProjectedCursor
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.isCursorExpired
@@ -74,6 +73,8 @@ data class Snapshot(
     val modsConnected: Boolean? = null,
     /** 回复进行中（mods-live-channel 07）：会话页的打字光标亮着；见 [dev.local.herdrchat.chat.ChatStore.replying]。 */
     val replying: Boolean = false,
+    /** 新消息模型（message-model 04）：投影层给出的光标锚定；旧路为 null。 */
+    val projectedCursor: ProjectedCursor? = null,
     /** 当前会话挂起的确认（最新一条）；会话页 blocked 以它为准。 */
     val prompt: Prompt? = null,
     /** 当前确认卡是否正在提交作答（防弱网连点）。 */
@@ -88,14 +89,14 @@ data class Snapshot(
     val loadingEarlier: Boolean = false,
     /** 服务端给的下一页历史游标（供顶部自动翻页按游标防失败死循环）。 */
     val historyCursor: String = "",
+    /** 本地配对偏好是否已完成首次读取：未就绪前不决定引导/主界面路由，避免冷启动首帧闪过引导页。 */
+    val prefsLoaded: Boolean = false,
     val url: String = "",
     val token: String = "",
     /** 当前会话草稿（chatv2 01 票：per-terminal，DataStore 持久化）。 */
     val draft: String = "",
-    /** 命令面板清单（cmdpal 02 票）：按打开会话的终端拉取（服务端用其 cwd 扫描）。 */
+    /** 命令面板清单：按打开会话的终端拉取（由 Mods `$.command.list()` 上报）。 */
     val commands: CommandCatalogUi = CommandCatalogUi.Idle,
-    /** 命令收藏（全局列表）。 */
-    val favorites: List<FavoriteCommand> = emptyList(),
     /** 聊天里显示多少工具调用（对齐 T3 Code 的 ToolCallVisibility；审批/提问不受它影响）。 */
     val toolVisibility: ToolVisibility = ToolVisibility.ShowAll,
     /** 全局字体缩放档位（设置页「字体大小」；与系统字体大小叠乘）。 */
@@ -137,28 +138,15 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private var currentDraft = ""
     private var draftWriteJob: Job? = null
 
-    // 命令收藏（cmdpal 02 票）：全局列表（name）存 DataStore，toggle 即落盘
-    private val favoriteStore = FavoriteStore(object : FavoriteStore.Persist {
-        private val key = stringSetPreferencesKey("cmdpal.favorites")
-
-        // 旧存量是 "source|name" 编码（zcode 移除前）：读时剥前缀迁移，写只存裸 name
-        private fun decode(raw: String): FavoriteCommand? =
-            FavoriteCommand(name = raw.substringAfter('|', raw))
-
-        override suspend fun read(): List<FavoriteCommand> =
-            context.bridgePrefs.data.first()[key].orEmpty().mapNotNull(::decode)
-
-        override suspend fun write(favorites: List<FavoriteCommand>) {
-            context.bridgePrefs.edit { it[key] = favorites.map { it.name }.toSet() }
-        }
-    })
-    private var favorites: List<FavoriteCommand> = emptyList()
+    private var prefsLoaded = false
     private var toolVisibility: ToolVisibility = ToolVisibility.ShowAll
     private var fontScale: FontScale = FontScale.Standard
     private var newMessageModel = false
 
-    /** 命令清单 UI 态（当前打开会话的）。 */
+    /** 命令清单 UI 态（当前打开会话的）及请求代次保护，防旧慢回包覆写新清单。 */
     private var commandsUi: CommandCatalogUi = CommandCatalogUi.Idle
+    private var commandsJob: Job? = null
+    private var commandsSeq = 0L
     private var terminalScreenTerminal: String? = null
     private var terminalScreenUi: TerminalScreenUi = TerminalScreenUi.Loading
     private var screenJob: Job? = null
@@ -171,6 +159,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 (event is BridgeEvent.ChatReset && event.terminal == store.openTerminal)
             ) {
                 invalidateHistoryPaging()
+                if (event is BridgeEvent.ChatReset) {
+                    refreshCommands(event.terminal, reset = false)
+                }
             }
             // 横幅（parity-1-discover 05）：与事件到达前的会话表比较，先算再并入 store
             val banner = bannerFor(store.agents, event)
@@ -198,6 +189,10 @@ class AppViewModel(private val context: Context) : ViewModel() {
     val snapshot: StateFlow<Snapshot> = _snapshot
 
     init {
+        // 命令收藏已删（2026-12-03）：清掉旧版本留在偏好里的收藏键，没有代码再读它
+        viewModelScope.launch {
+            context.bridgePrefs.edit { it.remove(stringSetPreferencesKey("cmdpal.favorites")) }
+        }
         viewModelScope.launch {
             context.bridgePrefs.data.collect { prefs ->
                 val url = prefs[bridgeUrlKey].orEmpty()
@@ -206,16 +201,13 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 toolVisibility = ToolVisibility.fromRaw(prefs[stringPreferencesKey("toolCallVisibility")])
                 fontScale = FontScale.fromRaw(prefs[fontScaleKey])
                 newMessageModel = prefs[newMessageModelKey] ?: false
+                prefsLoaded = true
                 // 未配置 = 引导页：不弹横幅（已挂着的也撤下）
                 val onboarding = url.isBlank() || token.isBlank()
                 bannerGate.setOnboarding(onboarding)
                 if (onboarding) topSlot = topSlot.clearBanner()
                 publish(url = url, token = token)
             }
-        }
-        viewModelScope.launch {
-            favorites = favoriteStore.restore()
-            publish()
         }
     }
 
@@ -441,31 +433,45 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     }
 
-    /** 命令面板清单拉取（打开会话 / 失败重试共用；spec 决策 2：服务端 60s TTL 兜重复）。 */
-    fun refreshCommands(terminal: String) {
-        commandsUi = CommandCatalogUi.Loading
-        launchUnary(
-            "listCommands",
-            onFail = { commandsUi = CommandCatalogUi.Failed },
-        ) {
-            val entries = client.listCommands(terminal)
-            commandsUi = CommandCatalogUi.Ready(
-                entries.map { PaletteCommand(it.name, it.description, if (it.hasScope()) it.scope else null) },
-            )
-        }
-    }
-
-    /** 失败态的「重试」。 */
-    fun retryCommands() {
-        store.openTerminal?.let(::refreshCommands)
-    }
-
-    /** 面板条目长按收藏/取消（全局列表）。 */
-    fun toggleFavorite(name: String) {
-        viewModelScope.launch {
-            favorites = favoriteStore.toggle(name)
+    /**
+     * 命令面板清单拉取（打开会话 / 重试 / 开面板或会话重置时静默刷新共用）。
+     * `reset = true`（切会话）立刻清空并显 Loading；`reset = false` 时若已有非空列表则静默后台更新（不闪、失败保旧表）。
+     */
+    fun refreshCommands(terminal: String, reset: Boolean = true) {
+        val seq = ++commandsSeq
+        commandsJob?.cancel()
+        val keepExisting = !reset && commandsUi is CommandCatalogUi.Ready &&
+            (commandsUi as CommandCatalogUi.Ready).commands.isNotEmpty()
+        if (!keepExisting) {
+            commandsUi = CommandCatalogUi.Loading
             publish()
         }
+        commandsJob = viewModelScope.launch {
+            try {
+                val entries = client.listCommands(terminal)
+                if (commandsSeq == seq && store.openTerminal == terminal) {
+                    // 静默刷新拿到空清单（Mods 还没为换过的会话报到）时不拿它盖掉已有的列表
+                    if (!keepExisting || entries.isNotEmpty()) {
+                        commandsUi = CommandCatalogUi.Ready(
+                            entries.map { PaletteCommand(it.name, it.description, if (it.hasScope()) it.scope else null) },
+                        )
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "listCommands 失败: ${e.message}")
+                if (commandsSeq == seq && store.openTerminal == terminal && !keepExisting) {
+                    commandsUi = CommandCatalogUi.Failed
+                }
+            }
+            if (commandsSeq == seq && store.openTerminal == terminal) publish()
+        }
+    }
+
+    /** 失败态 / 空态点击重试，或重新打开面板时静默拉最新清单。 */
+    fun retryCommands() {
+        store.openTerminal?.let { refreshCommands(it, reset = false) }
     }
 
     /** 打开或手动刷新普通程序子会话的只读终端画面（session-card-v2：不自动轮询）。 */
@@ -571,6 +577,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             liveBlocks = store.liveBlocks,
             modsConnected = store.modsConnected,
             replying = store.replying,
+            projectedCursor = store.projectedCursor,
             prompt = store.prompt,
             promptAnswering = store.promptAnswering,
             promptError = store.promptError,
@@ -579,11 +586,11 @@ class AppViewModel(private val context: Context) : ViewModel() {
             moreHistory = store.moreHistory,
             loadingEarlier = store.loadingEarlier,
             historyCursor = store.historyCursor().orEmpty(),
+            prefsLoaded = prefsLoaded,
             url = url ?: _snapshot.value.url,
             token = token ?: _snapshot.value.token,
             draft = currentDraft,
             commands = commandsUi,
-            favorites = favorites,
             toolVisibility = toolVisibility,
             fontScale = fontScale,
             newMessageModel = newMessageModel,

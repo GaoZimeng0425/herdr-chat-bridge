@@ -35,6 +35,7 @@ object ProtoMapping {
         parent = a.parent,
         model = a.model,
         effort = a.effort,
+        branch = a.branch,
         contextUsedTokens = a.contextUsedTokens,
         contextWindowTokens = a.contextWindowTokens,
         isAgent = a.isAgent,
@@ -80,17 +81,63 @@ object ProtoMapping {
             terminal = terminal,
             entries = ev.list.entriesList.mapNotNull { projectedEntry(it, terminal) },
             more = ev.list.more,
+            liveBlocks = ev.list.live.blocksList.mapNotNull(::projectedLiveBlock),
+            cursor = projectedCursor(ev.list.live.cursor),
+        )
+        Bridge.ProjectedEvent.KindCase.APPENDED ->
+            projectedEntry(ev.appended, terminal)?.let { BridgeEvent.ProjectedAppended(terminal, it) }
+        Bridge.ProjectedEvent.KindCase.UPDATED ->
+            projectedEntry(ev.updated, terminal)?.let { BridgeEvent.ProjectedUpdated(terminal, it) }
+        Bridge.ProjectedEvent.KindCase.LIVE_DELTA ->
+            BridgeEvent.ProjectedLiveDelta(terminal, ev.liveDelta.id, ev.liveDelta.text)
+        Bridge.ProjectedEvent.KindCase.LIVE_RESET -> BridgeEvent.ProjectedLiveReset(
+            terminal = terminal,
+            blocks = ev.liveReset.blocksList.mapNotNull(::projectedLiveBlock),
+            cursor = projectedCursor(ev.liveReset.cursor),
         )
         Bridge.ProjectedEvent.KindCase.PROMPT -> BridgeEvent.PromptShown(prompt(ev.prompt, terminal))
         Bridge.ProjectedEvent.KindCase.RESOLVED -> BridgeEvent.PromptResolved(terminal, ev.resolved.requestId)
         else -> null
     }
 
+    private fun projectedLiveBlock(b: Bridge.ProjectedLiveBlock): ProjectedLiveBlock? = when (b.kindCase) {
+        Bridge.ProjectedLiveBlock.KindCase.TEXT ->
+            ProjectedLiveBlock(id = b.id, kind = LiveEvent.BlockKind.TEXT, text = b.text)
+        Bridge.ProjectedLiveBlock.KindCase.THINKING ->
+            ProjectedLiveBlock(id = b.id, kind = LiveEvent.BlockKind.THINKING, text = b.thinking)
+        Bridge.ProjectedLiveBlock.KindCase.TOOL ->
+            ProjectedLiveBlock(id = b.id, kind = LiveEvent.BlockKind.TOOL, toolName = b.tool.name, summary = b.tool.summary)
+        Bridge.ProjectedLiveBlock.KindCase.USER ->
+            ProjectedLiveBlock(id = b.id, kind = LiveEvent.BlockKind.USER_INPUT, text = b.user.text, waiting = b.user.waiting)
+        else -> null
+    }
+
+    private fun projectedCursor(c: Bridge.ProjectedCursor): ProjectedCursor = ProjectedCursor(
+        replying = c.replying,
+        anchor = when (c.anchorCase) {
+            Bridge.ProjectedCursor.AnchorCase.ENTRY_ID -> ProjectedCursor.Anchor.Entry(c.entryId)
+            Bridge.ProjectedCursor.AnchorCase.LIVE_BLOCK_ID -> ProjectedCursor.Anchor.LiveBlock(c.liveBlockId)
+            Bridge.ProjectedCursor.AnchorCase.STANDALONE ->
+                if (c.standalone) ProjectedCursor.Anchor.Standalone else ProjectedCursor.Anchor.None
+            else -> ProjectedCursor.Anchor.None
+        },
+    )
+
     private fun projectedEntry(e: Bridge.ProjectedEntry, terminal: String): ChatMessage? = when (e.kindCase) {
         Bridge.ProjectedEntry.KindCase.USER ->
             ChatMessage(id = e.id, terminal = terminal, role = "user", ts = e.ts, parts = listOf(Part.Text(e.user.text)))
         Bridge.ProjectedEntry.KindCase.ASSISTANT ->
             ChatMessage(id = e.id, terminal = terminal, role = "assistant", ts = e.ts, parts = e.assistant.partsList.mapNotNull(::part))
+        Bridge.ProjectedEntry.KindCase.NOTICE -> notice(e.notice)?.let {
+            ChatMessage(id = e.id, terminal = terminal, role = "notice", ts = e.ts, notice = it)
+        }
+        else -> null
+    }
+
+    private fun notice(n: Bridge.ProjectedNotice): Notice? = when (n.kind) {
+        Bridge.NoticeKind.NOTICE_KIND_COMPACTED -> Notice(Notice.Kind.Compacted)
+        Bridge.NoticeKind.NOTICE_KIND_INTERRUPTED -> Notice(Notice.Kind.Interrupted)
+        Bridge.NoticeKind.NOTICE_KIND_API_ERROR -> Notice(Notice.Kind.ApiError, n.text)
         else -> null
     }
 

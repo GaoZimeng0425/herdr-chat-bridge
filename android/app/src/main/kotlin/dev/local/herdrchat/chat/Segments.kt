@@ -1,6 +1,7 @@
 package dev.local.herdrchat.chat
 
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.Notice as NoticeValue
 
 /**
  * 消息内分段（UI 聚合显示的纯逻辑）：text part 独立成段；
@@ -75,6 +76,9 @@ sealed interface DisplayBlock {
         val lastMessageId: String = "",
     ) : DisplayBlock
 
+    /** 提示行（message-model 06：已压缩上下文 / 打断 / API 出错）：独占一块，打断前后的合并。 */
+    data class Notice(override val key: String, val notice: NoticeValue) : DisplayBlock
+
     /** 工具日志的一组（跨消息合并）。lastMessageId=最后加入工具的来源消息（07 票 turn 耗时锚）。 */
     data class Tools(
         override val key: String,
@@ -125,6 +129,13 @@ fun displayBlocks(messages: List<UiMessage>): List<DisplayBlock> {
     }
 
     for (message in messages) {
+        val notice = message.notice
+        if (notice != null) {
+            flushThinking()
+            flushTools()
+            blocks += DisplayBlock.Notice(key = message.id, notice = notice)
+            continue
+        }
         if (message.role != "assistant") {
             flushThinking()
             flushTools()

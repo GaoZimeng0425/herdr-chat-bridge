@@ -136,13 +136,18 @@ class ChatScreenBehaviorTest {
         compose.onNodeWithText("发一句话 · 输入 / 选命令").assertIsDisplayed()
     }
 
-    // —— 会话头副标题（parity-1-discover 03）——
+    // —— 会话头副标题（parity-1-discover 03；分支 session-info 01）——
 
     @Test
-    fun `会话头标题下显示项目目录和模型`() {
-        show(Snapshot(agents = listOf(Agent(terminal = "t1", title = "重构签名", cwd = "/Users/x/octok-client", model = "opus-5-5")), openTerminal = "t1"))
+    fun `会话头标题下显示项目目录 分支和模型`() {
+        show(
+            Snapshot(
+                agents = listOf(Agent(terminal = "t1", title = "重构签名", cwd = "/Users/x/octok-client", branch = "feature/x", model = "opus-5-5")),
+                openTerminal = "t1",
+            ),
+        )
         compose.onNodeWithText("重构签名").assertIsDisplayed()
-        compose.onNodeWithText("octok-client · opus-5-5").assertIsDisplayed()
+        compose.onNodeWithText("octok-client · feature/x · opus-5-5").assertIsDisplayed()
     }
 
     @Test

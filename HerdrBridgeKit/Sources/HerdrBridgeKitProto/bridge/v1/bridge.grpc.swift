@@ -202,8 +202,9 @@ extension Bridge_V1_ChatService {
         /// >
         /// > 打开会话·新消息模型（message-model 02，手机设置里「新消息模型（试验）」打开时走这条；旧 Open 照旧是默认）。
         /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
-        /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
-        /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
+        /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
+        /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
+        /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt / resolved，语义同 Open）。错误码同 Open。
         /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
         ///
         /// - Parameters:
@@ -354,8 +355,9 @@ extension Bridge_V1_ChatService {
         /// >
         /// > 打开会话·新消息模型（message-model 02，手机设置里「新消息模型（试验）」打开时走这条；旧 Open 照旧是默认）。
         /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
-        /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
-        /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
+        /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
+        /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
+        /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt / resolved，语义同 Open）。错误码同 Open。
         /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
         ///
         /// - Parameters:
@@ -505,8 +507,9 @@ extension Bridge_V1_ChatService {
         /// >
         /// > 打开会话·新消息模型（message-model 02，手机设置里「新消息模型（试验）」打开时走这条；旧 Open 照旧是默认）。
         /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
-        /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
-        /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
+        /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
+        /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
+        /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt / resolved，语义同 Open）。错误码同 Open。
         /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
         ///
         /// - Parameters:
@@ -933,8 +936,9 @@ extension Bridge_V1_ChatService {
         /// >
         /// > 打开会话·新消息模型（message-model 02，手机设置里「新消息模型（试验）」打开时走这条；旧 Open 照旧是默认）。
         /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
-        /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
-        /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
+        /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
+        /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
+        /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt / resolved，语义同 Open）。错误码同 Open。
         /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
         ///
         /// - Parameters:
@@ -1137,8 +1141,9 @@ extension Bridge_V1_ChatService {
         /// >
         /// > 打开会话·新消息模型（message-model 02，手机设置里「新消息模型（试验）」打开时走这条；旧 Open 照旧是默认）。
         /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
-        /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
-        /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
+        /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
+        /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
+        /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt / resolved，语义同 Open）。错误码同 Open。
         /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
         ///
         /// - Parameters:
@@ -1384,8 +1389,9 @@ extension Bridge_V1_ChatService.ClientProtocol {
     /// >
     /// > 打开会话·新消息模型（message-model 02，手机设置里「新消息模型（试验）」打开时走这条；旧 Open 照旧是默认）。
     /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
-    /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
-    /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
+    /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
+    /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
+    /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt / resolved，语义同 Open）。错误码同 Open。
     /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
     ///
     /// - Parameters:
@@ -1604,8 +1610,9 @@ extension Bridge_V1_ChatService.ClientProtocol {
     /// >
     /// > 打开会话·新消息模型（message-model 02，手机设置里「新消息模型（试验）」打开时走这条；旧 Open 照旧是默认）。
     /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
-    /// > 客户端整体替换、照描述画，不做任何会话语义的判断。之后同一条流上只有确认卡事件（prompt / resolved，
-    /// > 语义同 Open）；实时内容（四种操作）由 message-model 03 起加进 ProjectedEvent。错误码同 Open。
+    /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
+    /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
+    /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt / resolved，语义同 Open）。错误码同 Open。
     /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
     ///
     /// - Parameters:
@@ -2469,18 +2476,17 @@ extension Bridge_V1_CommandsService {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 命令面板清单（command-palette 01）：列该终端所在项目可执行的 skills，手机 `/` 面板的数据源。
-    /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `）仍走 ChatService.Send
-    /// > 送文本进会话。zcode 清单源已随 zcode 支持移除（2026-11-23），现仅 Claude。
+    /// > 命令面板清单：列该终端由 Claude Code Mods（`$.command.list()`）上报的当前可用命令，
+    /// > 手机 `/` 面板的数据源。保留 Claude 原生顺序，不做重排或过滤。
+    /// > 发送通道零改动——选中后面板在客户端拼模板（`/name `）仍走 ChatService.Send 送文本进会话。
     public protocol StreamingServiceProtocol: GRPCCore.RegistrableRPCService {
         /// Handle the "List" method.
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
+        /// > 按终端从实时会话台读取 Mods 上报的命令清单（Mods 未报到时返回空列表）。
         /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
-        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。
-        /// > 清单 = 磁盘实况：Claude 侧 skill 发现在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
+        /// > 拉取失败，可重试。
         ///
         /// - Parameters:
         ///   - request: A streaming request of `Bridge_V1_ListCommandsRequest` messages.
@@ -2505,18 +2511,17 @@ extension Bridge_V1_CommandsService {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 命令面板清单（command-palette 01）：列该终端所在项目可执行的 skills，手机 `/` 面板的数据源。
-    /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `）仍走 ChatService.Send
-    /// > 送文本进会话。zcode 清单源已随 zcode 支持移除（2026-11-23），现仅 Claude。
+    /// > 命令面板清单：列该终端由 Claude Code Mods（`$.command.list()`）上报的当前可用命令，
+    /// > 手机 `/` 面板的数据源。保留 Claude 原生顺序，不做重排或过滤。
+    /// > 发送通道零改动——选中后面板在客户端拼模板（`/name `）仍走 ChatService.Send 送文本进会话。
     public protocol ServiceProtocol: Bridge_V1_CommandsService.StreamingServiceProtocol {
         /// Handle the "List" method.
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
+        /// > 按终端从实时会话台读取 Mods 上报的命令清单（Mods 未报到时返回空列表）。
         /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
-        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。
-        /// > 清单 = 磁盘实况：Claude 侧 skill 发现在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
+        /// > 拉取失败，可重试。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_ListCommandsRequest` message.
@@ -2539,18 +2544,17 @@ extension Bridge_V1_CommandsService {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 命令面板清单（command-palette 01）：列该终端所在项目可执行的 skills，手机 `/` 面板的数据源。
-    /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `）仍走 ChatService.Send
-    /// > 送文本进会话。zcode 清单源已随 zcode 支持移除（2026-11-23），现仅 Claude。
+    /// > 命令面板清单：列该终端由 Claude Code Mods（`$.command.list()`）上报的当前可用命令，
+    /// > 手机 `/` 面板的数据源。保留 Claude 原生顺序，不做重排或过滤。
+    /// > 发送通道零改动——选中后面板在客户端拼模板（`/name `）仍走 ChatService.Send 送文本进会话。
     public protocol SimpleServiceProtocol: Bridge_V1_CommandsService.ServiceProtocol {
         /// Handle the "List" method.
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
+        /// > 按终端从实时会话台读取 Mods 上报的命令清单（Mods 未报到时返回空列表）。
         /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
-        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。
-        /// > 清单 = 磁盘实况：Claude 侧 skill 发现在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
+        /// > 拉取失败，可重试。
         ///
         /// - Parameters:
         ///   - request: A `Bridge_V1_ListCommandsRequest` message.
@@ -2627,18 +2631,17 @@ extension Bridge_V1_CommandsService {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 命令面板清单（command-palette 01）：列该终端所在项目可执行的 skills，手机 `/` 面板的数据源。
-    /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `）仍走 ChatService.Send
-    /// > 送文本进会话。zcode 清单源已随 zcode 支持移除（2026-11-23），现仅 Claude。
+    /// > 命令面板清单：列该终端由 Claude Code Mods（`$.command.list()`）上报的当前可用命令，
+    /// > 手机 `/` 面板的数据源。保留 Claude 原生顺序，不做重排或过滤。
+    /// > 发送通道零改动——选中后面板在客户端拼模板（`/name `）仍走 ChatService.Send 送文本进会话。
     public protocol ClientProtocol: Sendable {
         /// Call the "List" method.
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
+        /// > 按终端从实时会话台读取 Mods 上报的命令清单（Mods 未报到时返回空列表）。
         /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
-        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。
-        /// > 清单 = 磁盘实况：Claude 侧 skill 发现在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
+        /// > 拉取失败，可重试。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_ListCommandsRequest` message.
@@ -2666,9 +2669,9 @@ extension Bridge_V1_CommandsService {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 命令面板清单（command-palette 01）：列该终端所在项目可执行的 skills，手机 `/` 面板的数据源。
-    /// > 发送通道零改动——选中后面板在客户端拼模板（Claude `/name `）仍走 ChatService.Send
-    /// > 送文本进会话。zcode 清单源已随 zcode 支持移除（2026-11-23），现仅 Claude。
+    /// > 命令面板清单：列该终端由 Claude Code Mods（`$.command.list()`）上报的当前可用命令，
+    /// > 手机 `/` 面板的数据源。保留 Claude 原生顺序，不做重排或过滤。
+    /// > 发送通道零改动——选中后面板在客户端拼模板（`/name `）仍走 ChatService.Send 送文本进会话。
     public struct Client<Transport>: ClientProtocol where Transport: GRPCCore.ClientTransport {
         private let client: GRPCCore.GRPCClient<Transport>
 
@@ -2684,10 +2687,9 @@ extension Bridge_V1_CommandsService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
+        /// > 按终端从实时会话台读取 Mods 上报的命令清单（Mods 未报到时返回空列表）。
         /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
-        /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。
-        /// > 清单 = 磁盘实况：Claude 侧 skill 发现在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
+        /// > 拉取失败，可重试。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_ListCommandsRequest` message.
@@ -2726,10 +2728,9 @@ extension Bridge_V1_CommandsService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
+    /// > 按终端从实时会话台读取 Mods 上报的命令清单（Mods 未报到时返回空列表）。
     /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
-    /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。
-    /// > 清单 = 磁盘实况：Claude 侧 skill 发现在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
+    /// > 拉取失败，可重试。
     ///
     /// - Parameters:
     ///   - request: A request containing a single `Bridge_V1_ListCommandsRequest` message.
@@ -2762,10 +2763,9 @@ extension Bridge_V1_CommandsService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > workspace 由服务端按终端 cwd 推导（stateless-bridge 08），不接受客户端传路径。
+    /// > 按终端从实时会话台读取 Mods 上报的命令清单（Mods 未报到时返回空列表）。
     /// > 错误：NOT_FOUND = 未知终端（不在 agent 表里）；UNAVAILABLE / DEADLINE_EXCEEDED =
-    /// > 清单源拉取失败，可重试。服务端缓存 per 工作目录 TTL 60s，条目数有上限。
-    /// > 清单 = 磁盘实况：Claude 侧 skill 发现在会话启动时扫描，新装 skill 对运行中会话不可用（UI 空态文案提示重启会话）。
+    /// > 拉取失败，可重试。
     ///
     /// - Parameters:
     ///   - message: request message to send.

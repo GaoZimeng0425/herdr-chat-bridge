@@ -47,13 +47,14 @@ object C {
     val T3 = Color(0xFF5F5F66)
     val Light = Color(0xFFF4F4F5) // 主按钮/发送键（浅色底黑字）
     val OnLight = Color(0xFF000000)
+    val TagBorder = Color(0xFF303036) // tag-border：描边小签的边框（2026-12-03 动到 Tag 时从内联收编）
 
     // 悬浮玻璃件（DESIGN.md glass token，pad 05 票：Haze 接入后 veil 降至「微微看到背后」）
     val GlassVeil = Color(0xE6000000) // 悬浮胶囊底 ≈90% 黑（用户拍板：透明度 10%=遮蔽 90%，微见背后）
     val GlassStroke = Color(0x14FFFFFF) // 1dp 描边 白 8%
     val PressOverlay = Color(0x14FFFFFF) // press-overlay：按压态均匀纯色叠层（白 8%，替代 Android 12+ 系统噪点波纹）
 
-    // 玻璃胶囊控件（DESIGN.md glass.pill；作答键 / 选项行 / chips / 输入栏 / 次按钮）：都落在平黑底或
+    // 玻璃胶囊控件（DESIGN.md glass.pill；作答键 / 选项行 / 输入栏 / 次按钮）：都落在平黑底或
     // Sheet 底上，背后没有内容可模糊——所以是「提亮」配方（半透明底 + 发丝描边），不是悬浮 Tab 栏的「遮蔽」配方
     val PillFill = Color(0x14FFFFFF) // glass.pill-fill：白 8%
     val PillStroke = Color(0x29FFFFFF) // glass.pill-stroke：白 16%（比底亮一档，描边才看得见）
@@ -62,6 +63,7 @@ object C {
     val Card = Color(0xFF111111) // md.card：代码块底 / 表头底 / 行按下底
     val Border = Color(0xFF191919) // md.border：边框、引用竖线、分隔线
     val Bubble = Color(0xFF161616) // md.user-bubble：用户气泡底
+    val WaitingAlpha = 0.5f // components.user-bubble-waiting：等待中占位（message-model 05）整只气泡的不透明度（叠在 Bubble 与正文色上）
     val FgMuted = Color(0xFF838383) // md.foreground-muted：工具行标签、思考预览
     val FgSecondary = Color(0xFFC6C6C6) // md.foreground-secondary：AI 消息里的行内代码（T3 取 foreground-secondary；弱化灰真机偏暗，按反馈提亮）
     val Link = Color(0xFF3B70F1) // md.link
@@ -84,7 +86,6 @@ object S {
     val avatar = RoundedCornerShape(12.dp) // rounded.avatar（36dp 方圆角头像）
     val childRow = RoundedCornerShape(6.dp) // rounded.child-row（子会话行点击裁形；session-card-v2）
     val inputField = RoundedCornerShape(24.dp) // rounded.input-field（输入坞：Composer 一体化容器，命令面板打开时合成同一个胶囊 / 搜索框；parity-1-discover 04 起收编）
-    val chip = RoundedCornerShape(18.dp) // rounded.chip（chips 18dp——cmdpal 02 起从内联迁入第一处）
     val confirmPanelTop = RoundedCornerShape(26.dp, 26.dp, 0.dp, 0.dp) // rounded.confirm-panel-top（底部停靠卡：确认卡 / 选择题卡；cmdpal 02 起收编，命令面板 2026-12-02 起并入输入坞不再用）
     val confirmChoice = RoundedCornerShape(14.dp) // rounded.confirm-choice（多行的选择题选项行与文本框；单行作答键走 pill）
     val pill = CircleShape // rounded.pill：全圆胶囊（单行作答键 / 断开连接 / 次按钮；glass-pill 材质默认裁形）
@@ -99,6 +100,8 @@ object S {
     val contextBarHeight = 3.dp // spacing.context-bar-height：会话卡底部贴边用量进度条高度（session-card-v2）
     val statusIndicatorBox = 12.dp // spacing.status-indicator：会话卡右侧状态标记占位格
     val toolsBadgeMin = 18.dp // spacing.tools-badge-min：tools 圆形角标最小宽高
+    val iconBadge = 24.dp // spacing.icon-badge：图标徽外径（命令面板行的来源图标，全圆玻璃底）
+    val iconBadgeGlyph = 14.dp // spacing.icon-badge-glyph：图标徽里的图标
     val childConnectorRadius = 7.dp // spacing.child-connector：子会话竖折底左圆角
     val childConnectorStroke = 1.5.dp // spacing.child-connector：子会话竖折线宽
     val childRowIndent = 20.dp // spacing.child-connector：子会话行左侧竖折缩进

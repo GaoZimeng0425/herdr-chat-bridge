@@ -5,17 +5,16 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** command-palette 02 票：面板纯逻辑——/ 触发判定、过滤（前缀>子串）、模板补全。
- *  zcode /skill 形态与 chips 按源过滤已随 zcode 支持移除（2026-11-23）。 */
+/** 命令面板纯逻辑：`/` 触发判定、过滤（前缀>子串、全量不截断、保留原生序）、模板补全、来源标签。 */
 class CommandPaletteTest {
 
     private val cmds = listOf(
-        PaletteCommand("code-review", "两轴评审"),
-        PaletteCommand("grill-with-docs", "拷问打磨"),
-        PaletteCommand("grill-me", "stateless 拷问"),
-        PaletteCommand("regression-test", "修 bug 先写回归"),
-        PaletteCommand("tdd", "红绿切片"),
-        PaletteCommand("to-spec", "出规格"),
+        PaletteCommand("code-review", "两轴评审", scope = "builtin"),
+        PaletteCommand("grill-with-docs", "拷问打磨", scope = "user"),
+        PaletteCommand("grill-me", "stateless 拷问", scope = "user"),
+        PaletteCommand("regression-test", "修 bug 先写回归", scope = "user"),
+        PaletteCommand("tdd", "红绿切片", scope = "user"),
+        PaletteCommand("slack:standup", "站会总结", scope = "plugin"),
     )
 
     // —— 触发判定 ——
@@ -37,21 +36,34 @@ class CommandPaletteTest {
     // —— 过滤 ——
 
     @Test
-    fun filterEmptyQueryTakesAll() {
-        assertEquals(cmds, filterCommands(cmds, ""))
+    fun filterEmptyQueryReturnsAllInNativeOrderWithoutTruncation() {
+        val many = (1..50).map { PaletteCommand("cmd-$it", "说明 $it", scope = "builtin") }
+        assertEquals(many, filterCommands(many, ""))
     }
 
     @Test
     fun filterPrefixBeforeSubstringCaseInsensitive() {
         val hit = filterCommands(cmds, "GR")
-        // 前缀命中（grill-*）排在子串命中（re**gr**ession-test）前；组内 name 序
+        // 前缀命中（grill-*）排在子串命中（re**gr**ession-test）前；组内保留原生序
         assertEquals(listOf("grill-with-docs", "grill-me", "regression-test"), hit.map { it.name })
     }
 
     @Test
-    fun filterNoMatchIsEmptyAndLimitCaps() {
+    fun filterNoMatchIsEmpty() {
         assertTrue(filterCommands(cmds, "zzz").isEmpty())
-        assertEquals(2, filterCommands(cmds, "", limit = 2).size)
+    }
+
+    // —— 来源标签 ——
+
+    @Test
+    fun scopeLabelsMapAllFourModsSourcesAndIgnoreUnknown() {
+        assertEquals("内置", commandScopeLabel("builtin"))
+        assertEquals("插件", commandScopeLabel("plugin"))
+        assertEquals("技能", commandScopeLabel("user"))
+        assertEquals("MCP", commandScopeLabel("mcp"))
+        assertNull(commandScopeLabel(null))
+        assertNull(commandScopeLabel(""))
+        assertNull(commandScopeLabel("other"))
     }
 
     // —— 点选补全（不提交） ——
@@ -61,7 +73,7 @@ class CommandPaletteTest {
         assertEquals("/grill-with-docs ", applyCommand("/gr", "grill-with-docs"))
         // 已有参数段保留
         assertEquals("/grill-with-docs 改一下", applyCommand("/gr 改一下", "grill-with-docs"))
-        // 空草稿或普通文本草稿（通过 + 按钮或快捷 chip 点选）不越界并保留原文字
+        // 空草稿或普通文本草稿（通过 + 按钮点选）不越界并保留原文字
         assertEquals("/code-review ", applyCommand("", "code-review"))
         assertEquals("/code-review 帮我看报错", applyCommand("帮我看报错", "code-review"))
     }
@@ -85,21 +97,5 @@ class CommandPaletteTest {
         assertEquals("gr", paletteQueryFor("/gr", openedByButton = false))
         // 手打的命令闭合（出现空格）→ 面板退场
         assertNull(paletteQueryFor("/grill 改一下", openedByButton = false))
-    }
-
-    // —— chips ——
-
-    @Test
-    fun chipsKeepStoredOrder() {
-        val favorites = listOf(
-            FavoriteCommand("code-review"),
-            FavoriteCommand("grill-me"),
-        )
-        assertEquals(listOf("code-review", "grill-me"), chipsFor(favorites))
-    }
-
-    @Test
-    fun chipsEmptyWhenNoFavorite() {
-        assertTrue(chipsFor(emptyList()).isEmpty())
     }
 }

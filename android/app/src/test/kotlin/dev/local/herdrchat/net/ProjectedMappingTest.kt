@@ -64,4 +64,125 @@ class ProjectedMappingTest {
         assertEquals(BridgeEvent.PromptResolved("tA", "r1"), ProtoMapping.projectedEvent(resolved, "tA"))
         assertNull(ProtoMapping.projectedEvent(Bridge.ProjectedEvent.getDefaultInstance(), "tA"))
     }
+
+    @Test
+    fun `历史追加一条与按编号改一条 照描述换成同形状的消息 未知条目归 null`() {
+        val user = entry("u2") { setUser(Bridge.ProjectedUser.newBuilder().setText("顺便换颜色")) }
+        val appended = ProtoMapping.projectedEvent(Bridge.ProjectedEvent.newBuilder().setAppended(user).build(), "tA")
+        assertEquals(
+            BridgeEvent.ProjectedAppended("tA", ChatMessage("u2", "tA", "user", "2026-12-02T09:00:00Z", listOf(Part.Text("顺便换颜色")))),
+            appended,
+        )
+        val ai = entry("a1") { setAssistant(Bridge.ProjectedAssistant.newBuilder().addParts(Bridge.Part.newBuilder().setText("好"))) }
+        val updated = ProtoMapping.projectedEvent(Bridge.ProjectedEvent.newBuilder().setUpdated(ai).build(), "tA")
+        assertEquals(
+            BridgeEvent.ProjectedUpdated("tA", ChatMessage("a1", "tA", "assistant", "2026-12-02T09:00:00Z", listOf(Part.Text("好")))),
+            updated,
+        )
+        assertNull(ProtoMapping.projectedEvent(Bridge.ProjectedEvent.newBuilder().setAppended(entry("x1") {}).build(), "tA"))
+    }
+
+    @Test
+    fun `整串里的进行中块与光标 接字与整段重设 照描述映射 未知块跳过`() {
+        val liveState = Bridge.ProjectedLiveState.newBuilder()
+            .addBlocks(Bridge.ProjectedLiveBlock.newBuilder().setId("b1").setThinking("先想"))
+            .addBlocks(Bridge.ProjectedLiveBlock.newBuilder().setId("b2").setText("正在说"))
+            .addBlocks(
+                Bridge.ProjectedLiveBlock.newBuilder().setId("b3").setTool(
+                    Bridge.ProjectedLiveTool.newBuilder().setName("Bash").setSummary("ls"),
+                ),
+            )
+            .addBlocks(Bridge.ProjectedLiveBlock.newBuilder().setId("b4")) // 未知种类跳过
+            .setCursor(Bridge.ProjectedCursor.newBuilder().setReplying(true).setLiveBlockId("b2"))
+            .build()
+
+        val listEv = Bridge.ProjectedEvent.newBuilder().setList(
+            Bridge.ProjectedList.newBuilder().setLive(liveState),
+        ).build()
+        val mappedList = ProtoMapping.projectedEvent(listEv, "tA") as BridgeEvent.ProjectedList
+        val expectedBlocks = listOf(
+            ProjectedLiveBlock("b1", LiveEvent.BlockKind.THINKING, text = "先想"),
+            ProjectedLiveBlock("b2", LiveEvent.BlockKind.TEXT, text = "正在说"),
+            ProjectedLiveBlock("b3", LiveEvent.BlockKind.TOOL, toolName = "Bash", summary = "ls"),
+        )
+        assertEquals(expectedBlocks, mappedList.liveBlocks)
+        assertEquals(ProjectedCursor(replying = true, anchor = ProjectedCursor.Anchor.LiveBlock("b2")), mappedList.cursor)
+
+        val deltaEv = Bridge.ProjectedEvent.newBuilder().setLiveDelta(
+            Bridge.ProjectedLiveDelta.newBuilder().setId("b2").setText("，继续"),
+        ).build()
+        assertEquals(BridgeEvent.ProjectedLiveDelta("tA", "b2", "，继续"), ProtoMapping.projectedEvent(deltaEv, "tA"))
+
+        val resetEntry = Bridge.ProjectedEvent.newBuilder().setLiveReset(
+            Bridge.ProjectedLiveState.newBuilder().setCursor(
+                Bridge.ProjectedCursor.newBuilder().setReplying(true).setEntryId("a1"),
+            ),
+        ).build()
+        assertEquals(
+            BridgeEvent.ProjectedLiveReset("tA", emptyList(), ProjectedCursor(true, ProjectedCursor.Anchor.Entry("a1"))),
+            ProtoMapping.projectedEvent(resetEntry, "tA"),
+        )
+
+        val resetStandalone = Bridge.ProjectedEvent.newBuilder().setLiveReset(
+            Bridge.ProjectedLiveState.newBuilder().setCursor(
+                Bridge.ProjectedCursor.newBuilder().setReplying(true).setStandalone(true),
+            ),
+        ).build()
+        assertEquals(
+            BridgeEvent.ProjectedLiveReset("tA", emptyList(), ProjectedCursor(true, ProjectedCursor.Anchor.Standalone)),
+            ProtoMapping.projectedEvent(resetStandalone, "tA"),
+        )
+    }
+
+    @Test
+    fun `你说的话的占位 发送中与等待中 映射成用户输入块`() {
+        val ev = Bridge.ProjectedEvent.newBuilder().setLiveReset(
+            Bridge.ProjectedLiveState.newBuilder()
+                .addBlocks(Bridge.ProjectedLiveBlock.newBuilder().setId("b1").setText("在跑"))
+                .addBlocks(
+                    Bridge.ProjectedLiveBlock.newBuilder().setId("b2")
+                        .setUser(Bridge.ProjectedLiveUser.newBuilder().setText("跑完告诉我").setWaiting(true)),
+                )
+                .addBlocks(
+                    Bridge.ProjectedLiveBlock.newBuilder().setId("b3")
+                        .setUser(Bridge.ProjectedLiveUser.newBuilder().setText("帮我看看")),
+                ),
+        ).build()
+        assertEquals(
+            BridgeEvent.ProjectedLiveReset(
+                "tA",
+                listOf(
+                    ProjectedLiveBlock("b1", LiveEvent.BlockKind.TEXT, text = "在跑"),
+                    ProjectedLiveBlock("b2", LiveEvent.BlockKind.USER_INPUT, text = "跑完告诉我", waiting = true),
+                    ProjectedLiveBlock("b3", LiveEvent.BlockKind.USER_INPUT, text = "帮我看看"),
+                ),
+                ProjectedCursor(),
+            ),
+            ProtoMapping.projectedEvent(ev, "tA"),
+        )
+    }
+
+    @Test
+    fun `提示行条目 三种映射成提示消息`() {
+        fun notice(kind: Bridge.NoticeKind, text: String = "") =
+            entry("n1") { setNotice(Bridge.ProjectedNotice.newBuilder().setKind(kind).setText(text)) }
+        fun mapped(e: Bridge.ProjectedEntry) =
+            (ProtoMapping.projectedEvent(Bridge.ProjectedEvent.newBuilder().setAppended(e).build(), "tA") as BridgeEvent.ProjectedAppended).entry
+        assertEquals(
+            ChatMessage("n1", "tA", "notice", "2026-12-02T09:00:00Z", notice = Notice(Notice.Kind.Compacted)),
+            mapped(notice(Bridge.NoticeKind.NOTICE_KIND_COMPACTED)),
+        )
+        assertEquals(Notice(Notice.Kind.Interrupted), mapped(notice(Bridge.NoticeKind.NOTICE_KIND_INTERRUPTED)).notice)
+        assertEquals(
+            Notice(Notice.Kind.ApiError, "API Error: Connection lost"),
+            mapped(notice(Bridge.NoticeKind.NOTICE_KIND_API_ERROR, "API Error: Connection lost")).notice,
+        )
+        // 对端以后新增的提示种类：整条跳过
+        assertNull(
+            ProtoMapping.projectedEvent(
+                Bridge.ProjectedEvent.newBuilder().setAppended(notice(Bridge.NoticeKind.NOTICE_KIND_UNSPECIFIED)).build(),
+                "tA",
+            ),
+        )
+    }
 }

@@ -31,15 +31,29 @@ enum TasksFixture {
 /// REPL 外壳与合成行、hook / 环境 / 任务通知附件、回复中途插进来的排队附件（steer）、同一 message.id 被工具结果隔开、
 /// 重复写的一行、source_uuid 对上已有用户行的排队附件、打断标记。缺失 = 构建破损，大声死。
 enum ProjectionFixture {
-  static let lines: [String] = {
+  static let lines: [String] = load("session-projection")
+
+  /// 实时一侧的门都走一遍的夹具（message-model 03）：Code Mode 的 script 结果、撤回的插话、转成下一轮的插话、命令行。
+  static let liveDoors: [String] = load("session-live-doors")
+
+  /// 改写过的会话（message-model 06）：同一个父节点下两次提问，旧的那支（带回复与工具）被放弃；另有一句发出后马上改写的。
+  static let rewind: [String] = load("session-rewind")
+
+  /// 并行工具结果、打断（正文中途 / 工具调用中途）、API 出错（06）。
+  static let notices: [String] = load("session-notices")
+
+  /// 手动压缩（边界带 preservedSegment、摘要行、命令两行与 Compacted 回显）与自动压缩（这一轮的用户行在边界之前）（06）。
+  static let compaction: [String] = load("session-compaction")
+
+  static func load(_ name: String) -> [String] {
     let path = URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-      .appendingPathComponent("Tests/Fixtures/session-projection.jsonl")
+      .appendingPathComponent("Tests/Fixtures/\(name).jsonl")
     guard let text = try? String(contentsOf: path, encoding: .utf8) else {
       fatalError("fixture 缺失: \(path.path)")
     }
     return text.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
-  }()
+  }
 }
 
 /// 等条件成立再断言（zcode 09 票，ChatHub/HcClient 共用）：满载并行下事件/轮询

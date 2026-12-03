@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ 系统 SplashScreen：纯黑底 + 透明图标，消除冷启动白屏与图标闪烁 -->
+    <style name="Theme.HerdrChat" parent="Base.Theme.HerdrChat">
+        <item name="android:windowSplashScreenBackground">#000000</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+    </style>
+</resources>

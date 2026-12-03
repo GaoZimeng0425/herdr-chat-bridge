@@ -73,20 +73,62 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
-- **设置页「字体大小」四档（2026-12-02，分支 `feature/font-scale` / worktree `../herdr-font-scale`，已并 main `23c2cd7`，未合并）**：
+- **设置页「字体大小」四档已合并（2026-12-03，合并回 main，worktree 已删）**：
   用户要「设置里应该有字体大小调整」。`ui/theme/Theme.kt` `FontScale`（小 0.875× / 标准 / 大 1.15× / 特大 1.35×），
   `HerdrTheme(fontScale)` 在系统 sp→dp **换算结果**上乘档位倍率（只缩 sp；Android 14+ 系统字体放大后换算是非线性的，
   按 fontScale 重算会让倍率随字号漂移——规格轴评审抓到）；档位存 `bridgePrefs` 的 `fontScale`，`MainActivity` 喂顶层主题、即刻生效。
   设置页一行 = label + 分段钮（新标准件 `Common.SegmentedChoice`；用户看了真机否掉逐行打勾：「选择应该是 toggle button」），
   并排放不下时 label 在上、分段钮靠右在下（`SettingsScreen` 私有 `LabelControlRow`）。规范在 DESIGN.md
   （typography `font-scale` / `segmented-label`、spacing `segment-*`、components `segmented-choice`、交互模式「字体大小」）。
-  测试 14 条 + 设置页 4 张与 `SegmentedChoicePreview` 截图基线；Android 全量 519 条绿。
-  两轴评审：规格 REQUEST-CHANGES（P1 换算、P2 窄屏、P2 端到端接线测试，均已修并有变异验证）、
-  规范 APPROVE-WITH-NITS（P3 全部处理）。
+  测试 14 条 + 设置页 4 张与 `SegmentedChoicePreview` 截图基线；两轴评审返修过。
   已知边界：桌面小部件与系统 Toast 不随档位缩放；360dp 宽 + 系统 2.0× + 特大时分段钮比整行还宽；冷启动头一帧可能是标准字号。
-  真机：手机 `1bef2518` 装过分段钮版（`8dd657e`）看过，大 / 特大两档正常；评审返修后的包（`1da5ebc`）已构建未装（手机断开了）。
-  **待用户**：真机看分段钮与四档；「聊天里的工具调用」那组要不要也换分段钮（选项名长带说明句，暂留逐行）；
-  确认后合 main、删 worktree 与分支。
+  **待用户**：「聊天里的工具调用」那组要不要也换分段钮（选项名长带说明句，暂留逐行）。
+- **命令面板切 Mods 清单、收藏胶囊已删（2026-12-03，ff `bfe3497`，已从 main 部署 12:19 的包，Mods 0.8.0）**：用户报两件「为什么」——
+  ① composer 上方常驻 `aidlc-bugfix` 胶囊 = 命令收藏行（全局持久化、当前会话的清单里没有这条就永远取消不了）→ **整排收藏功能删除**
+  （`CommandChipsRow` / `FavoriteStore` / 长按收藏 / `chip` token / chips 截图基线；启动时顺手清掉旧的 `cmdpal.favorites` 键）；
+  ② `/` 只出 skills = bridge 扫 6 个磁盘目录 → **清单切到 Mods `$.command.list()`**，按 Claude 原生顺序全量列出（不筛不截断），
+  每行右端来源小签（内置 / 插件 / 技能 / MCP）；`ClaudeSkillScanner` / `CommandCatalog` 缓存 / `SystemCommandLister` 与三个测试、fixtures 整套删除。
+  链路：Mods 在会话启动、换会话、bridge 换地址、清单内容变了（`/reload-plugins` 等）时各报一次 `commands`（说明截到 400 字、不劈代理对）
+  → `LiveSessions` 按「会话号 + 终端」整份替换 → `CommandsService.List` 按终端直读；没装 Mods 的会话回空，面板空态提示 `/reload-plugins`。
+  Android 每次打开面板、会话 reset 时静默刷新（已有列表不闪、空结果不盖旧表），代次 + 取消保护旧请求。command-palette 那条收官记录里的
+  磁盘扫描器与 chips 行已被本次取代（spec 顶部有修订说明）。
+  - 版本：message-model 05 已把 Mods 占到 0.7.0，合并后升到 **0.8.0**。**已开着的会话要 `/reload-plugins` 才会报命令清单**，在那之前面板是空态「无可用命令 · 点此刷新」。
+  - 验证：合并后 Swift 205 条（Mods / 投影层 / 回环 / 安装器，含官方 `claude plugin validate`）+ Android 184 条（会话页 / 命令面板 / 占位等）全绿——**两边都没跑全量**；
+    两轴评审 Standards APPROVE-WITH-NITS / Spec 首轮 REQUEST-CHANGES（2 个 P1：bridge 换端口后命令清单永远补不上、刷新无加载态且旧请求覆写新清单）→ 返修后复审 APPROVE。
+    部署后：真实 Mods 0.8.0 脚本在临时交互会话里发出 1 条 hello + 1 条 commands（223 条命令、55.6 KB），原样回放给已部署 bridge 的上报入口得 200。
+    Pad 已装新包，眼验过：胶囊消失、面板开在输入坞同一个胶囊里、设备上的旧收藏键已清。
+  - **待用户**：在**要用的那条会话**里 `/reload-plugins`（或新开会话）后在 Pad / 手机上点 `+` 或输入 `/` 眼验——内置 / 插件命令都在、左端有来源图标徽、右端有来源胶囊小签、过滤与点选补全照旧；
+    手机没连，要装从 main 出的 APK。本次部署同时把 message-model 05 带上线了（05 那条的 7 条验收清单现在可以做）。
+  - 已知限制：`/config`、`/theme` 这类打开交互界面的内置命令，手机发过去后终端会停在那个界面里、手机上看不到。
+  - 部署时与另一个并行会话的 `build.sh` 撞车（我那次重签报 `.cstemp` 不存在），最终落地的包已核对签名与二进制内容；并行会话同时部署时要留神。
+  - **追加（同日，ff `911c94b` + `5332126`，APK 12:52 已装 Pad）**：用户看了真机后要「左侧有个 icon 标识（badge）、右侧标签是胶囊形状」→ 行左端加来源图标徽
+    （新标准件 `IconBadge`：24dp 全圆玻璃底 + 14dp 图标，内置=终端 / 插件=拼图 / 技能=闪电 / MCP=集线器），右端改胶囊小签（`Tag(pill = true)`）；
+    顺手把 Tag 的边框色收编成 `C.TagBorder`。没开评审轮（纯 UI 小改，用户拍板的变更）。12:44 在 Pad 上对着 `/implement` 会话的真实数据眼验过。
+  - **教训（同日，花掉用户十来分钟）**：清单是**按会话**上报的（命令随会话而异），用户在 A 会话里 `/reload-plugins` 后去看的是没重载的 B 会话，面板一直空；
+    我上一版空态提示「需装 Mods；已开会话请执行 /reload-plugins」没说是「这条会话」，用户因此多重载了四次、还去 Mac 菜单把 Mods 卸载重装了一遍。
+    已改成「这条会话还没上报命令清单：在它的终端里敲 /reload-plugins，几秒后点这里」。**让用户做带作用域的操作时（哪条会话、哪台设备）在提示和汇报里都说死。**
+  - **追加二（同日，ff `967f81a`，APK 13:07 已装 Pad；用户当时在平板上用别的应用，没做真机眼验——待用户点一遍）**：用户要「点击 `+` 应该 composer focus 状态；
+    composer blur 这个浮动窗口也关闭；`+` 不要蓝色」→ 点 `+` = 输入框先聚焦（键盘弹出）再开 / 关面板；**面板只在输入框聚焦时开着**（`+` 开的那次随失焦收掉、
+    不自己回来；手打 `/` 的草稿还在，重新聚焦就再出现）；面板开着时 `+` 转 primary 色（原来转 tint）。聚焦与否由 `ChatScreen` 判定（`ComposerBar.onInputFocusChanged`）。
+    测试：新增「加号开的面板点外面随失焦关、再聚焦不回来」「手打斜杠的面板失焦即关、再聚焦又出现」，两条反向变异都被杀（去掉请求聚焦 → 7 条红；
+    面板不随失焦关 → 1 条红）；「键盘弹出」在 Robolectric 里观察不到，只能真机看。全量截图比对过（重录了命令面板两张基线）。没开评审轮。
+- **message-model 05 已合并、已部署（随上一条 12:19 的包）、待真机验收（2026-12-03）**：新路（试验开关）你说的话的占位——手机发的那句立刻出现（发送中，bridge 记「待落盘的发送」，
+  多设备一致），回复中途说的以灰色「等待中」挂在末尾，被插入后出现在原位、转成下一轮的出现在下一轮开头、在 Mac 上撤回的立刻消失。
+  协议 `ProjectedLiveBlock.user`（占位属于进行中区域，走 `live_reset`）；Mods 升到 **0.7.0**（`prompt` 上报带 `queued`；**已开着的会话要 `/reload-plugins`**）。
+  实施记录、有意的决定（bridge 重启不重放等待中、只开旧路时不记占位等）与 7 条验收清单在 `.scratch/message-model/issues/05-user-message-placeholders.md` Comments。
+  Swift 70+418、Android 517 全绿，变异 35 个全杀；两轴评审 Standards APPROVE-WITH-NITS / Spec REQUEST-CHANGES（已返修）。下一张 = 06（分支、压缩与提示行）。
+- **message-model 04 已合并部署、待真机验收（2026-12-03，ff `7b560c0`）**：新路（试验开关）冒字——Claude 边说字边出现，光标由投影层定位。
+  协议加「进行中接字」（`live_delta`）「进行中整段重设」（`live_reset`）与光标锚定（`ProjectedCursor`：是否在回复 + 锚到哪条 / 哪块 / 单独一行），
+  首条整串自带打开这一刻的进行中全文与光标；落盘行到达即取代它对应的进行中的块（漏几段片段也会被纠正，不出两遍）；
+  一轮结束含被打断的半截留到下一轮开始。Mods 升到 **0.6.0**（response 门行带 `step`；Mac app 启动时自动装，**已开着的会话要 `/reload-plugins`**）。
+  手机新路下不再自行推断光标。实施记录、有意的决定（进行中状态机是旧路的同形副本，09 删旧路时它成唯一一份）与 7 条验收清单
+  在 `.scratch/message-model/issues/04-in-progress-and-cursor.md` Comments。Swift 70+403、Android 513 全绿，变异 25 个全杀；
+  两轴评审 Standards APPROVE-WITH-NITS / Spec APPROVE，返修只动措辞。部署租约归 main，验收后 `zsh mac/build.sh --release`。
+  下一张 = 05（你说的话的占位）。
+- **message-model 03 已合并部署、待真机验收（2026-12-02）**：新路（试验开关）实时——Mods 0.5.0 一个数组门钩子原样转发行，
+  投影层接在后面，OpenProjected 流上多了「历史追加一条 / 按编号改一条」。Claude 新回复不用重开就出现，回复中途的插话出现在被插入的位置。
+  验收清单与有意的决定（工具结果预览两边都只取 `content` 等）在 `.scratch/message-model/issues/03-live-rows.md` Comments
+  （Mods 已被 04 的 0.6.0 取代，清单里的 0.5.0 按此理解）。下一张 = 04（冒字）——**已做完，见上一条**。
 - **message-model 02 已收官（2026-12-02，merge `f725df2`，已从 main 部署）**：bridge 新投影层 + 新 RPC `OpenProjected`，手机设置「新消息模型（试验）」（默认关）开着时按整串画历史（无实时、只看最近 300 条，07 翻页前的临时口径）。
   Pad 真机眼验通过（插话在原位，2026-12-02）。部署租约仍归 main（同时挂着 16:53 那次 main 部署的验收），那边验完再 `zsh mac/build.sh --release`。下一张 = 03（实时）。
 - **审批读屏兜底已整套删除、hook 超时改 24 小时（2026-12-02，merge `e928c05`，已从 main 部署并核验）**：用户拍板「不要读屏兜底」。

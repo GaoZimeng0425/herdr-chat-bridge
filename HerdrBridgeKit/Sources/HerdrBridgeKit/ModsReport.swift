@@ -67,6 +67,40 @@ public struct ModsLiveBlock: Sendable, Hashable {
   }
 }
 
+/// Mods 原样转发的一行会话记录（message-model 03）：`session.append` 事件的门、来源、行编号与请求形态的
+/// `message`，只做过机械处理（图片块的 `data` 省略、超长文字截断，都在 `clipped` 里标明）。不做任何挑选——
+/// 这一行算什么、显不显示，全归投影层（`TranscriptProjection.apply(mods:)`）。
+public struct ModsRow: Sendable, Equatable {
+  /// 哪个门：prompt / response / tool-result / delivery / queue / command / notice
+  public var door: String
+  /// 事件的 `origin`（`kind`：composer / engine / unclassified…；助手行还有 `model`）；没带就是空的
+  public var origin: [String: HcJSON]
+  /// 行编号（除 queue 门外都与会话文件里那一行相同）；没带就是 nil
+  public var uuid: String?
+  /// 子代理的行带它；主会话没有
+  public var agentId: String?
+  /// 主会话非合成的 response 门带它（message-model 04）：所属的模型请求，投影层按它撤掉这一行所取代的进行中的块；
+  /// 合成行（`<synthetic>`）、子代理行与其它门没有。
+  public var step: ModsStep?
+  /// 请求形态的一行：`type`、`role`、`content`（块数组或字符串），附件还有 `name`
+  public var message: [String: HcJSON]
+  /// Mods 的钟（上报信封的 `t`）：实时一侧的条目时间戳取它（文件那一侧取行的 `timestamp`，只用于显示）
+  public var time: Date
+
+  public init(
+    door: String, origin: [String: HcJSON] = [:], uuid: String?, agentId: String? = nil,
+    step: ModsStep? = nil, message: [String: HcJSON], time: Date = Date()
+  ) {
+    self.door = door
+    self.origin = origin
+    self.uuid = uuid
+    self.agentId = agentId
+    self.step = step
+    self.message = message
+    self.time = time
+  }
+}
+
 /// Mods → bridge 的一条上报，解析后的形态。HTTP 收到的和测试注入口喂进实时会话台的都是它。
 ///
 /// 线上格式（v1）：一个 JSON 对象，信封 + 事件——
@@ -90,7 +124,8 @@ public struct ModsLiveBlock: Sendable, Hashable {
 /// - `delta`：一段正文（`kind = text`）或思考（`thinking`），接在 `step` 这一请求第 `block` 块的后面。
 ///   `block` 是响应里内容块的下标（有思考块时正文是 1）。思考片段可以是空串（Opus 5.5 / Sonnet 5.5 实测，05 票）。
 /// - `prompt`（05 票）：你发的一句话（`prompt.submit` 的原文；手机上发的经 hc 敲进终端，与 Mac 上敲的同一条路），
-///   `prompt` = Mods 给它的编号（这条会话里唯一）。比那一行用户记录的落盘早约 120–250 毫秒；回复进行中发的
+///   `prompt` = Mods 给它的编号（这条会话里唯一）。`queued`（Mods 0.7.0 起，可省略 = false）= 事件带着那一轮的
+///   turnId——回复进行中说的（新路出「等待中」占位，message-model 05）。比那一行用户记录的落盘早约 120–250 毫秒；回复进行中发的
 ///   （排队）要等这一轮结束才落盘。以 `/` 开头的命令 Mods 不报。hello 的 `blocks` 里它是
 ///   `{"kind":"user_input","prompt":"<编号>","text":"…"}`。
 /// - `append`：一行助手记录存进会话之前（会话文件要晚 0.1–8.7 秒才真写出它）。`message` 是事件原样给的
@@ -107,6 +142,18 @@ public struct ModsLiveBlock: Sendable, Hashable {
 ///   落盘时 `origin.model` 是 `<synthetic>`）带 `"synthetic": true`、不带 `step`：它在文件里自成一条消息。
 /// - `turn_done`：这一轮结束（含被打断，`aborted = true`）。`prompts`（可省略 = 没有）= Mods 手上还在等落盘的
 ///   用户输入（这一轮里排队的那几句）：它们的块留着，别的进行中的块都撤。
+/// - `row`（message-model 03）：一行会话记录存进去之前，原样转发——
+///   `{"v":1,"ev":"row","sid":…,"term":…,"t":…,"agentId":null,"door":"response","origin":{"kind":"…","model":"…"},"uuid":"<行 uuid>","message":{…请求形态…},"clipped":[{"path":"content.0.text","length":123456}]}`。
+///   Mods 用一个 `session.append` 钩子的数组门订 prompt / response / tool-result / delivery / queue / command / notice
+///   七个门，不挑行（子代理的行也报，带 `agentId`）。机械处理：图片块的 `data` 省略（`source` 里留 `media_type`，
+///   加 `omitted: true` 与原长度 `length`——图片块自己就带着这个标明），字符串超过 Mods 的上限（65536 字）截断；两者都列进
+///   `clipped`（`[{path, length, omitted?}]`，给排查看的，bridge 不读、不参与投影）。截断过的超长正文实时显示截断版、重开显示全文
+///   （一致性的已知例外，真实回复远小于上限）。
+///   旧路的 `append` / `prompt` / `tool` 等照旧另报，09 删旧路时一起删。
+/// - `commands`：这条会话此刻的斜杠命令清单（手机 `/` 面板的数据源，2026-12-03 起不再扫磁盘）——
+///   `{"v":1,"ev":"commands","sid":…,"term":…,"t":…,"commands":[{"name":"compact","description":"…","source":"builtin"}]}`。
+///   Mods `$.command.list()` 的原样顺序与条目（`source` = builtin / plugin / user / mcp），每条说明至多 400 字。Mods 在会话启动、
+///   换会话、bridge 换地址、清单内容变了时各报一次；bridge 整份替换这份状态的清单，只给 `CommandsService.List` 读，不发给任何流。
 /// 同一会话的上报由 Mods 串行发出、按它看到的顺序到达。
 public struct ModsReport: Sendable, Equatable {
 
@@ -119,12 +166,16 @@ public struct ModsReport: Sendable, Equatable {
     case append(step: ModsStep?, uuid: String, message: [String: HcJSON])
     /// 一次工具调用开始执行（`id` = 调用号，`name` = 真正的工具名，`summary` = 按历史规则算的一句话说明）。
     case tool(id: String, name: String, summary: String)
-    /// 你发的一句话（`prompt` = Mods 给的输入编号）。
-    case prompt(id: String, text: String)
+    /// 你发的一句话（`prompt` = Mods 给的输入编号；`queued` = 事件带着那一轮的 turnId，回复进行中说的——message-model 05）。
+    case prompt(id: String, text: String, queued: Bool = false)
     /// 一行用户记录落盘（`prompts` = 它落的是哪几句输入：通常一句，排队的几句被合成一行落盘时是几句）。
     case userAppend(prompts: [String], uuid: String, message: [String: HcJSON])
     /// 一轮结束；`waiting` = 还在等落盘的用户输入编号。
     case turnDone(aborted: Bool, waiting: [String] = [])
+    /// 原样转发的一行会话记录（message-model 03，新路用；旧路不看它）。
+    case row(ModsRow)
+    /// 当前会话的斜杠命令清单（Mods `$.command.list()`，保留 Claude 原生顺序）。
+    case commands([CatalogCommand])
   }
 
   public static let version = 1
@@ -160,9 +211,12 @@ extension ModsReport {
       return (message["content"]?.array ?? []).reduce(0) {
         $0 + ($1["text"]?.string ?? $1["thinking"]?.string ?? "").utf8.count
       }
-    case .prompt(_, let text): return text.utf8.count
+    case .prompt(_, let text, _): return text.utf8.count
     case .tool(_, let name, let summary): return name.utf8.count + summary.utf8.count
     case .turnDone: return 0
+    case .row(let row): return HcJSON.object(row.message).encoded().count
+    case .commands(let items):
+      return items.reduce(0) { $0 + $1.name.utf8.count + $1.description.utf8.count }
     }
   }
 
@@ -223,11 +277,41 @@ extension ModsReport {
         let id = envelope["prompt"]?.string, !id.isEmpty,
         let text = envelope["text"]?.string
       else { return nil }
-      event = .prompt(id: id, text: text)
+      event = .prompt(id: id, text: text, queued: envelope["queued"]?.bool ?? false)
+    case "row":
+      guard
+        let door = envelope["door"]?.string, !door.isEmpty,
+        let message = envelope["message"]?.object
+      else { return nil }
+      let rowStep: ModsStep?
+      if let rawStep = envelope["step"], rawStep != .null {
+        guard let parsed = step(rawStep) else { return nil }
+        rowStep = parsed
+      } else {
+        rowStep = nil
+      }
+      event = .row(ModsRow(
+        door: door, origin: envelope["origin"]?.object ?? [:],
+        uuid: envelope["uuid"]?.string.flatMap { $0.isEmpty ? nil : $0 },
+        agentId: envelope["agentId"]?.string.flatMap { $0.isEmpty ? nil : $0 },
+        step: rowStep,
+        message: message,
+        time: envelope["t"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date()))
     case "turn_done":
       // 有一个编号认不出就整条认不出：宁可这一轮的块都留到下一次心跳对齐，也不按残缺的集合去撤
       guard let waiting = ids(envelope["prompts"]) else { return nil }
       event = .turnDone(aborted: envelope["aborted"]?.bool ?? false, waiting: waiting)
+    case "commands":
+      guard let list = envelope["commands"]?.array else { return nil }
+      var parsed: [CatalogCommand] = []
+      parsed.reserveCapacity(list.count)
+      for item in list {
+        guard let name = item["name"]?.string, !name.isEmpty else { return nil }
+        let description = item["description"]?.string ?? ""
+        let scope = item["source"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        parsed.append(CatalogCommand(name: name, description: description, scope: scope))
+      }
+      event = .commands(parsed)
     default:
       return nil
     }

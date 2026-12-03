@@ -2,6 +2,7 @@ package dev.local.herdrchat.chat
 
 import dev.local.herdrchat.net.LiveEvent.BlockKind
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.ProjectedCursor
 import dev.local.herdrchat.net.ToolResult
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -54,5 +55,41 @@ class CursorPlacementTest {
         assertEquals(CursorAt.None, cursorPlacement(true, listOf(user("u1"), tools), emptyList()))
         assertEquals(CursorAt.None, cursorPlacement(true, listOf(user("u1"), thinking), emptyList()))
         assertEquals(CursorAt.None, cursorPlacement(true, listOf(rich("a1")), listOf(live("b1", BlockKind.THINKING, ""))))
+    }
+
+    @Test
+    fun `新消息模型下光标完全照投影层锚定 同一条目多段正文贴末段`() {
+        val multi = listOf(
+            DisplayBlock.Rich(key = "a1:0", messageId = "a1", text = "前段"),
+            tools,
+            DisplayBlock.Rich(key = "a1:2", messageId = "a1", text = "后段"),
+            user("u2"),
+        )
+        // 即使列表末尾是 user，锚定在 a1 仍贴在 a1 末段正文（不自行猜末尾）
+        assertEquals(
+            CursorAt.Message("a1:2"),
+            projectedCursorAt(ProjectedCursor(true, ProjectedCursor.Anchor.Entry("a1")), multi, emptyList()),
+        )
+        assertEquals(
+            CursorAt.LiveText("b1"),
+            projectedCursorAt(ProjectedCursor(true, ProjectedCursor.Anchor.LiveBlock("b1")), multi, listOf(live("b1", BlockKind.TEXT))),
+        )
+        assertEquals(
+            CursorAt.Alone,
+            projectedCursorAt(ProjectedCursor(true, ProjectedCursor.Anchor.Standalone), multi, emptyList()),
+        )
+        assertEquals(
+            CursorAt.None,
+            projectedCursorAt(ProjectedCursor(true, ProjectedCursor.Anchor.None), multi, listOf(live("b1", BlockKind.TEXT))),
+        )
+        assertEquals(
+            CursorAt.None,
+            projectedCursorAt(ProjectedCursor(false, ProjectedCursor.Anchor.LiveBlock("b1")), multi, listOf(live("b1", BlockKind.TEXT))),
+        )
+        // 目标不在屏幕上时安全退回 None
+        assertEquals(
+            CursorAt.None,
+            projectedCursorAt(ProjectedCursor(true, ProjectedCursor.Anchor.Entry("missing")), multi, emptyList()),
+        )
     }
 }
