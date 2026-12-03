@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -314,21 +315,13 @@ fun ChatScreen(
                         }
                         // 进行中的块：各自和落盘后的正式消息同一个组件（正文两段式、思考折叠卡、你的话用户气泡），
                         // 落盘后换成正式消息时同一个下标、一样高（只是换了 key），列表不动
-                        items(liveSplit.reply, key = { liveBlockKey(it.id) }) { block ->
-                            Column(Modifier.testTag(blockTestTag(liveBlockKey(block.id)))) {
-                                LiveBlockItem(block, cursor = cursorAt == CursorAt.LiveText(block.id), replying = snapshot.replying)
-                            }
-                        }
+                        liveItems(liveSplit.reply, cursorAt, snapshot.replying)
                         // Claude 还没出字：光标在 AI 的位置单独一行
                         if (cursorAt == CursorAt.Alone) {
                             item(key = "cursor") { StreamingCursorLine() }
                         }
                         // 你说的话的占位（新消息模型 05：发送中 / 等待中）挂在最末尾
-                        items(liveSplit.placeholders, key = { liveBlockKey(it.id) }) { block ->
-                            Column(Modifier.testTag(blockTestTag(liveBlockKey(block.id)))) {
-                                LiveBlockItem(block, cursor = false, replying = snapshot.replying)
-                            }
-                        }
+                        liveItems(liveSplit.placeholders, cursorAt, snapshot.replying)
                         // 没装 Mods 的会话没有光标：处理空档由这一行微光兜底（光标在画时 waitingReply 必为 false）
                         if (waitingReply) {
                             item(key = WAITING_REPLY_KEY) {
@@ -471,6 +464,15 @@ private fun LiveBlockItem(block: LiveBlock, cursor: Boolean, replying: Boolean) 
             waiting = block.waiting,
         )
         BlockKind.TEXT, BlockKind.TOOL -> AiStreaming(block.text, cursor = cursor)
+    }
+}
+
+/** 一段进行中的块接进列表（各带自己的 key 与测试标记）；[cursorAt] 决定光标贴在哪块正文后面。 */
+private fun LazyListScope.liveItems(blocks: List<LiveBlock>, cursorAt: CursorAt, replying: Boolean) {
+    items(blocks, key = { liveBlockKey(it.id) }) { block ->
+        Column(Modifier.testTag(blockTestTag(liveBlockKey(block.id)))) {
+            LiveBlockItem(block, cursor = cursorAt == CursorAt.LiveText(block.id), replying = replying)
+        }
     }
 }
 
@@ -705,7 +707,7 @@ private val LIVE_TEXT = "已补上 `ChatStore.liveBlocks`：\n\n" +
     "接下来跑变异验证，把每条被守的行为逐个改坏，看测试会不会"
 
 @Composable
-private fun chatScreenPreview(
+internal fun chatScreenPreview(
     agent: Agent,
     vararg messages: UiMessage,
     liveBlocks: List<LiveBlock> = emptyList(),
@@ -736,9 +738,9 @@ private fun chatScreenPreview(
     }
 }
 
-private fun previewAgent(state: String) = Agent(terminal = "t1", title = "herdr-chat-bridge", state = state)
+internal fun previewAgent(state: String) = Agent(terminal = "t1", title = "herdr-chat-bridge", state = state)
 
-private fun previewUser(text: String) = UiMessage(id = "u-" + text.hashCode(), role = "user", ts = "", parts = listOf(Part.Text(text)))
+internal fun previewUser(text: String) = UiMessage(id = "u-" + text.hashCode(), role = "user", ts = "", parts = listOf(Part.Text(text)))
 
 private fun previewAi(id: String, text: String) = UiMessage(id = id, role = "assistant", ts = "", parts = listOf(Part.Text(text)))
 
@@ -782,25 +784,6 @@ internal fun ChatLiveThinkingAndInputPreview() {
             LiveBlock("b3", BlockKind.TEXT, "好，思考块沿用现有的折叠样式"),
         ),
         replying = true,
-    )
-}
-
-/**
- * 你说的话的占位（message-model 05，新消息模型）：回复中途说的那句以灰色「等待中」挂在最末尾——Claude 正在写的正文
- * （光标贴着它）之后；被 Claude 接收后才出现在它被插入的位置。
- */
-@Preview(widthDp = 360, heightDp = 640)
-@Composable
-internal fun ChatProjectedWaitingPreview() {
-    chatScreenPreview(
-        previewAgent("working"),
-        previewUser("跑一下测试"),
-        liveBlocks = listOf(
-            LiveBlock("b1", BlockKind.TEXT, "好，先跑单元测试，再看覆盖率"),
-            LiveBlock("b2", BlockKind.USER_INPUT, "跑完告诉我结果", waiting = true),
-        ),
-        replying = true,
-        projectedCursor = ProjectedCursor(replying = true, anchor = ProjectedCursor.Anchor.LiveBlock("b1")),
     )
 }
 

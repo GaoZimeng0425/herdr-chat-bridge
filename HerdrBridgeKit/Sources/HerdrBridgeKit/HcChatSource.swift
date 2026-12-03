@@ -233,16 +233,16 @@ public actor HcChatSource: ChatSource {
   }
 
   /// 发送前先把这句记成「待落盘的发送」（message-model 05：新路出「发送中」占位，多设备一致）——记在送进终端之前，
-  /// Mods 报来的 prompt.submit 不会抢在它前面；没送到终端就撤回。
+  /// Mods 报来的 prompt.submit 不会抢在它前面；没送到终端（含终端不在、不是 agent）就撤回。
   public func send(terminal: String, text: String) async throws {
-    let row = try await requireAgent(terminal)
-    let sid = resolveSession(pid: row.foreground?.pid ?? 0, claudeDir: options.claudeDir)?.sessionId
-    if let sid { await live.recordSend(sessionId: sid, terminal: terminal, text: text) }
+    await live.recordSend(terminal: terminal, text: text)
     do {
-      try await hc.passthrough(
-        "terminal.send", params: ["terminal": .string(terminal), "text": .string(text)], failPrefix: "hc send")
+      try await forwardToHc(
+        terminal: terminal, method: "terminal.send", failPrefix: "hc send",
+        params: ["terminal": .string(terminal), "text": .string(text)]
+      )
     } catch {
-      if let sid { await live.recordSend(sessionId: sid, terminal: terminal, text: text, sent: false) }
+      await live.recordSend(terminal: terminal, text: text, sent: false)
       throw error
     }
   }
@@ -279,11 +279,9 @@ public actor HcChatSource: ChatSource {
     try await hc.passthrough(method, params: params, failPrefix: failPrefix)
   }
 
-  @discardableResult
-  private func requireAgent(_ terminal: String) async throws -> HcTerminal {
+  private func requireAgent(_ terminal: String) async throws {
     guard let row = await hc.get(terminal) else { throw ChatSourceError.noSuchTerminal(terminal) }
     guard row.isAgent else { throw ChatSourceError.notAnAgent(terminal) }
-    return row
   }
 
   // MARK: - 内部

@@ -454,10 +454,10 @@ public enum ProjectedInput: Sendable, Equatable {
   case turnDone(aborted: Bool)
   case terminalGone
   /// 手机发了一句（message-model 05）：bridge 记下的待落盘的发送；发送没送到终端时撤回它。
-  case sent(String)
-  case sendFailed(String)
+  case phoneSent(String)
+  case phoneSendFailed(String)
   /// prompt.submit 的原文（05）；`queued` = 事件带着 turnId（回复进行中说的，排队）。
-  case prompt(text: String, queued: Bool)
+  case promptSubmitted(text: String, queued: Bool)
 }
 
 struct ProjectedLiveBlockValue: Equatable, Sendable {
@@ -579,13 +579,13 @@ struct ProjectedLiveArea: Equatable, Sendable {
         }
         append(key: block.key, kind: block.kind, text: block.text, toolName: block.toolName, summary: block.summary)
       }
-    case .sent(let text):
+    case .phoneSent(let text):
       pending.sent(text, id: takeId(), replying: turnActive)
-    case .sendFailed(let text):
+    case .phoneSendFailed(let text):
       pending.sendFailed(text)
-    case .prompt(let text, let queued):
-      let id = takeId()
-      pending.submitted(text, queued: queued, id: id)
+    case .promptSubmitted(let text, let queued):
+      // 编号只在真要新开占位时才用掉
+      if pending.submitted(text, queued: queued, id: "b\(nextBlock)") { nextBlock += 1 }
     case .turnDone:
       turnActive = false
       pending.turnEnded()

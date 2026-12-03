@@ -122,6 +122,36 @@ struct ProjectedPlaceholderTests {
     }
   }
 
+  /// 手机上发的命令（`/compact` 等）不出占位：它不落成一句话，挂上就再也撤不掉。
+  @Test func commandFromPhoneMakesNoPlaceholder() async throws {
+    try await mods.withWorld(lines: [base.userMsg("在吗", "0001")]) { world in
+      await world.ingest([world.hello()])
+      let stream = ProjectedLiveTests.open(world)
+      _ = await stream.events(1)
+      try await Self.send(world, "/compact")
+      await world.ingest([ProjectedLiveTests.response(world, "a1", [ProjectedLiveTests.text("压缩好了")])])
+      let view = await Self.view(stream) { Self.entries($0).count == 2 }
+      #expect(Self.entries(view).count == 2)
+      #expect(Self.placeholders(view).isEmpty)
+      stream.close()
+    }
+  }
+
+  /// 只开着旧路（Open）时发送不记占位：旧路的状态不多挂东西；之后再开新路流也看不到它。
+  @Test func sendWithOnlyTheLegacyStreamOpenRecordsNothing() async throws {
+    try await mods.withWorld(lines: [base.userMsg("在吗", "0001")]) { world in
+      await world.ingest([world.hello()])
+      let legacy = world.open()
+      _ = await legacy.events(1)
+      try await Self.send(world, "旧路发的")
+      let stream = ProjectedLiveTests.open(world)
+      let events = await stream.events(1)
+      #expect(Self.placeholders(View.apply(events)).isEmpty)
+      legacy.close()
+      stream.close()
+    }
+  }
+
   /// Mods 没为这条会话报到（没装、没 reload）：不记占位——没有 Mods 就等不到它落盘，占位会一直挂着。
   @Test func noPlaceholderWithoutMods() async throws {
     try await mods.withWorld(lines: [base.userMsg("在吗", "0001")]) { world in
@@ -255,6 +285,29 @@ struct ProjectedPlaceholderTests {
       await world.ingest([ProjectedLiveTests.userRow(world, "u2", [ProjectedLiveTests.text("再写一首")])])
       let next = await Self.view(stream) { Self.placeholders($0).isEmpty }
       #expect(Self.entries(next) == ["user u000 写首诗", "ai a1 春眠不觉晓", "user u2 再写一首"])
+      stream.close()
+    }
+  }
+
+  /// 排队的两句一起转成下一轮、合成一行落盘（按换行拼）：两个占位一起撤。
+  @Test func queuedLinesLandingAsOneRowReplaceTheirPlaceholdersTogether() async throws {
+    try await mods.withWorld(lines: [base.userMsg("写首诗", "0001")]) { world in
+      await world.ingest([world.hello()])
+      let stream = ProjectedLiveTests.open(world)
+      _ = await stream.events(1)
+      await world.ingest([
+        Self.turnStep(world, "春眠不觉晓"),
+        Self.prompt(world, "再写一首", queued: true),
+        ProjectedLiveTests.queue(world, "再写一首"),
+        Self.prompt(world, "要七言", queued: true),
+        ProjectedLiveTests.queue(world, "要七言"),
+        world.turnDone(),
+      ])
+      _ = await Self.view(stream) { Self.placeholders($0).count == 2 && !$0.cursor.replying }
+      await world.ingest([ProjectedLiveTests.userRow(world, "u2", [ProjectedLiveTests.text("再写一首\n要七言")])])
+      let next = await Self.view(stream) { Self.placeholders($0).isEmpty }
+      #expect(Self.placeholders(next).isEmpty)
+      #expect(Self.entries(next).last == "user u2 再写一首\n要七言")
       stream.close()
     }
   }

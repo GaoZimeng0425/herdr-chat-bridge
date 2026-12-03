@@ -57,19 +57,21 @@ struct PendingUserMessages: Equatable, Sendable {
   }
 
   /// prompt.submit：手机发的那句对上了（回复中途发的变成等待中）；回复中途在 Mac 上敲的出等待中；空闲时敲的不出（马上就落盘）。
-  /// `id`：要新开占位时用的编号（对上了已有的就不用）。
-  mutating func submitted(_ text: String, queued: Bool, id: String) {
+  /// `id`：要新开占位时用的编号；返回是否用掉了它（对上了已有的、或不出占位时不用）。
+  mutating func submitted(_ text: String, queued: Bool, id: String) -> Bool {
     let key = Placeholder.key(text)
-    guard !key.isEmpty else { return }
+    guard !key.isEmpty else { return false }
     if let i = items.firstIndex(where: { $0.key == key && !$0.submitted }) {
       items[i].submitted = true
       if queued {
         items[i].waiting = true
         items[i].stale = false
       }
-    } else if queued {
-      append(Placeholder(id: id, text: text, waiting: true, submitted: true, stale: false))
+      return false
     }
+    guard queued else { return false }
+    append(Placeholder(id: id, text: text, waiting: true, submitted: true, stale: false))
+    return true
   }
 
   /// queue 门报来一句（入队、吸收后的移除、撤回长得一样，按先后认）。
@@ -95,11 +97,25 @@ struct PendingUserMessages: Equatable, Sendable {
     if absorbed.count > Self.limit { absorbed.removeFirst() }
   }
 
-  /// 你说的话的那一行用户记录落盘了（prompt 门）：先说的同文那句对上、撤掉。
+  /// 你说的话的那一行用户记录落盘了（prompt 门）：先说的同文那句对上、撤掉。排队的几句转成下一轮时可能合成一行
+  /// （按换行拼）：整行对不上单句时，找先后相连、拼起来正好是这一行的那几句一起撤。
   mutating func landed(_ text: String) {
     let key = Placeholder.key(text)
-    guard let i = items.firstIndex(where: { $0.key == key }) else { return }
-    items.remove(at: i)
+    if let i = items.firstIndex(where: { $0.key == key }) {
+      items.remove(at: i)
+      return
+    }
+    for start in items.indices {
+      var joined = ""
+      for end in start..<items.count {
+        joined += (end == start ? "" : "\n") + items[end].key
+        if joined == key {
+          items.removeSubrange(start...end)
+          return
+        }
+        if !key.hasPrefix(joined) { break }
+      }
+    }
   }
 
   /// 这一轮结束：不去掉（转成下一轮的那行还没到），记下「下一轮开始还没配上就去掉」。
