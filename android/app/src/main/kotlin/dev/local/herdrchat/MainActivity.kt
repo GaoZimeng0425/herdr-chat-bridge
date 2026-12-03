@@ -40,6 +40,7 @@ import dev.local.herdrchat.ui.OnboardingScreen
 import dev.local.herdrchat.ui.PadLayoutMode
 import dev.local.herdrchat.ui.ScanPairScreen
 import dev.local.herdrchat.ui.SearchScreen
+import dev.local.herdrchat.ui.Snapshot
 import dev.local.herdrchat.ui.SpaceInnerScreen
 import dev.local.herdrchat.ui.TerminalScreenUi
 import dev.local.herdrchat.ui.TerminalScreenView
@@ -119,7 +120,7 @@ private val noExit: (AnimatedContentTransitionScope<NavBackStackEntry>.() -> Exi
 /** 冷启动路由闸门：配对偏好首帧未读完前停在 Pending（纯黑底），避免先闪引导页再切主界面。 */
 internal enum class StartGate { Pending, Onboarding, Main }
 
-internal fun startGateFor(snapshot: dev.local.herdrchat.ui.Snapshot): StartGate = when {
+internal fun startGateFor(snapshot: Snapshot): StartGate = when {
     !snapshot.prefsLoaded -> StartGate.Pending
     snapshot.url.isNotBlank() && snapshot.token.isNotBlank() -> StartGate.Main
     else -> StartGate.Onboarding

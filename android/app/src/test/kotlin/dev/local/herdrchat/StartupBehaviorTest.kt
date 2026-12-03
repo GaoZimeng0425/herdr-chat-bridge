@@ -59,24 +59,15 @@ class StartupBehaviorTest {
     @Test
     fun `Theme_HerdrChat 在 API 31+ 下窗口与启动页均为纯黑底且启动图标透明`() {
         val themed = ContextThemeWrapper(context, R.style.Theme_HerdrChat)
-        val attrs = intArrayOf(
-            android.R.attr.windowBackground,
-            android.R.attr.statusBarColor,
-            android.R.attr.navigationBarColor,
-            android.R.attr.windowLightStatusBar,
-            android.R.attr.windowLightNavigationBar,
+        assertDarkWindowAttrs(themed)
+        val splashAttrs = intArrayOf(
             android.R.attr.windowSplashScreenBackground,
             android.R.attr.windowSplashScreenAnimatedIcon,
         )
-        val typed = themed.obtainStyledAttributes(attrs)
+        val typed = themed.obtainStyledAttributes(splashAttrs)
         try {
             assertEquals(Color.BLACK, typed.getColor(0, Color.WHITE))
-            assertEquals(Color.BLACK, typed.getColor(1, Color.WHITE))
-            assertEquals(Color.BLACK, typed.getColor(2, Color.WHITE))
-            assertFalse(typed.getBoolean(3, true))
-            assertFalse(typed.getBoolean(4, true))
-            assertEquals(Color.BLACK, typed.getColor(5, Color.WHITE))
-            val icon = typed.getDrawable(6)
+            val icon = typed.getDrawable(1)
             assertTrue("启动图标应为透明 ColorDrawable，实际=$icon", icon is ColorDrawable && icon.color == Color.TRANSPARENT)
         } finally {
             typed.recycle()
@@ -86,28 +77,11 @@ class StartupBehaviorTest {
     @Test
     @Config(sdk = [30])
     fun `Theme_HerdrChat 在 API 30 下窗口与系统栏仍为纯黑底`() {
-        val themed = ContextThemeWrapper(context, R.style.Theme_HerdrChat)
-        val attrs = intArrayOf(
-            android.R.attr.windowBackground,
-            android.R.attr.statusBarColor,
-            android.R.attr.navigationBarColor,
-            android.R.attr.windowLightStatusBar,
-            android.R.attr.windowLightNavigationBar,
-        )
-        val typed = themed.obtainStyledAttributes(attrs)
-        try {
-            assertEquals(Color.BLACK, typed.getColor(0, Color.WHITE))
-            assertEquals(Color.BLACK, typed.getColor(1, Color.WHITE))
-            assertEquals(Color.BLACK, typed.getColor(2, Color.WHITE))
-            assertFalse(typed.getBoolean(3, true))
-            assertFalse(typed.getBoolean(4, true))
-        } finally {
-            typed.recycle()
-        }
+        assertDarkWindowAttrs(ContextThemeWrapper(context, R.style.Theme_HerdrChat))
     }
 
     @Test
-    fun `AppViewModel 构造瞬间 prefsLoaded 为假，首次读盘后置真并进入正确闸门`() = runBlocking {
+    fun `AppViewModel 空偏好时先 Pending 再落到 Onboarding`() = runBlocking {
         context.bridgePrefs.edit { it.clear() }
         val vm = AppViewModel(context)
         try {
@@ -122,6 +96,53 @@ class StartupBehaviorTest {
         } finally {
             vm.viewModelScope.cancel()
             context.bridgePrefs.edit { it.clear() }
+        }
+    }
+
+    @Test
+    fun `AppViewModel 已配对时先 Pending 再直达 Main 不经过 Onboarding`() = runBlocking {
+        val url = "http://bridge.invalid:7790"
+        val token = "tok-startup"
+        context.bridgePrefs.edit {
+            it.clear()
+            it[bridgeUrlKey] = url
+            it[bridgeTokenKey] = token
+        }
+        val vm = AppViewModel(context)
+        try {
+            assertFalse(vm.snapshot.value.prefsLoaded)
+            assertEquals(StartGate.Pending, startGateFor(vm.snapshot.value))
+
+            awaitUntil("已配对偏好读盘完成") {
+                shadowOf(Looper.getMainLooper()).idle()
+                vm.snapshot.value.prefsLoaded
+            }
+            assertEquals(StartGate.Main, startGateFor(vm.snapshot.value))
+            assertEquals(url, vm.snapshot.value.url)
+            assertEquals(token, vm.snapshot.value.token)
+        } finally {
+            vm.viewModelScope.cancel()
+            context.bridgePrefs.edit { it.clear() }
+        }
+    }
+
+    private fun assertDarkWindowAttrs(themed: Context) {
+        val attrs = intArrayOf(
+            android.R.attr.windowBackground,
+            android.R.attr.statusBarColor,
+            android.R.attr.navigationBarColor,
+            android.R.attr.windowLightStatusBar,
+            android.R.attr.windowLightNavigationBar,
+        )
+        val typed = themed.obtainStyledAttributes(attrs)
+        try {
+            assertEquals(Color.BLACK, typed.getColor(0, Color.WHITE))
+            assertEquals(Color.BLACK, typed.getColor(1, Color.WHITE))
+            assertEquals(Color.BLACK, typed.getColor(2, Color.WHITE))
+            assertFalse(typed.getBoolean(3, true))
+            assertFalse(typed.getBoolean(4, true))
+        } finally {
+            typed.recycle()
         }
     }
 

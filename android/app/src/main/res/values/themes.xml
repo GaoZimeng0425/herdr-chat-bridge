@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- 暗色纯黑底（同 DESIGN.md C.Bg）：冷启动系统窗与状态栏/导航栏零白闪 -->
-    <style name="Theme.HerdrChat" parent="android:Theme.Material.NoActionBar">
+    <style name="Base.Theme.HerdrChat" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">#000000</item>
         <item name="android:statusBarColor">#000000</item>
         <item name="android:navigationBarColor">#000000</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
     </style>
+
+    <style name="Theme.HerdrChat" parent="Base.Theme.HerdrChat" />
 </resources>
