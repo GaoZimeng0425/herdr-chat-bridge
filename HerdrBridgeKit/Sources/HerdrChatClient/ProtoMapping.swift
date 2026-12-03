@@ -76,33 +76,36 @@ public enum ProtoMapping {
     }
   }
 
-  // MARK: Open 流
+  // MARK: OpenProjected 流
 
-  public static func chatEvent(
-    _ event: Bridge_V1_ChatEvent, terminal: String
+  /// 进行中区域（live_delta / live_reset）iOS 不显示：跳过，历史与确认卡照旧。
+  public static func projectedEvent(
+    _ event: Bridge_V1_ProjectedEvent, terminal: String
   ) -> BridgeEvent? {
     switch event.kind {
-    case .snapshot(let snap):
-      return .chatSnapshot(
-        terminal: terminal,
-        messages: snap.messages.compactMap(chatMessage),
-        more: snap.more,
-        before: snap.before
-      )
-    case .append(let m):
-      return chatMessage(m).map { .chatAppended(terminal: terminal, message: $0) }
-    case .update(let m):
-      return chatMessage(m).map { .chatUpdated(terminal: terminal, message: $0) }
-    case .reset:
-      return .chatReset(terminal: terminal)
+    case .list(let list):
+      return .projectedList(terminal: terminal, entries: list.entries.compactMap { entry($0, terminal: terminal) }, more: list.more)
+    case .appended(let e):
+      return entry(e, terminal: terminal).map { .projectedAppended(terminal: terminal, entry: $0) }
+    case .updated(let e):
+      return entry(e, terminal: terminal).map { .projectedUpdated(terminal: terminal, entry: $0) }
     case .prompt(let p):
       return .promptShown(prompt: prompt(p, terminal: terminal))
     case .resolved(let r):
       return .promptResolved(terminal: terminal, requestId: r.requestID)
-    case .live:
-      // 实时内容（Mods 上报）本线不做 iOS 界面：跳过，历史与翻页照旧
+    case .liveDelta, .liveReset, nil:
       return nil
-    case nil:
+    }
+  }
+
+  /// 一条整串条目 → 渲染消息：用户气泡一块正文，AI 条目照块画；提示行（已压缩、打断、API 出错）iOS 不显示。
+  public static func entry(_ e: Bridge_V1_ProjectedEntry, terminal: String) -> ChatMessage? {
+    switch e.kind {
+    case .user(let user):
+      return ChatMessage(id: e.id, terminal: terminal, role: .user, ts: e.ts, parts: [.text(user.text)])
+    case .assistant(let assistant):
+      return ChatMessage(id: e.id, terminal: terminal, role: .assistant, ts: e.ts, parts: assistant.parts.compactMap(part))
+    case .notice, nil:
       return nil
     }
   }
@@ -126,25 +129,6 @@ public enum ProtoMapping {
     return Prompt(terminal: terminal, requestId: p.requestID, createdAt: p.createdAt, content: content)
   }
 
-  public static func chatMessage(_ m: Bridge_V1_ChatMessage) -> ChatMessage? {
-    guard let role = role(m.role) else { return nil }
-    return ChatMessage(
-      id: m.id,
-      terminal: m.terminal,
-      role: role,
-      ts: m.ts,
-      parts: m.parts.compactMap(part)
-    )
-  }
-
-  static func role(_ r: Bridge_V1_Role) -> Role? {
-    switch r {
-    case .user: .user
-    case .assistant: .assistant
-    case .unspecified, .UNRECOGNIZED: nil
-    }
-  }
-
   static func part(_ p: Bridge_V1_Part) -> Part? {
     switch p.kind {
     case .text(let text):
@@ -164,7 +148,7 @@ public enum ProtoMapping {
     case .reasoning(let reasoning):
       return .reasoning(Thinking(text: reasoning.text))
     case .image, nil:
-      // 图片引用只在新消息模型的整串里出现（message-model 08）；iOS 不跟新功能
+      // 图片（message-model 08）iOS 不跟新功能：跳过
       return nil
     }
   }
@@ -179,18 +163,5 @@ public enum ProtoMapping {
     case nil:
       nil
     }
-  }
-
-  // MARK: History
-
-  public static func historyPage(
-    _ reply: Bridge_V1_HistoryReply, terminal: String
-  ) -> BridgeEvent {
-    .historyPage(
-      terminal: terminal,
-      messages: reply.messages.compactMap(chatMessage),
-      more: reply.more,
-      before: reply.before
-    )
   }
 }

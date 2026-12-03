@@ -22,8 +22,8 @@ public struct OpenSessionTimeout: Error, Equatable {
 /// 无需 Android 的「channel 状态机驱动重启」与传输层重建，纪律拍板为：
 /// ① Watch 流租约 [Config.watchLease] 到期即取消重发（僵尸场景新流落新连接，
 ///    agent 列表恢复；健康链路上重发只是同连接上换流，无 TCP churn）；
-/// ② Open 流租约 [Config.chatLease] 同款重发（快照经 ChatStore 合并占位后
-///    幂等）；③ 流自身终止/出错走退避重开；④ watch 从死亡中恢复（首事件
+/// ② 会话流（OpenProjected）租约 [Config.chatLease] 同款重发（整串经 ChatStore 整体替换、
+///    本地占位留在底下，幂等）；③ 流自身终止/出错走退避重开；④ watch 从死亡中恢复（首事件
 ///    到达且上一轮失败过）→ onReady → VM 重开当前会话。
 /// grpc-swift-2 的 connectivityState 是 package-internal（无公开状态 API），
 /// 此为等价实现，勿改回「只等流自身终止」——链路黑洞时流不会自行终止，会永久卡死。
@@ -33,23 +33,22 @@ public actor BridgeClientService {
     /// 客户端 keepalive：15s ping / 10s 判死（服务端已放宽 min ping 到 10s）。
     public var keepaliveTime: Duration = .seconds(15)
     public var keepaliveTimeout: Duration = .seconds(10)
-    /// 收方向上限（长会话快照可超默认 4MB）。
+    /// 收方向上限（长会话整串可超默认 4MB）。
     public var maxResponseBytes: Int = 32 * 1024 * 1024
     /// Watch 流租约：到期取消重发。僵尸恢复上界 = 租约时长。
     public var watchLease: Duration = .seconds(45)
-    /// Open 流租约：同款重发（幂等快照合并占位，重发在服务层内部无缝——不经
+    /// 会话流租约：同款重发（整串整体替换、本地占位留在底下，重发在服务层内部无缝——不经
     /// VM 的 open 清屏路径）。45s 与 watch 同参：菜单停/启的僵尸场景下会话流
     /// 恢复走 onReady 联动（典型十秒级）或至迟一个租约周期；**最坏对齐**（错误
     /// 退避主导时）＝退避帽 30s + 租约 45s（Standards 复审实测口径）。真要秒级
     /// 需等 grpc-swift-2 公开 connectivityState。代价＝会话打开期间每 45s 重取
-    /// 一次快照（id 稳定 + 占位保留，UI 无感；用户翻历史深处时 more 页会重置）。
+    /// 一次整串（条目编号稳定 + 占位保留，UI 无感）。
     public var chatLease: Duration = .seconds(45)
-    /// Open 流首事件闸门（长寿流不吃真 deadline——会杀健康流；结构化超时等价
+    /// 会话流首事件闸门（长寿流不吃真 deadline——会杀健康流；结构化超时等价
     /// deadline，超时级联取消 RPC）。
     public var openFirstEventTimeout: Duration = .seconds(15)
     /// unary deadline（Send/Label/Interrupt/AnswerPrompt）。
     public var unaryTimeout: Duration = .seconds(10)
-    public var historyTimeout: Duration = .seconds(15)
 
     public init() {}
   }
@@ -311,7 +310,7 @@ public actor BridgeClientService {
       group.addTask {
         let chat = Bridge_V1_ChatService.Client(wrapping: client)
         do {
-          try await chat.open(request: request, options: options) { stream in
+          try await chat.openProjected(request: request, options: options) { stream in
             var first = true
             for try await event in stream.messages {
               if first {
@@ -319,7 +318,7 @@ public actor BridgeClientService {
                 established.sawEvent = true
                 gate.fire()
               }
-              if let mapped = ProtoMapping.chatEvent(event, terminal: terminal) {
+              if let mapped = ProtoMapping.projectedEvent(event, terminal: terminal) {
                 await self.onEvent(mapped)
               }
             }
@@ -346,7 +345,7 @@ public actor BridgeClientService {
 
   // MARK: unary（快败：显式 deadline、不 waitForReady）
 
-  /// 发一句话。成功 = hc 收下；canonical 消息经流上的 append 到达。
+  /// 发一句话。成功 = hc 收下；正式的那条落盘后经流上的「历史追加一条」到达。
   public func sendText(terminal: String, text: String) async throws {
     let client = try requireClient()
     let chat = Bridge_V1_ChatService.Client(wrapping: client)
@@ -355,18 +354,6 @@ public actor BridgeClientService {
         .with { $0.terminal = terminal; $0.text = text }),
       options: unaryOptions(config.unaryTimeout)
     )
-  }
-
-  /// 往更早翻页（返回 HistoryPage 事件，由上层喂 store）。
-  public func history(terminal: String, before: String, limit: Int = 30) async throws -> BridgeEvent {
-    let client = try requireClient()
-    let chat = Bridge_V1_ChatService.Client(wrapping: client)
-    let reply = try await chat.history(
-      request: authedRequest(
-        .with { $0.terminal = terminal; $0.before = before; $0.limit = Int32(limit) }),
-      options: unaryOptions(config.historyTimeout)
-    )
-    return ProtoMapping.historyPage(reply, terminal: terminal)
   }
 
   /// 打断。

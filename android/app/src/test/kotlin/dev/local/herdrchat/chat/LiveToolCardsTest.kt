@@ -2,9 +2,10 @@ package dev.local.herdrchat.chat
 
 import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.ChatMessage
-import dev.local.herdrchat.net.LiveEvent
-import dev.local.herdrchat.net.LiveEvent.BlockKind
+import dev.local.herdrchat.net.LiveBlockKind
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.ProjectedCursor
+import dev.local.herdrchat.net.ProjectedLiveBlock
 import dev.local.herdrchat.net.ToolResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -14,7 +15,8 @@ import org.junit.Test
 /**
  * 工具卡片（mods-live-channel 06）：工具一开始就出卡（名称 + 一句话说明），挂在正式消息后面一起分组——同一次回复里
  * 连续的工具调用照「跨消息合成一簇」规则与已落盘的并成一组；落盘后被正式的那张取代、回填结果。
- * 从 ChatStore 这一头喂事件，看 [displayBlocks] 吃进 [liveToolMessage] 之后的分组。
+ * 从 ChatStore 这一头喂投影层的事件（整串 / 进行中整段重设 / 历史追加 / 按编号改），看 [displayBlocks] 吃进
+ * [liveToolMessage] 之后的分组。
  */
 class LiveToolCardsTest {
 
@@ -24,13 +26,16 @@ class LiveToolCardsTest {
     private fun tool(id: String, name: String, summary: String, ok: Boolean? = null) =
         Part.Tool(toolUseId = id, name = name, summary = summary, result = ok?.let { ToolResult(ok = it, preview = "") })
 
-    private fun ChatStore.live(vararg events: LiveEvent) {
-        for (event in events) onEvent(BridgeEvent.ChatLive("tA", event))
-    }
+    private fun toolBlock(id: String, name: String, summary: String) =
+        ProjectedLiveBlock(id = id, kind = LiveBlockKind.TOOL, toolName = name, summary = summary)
+
+    /** 进行中整段重设：这一轮还在进行，进行中区域换成 [blocks]。 */
+    private fun ChatStore.live(vararg blocks: ProjectedLiveBlock) =
+        onEvent(BridgeEvent.ProjectedLiveReset("tA", blocks.toList(), ProjectedCursor(replying = true)))
 
     private fun opened(vararg messages: ChatMessage): ChatStore = ChatStore().also {
         it.open("tA")
-        it.onEvent(BridgeEvent.ChatSnapshot(terminal = "tA", messages = messages.toList()))
+        it.onEvent(BridgeEvent.ProjectedList(terminal = "tA", entries = messages.toList()))
     }
 
     private fun ChatStore.blocks() = displayBlocks(messages + listOfNotNull(liveToolMessage(liveBlocks)))
@@ -42,7 +47,7 @@ class LiveToolCardsTest {
     @Test
     fun `工具块开始时就带着名称与说明`() {
         val store = opened(msg("m1", "user", Part.Text("跑一下")))
-        store.live(LiveEvent.Started("b1", BlockKind.TOOL, toolName = "Bash", summary = "等两秒再打招呼"))
+        store.live(toolBlock("b1", "Bash", "等两秒再打招呼"))
 
         assertEquals(listOf(listOf("Bash", "等两秒再打招呼", true, null)), store.lastTools())
         // 工具卡不走「进行中的块」那一路（不另画一行），只在分组里出现一次
@@ -55,7 +60,7 @@ class LiveToolCardsTest {
             msg("m1", "user", Part.Text("跑一下")),
             msg("s1", "assistant", tool("repl_1", "Bash", "编译", ok = true)),
         )
-        store.live(LiveEvent.Started("b1", BlockKind.TOOL, toolName = "Read", summary = "hosts"))
+        store.live(toolBlock("b1", "Read", "hosts"))
 
         assertEquals(
             listOf(listOf("Bash", "编译", false, true), listOf("Read", "hosts", true, null)),
@@ -70,7 +75,7 @@ class LiveToolCardsTest {
             msg("s1", "assistant", tool("repl_1", "Bash", "编译", ok = true)),
             msg("a2", "assistant", Part.Text("编译过了，再看看配置")),
         )
-        store.live(LiveEvent.Started("b1", BlockKind.TOOL, toolName = "Read", summary = "hosts"))
+        store.live(toolBlock("b1", "Read", "hosts"))
 
         assertEquals(listOf(listOf("Read", "hosts", true, null)), store.lastTools())
         assertEquals(3, store.blocks().size)
@@ -79,24 +84,24 @@ class LiveToolCardsTest {
     @Test
     fun `落盘后换成正式的那张 不出两张 结果回填成失败`() {
         val store = opened(msg("m1", "user", Part.Text("跑一下")))
-        store.live(
-            LiveEvent.Started("b1", BlockKind.TOOL, toolName = "Bash", summary = "ls /nope"),
-            LiveEvent.Commit(listOf("b1"), msg("s1", "assistant", tool("repl_1", "Bash", "ls /nope")), overwrite = false),
-        )
+        store.live(toolBlock("b1", "Bash", "ls /nope"))
+        // 落盘：历史追加正式的那张、整段重设撤掉进行中的卡
+        store.onEvent(BridgeEvent.ProjectedAppended("tA", msg("s1", "assistant", tool("repl_1", "Bash", "ls /nope"))))
+        store.live()
         assertNull(liveToolMessage(store.liveBlocks))
         assertEquals(listOf(listOf("Bash", "ls /nope", false, null)), store.lastTools())
 
-        store.live(LiveEvent.Commit(emptyList(), msg("s1", "assistant", tool("repl_1", "Bash", "ls /nope", ok = false)), overwrite = true))
+        store.onEvent(BridgeEvent.ProjectedUpdated("tA", msg("s1", "assistant", tool("repl_1", "Bash", "ls /nope", ok = false))))
         assertEquals(listOf(listOf("Bash", "ls /nope", false, false)), store.lastTools())
     }
 
     @Test
-    fun `几张进行中的工具卡按开始的先后 别的块不混进来`() {
+    fun `几张进行中的工具卡按给的先后 别的块不混进来`() {
         val store = opened(msg("m1", "user", Part.Text("跑一下")))
         store.live(
-            LiveEvent.Started("b1", BlockKind.TOOL, toolName = "Bash", summary = "一"),
-            LiveEvent.Started("b2", BlockKind.THINKING, toolName = "", summary = ""),
-            LiveEvent.Started("b3", BlockKind.TOOL, toolName = "Grep", summary = "二"),
+            toolBlock("b1", "Bash", "一"),
+            ProjectedLiveBlock(id = "b2", kind = LiveBlockKind.THINKING),
+            toolBlock("b3", "Grep", "二"),
         )
         val message = liveToolMessage(store.liveBlocks)
         assertEquals(listOf("一", "二"), message?.parts?.map { (it as Part.Tool).summary })

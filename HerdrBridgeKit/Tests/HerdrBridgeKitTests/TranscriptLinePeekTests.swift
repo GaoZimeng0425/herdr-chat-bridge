@@ -2,9 +2,9 @@ import Foundation
 @testable import HerdrBridgeKit
 import Testing
 
-/// 解析前的行类型预筛（``mayBeChatRecord``）：只扫字节取顶层 "type"，拿不准一律回退完整解析。
+/// 解析前的行类型预筛（``mayBeProjectionRow``）：只扫字节取顶层 "type"，拿不准一律回退完整解析。
 /// 钉两件事：扫描器在各种刁钻形状下读得对、拿不准时老实说拿不准；
-/// 以及「被筛掉的行」确实不携带任何聊天内容——筛前筛后归一化结果一字不差。
+/// 以及「被筛掉的行」确实不携带任何会话内容——筛前筛后投影出的整串一字不差。
 @Suite
 struct TranscriptLinePeekTests {
 
@@ -63,7 +63,7 @@ struct TranscriptLinePeekTests {
     // 键名只是前缀 / 后缀相似
     #expect(topLevelStringField("type", in: #"{"types":"x","mytype":"y","type":"user"}"#.utf8) == "user")
     for record in lookalikeLines {
-      #expect(mayBeChatRecord(record.utf8), "正文带诱饵的记录被误筛：\(record.prefix(60))")
+      #expect(mayBeProjectionRow(record.utf8), "正文带诱饵的记录被误筛：\(record.prefix(60))")
     }
   }
 
@@ -89,50 +89,45 @@ struct TranscriptLinePeekTests {
 
   @Test func unsureLinesAreTreatedAsPossiblyRelevant() {
     for text in [#"{"a":1}"#, #"{"\u0074ype":"user"}"#, #"{"type":"us\u0065r"}"#, "{", ""] {
-      #expect(mayBeChatRecord(text.utf8), "拿不准应按可能相关：\(text)")
+      #expect(mayBeProjectionRow(text.utf8), "拿不准应按可能相关：\(text)")
     }
-    #expect(!mayBeChatRecord(#"{"type":"api-request"}"#.utf8))
-    #expect(mayBeChatRecord(#"{"type":"user"}"#.utf8))
-    #expect(mayBeChatRecord(#"{"type":"assistant"}"#.utf8))
+    #expect(!mayBeProjectionRow(#"{"type":"api-request"}"#.utf8))
+    #expect(mayBeProjectionRow(#"{"type":"user"}"#.utf8))
+    #expect(mayBeProjectionRow(#"{"type":"assistant"}"#.utf8))
     // 只要有一个 type 是相关的就不筛掉，不管它排在第几个：排第一的读到即走，
     // 排后面的（与前面的构成重复键）算拿不准——两种都交给完整解析
-    #expect(mayBeChatRecord(#"{"type":"user","type":"api-request"}"#.utf8))
-    #expect(mayBeChatRecord(#"{"type":"api-request","type":"assistant"}"#.utf8))
+    #expect(mayBeProjectionRow(#"{"type":"user","type":"api-request"}"#.utf8))
+    #expect(mayBeProjectionRow(#"{"type":"api-request","type":"assistant"}"#.utf8))
   }
 
-  // MARK: - 契约：预筛说无关的行，完整解析后真的不携带聊天内容
+  // MARK: - 契约：预筛说无关的行，完整解析后真的不出条目
   //
-  // 基准必须不经预筛——`normalizeRecords(_:)` 与 `messageGroupKey(_:)` 内部都走预筛，拿它们当基准
-  // 是同义反复（预筛改坏也照样绿）。所以这里把每行完整解析，再交给 `TranscriptNormalizer.apply`
-  // 与 `messageGroupKey(record:)` 这两个不预筛的入口。
+  // 基准必须不经预筛——读文件的入口（`readProjectionRead`）内部走预筛，拿它当基准是同义反复（预筛改坏也照样绿）。
+  // 所以这里把每行完整解析，直接喂 `TranscriptProjection.apply`（它本身不预筛）。
 
-  @Test func filteredOutLinesAreNeverChatRecords() {
+  @Test func filteredOutLinesAreNeverProjectionRows() {
     let lines = SyntheticTranscript.lines(turns: 40, fillerBytesPerTurn: 4_000) + lookalikeLines
-    let dropped = lines.filter { !mayBeChatRecord($0.utf8) }
+    let dropped = lines.filter { !mayBeProjectionRow($0.utf8) }
     #expect(dropped.count > 100)  // 确实筛掉了东西
     for record in dropped {
       guard let parsed = HcJSON.parse(Data(record.utf8))?.object else {
         Issue.record("被筛掉的行完整解析失败（合成数据都是合法 JSON）：\(record.prefix(60))")
         continue
       }
-      #expect(messageGroupKey(record: parsed) == nil, "被筛掉的行开了消息组：\(record.prefix(60))")
-      var normalizer = TranscriptNormalizer(terminal: "t")
-      normalizer.apply(parsed, mark: 0)
-      #expect(normalizer.messages.isEmpty, "被筛掉的行产出了消息：\(record.prefix(60))")
+      var projection = TranscriptProjection()
+      projection.apply(parsed)
+      #expect(projection.entries.isEmpty, "被筛掉的行出了条目：\(record.prefix(60))")
     }
   }
 
-  @Test func filteringKeepsNormalizationIdentical() {
+  @Test func filteringKeepsTheProjectionIdentical() {
     let lines = SyntheticTranscript.lines(turns: 80, fillerBytesPerTurn: 8_000) + lookalikeLines
-    let kept = lines.filter { mayBeChatRecord($0.utf8) }.count
-    #expect(kept > 100 && kept < lines.count)
-    // 基准：每行都完整解析后并入，不看 type
-    var reference = TranscriptNormalizer(terminal: "t")
-    for (index, line) in lines.enumerated() {
-      if let record = HcJSON.parse(Data(line.utf8))?.object { reference.apply(record, mark: index) }
-    }
-    let actual = normalizeIndexed(lines, terminal: "t")
-    #expect(actual.messages == reference.messages)
-    #expect(actual.firstLines == reference.marks)
+    let kept = lines.filter { mayBeProjectionRow($0.utf8) }
+    #expect(kept.count > 100 && kept.count < lines.count)
+    // 基准：每行都完整解析后喂投影，不看 type；对照：只喂预筛留下的行
+    let reference = TranscriptProjection.project(lines.compactMap { HcJSON.parse(Data($0.utf8))?.object })
+    let actual = TranscriptProjection.project(kept.compactMap { HcJSON.parse(Data($0.utf8))?.object })
+    #expect(reference.count > 100)  // 合成会话确实投影出了东西，比对不是空对空
+    #expect(actual == reference)
   }
 }

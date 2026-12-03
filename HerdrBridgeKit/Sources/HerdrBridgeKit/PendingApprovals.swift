@@ -65,7 +65,7 @@ public actor PendingApprovals {
     }
   }
 
-  public typealias Sink = @Sendable (Bridge_V1_ChatEvent.OneOf_Kind) -> Void
+  public typealias Sink = @Sendable (Bridge_V1_ProjectedEvent.OneOf_Kind) -> Void
 
   private struct Entry {
     let terminal: String
@@ -332,7 +332,7 @@ public actor PendingApprovals {
     Task { await onPendingChange(terminal) }
   }
 
-  private func broadcast(_ terminal: String, _ event: Bridge_V1_ChatEvent.OneOf_Kind) {
+  private func broadcast(_ terminal: String, _ event: Bridge_V1_ProjectedEvent.OneOf_Kind) {
     subscribers[terminal]?.values.forEach { $0(event) }
   }
 

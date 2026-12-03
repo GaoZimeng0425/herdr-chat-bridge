@@ -7,51 +7,116 @@ import Testing
 /// serializedData → 反序列化 → 映射的完整链（等于线上形态进 UI 前的全换算）。
 @Suite struct ProtoMappingTests {
 
-  func roundtrip(_ event: Bridge_V1_ChatEvent) throws -> Bridge_V1_ChatEvent {
-    try Bridge_V1_ChatEvent(serializedData: event.serializedData())
+  func roundtrip(_ event: Bridge_V1_ProjectedEvent) throws -> Bridge_V1_ProjectedEvent {
+    try Bridge_V1_ProjectedEvent(serializedData: event.serializedData())
   }
 
-  @Test func chatSnapshotRoundtrip() throws {
-    let proto = Bridge_V1_ChatEvent.with {
-      $0.snapshot = .with {
-        $0.messages = [
-          Bridge_V1_ChatMessage.with {
+  @Test func projectedListRoundtrip() throws {
+    let proto = Bridge_V1_ProjectedEvent.with {
+      $0.list = .with {
+        $0.entries = [
+          .with {
             $0.id = "m1"
-            $0.terminal = "t1"
-            $0.role = .user
             $0.ts = "2026-11-21T10:00:00.000Z"
-            $0.parts = [
-              .with { $0.text = "第一句" },
-              .with {
-                $0.tool = .with {
-                  $0.toolUseID = "tu1"
-                  $0.name = "Bash"
-                  $0.summary = "ls"
-                  $0.result = .with { $0.ok = true; $0.preview = "file" }
-                }
-              },
-            ]
+            $0.user = .with { $0.text = "第一句" }
           },
-          Bridge_V1_ChatMessage.with {
+          .with {
             $0.id = "m2"
-            $0.role = .assistant
-            $0.parts = [.with { $0.text = "答" }]
+            $0.ts = "2026-11-21T10:00:01.000Z"
+            $0.assistant = .with {
+              $0.parts = [
+                .with { $0.reasoning = .with { $0.text = "想一想" } },
+                .with { $0.text = "答" },
+                .with {
+                  $0.tool = .with {
+                    $0.toolUseID = "tu1"
+                    $0.name = "Bash"
+                    $0.summary = "ls"
+                    $0.result = .with { $0.ok = true; $0.preview = "file" }
+                  }
+                },
+              ]
+            }
           },
         ]
         $0.more = true
-        $0.before = "cur-1"
       }
     }
-    guard case .chatSnapshot(let terminal, let messages, let more, let before) = try ProtoMapping.chatEvent(roundtrip(proto), terminal: "t1") else {
-      Issue.record("应为 chatSnapshot")
+    guard case .projectedList(let terminal, let entries, let more) = try ProtoMapping.projectedEvent(roundtrip(proto), terminal: "t1") else {
+      Issue.record("应为 projectedList")
       return
     }
     #expect(terminal == "t1")
     #expect(more)
-    #expect(before == "cur-1")
-    #expect(messages.count == 2)
-    #expect(messages[0].parts == [.text("第一句"), .tool(ToolCall(toolUseID: "tu1", name: "Bash", summary: "ls", result: ToolResult(ok: true, preview: "file")))])
-    #expect(messages[1].role == .assistant)
+    #expect(entries == [
+      ChatMessage(id: "m1", terminal: "t1", role: .user, ts: "2026-11-21T10:00:00.000Z", parts: [.text("第一句")]),
+      ChatMessage(
+        id: "m2", terminal: "t1", role: .assistant, ts: "2026-11-21T10:00:01.000Z",
+        parts: [
+          .reasoning(Thinking(text: "想一想")),
+          .text("答"),
+          .tool(ToolCall(toolUseID: "tu1", name: "Bash", summary: "ls", result: ToolResult(ok: true, preview: "file"))),
+        ]),
+    ])
+  }
+
+  /// 追加 / 改一条 / 确认卡 / 撤卡四种事件各自映射，terminal 取打开时的那个。
+  @Test func appendedUpdatedPromptResolvedMap() throws {
+    let entry = Bridge_V1_ProjectedEntry.with {
+      $0.id = "a1"
+      $0.assistant = .with { $0.parts = [.with { $0.text = "说" }] }
+    }
+    let expected = ChatMessage(id: "a1", terminal: "t1", role: .assistant, parts: [.text("说")])
+    #expect(try ProtoMapping.projectedEvent(roundtrip(.with { $0.appended = entry }), terminal: "t1")
+      == .projectedAppended(terminal: "t1", entry: expected))
+    #expect(try ProtoMapping.projectedEvent(roundtrip(.with { $0.updated = entry }), terminal: "t1")
+      == .projectedUpdated(terminal: "t1", entry: expected))
+    let shown = try ProtoMapping.projectedEvent(
+      roundtrip(.with {
+        $0.prompt = .with {
+          $0.requestID = "r1"
+          $0.createdAt = 9
+          $0.permission = .with { $0.toolName = "Bash"; $0.summary = "rm x"; $0.description_p = "删文件" }
+        }
+      }), terminal: "t1")
+    #expect(shown == .promptShown(prompt: Prompt(
+      terminal: "t1", requestId: "r1", createdAt: 9,
+      content: .permission(toolName: "Bash", summary: "rm x", description: "删文件"))))
+    let resolved = try ProtoMapping.projectedEvent(
+      roundtrip(.with { $0.resolved = .with { $0.requestID = "r1"; $0.outcome = .answeredElsewhere } }), terminal: "t1")
+    #expect(resolved == .promptResolved(terminal: "t1", requestId: "r1"))
+  }
+
+  /// 提示行（已压缩 / 打断 / API 出错）与未设置 kind 的条目 iOS 不显示：从整串里滤掉，追加 / 改一条直接丢。
+  @Test func noticeAndEmptyEntriesAreSkipped() throws {
+    let notice = Bridge_V1_ProjectedEntry.with { $0.id = "n1"; $0.notice = .with { $0.kind = .interrupted } }
+    let empty = Bridge_V1_ProjectedEntry.with { $0.id = "e1" }
+    let user = Bridge_V1_ProjectedEntry.with { $0.id = "u1"; $0.user = .with { $0.text = "问" } }
+    let listed = try ProtoMapping.projectedEvent(
+      roundtrip(.with { $0.list = .with { $0.entries = [notice, user, empty] } }), terminal: "t1")
+    #expect(listed == .projectedList(
+      terminal: "t1", entries: [ChatMessage(id: "u1", terminal: "t1", role: .user, parts: [.text("问")])], more: false))
+    #expect(try ProtoMapping.projectedEvent(roundtrip(.with { $0.appended = notice }), terminal: "t1") == nil)
+    #expect(try ProtoMapping.projectedEvent(roundtrip(.with { $0.updated = empty }), terminal: "t1") == nil)
+  }
+
+  /// 图片（message-model 08）iOS 不跟：用户气泡里的图片引用不进正文；AI 条目里的图片块跳过，其余块照常。
+  @Test func imagesAreSkippedAndTheRestKept() throws {
+    let ref = Bridge_V1_ImageRef.with { $0.rowID = "row1"; $0.block = 1; $0.mediaType = "image/png"; $0.bytes = 10 }
+    let user = Bridge_V1_ProjectedEntry.with {
+      $0.id = "u1"
+      $0.user = .with { $0.text = "看图"; $0.images = [ref] }
+    }
+    let assistant = Bridge_V1_ProjectedEntry.with {
+      $0.id = "a1"
+      $0.assistant = .with { $0.parts = [.with { $0.image = ref }, .with { $0.text = "看到了" }] }
+    }
+    let mapped = try ProtoMapping.projectedEvent(
+      roundtrip(.with { $0.list = .with { $0.entries = [user, assistant] } }), terminal: "t1")
+    #expect(mapped == .projectedList(terminal: "t1", entries: [
+      ChatMessage(id: "u1", terminal: "t1", role: .user, parts: [.text("看图")]),
+      ChatMessage(id: "a1", terminal: "t1", role: .assistant, parts: [.text("看到了")]),
+    ], more: false))
   }
 
   @Test func agentFieldsAndOptionals() throws {
@@ -136,12 +201,7 @@ import Testing
     // 服务端比客户端新：未知枚举值 → nil（跳过不报错）
     #expect(ProtoMapping.agentState(.UNRECOGNIZED(99)) == nil)
     #expect(ProtoMapping.agentState(.unspecified) == nil)
-    #expect(ProtoMapping.role(.UNRECOGNIZED(42)) == nil)
-    // 未知 role 的整条消息丢弃
-    var m = Bridge_V1_ChatMessage()
-    m.id = "m1"
-    m.role = .UNRECOGNIZED(7)
-    #expect(ProtoMapping.chatMessage(m) == nil)
+    #expect(ProtoMapping.agentState(.blocked) == .blocked)
   }
 
   @Test func bridgeStatusMaps() throws {
@@ -156,7 +216,7 @@ import Testing
 
   @Test func unknownOneofSkipped() {
     // kind=nil（proto3 oneof 未设置 / 未知分支落 unknownFields）：事件丢弃
-    #expect(ProtoMapping.chatEvent(Bridge_V1_ChatEvent(), terminal: "t1") == nil)
+    #expect(ProtoMapping.projectedEvent(Bridge_V1_ProjectedEvent(), terminal: "t1") == nil)
     #expect(ProtoMapping.watchEvent(Bridge_V1_AgentEvent()) == nil)
   }
 
@@ -216,61 +276,56 @@ import Testing
     #expect(plain?.toolUseID == "tu1")  // 没带任务变更的工具调用照常映射
   }
 
-  @Test func historyPageMapsMessages() {
-    let reply = Bridge_V1_HistoryReply.with {
-      $0.messages = [
-        Bridge_V1_ChatMessage.with { $0.id = "old1"; $0.role = .user; $0.parts = [.with { $0.text = "旧消息" }] }
-      ]
-      $0.more = true
-      $0.before = "cur-2"
-    }
-    guard case .historyPage(_, let messages, let more, let before) = ProtoMapping.historyPage(reply, terminal: "t1") else {
-      Issue.record("应为 historyPage")
-      return
-    }
-    #expect(messages.map(\.id) == ["old1"])
-    #expect(more)
-    #expect(before == "cur-2")
-  }
-
-  /// mods-live-channel 01：实时内容本线不做 iOS 界面——六种一律跳过（nil），不变成别的事件。
+  /// 进行中区域（接字 / 整段重设）iOS 不显示：两种一律跳过（nil），不变成别的事件。
   @Test func liveEventsAreSkippedWithoutBecomingOtherEvents() throws {
-    let lives: [Bridge_V1_ChatLive] = [
-      .with { $0.started = .with { $0.blockID = "b1"; $0.kind = .text } },
-      .with { $0.delta = .with { $0.blockID = "b1"; $0.text = "你好" } },
-      .with { $0.commit = .with { $0.dropBlockIds = ["b1"]; $0.append = .with { $0.id = "m2" } } },
-      .with { $0.drop = .with { $0.blockIds = ["b1"] } },
-      .with { $0.turnDone = .init() },
-      .with { $0.modsState = .with { $0.connected = true } },
+    let lives: [Bridge_V1_ProjectedEvent] = [
+      .with { $0.liveDelta = .with { $0.id = "b1"; $0.text = "你好" } },
+      .with {
+        $0.liveReset = .with {
+          $0.blocks = [.with { $0.id = "b1"; $0.text = "你好" }, .with { $0.id = "u"; $0.user = .with { $0.text = "发" } }]
+          $0.cursor = .with { $0.replying = true; $0.liveBlockID = "b1" }
+        }
+      },
+      .with { $0.liveReset = .init() },
     ]
     for live in lives {
-      let proto = Bridge_V1_ChatEvent.with { $0.live = live }
-      #expect(ProtoMapping.chatEvent(try roundtrip(proto), terminal: "t1") == nil, "\(live)")
+      #expect(ProtoMapping.projectedEvent(try roundtrip(live), terminal: "t1") == nil, "\(live)")
     }
   }
 
-  /// 快照带 mods_connected：iOS 不显示它，但快照照常映射成 chatSnapshot（历史不受影响）。
-  @Test func snapshotWithModsFlagStillMaps() throws {
-    let proto = Bridge_V1_ChatEvent.with {
-      $0.snapshot = .with {
-        $0.messages = [Bridge_V1_ChatMessage.with { $0.id = "m1"; $0.role = .user; $0.parts = [.with { $0.text = "问" }] }]
-        $0.modsConnected = true
+  /// 整串里带的进行中区域（list.live）不影响整串本身的映射。
+  @Test func listWithLiveStateStillMaps() throws {
+    let proto = Bridge_V1_ProjectedEvent.with {
+      $0.list = .with {
+        $0.entries = [.with { $0.id = "m1"; $0.user = .with { $0.text = "问" } }]
+        $0.live = .with {
+          $0.blocks = [.with { $0.id = "b1"; $0.text = "答到一半" }]
+          $0.cursor = .with { $0.replying = true; $0.liveBlockID = "b1" }
+        }
       }
     }
-    guard case .chatSnapshot(let terminal, let messages, _, _) = try ProtoMapping.chatEvent(roundtrip(proto), terminal: "t1") else {
-      Issue.record("应为 chatSnapshot")
+    guard case .projectedList(let terminal, let entries, _) = try ProtoMapping.projectedEvent(roundtrip(proto), terminal: "t1") else {
+      Issue.record("应为 projectedList")
       return
     }
     #expect(terminal == "t1")
-    #expect(messages.map(\.id) == ["m1"])
+    #expect(entries.map(\.id) == ["m1"])
   }
 
   /// 向后兼容的底线：对端以后再加事件（这里手拼 kind 的 8 号分支），客户端当未知事件跳过，
-  /// 解包不失败——这次加 live 之后，旧版 iOS 就是靠这一条不受影响。
+  /// 解包不失败——旧版 iOS 就是靠这一条不受新事件影响。
   @Test func eventKindFromANewerBridgeIsSkippedNotFatal() throws {
-    // 线上字节：ChatEvent 的 8 号字段（长度 0 的子消息）——现在的协议里没有它
-    let newer = try Bridge_V1_ChatEvent(serializedData: Data([0x42, 0x00]))
+    // 线上字节：ProjectedEvent 的 8 号字段（长度 0 的子消息）——现在的协议里没有它
+    let newer = try Bridge_V1_ProjectedEvent(serializedData: Data([0x42, 0x00]))
     #expect(newer.kind == nil)
-    #expect(ProtoMapping.chatEvent(newer, terminal: "t1") == nil)
+    #expect(ProtoMapping.projectedEvent(newer, terminal: "t1") == nil)
+  }
+
+  /// 条目 kind 来自更新的对端（ProjectedEntry 的 9 号字段）：整条丢弃，不崩。
+  @Test func entryKindFromANewerBridgeIsSkipped() throws {
+    let newer = try Bridge_V1_ProjectedEntry(serializedData: Data([0x0A, 0x02, 0x69, 0x64, 0x4A, 0x00]))
+    #expect(newer.id == "id")
+    #expect(newer.kind == nil)
+    #expect(ProtoMapping.entry(newer, terminal: "t1") == nil)
   }
 }

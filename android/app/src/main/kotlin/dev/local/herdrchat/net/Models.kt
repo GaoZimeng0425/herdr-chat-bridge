@@ -65,8 +65,6 @@ data class ChatMessage(
     val role: String,
     val ts: String = "",
     val parts: List<Part> = emptyList(),
-    // 排队输入（chatv2 00 票 proto optional queued；「queued && working」→ 气泡排队小标）
-    val queued: Boolean = false,
     // 提示行（message-model 06，role = "notice"）：已压缩上下文 / 打断 / API 出错；别的消息为 null
     val notice: Notice? = null,
 )

@@ -12,30 +12,27 @@ public struct ModsStep: Sendable, Hashable {
   }
 }
 
-/// 进行中的块的种类：助手的正文与思考（按请求与块下标认）、你发的一句话（按 Mods 给的输入编号认，05 票）、
-/// 一次工具调用（按调用号认，06 票）。
+/// 进行中的块的种类：助手的正文与思考（按请求与块下标认）、一次工具调用（按调用号认，06 票）。
 public enum ModsBlockKind: String, Sendable, Equatable {
   case text
   case thinking
-  case userInput = "user_input"
   case tool
 }
 
-/// 一块进行中的内容是哪一块：助手回复里「哪次请求的第几块」、「Mods 给的第几句输入」，或「哪一次工具调用」
+/// 一块进行中的内容是哪一块：助手回复里「哪次请求的第几块」，或「哪一次工具调用」
 /// （`tool_use_id`：REPL 层里是 `repl_…`，直接调用时是 `toolu_…`）。
 public enum ModsBlockKey: Sendable, Hashable {
   case response(step: ModsStep, block: Int)
-  case prompt(String)
   case tool(String)
 
-  /// 助手回复里的块属于哪次请求；用户输入没有。
+  /// 助手回复里的块属于哪次请求；工具卡没有。
   var step: ModsStep? {
     if case .response(let step, _) = self { return step }
     return nil
   }
 }
 
-/// Mods 手上一块进行中的内容和它到目前为止的全文。hello 带着它们（04 票；05 票起也带还在等落盘的用户输入）。
+/// Mods 手上一块进行中的内容和它到目前为止的全文。hello 带着它们（04 票）。
 public struct ModsLiveBlock: Sendable, Hashable {
   public var key: ModsBlockKey
   public var kind: ModsBlockKind
@@ -47,13 +44,6 @@ public struct ModsLiveBlock: Sendable, Hashable {
   public init(step: ModsStep, block: Int, kind: ModsBlockKind, text: String) {
     self.key = .response(step: step, block: block)
     self.kind = kind
-    self.text = text
-  }
-
-  /// 一句还在等落盘的用户输入。
-  public init(prompt: String, text: String) {
-    self.key = .prompt(prompt)
-    self.kind = .userInput
     self.text = text
   }
 
@@ -108,12 +98,9 @@ public struct ModsRow: Sendable, Equatable {
 /// {"v":1,"ev":"hello","sid":"<会话号>","term":"t1mv","t":1764498300000,"agentId":null}
 /// {"v":1,"ev":"hello","sid":"…","term":"t1mv","t":…,"plugin":{"name":"herdr-chat-bridge","version":"0.1.0"},"blocks":[{"step":{"turn":"<turnId>","index":0},"block":1,"kind":"text","text":"到目前为止的全文"}]}
 /// {"v":1,"ev":"delta","sid":"…","term":"t1mv","t":…,"step":{"turn":"<turnId>","index":0},"block":1,"kind":"text","text":"你"}
-/// {"v":1,"ev":"append","sid":"…","term":"t1mv","t":…,"step":{…},"uuid":"<行 uuid>","message":{"type":"assistant","role":"assistant","content":[{"type":"text","text":"…"}]}}
-/// {"v":1,"ev":"prompt","sid":"…","term":"t1mv","t":…,"prompt":"<输入编号>","text":"你发的原文"}
-/// {"v":1,"ev":"append","sid":"…","term":"t1mv","t":…,"prompts":["<输入编号>"],"uuid":"<行 uuid>","message":{"type":"user","role":"user","content":[{"type":"text","text":"…"}]}}
-/// {"v":1,"ev":"turn_done","sid":"…","term":"t1mv","t":…,"aborted":false,"prompts":["<输入编号>"]}
+/// {"v":1,"ev":"prompt","sid":"…","term":"t1mv","t":…,"text":"你发的原文","queued":false}
+/// {"v":1,"ev":"turn_done","sid":"…","term":"t1mv","t":…,"aborted":false}
 /// {"v":1,"ev":"tool","sid":"…","term":"t1mv","t":…,"tool":{"id":"<tool_use_id>","name":"Bash","input":{…截断过…}}}
-/// {"v":1,"ev":"append","sid":"…","term":"t1mv","t":…,"synthetic":true,"uuid":"<行 uuid>","message":{"type":"assistant","content":[{"type":"tool_use",…}]}}
 /// ```
 /// - `sid` 必填；`term` 是 Mods 所在 hc 终端的 `HC_TERMINAL_ID`（读不到不带）；`t` 是 Mods 的钟（毫秒）；
 ///   `agentId` 有值 = 子代理的上报（带着主会话号），bridge 丢掉。
@@ -123,25 +110,17 @@ public struct ModsRow: Sendable, Equatable {
 ///   就整条认不出。
 /// - `delta`：一段正文（`kind = text`）或思考（`thinking`），接在 `step` 这一请求第 `block` 块的后面。
 ///   `block` 是响应里内容块的下标（有思考块时正文是 1）。思考片段可以是空串（Opus 5.5 / Sonnet 5.5 实测，05 票）。
-/// - `prompt`（05 票）：你发的一句话（`prompt.submit` 的原文；手机上发的经 hc 敲进终端，与 Mac 上敲的同一条路），
-///   `prompt` = Mods 给它的编号（这条会话里唯一）。`queued`（Mods 0.7.0 起，可省略 = false）= 事件带着那一轮的
-///   turnId——回复进行中说的（新路出「等待中」占位，message-model 05）。比那一行用户记录的落盘早约 120–250 毫秒；回复进行中发的
-///   （排队）要等这一轮结束才落盘。以 `/` 开头的命令 Mods 不报。hello 的 `blocks` 里它是
-///   `{"kind":"user_input","prompt":"<编号>","text":"…"}`。
-/// - `append`：一行助手记录存进会话之前（会话文件要晚 0.1–8.7 秒才真写出它）。`message` 是事件原样给的
-///   「请求携带的形态」——**没有 `id`**，同一请求的各行靠 `step` 归到一条消息。
-///   用户记录（`message.type = user`，`prompt` 门，05 票）不带 `step`，带 `prompts` = 它落的是哪几句输入；
-///   `content` 是块数组（文件里是字符串）。
+/// - `prompt`（05 票）：你发的一句话（`prompt.submit` 的原文；手机上发的经 hc 敲进终端，与 Mac 上敲的同一条路）。
+///   `queued`（Mods 0.7.0 起，可省略 = false）= 事件带着那一轮的 turnId——回复进行中说的（投影层出「等待中」占位，
+///   message-model 05）。以 `/` 开头的命令 Mods 不报。0.9.0 及更早的 Mods 还带 `prompt`（输入编号），不再读。
 /// - `tool`（06 票）：一次工具调用开始执行（Mods 的 `tool.call`）。`name` 是真正的工具名——用户环境里模型调的是
 ///   REPL 外壳，里面的每次调用各报一条；同一个调用号可能报好几次（REPL 读超长输出时连着十几次 Read，实测），
 ///   只算一次。`input` 是 Mods 截断过的入参（每个字符串字段至多 1000 字；往下至多 3 层，更深的值成 null；数组与对象
 ///   各至多 20 项，多出的丢掉），bridge 拿它按历史同一套规则算一句话说明。
 ///   hello 的 `blocks` 里它是 `{"kind":"tool","tool":{…同上…}}`。
-/// - `append` 的工具行（06 票）：助手记录里可以有 `tool_use` 块（入参截断过）；用户记录可以是工具结果
-///   （`tool_result` 块，结果截断到至多 2000 字，`prompts` 为空数组——它不落任何一句输入）。引擎补写的「合成行」（REPL 层里真正的工具调用，
-///   落盘时 `origin.model` 是 `<synthetic>`）带 `"synthetic": true`、不带 `step`：它在文件里自成一条消息。
-/// - `turn_done`：这一轮结束（含被打断，`aborted = true`）。`prompts`（可省略 = 没有）= Mods 手上还在等落盘的
-///   用户输入（这一轮里排队的那几句）：它们的块留着，别的进行中的块都撤。
+/// - `turn_done`：这一轮结束（含被打断，`aborted = true`）。
+/// - 旧路的 `append`（逐类行落盘）与 hello 里的 `user_input` 块随 message-model 09 删除：0.9.0 及更早的 Mods 还会报，
+///   `append` 认不出（422），`user_input` 块跳过——已开着的会话 `/reload-plugins` 换上新版 Mods 即止。
 /// - `row`（message-model 03）：一行会话记录存进去之前，原样转发——
 ///   `{"v":1,"ev":"row","sid":…,"term":…,"t":…,"agentId":null,"door":"response","origin":{"kind":"…","model":"…"},"uuid":"<行 uuid>","message":{…请求形态…},"clipped":[{"path":"content.0.text","length":123456}]}`。
 ///   Mods 用一个 `session.append` 钩子的数组门订 prompt / response / tool-result / delivery / queue / command / notice
@@ -149,7 +128,6 @@ public struct ModsRow: Sendable, Equatable {
 ///   加 `omitted: true` 与原长度 `length`——图片块自己就带着这个标明），字符串超过 Mods 的上限（65536 字）截断；两者都列进
 ///   `clipped`（`[{path, length, omitted?}]`，给排查看的，bridge 不读、不参与投影）。截断过的超长正文实时显示截断版、重开显示全文
 ///   （一致性的已知例外，真实回复远小于上限）。
-///   旧路的 `append` / `prompt` / `tool` 等照旧另报，09 删旧路时一起删。
 /// - `commands`：这条会话此刻的斜杠命令清单（手机 `/` 面板的数据源，2026-12-03 起不再扫磁盘）——
 ///   `{"v":1,"ev":"commands","sid":…,"term":…,"t":…,"commands":[{"name":"compact","description":"…","source":"builtin"}]}`。
 ///   Mods `$.command.list()` 的原样顺序与条目（`source` = builtin / plugin / user / mcp），每条说明至多 400 字。Mods 在会话启动、
@@ -162,17 +140,13 @@ public struct ModsReport: Sendable, Equatable {
     /// `blocks` = Mods 手上进行中的各块的全文。
     case hello(plugin: String?, blocks: [ModsLiveBlock])
     case delta(step: ModsStep, block: Int, kind: ModsBlockKind, text: String)
-    /// 一行助手记录落盘。`step` = 它属于哪次请求（同一请求的各行归一条消息）；nil = 引擎补写的合成行，自成一条。
-    case append(step: ModsStep?, uuid: String, message: [String: HcJSON])
     /// 一次工具调用开始执行（`id` = 调用号，`name` = 真正的工具名，`summary` = 按历史规则算的一句话说明）。
     case tool(id: String, name: String, summary: String)
-    /// 你发的一句话（`prompt` = Mods 给的输入编号；`queued` = 事件带着那一轮的 turnId，回复进行中说的——message-model 05）。
-    case prompt(id: String, text: String, queued: Bool = false)
-    /// 一行用户记录落盘（`prompts` = 它落的是哪几句输入：通常一句，排队的几句被合成一行落盘时是几句）。
-    case userAppend(prompts: [String], uuid: String, message: [String: HcJSON])
-    /// 一轮结束；`waiting` = 还在等落盘的用户输入编号。
-    case turnDone(aborted: Bool, waiting: [String] = [])
-    /// 原样转发的一行会话记录（message-model 03，新路用；旧路不看它）。
+    /// 你发的一句话（`queued` = 事件带着那一轮的 turnId，回复进行中说的——message-model 05）。
+    case prompt(text: String, queued: Bool = false)
+    /// 一轮结束（含被打断）。
+    case turnDone(aborted: Bool)
+    /// 原样转发的一行会话记录（message-model 03）。
     case row(ModsRow)
     /// 当前会话的斜杠命令清单（Mods `$.command.list()`，保留 Claude 原生顺序）。
     case commands([CatalogCommand])
@@ -203,17 +177,12 @@ public struct ModsReport: Sendable, Equatable {
 
 extension ModsReport {
 
-  /// 这份上报大概占多少字节（暂存区的上限按它算）：正文片段按文本长度，落盘行按各块文本长度。
+  /// 这份上报大概占多少字节（暂存区的上限按它算）：正文片段按文本长度，原样转发的行按编码后的长度。
   var sizeEstimate: Int {
     switch event {
     case .delta(_, _, _, let text): return text.utf8.count
     case .hello(_, let blocks): return blocks.reduce(0) { $0 + $1.text.utf8.count }
-    case .append(_, _, let message), .userAppend(_, _, let message):
-      if let text = message["content"]?.string { return text.utf8.count }
-      return (message["content"]?.array ?? []).reduce(0) {
-        $0 + ($1["text"]?.string ?? $1["thinking"]?.string ?? "").utf8.count
-      }
-    case .prompt(_, let text, _): return text.utf8.count
+    case .prompt(let text, _): return text.utf8.count
     case .tool(_, let name, let summary): return name.utf8.count + summary.utf8.count
     case .turnDone: return 0
     case .row(let row): return HcJSON.object(row.message).encoded().count
@@ -247,6 +216,8 @@ extension ModsReport {
       guard let list = carried.array else { return nil }
       var blocks: [ModsLiveBlock] = []
       for item in list {
+        // 0.9.0 及更早的 Mods 还交代还没落盘的输入（user_input）：占位改由投影层出，跳过
+        if item["kind"]?.string == "user_input" { continue }
         guard let block = liveBlock(item) else { return nil }
         blocks.append(block)
       }
@@ -259,29 +230,12 @@ extension ModsReport {
         let text = envelope["text"]?.string
       else { return nil }
       event = .delta(step: step, block: block, kind: kind, text: text)
-    case "append":
-      guard
-        let uuid = envelope["uuid"]?.string, !uuid.isEmpty,
-        let message = envelope["message"]?.object
-      else { return nil }
-      if message["type"]?.string == "user" {
-        guard let prompts = ids(envelope["prompts"]) else { return nil }
-        event = .userAppend(prompts: prompts, uuid: uuid, message: message)
-      } else if envelope["synthetic"]?.bool == true {
-        event = .append(step: nil, uuid: uuid, message: message)
-      } else {
-        guard let step = envelope["step"].flatMap(step) else { return nil }
-        event = .append(step: step, uuid: uuid, message: message)
-      }
     case "tool":
       guard let call = envelope["tool"].flatMap(toolCall) else { return nil }
       event = .tool(id: call.id, name: call.name, summary: call.summary)
     case "prompt":
-      guard
-        let id = envelope["prompt"]?.string, !id.isEmpty,
-        let text = envelope["text"]?.string
-      else { return nil }
-      event = .prompt(id: id, text: text, queued: envelope["queued"]?.bool ?? false)
+      guard let text = envelope["text"]?.string else { return nil }
+      event = .prompt(text: text, queued: envelope["queued"]?.bool ?? false)
     case "row":
       guard
         let door = envelope["door"]?.string, !door.isEmpty,
@@ -302,9 +256,7 @@ extension ModsReport {
         message: message,
         time: envelope["t"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date()))
     case "turn_done":
-      // 有一个编号认不出就整条认不出：宁可这一轮的块都留到下一次心跳对齐，也不按残缺的集合去撤
-      guard let waiting = ids(envelope["prompts"]) else { return nil }
-      event = .turnDone(aborted: envelope["aborted"]?.bool ?? false, waiting: waiting)
+      event = .turnDone(aborted: envelope["aborted"]?.bool ?? false)
     case "commands":
       guard let list = envelope["commands"]?.array else { return nil }
       var parsed: [CatalogCommand] = []
@@ -367,18 +319,6 @@ extension ModsReport {
     return ModsStep(turn: turn, index: Int(index))
   }
 
-  /// 输入编号的列表（可省略 = 没有）；有一个认不出就整条认不出（nil）。
-  private static func ids(_ json: HcJSON?) -> [String]? {
-    guard let json else { return [] }
-    guard let list = json.array else { return nil }
-    var ids: [String] = []
-    for item in list {
-      guard let id = item.string, !id.isEmpty else { return nil }
-      ids.append(id)
-    }
-    return ids
-  }
-
   /// tool 上报与 hello 里的工具块共用：调用号、工具名都得有；入参缺省按空对象算。
   private static func toolCall(_ json: HcJSON) -> (id: String, name: String, summary: String)? {
     guard
@@ -392,10 +332,6 @@ extension ModsReport {
     if json["kind"]?.string == ModsBlockKind.tool.rawValue {
       guard let call = json["tool"].flatMap(toolCall) else { return nil }
       return ModsLiveBlock(tool: call.id, name: call.name, summary: call.summary)
-    }
-    if json["kind"]?.string == ModsBlockKind.userInput.rawValue {
-      guard let id = json["prompt"]?.string, !id.isEmpty, let text = json["text"]?.string else { return nil }
-      return ModsLiveBlock(prompt: id, text: text)
     }
     guard
       let step = json["step"].flatMap(step),

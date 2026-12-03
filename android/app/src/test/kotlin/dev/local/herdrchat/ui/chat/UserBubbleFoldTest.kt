@@ -59,7 +59,7 @@ class UserBubbleFoldTest {
         compose.setContent {
             HerdrTheme {
                 Column(Modifier.fillMaxWidth()) {
-                    UserBubble(UiMessage(id = "l", role = "user", ts = "", parts = listOf(Part.Text(long))), showQueued = false, onRetry = {})
+                    UserBubble(UiMessage(id = "l", role = "user", ts = "", parts = listOf(Part.Text(long))), onRetry = {})
                 }
             }
         }

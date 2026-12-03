@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import HerdrChatClient
 
-/// ChatStore 归约（Android ChatStoreTest 的 Swift 镜像：状态机/对账/terminal
-/// 归属/history 前插去重——06 票保下的 UX 契约在 07 票原样成立）。
+/// ChatStore 归约（Android ChatStoreTest 的 Swift 镜像：整串照画、历史追加 / 按编号改、本地发送占位、
+/// terminal 归属、确认卡——06 票保下的 loading/failed/reopen UX 契约在新消息模型下原样成立）。
 @MainActor
 @Suite struct ChatStoreTests {
 
@@ -11,15 +11,20 @@ import Testing
     ChatMessage(id: id, terminal: "t1", role: role, ts: "", parts: [.text(text)])
   }
 
-  @Test func openShowsLoadingUntilSnapshot() {
+  func list(_ entries: [ChatMessage], terminal: String = "t1", more: Bool = false) -> BridgeEvent {
+    .projectedList(terminal: terminal, entries: entries, more: more)
+  }
+
+  @Test func openShowsLoadingUntilList() {
     let store = ChatStore()
     store.open(terminal: "t1")
     #expect(store.loading)
     #expect(store.openTerminal == "t1")
-    store.onEvent(.chatSnapshot(terminal: "t1", messages: [msg("m1", text: "a")], more: false))
+    store.onEvent(list([msg("m1", text: "a")]))
     #expect(!store.loading)
     #expect(!store.openFailed)
     #expect(store.messages.map(\.id) == ["m1"])
+    #expect(store.messages[0].sendState == nil)
   }
 
   @Test func openFailureShowsErrorState() {
@@ -28,94 +33,153 @@ import Testing
     store.markOpenFailed()
     #expect(!store.loading)
     #expect(store.openFailed)
-    // 快照迟到仍能解除错误态（重试成功路径）
-    store.onEvent(.chatSnapshot(terminal: "t1", messages: [], more: false))
+    // 整串迟到仍能解除错误态（重试成功路径）
+    store.onEvent(list([]))
     #expect(!store.openFailed)
+    #expect(!store.loading)
   }
 
   @Test func markOpenFailedOnlyWhileLoading() {
     let store = ChatStore()
     store.markOpenFailed()  // 未 open：不落错误态
     #expect(!store.openFailed)
+    store.open(terminal: "t1")
+    store.onEvent(list([]))
+    store.markOpenFailed()  // 整串已到：不再落错误态
+    #expect(!store.openFailed)
   }
 
-  @Test func sendPlaceholderLifecycleWithEchoReplacement() {
+  @Test func reopenClearsPreviousSession() {
     let store = ChatStore()
     store.open(terminal: "t1")
-    store.onEvent(.chatSnapshot(terminal: "t1", messages: [], more: false))
+    store.onEvent(list([msg("m1", text: "旧")]))
+    store.onEvent(.promptShown(prompt: permission("r1", "ls")))
+    store.open(terminal: "t2")
+    #expect(store.messages.isEmpty)
+    #expect(store.prompts.isEmpty)
+    #expect(store.loading)
+    store.close()
+    #expect(store.openTerminal == nil)
+    #expect(!store.loading)
+    // 关了之后旧终端的事件不再落地
+    store.onEvent(list([msg("x", text: "迟到")]))
+    #expect(store.messages.isEmpty)
+  }
+
+  /// 发送占位：请求返回前「发送中」；成功即撤（正式那条之后经整串 / 历史追加到达，不按文字替换）；
+  /// 失败留着出重试，retry 清掉失败占位重发。
+  @Test func sendPlaceholderLifecycle() {
+    let store = ChatStore()
+    store.open(terminal: "t1")
+    store.onEvent(list([]))
 
     store.send(text: "你好")
     #expect(store.messages.count == 1)
     #expect(store.messages[0].sendState == .sending)
     #expect(store.messages[0].role == .user)
+    #expect(store.messages[0].parts == [.text("你好")])
 
     store.markSendResult(text: "你好", ok: true)
-    #expect(store.messages[0].sendState == .sent)
+    #expect(store.messages.isEmpty)
 
-    // canonical 回声到达：占位被真身替换（id/时间戳换成服务端的）
-    store.onEvent(.chatAppended(terminal: "t1", message: msg("srv1", role: .user, text: "你好")))
-    #expect(store.messages.count == 1)
-    #expect(store.messages[0].id == "srv1")
+    // 正式那条经历史追加到达
+    store.onEvent(.projectedAppended(terminal: "t1", entry: msg("srv1", role: .user, text: "你好")))
+    #expect(store.messages.map(\.id) == ["srv1"])
     #expect(store.messages[0].sendState == nil)
 
-    // 失败路径：Failed 占位 + retry 清掉重发
+    // 失败路径：failed 占位 + retry 清掉重发
     store.send(text: "再来")
     store.markSendResult(text: "再来", ok: false)
-    #expect(store.messages[1].sendState == .failed)
+    #expect(store.messages.map(\.sendState) == [nil, .failed])
     store.retry(text: "再来")
     #expect(store.messages.filter { $0.sendState == .failed }.isEmpty)
     #expect(store.messages.last?.sendState == .sending)
+    #expect(store.messages.count == 2)
   }
 
-  @Test func sameTextDoubleSendOnlyFirstPlaceholderReconciled() {
+  @Test func sendWithoutOpenSessionIsIgnored() {
+    let store = ChatStore()
+    store.send(text: "没开会话")
+    #expect(store.messages.isEmpty)
+  }
+
+  @Test func sameTextDoubleSendOnlyEarliestPlaceholderResolved() {
     let store = ChatStore()
     store.open(terminal: "t1")
-    store.onEvent(.chatSnapshot(terminal: "t1", messages: [], more: false))
+    store.onEvent(list([]))
     store.send(text: "同文")
-    store.markSendResult(text: "同文", ok: true)
     store.send(text: "同文")
+    #expect(store.messages.map(\.id) == ["local:1", "local:2"])
+    // 一条失败：只动最早一条，不连坐
+    store.markSendResult(text: "同文", ok: false)
+    #expect(store.messages.map(\.sendState) == [.failed, .sending])
+    // 另一条成功：撤掉仍在发送中的那条，failed 的留着
     store.markSendResult(text: "同文", ok: true)
-    // 两条回声先后到达：各替换最早一条待替换占位，不连坐
-    store.onEvent(.chatAppended(terminal: "t1", message: msg("e1", role: .user, text: "同文")))
-    store.onEvent(.chatAppended(terminal: "t1", message: msg("e2", role: .user, text: "同文")))
-    #expect(store.messages.map(\.id) == ["e1", "e2"])
-    #expect(store.messages.allSatisfy { $0.sendState == nil })
+    #expect(store.messages.map(\.id) == ["local:1"])
+    #expect(store.messages[0].sendState == .failed)
+    // 再来一个回执已经没有发送中的同文占位：不动
+    store.markSendResult(text: "同文", ok: true)
+    #expect(store.messages.map(\.id) == ["local:1"])
   }
 
   @Test func eventsForOtherTerminalsIgnored() {
     let store = ChatStore()
     store.open(terminal: "t1")
-    store.onEvent(.chatSnapshot(terminal: "t2", messages: [msg("x", text: "别家的")], more: false))
+    store.onEvent(list([msg("x", text: "别家的")], terminal: "t2"))
     #expect(store.loading)
     #expect(store.messages.isEmpty)
+    store.onEvent(list([msg("m1", text: "自己的")]))
+    store.onEvent(.projectedAppended(terminal: "t2", entry: msg("y", text: "别家")))
+    store.onEvent(.projectedUpdated(terminal: "t2", entry: msg("m1", text: "别家改")))
+    #expect(store.messages.map(\.id) == ["m1"])
+    #expect(store.messages[0].parts == [.text("自己的")])
   }
 
   @Test func appendAndUpdate() {
     let store = ChatStore()
     store.open(terminal: "t1")
-    store.onEvent(.chatSnapshot(terminal: "t1", messages: [], more: false))
-    store.onEvent(.chatAppended(terminal: "t1", message: msg("m1", text: "开头")))
+    store.onEvent(list([]))
+    store.onEvent(.projectedAppended(terminal: "t1", entry: msg("m1", text: "开头")))
     let grown = ChatMessage(
       id: "m1", terminal: "t1", role: .assistant, ts: "",
       parts: [.text("开头"), .text("变长了")])
-    store.onEvent(.chatUpdated(terminal: "t1", message: grown))
+    store.onEvent(.projectedUpdated(terminal: "t1", entry: grown))
     #expect(store.messages.count == 1)
     #expect(store.messages[0].parts == [.text("开头"), .text("变长了")])
+  }
+
+  /// 追加时已有同编号的一条：按改处理，不出两条。
+  @Test func appendWithExistingIdReplacesInPlace() {
+    let store = ChatStore()
+    store.open(terminal: "t1")
+    store.onEvent(list([msg("m1", text: "一"), msg("m2", text: "二")]))
+    store.onEvent(.projectedAppended(terminal: "t1", entry: msg("m1", text: "一改")))
+    #expect(store.messages.map(\.id) == ["m1", "m2"])
+    #expect(store.messages[0].parts == [.text("一改")])
+  }
+
+  /// 改一条：没有这一条（在打开时的条数之外）就忽略。
+  @Test func updateForUnknownIdIgnored() {
+    let store = ChatStore()
+    store.open(terminal: "t1")
+    store.onEvent(list([msg("m2", text: "二")], more: true))
+    store.onEvent(.projectedUpdated(terminal: "t1", entry: msg("m1", text: "整串之外")))
+    #expect(store.messages.map(\.id) == ["m2"])
+    #expect(store.messages[0].parts == [.text("二")])
   }
 
   func permission(_ id: String, _ summary: String, terminal: String = "t1") -> Prompt {
     Prompt(terminal: terminal, requestId: id, content: .permission(toolName: "Bash", summary: summary, description: ""))
   }
 
-  @Test func resetClearsMessagesButKeepsPendingPrompt() {
+  /// 会话切换后重开 = 新整串整体替换；挂起的确认卡只由 resolved 撤。
+  @Test func newListReplacesMessagesButKeepsPendingPrompt() {
     let store = ChatStore()
     store.open(terminal: "t1")
-    store.onEvent(.chatSnapshot(terminal: "t1", messages: [msg("m1", text: "旧会话")], more: true))
-    #expect(store.moreHistory)
+    store.onEvent(list([msg("m1", text: "旧会话")], more: true))
     store.onEvent(.promptShown(prompt: permission("r1", "ls")))
-    store.onEvent(.chatReset(terminal: "t1"))
-    #expect(store.messages.isEmpty)
-    #expect(!store.moreHistory)
+    store.onEvent(list([msg("n1", text: "新会话")]))
+    #expect(store.messages.map(\.id) == ["n1"])
     #expect(store.prompt?.requestId == "r1")  // 只有 resolved 撤卡
   }
 
@@ -126,6 +190,8 @@ import Testing
     store.onEvent(.promptShown(prompt: permission("r2", "rm x")))
     store.onEvent(.promptShown(prompt: permission("r1", "ls")))  // 重推不重复
     store.onEvent(.promptShown(prompt: permission("r9", "别的终端", terminal: "t2")))
+    #expect(store.prompts.map(\.requestId) == ["r2", "r1"])
+    store.onEvent(.promptResolved(terminal: "t2", requestId: "r2"))  // 别的终端的撤卡不算
     #expect(store.prompts.map(\.requestId) == ["r2", "r1"])
     store.onEvent(.promptResolved(terminal: "t1", requestId: "r2"))
     #expect(store.prompt?.requestId == "r1")
@@ -149,33 +215,6 @@ import Testing
     #expect(store.promptError == nil)
   }
 
-  @Test func historyPrependsWithDedup() {
-    let store = ChatStore()
-    store.open(terminal: "t1")
-    store.onEvent(.chatSnapshot(terminal: "t1", messages: [msg("new1", text: "新")], more: true, before: "c-snap"))
-    #expect(store.historyCursor() == "c-snap")
-    store.onEvent(.historyPage(terminal: "t1", messages: [msg("old1", text: "旧1"), msg("new1", text: "重复")], more: false))
-    #expect(store.messages.map(\.id) == ["old1", "new1"])
-    #expect(!store.moreHistory)
-    #expect(store.historyCursor() == nil)
-  }
-
-  /// 翻页用服务端给的不透明游标；reset / 重新打开清掉旧会话的游标。
-  @Test func historyCursorFollowsServerAndClearsOnReset() {
-    let store = ChatStore()
-    store.open(terminal: "t1")
-    store.onEvent(.chatSnapshot(terminal: "t1", messages: [msg("m3", text: "3")], more: true, before: "c1"))
-    store.onEvent(.historyPage(terminal: "t1", messages: [msg("m2", text: "2")], more: true, before: "c2"))
-    #expect(store.historyCursor() == "c2")
-    store.onEvent(.historyPage(terminal: "t2", messages: [msg("x", text: "别家")], more: false, before: ""))
-    #expect(store.historyCursor() == "c2")
-    store.onEvent(.chatReset(terminal: "t1"))
-    #expect(store.historyCursor() == nil)
-    store.onEvent(.chatSnapshot(terminal: "t1", messages: [msg("n1", text: "新")], more: true, before: "c-new"))
-    store.open(terminal: "t1")
-    #expect(store.historyCursor() == nil)
-  }
-
   @Test func agentsSnapshotReplacesAndUpdates() {
     let store = ChatStore()
     let a1 = Agent(terminal: "t1", state: .idle)
@@ -187,8 +226,11 @@ import Testing
     store.onEvent(.agentUpdated(agent: Agent(terminal: "t1", state: .blocked)))
     #expect(store.agents[0].state == .blocked)
 
+    store.onEvent(.agentUpdated(agent: Agent(terminal: "t3", state: .idle)))  // 没见过的：追加
+    #expect(store.agents.map(\.terminal) == ["t1", "t2", "t3"])
+
     store.onEvent(.agentGone(terminal: "t2"))
-    #expect(store.agents.map(\.terminal) == ["t1"])
+    #expect(store.agents.map(\.terminal) == ["t1", "t3"])
 
     // 快照重推（hc 重建）：整表替换
     store.onEvent(.agentsSnapshot(agents: [Agent(terminal: "t9")], spaces: []))
@@ -214,25 +256,25 @@ import Testing
 }
 
 extension ChatStoreTests {
-  /// Open 租约幂等重发（07 票）：健康链路上快照重到不丢未对账占位；
-  /// canonical 已到的占位被快照吃掉（同文本对账）。
-  @Test func snapshotMergeKeepsUnresolvedPlaceholders() {
+  /// Open 租约幂等重发（07 票）：健康链路上整串重到不丢还没回执的本地占位（发送中 / 失败），
+  /// 占位留在最底下；之后追加的条目插在占位之前。
+  @Test func listResendKeepsUnresolvedPlaceholdersAtBottom() {
     let store = ChatStore()
     store.open(terminal: "t1")
-    store.onEvent(.chatSnapshot(terminal: "t1", messages: [msg("m1", role: .user, text: "已对账")], more: false))
+    store.onEvent(list([msg("m1", role: .user, text: "已落盘")]))
 
-    store.send(text: "等回声")
-    store.markSendResult(text: "等回声", ok: true)
+    store.send(text: "发失败")
+    store.markSendResult(text: "发失败", ok: false)
     store.send(text: "还在发")
 
-    // 租约重发：快照里已有「已对账」的 canonical，但没有「等回声/还在发」
-    store.onEvent(.chatSnapshot(terminal: "t1", messages: [msg("m1", role: .user, text: "已对账"), msg("m2", text: "答")], more: false))
+    // 租约重发：整串里多了一条答，没有两条本地占位
+    store.onEvent(list([msg("m1", role: .user, text: "已落盘"), msg("m2", text: "答")]))
     #expect(store.messages.map(\.id) == ["m1", "m2", "local:1", "local:2"])
-    #expect(store.messages[2].sendState == .sent)
+    #expect(store.messages[2].sendState == .failed)
     #expect(store.messages[3].sendState == .sending)
 
-    // canonical 回声随后到达：占位照常被替换
-    store.onEvent(.chatAppended(terminal: "t1", message: msg("m3", role: .user, text: "等回声")))
-    #expect(store.messages.map(\.id) == ["m1", "m2", "m3", "local:2"])
+    // 历史追加：插在本地占位之前，占位仍在最底下
+    store.onEvent(.projectedAppended(terminal: "t1", entry: msg("m3", text: "又一句")))
+    #expect(store.messages.map(\.id) == ["m1", "m2", "m3", "local:1", "local:2"])
   }
 }

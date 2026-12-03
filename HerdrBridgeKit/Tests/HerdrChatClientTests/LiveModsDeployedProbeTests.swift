@@ -5,12 +5,12 @@ import GRPCNIOTransportHTTP2
 import HerdrBridgeKitProto
 import Testing
 
-/// mods-live-channel 02 验收第 9 条：对**已部署**的 bridge（/Applications 里的菜单栏 app）用客户端探针看一遍
-/// 完整的实时事件序列。默认跳过，`MODS_PROBE=1 swift test --filter LiveModsDeployedProbeTests` 才跑。
+/// mods-live-channel 02 验收第 9 条（message-model 09 起走 OpenProjected）：对**已部署**的 bridge（/Applications
+/// 里的菜单栏 app）用客户端探针看一遍完整的进行中事件序列（整段重设 / 接字）与落盘条目。默认跳过，`MODS_PROBE=1 swift test --filter LiveModsDeployedProbeTests` 才跑。
 ///
 /// 做法：把仓里的 Mods 文件补进部署版 app 写上报配置的那个 Mods 目录（`ModsLocation.standard().pluginDir`；
 /// `endpoint.json` 由 app 每次启动时写，这里不碰它），起一个真实的 Claude Code（`--plugin-dir` 指向它——
-/// 只对这一个会话生效，不改用户的 Claude 配置），用生成的 gRPC 客户端带 token 开流、发提示、收到 turn_done，
+/// 只对这一个会话生效，不改用户的 Claude 配置），用生成的 gRPC 客户端带 token 开流、发提示、等到这一轮结束，
 /// 把事件序列与数字打进日志和 run 目录。结束后 `/exit`、删终端；会话文件用 `scripts/mods-spike/spike.py cleanup` 清。
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["MODS_PROBE"] == "1"))
 struct LiveModsDeployedProbeTests {
@@ -33,7 +33,7 @@ struct LiveModsDeployedProbeTests {
     return (try? String(contentsOfFile: path, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
   }
 
-  /// 对已部署的 bridge：开流、发提示、等到 turn_done、重开对账、出数字。
+  /// 对已部署的 bridge：开流、发提示、等到这一轮结束（光标 replying 由真转假）、重开对账、出数字。
   func drive(
     _ client: Bridge_V1_ChatService.Client<HTTP2ClientTransport.Posix>,
     address: String, sid: String, runDir: URL
@@ -41,7 +41,7 @@ struct LiveModsDeployedProbeTests {
     let events = EventBox()
     let stream = Task {
       do {
-        try await client.open(
+        try await client.openProjected(
           request: GRPCCore.ClientRequest(
             message: Bridge_V1_OpenRequest.with { $0.terminal = address },
             metadata: Self.authMetadata()), options: CallOptions.defaults
@@ -51,31 +51,30 @@ struct LiveModsDeployedProbeTests {
       } catch is CancellationError {
         // 自己关的流
       } catch {
-        Issue.record("已部署 bridge 的 Open 流出错：\(error)")
+        Issue.record("已部署 bridge 的 OpenProjected 流出错：\(error)")
       }
     }
     _ = await awaitUntil { await events.count >= 1 }
     let first = await events.all.first?.event
-    guard case .snapshot(let snapshot) = first?.kind else {
-      Issue.record("首条应为快照，实际：\(String(describing: first))")
+    guard case .list = first?.kind else {
+      Issue.record("首条应为整串，实际：\(String(describing: first))")
       stream.cancel()
       return
     }
-    // Mods 经已部署 bridge 自己的上报入口报到了
-    #expect(snapshot.modsConnected, "打开时 Mods 应已为这条会话报到（否则实时内容到不了这条流）")
     var sendOptions = CallOptions.defaults
     sendOptions.timeout = .seconds(30)
     _ = try await client.send(
       request: GRPCCore.ClientRequest(
         message: Bridge_V1_SendRequest.with { $0.terminal = address; $0.text = Self.prompt },
         metadata: Self.authMetadata()), options: sendOptions)
-    let done = await awaitUntil(timeout: .seconds(180)) { await events.sawTurnDone }
+    let done = await awaitUntil(timeout: .seconds(180)) { await events.sawTurnEnd }
     let recorded = await events.all.map(\.event)
-    try #require(done, "180 秒内没等到 turn_done。事件：\(recorded.map(self.label))")
+    try #require(done, "180 秒内没等到这一轮结束。事件：\(recorded.map(self.label))")
     stream.cancel()
 
-    // 等文件写出最后那条再重开：对照实时里的编号与文件里的编号
-    let committed = self.appended(recorded)
+    // 这一轮里落盘的条目（同编号以最后一次为准）
+    let committed = self.committed(recorded)
+    // 等文件写出最后那条再重开：对照流上的编号与文件里的编号
     if let pid = self.foregroundPid(address), let path = resolveSession(pid: pid)?.transcriptPath,
       let last = committed.last?.id
     {
@@ -86,7 +85,7 @@ struct LiveModsDeployedProbeTests {
     let reopened = EventBox()
     let again = Task {
       do {
-        try await client.open(
+        try await client.openProjected(
           request: GRPCCore.ClientRequest(
             message: Bridge_V1_OpenRequest.with { $0.terminal = address },
             metadata: Self.authMetadata()), options: CallOptions.defaults
@@ -98,44 +97,40 @@ struct LiveModsDeployedProbeTests {
     _ = await awaitUntil { await reopened.count >= 1 }
     again.cancel()
 
-    // 对账
-    let deltas = recorded.compactMap { event -> Bridge_V1_LiveTextDelta? in
-      guard let live = self.live(event), case .delta(let d) = live.kind else { return nil }
-      return d
+    // 对账：接字只落在当前进行中区域里有的块上；块被整段重设撤掉时，它冒出来的全文应出现在落盘的条目里
+    let deltas = recorded.compactMap { event -> Bridge_V1_ProjectedLiveDelta? in
+      if case .liveDelta(let d) = event.kind { return d }
+      return nil
     }
-    var open: [String: String] = [:]  // 块 id → 到目前为止的正文
-    var streamed: [String: String] = [:]  // 被落盘取代撤掉的块 → 它流出来的全文
+    #expect(!deltas.isEmpty, "这一轮一条接字都没有：Mods 没把实时内容经已部署 bridge 送到这条流")
+    var open: [String: String] = [:]  // 进行中正文块 id → 到目前为止的全文
+    var streamed: [String] = []  // 被整段重设撤掉的正文块冒出来的全文
     var orderOk = true
     for event in recorded {
-      guard let live = self.live(event) else { continue }
-      switch live.kind {
-      case .started(let s): open[s.blockID] = ""
-      case .delta(let d):
-        if open[d.blockID] != nil { open[d.blockID]! += d.text } else { orderOk = false }
-      case .commit(let c):
-        for id in c.dropBlockIds { streamed[id] = open.removeValue(forKey: id) }
-      case .drop(let d):
-        for id in d.blockIds { _ = open.removeValue(forKey: id) }
+      switch event.kind {
+      case .list(let list): open = self.textBlocks(list.live)
+      case .liveReset(let state):
+        let next = self.textBlocks(state)
+        for (id, body) in open where next[id] == nil && !body.isEmpty { streamed.append(body) }
+        open = next
+      case .liveDelta(let d):
+        if open[d.id] != nil { open[d.id]! += d.text } else { orderOk = false }
       default: break
       }
     }
-    #expect(orderOk, "有 delta 排在它所属的 started 之前")
-    for event in recorded {
-      guard let live = self.live(event), case .commit(let c) = live.kind,
-        let dropped = c.dropBlockIds.first, let full = streamed[dropped],
-        case .append(let message) = c.change
-      else { continue }
-      #expect(self.text(message) == full, "块 \(dropped)：流出来的与落盘的不同")
+    #expect(orderOk, "有接字落在进行中区域里没有的块上")
+    let landedTexts = Set(committed.flatMap { self.texts($0) })
+    for body in streamed {
+      #expect(landedTexts.contains(body), "流出来的正文没出现在落盘的条目里：\(body.prefix(40))…")
     }
-    var lastLive = ""
-    for event in recorded {
-      if self.live(event) != nil { lastLive = self.label(event) }
-    }
-    #expect(lastLive == "turn_done", "这一轮最后一条 live 应是 turn_done，实际 \(lastLive)")
-    if case .snapshot(let snap) = await reopened.all.first?.event.kind {
-      for (id, body) in committed {
-        #expect(snap.messages.first { $0.id == id }.map(self.text) == body, "快照里 \(id) 与实时提交的不同")
+    let lastLive = recorded.last { self.isLive($0) }.map(self.label) ?? ""
+    #expect(lastLive.hasPrefix("live_reset(replying=false"), "这一轮最后一条进行中事件应是一轮结束的整段重设，实际 \(lastLive)")
+    if case .list(let list) = await reopened.all.first?.event.kind {
+      for entry in committed {
+        #expect(list.entries.first { $0.id == entry.id } == entry, "重开的整串里 \(entry.id) 与流上落盘的不同")
       }
+    } else {
+      Issue.record("重开后首条应为整串")
     }
 
     // 数字
@@ -143,8 +138,8 @@ struct LiveModsDeployedProbeTests {
     var deltaTimes: [Int] = []
     var doneMs = 0
     for row in rows {
-      if self.isDelta(row.event) { deltaTimes.append(row.ms) }
-      if self.isTurnDone(row.event) { doneMs = row.ms }
+      if case .liveDelta = row.event.kind { deltaTimes.append(row.ms) }
+      if self.isTurnEnd(row.event) { doneMs = row.ms }
     }
     var gaps: [Int] = []
     for (earlier, later) in zip(deltaTimes, deltaTimes.dropFirst()) where later >= earlier {
@@ -155,22 +150,51 @@ struct LiveModsDeployedProbeTests {
     let summary = """
     - 已部署 bridge \(Self.target)，终端 \(address)，会话 \(sid)，run 目录 \(runDir.path)
     - 事件序列（\(recorded.count) 条）：\(recorded.map(self.label).joined(separator: " → "))
-    - 正文片段 \(deltas.count) 条、落盘取代 \(committed.count) 次、turn_done 1 次
+    - 接字 \(deltas.count) 条、落盘条目 \(committed.count) 条、撤掉的正文块 \(streamed.count) 块
     - 每段中位 \(self.percentile(sizes, 0.5)) 字、p90 \(self.percentile(sizes, 0.9)) 字；间隔中位 \(self.percentile(gaps, 0.5)) 毫秒、p90 \(self.percentile(gaps, 0.9)) 毫秒
-    - 从第一段到 turn_done：\(max(0, doneMs - firstDelta)) 毫秒
+    - 从第一段到一轮结束：\(max(0, doneMs - firstDelta)) 毫秒
     """
     print(summary)
     try summary.write(to: runDir.appendingPathComponent("summary.md"), atomically: true, encoding: .utf8)
   }
 
-  func isDelta(_ event: Bridge_V1_ChatEvent) -> Bool {
-    if case .live(let live) = event.kind, case .delta = live.kind { return true }
+  func isLive(_ event: Bridge_V1_ProjectedEvent) -> Bool {
+    switch event.kind {
+    case .liveDelta, .liveReset: true
+    default: false
+    }
+  }
+
+  /// 一轮结束：整段重设里光标不在回复。
+  func isTurnEnd(_ event: Bridge_V1_ProjectedEvent) -> Bool {
+    if case .liveReset(let state) = event.kind { return !state.cursor.replying }
     return false
   }
 
-  func isTurnDone(_ event: Bridge_V1_ChatEvent) -> Bool {
-    if case .live(let live) = event.kind, case .turnDone = live.kind { return true }
-    return false
+  /// 进行中区域里的正文块：id → 到目前为止的全文。
+  func textBlocks(_ state: Bridge_V1_ProjectedLiveState) -> [String: String] {
+    var blocks: [String: String] = [:]
+    for block in state.blocks {
+      if case .text(let body) = block.kind { blocks[block.id] = body }
+    }
+    return blocks
+  }
+
+  /// 流上落盘的条目（追加与改一条），同编号以最后一次为准，按首次出现的先后。
+  func committed(_ events: [Bridge_V1_ProjectedEvent]) -> [Bridge_V1_ProjectedEntry] {
+    var order: [String] = []
+    var latest: [String: Bridge_V1_ProjectedEntry] = [:]
+    for event in events {
+      let entry: Bridge_V1_ProjectedEntry
+      switch event.kind {
+      case .appended(let e): entry = e
+      case .updated(let e): entry = e
+      default: continue
+      }
+      if latest[entry.id] == nil { order.append(entry.id) }
+      latest[entry.id] = entry
+    }
+    return order.compactMap { latest[$0] }
   }
 
   static func authMetadata() -> Metadata {
@@ -180,20 +204,27 @@ struct LiveModsDeployedProbeTests {
   }
 
   actor EventBox {
-    private(set) var events: [(ms: Int, event: Bridge_V1_ChatEvent)] = []
+    private(set) var events: [(ms: Int, event: Bridge_V1_ProjectedEvent)] = []
     private let started = Date()
 
-    func add(_ event: Bridge_V1_ChatEvent) {
+    func add(_ event: Bridge_V1_ProjectedEvent) {
       events.append((Int(Date().timeIntervalSince(started) * 1000), event))
     }
 
     var count: Int { events.count }
-    var all: [(ms: Int, event: Bridge_V1_ChatEvent)] { events }
-    var sawTurnDone: Bool {
-      events.contains { pair in
-        if case .live(let live) = pair.event.kind, case .turnDone = live.kind { return true }
-        return false
+    var all: [(ms: Int, event: Bridge_V1_ProjectedEvent)] { events }
+    /// 见过「在回复」之后又见到「不在回复」的整段重设 = 这一轮结束。
+    var sawTurnEnd: Bool {
+      var replying = false
+      for pair in events {
+        guard case .liveReset(let state) = pair.event.kind else { continue }
+        if state.cursor.replying {
+          replying = true
+        } else if replying {
+          return true
+        }
       }
+      return false
     }
   }
 
@@ -279,48 +310,29 @@ struct LiveModsDeployedProbeTests {
     return ((json as? [String: Any])?["foreground"] as? [String: Any])?["pid"].flatMap { ($0 as? NSNumber)?.int32Value }
   }
 
-  func text(_ message: Bridge_V1_ChatMessage) -> String {
-    message.parts.compactMap { part in
-      if case .text(let t) = part.kind { return t }
-      return nil
-    }.joined()
-  }
-
-  func label(_ event: Bridge_V1_ChatEvent) -> String {
-    switch event.kind {
-    case .snapshot(let s): return "snapshot(mods=\(s.modsConnected), ids=\(s.messages.map(\.id)))"
-    case .live(let live):
-      switch live.kind {
-      case .started(let s): return "started(\(s.blockID))"
-      case .delta(let d): return "delta(\(d.blockID),\(d.text.count)字)"
-      case .commit(let c):
-        if case .append(let m) = c.change { return "commit(append \(m.id), drop=\(c.dropBlockIds))" }
-        return "commit(update \(c.update.id), drop=\(c.dropBlockIds))"
-      case .drop(let d): return "drop(\(d.blockIds))"
-      case .turnDone: return "turn_done"
-      case .modsState(let m): return "mods_state(\(m.connected))"
-      case .none: return "live.none"
+  /// 一条落盘条目里的正文：AI 条目的各个正文块、用户气泡的原文。
+  func texts(_ entry: Bridge_V1_ProjectedEntry) -> [String] {
+    switch entry.kind {
+    case .assistant(let a):
+      a.parts.compactMap { part in
+        if case .text(let t) = part.kind { return t }
+        return nil
       }
-    case .append(let m): return "append(\(m.id))"
-    case .update(let m): return "update(\(m.id))"
-    case .reset: return "reset"
-    case .prompt: return "prompt"
-    case .resolved: return "resolved"
-    case .none: return "none"
+    case .user(let u): [u.text]
+    case .notice, nil: []
     }
   }
 
-  func live(_ event: Bridge_V1_ChatEvent) -> Bridge_V1_ChatLive? {
-    if case .live(let live) = event.kind { return live }
-    return nil
-  }
-
-  /// 实时里 append 的消息：(编号, 正文)。
-  func appended(_ events: [Bridge_V1_ChatEvent]) -> [(id: String, text: String)] {
-    events.compactMap { event in
-      guard let live = live(event), case .commit(let c) = live.kind, case .append(let m) = c.change
-      else { return nil }
-      return (m.id, text(m))
+  func label(_ event: Bridge_V1_ProjectedEvent) -> String {
+    switch event.kind {
+    case .list(let l): return "list(\(l.entries.count) 条, live=\(l.live.blocks.map(\.id)))"
+    case .appended(let e): return "appended(\(e.id))"
+    case .updated(let e): return "updated(\(e.id))"
+    case .liveDelta(let d): return "delta(\(d.id),\(d.text.count)字)"
+    case .liveReset(let s): return "live_reset(replying=\(s.cursor.replying), blocks=\(s.blocks.map(\.id)))"
+    case .prompt: return "prompt"
+    case .resolved: return "resolved"
+    case .none: return "none"
     }
   }
 
@@ -403,7 +415,7 @@ struct LiveModsDeployedProbeTests {
       print("run 目录：\(runDir.path)")
     }
 
-    /// 真跑一轮：等就绪、开流、发提示、等 turn_done、重开对账、出数字。
+    /// 真跑一轮：等就绪、开流、发提示、等这一轮结束、重开对账、出数字。
     func exercise(_ address: String) async throws {
       // 就绪：hc 把它当 agent、pid 文件写出来；再给 Mods 报到留几秒（实测启动后约 2.5 秒）
       var ready = false

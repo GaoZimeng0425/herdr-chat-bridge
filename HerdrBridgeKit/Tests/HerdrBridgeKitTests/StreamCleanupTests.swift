@@ -10,7 +10,8 @@ import Testing
 /// 任务级的取消回调永远等不到它。真机上 iOS 客户端库每 45s 例行重发一次 Open 流，旧的各留下一个
 /// 跟随器（每个约 1% CPU、几 MB，直到 bridge 重启：实测稳态 0.7% → 1.7% → 2.4%，客户端断开也不
 /// 回落）；Watch 流同理，旧订阅者留在广播名单里，每个 hc 事件都往没人读的流里再塞一份。
-/// 跟随器已随票 08（2026-11-29）删除；Open 流现在唯一的服务端资源是它的确认卡订阅，同样要在取消后退掉。
+/// 跟随器已随票 08（2026-11-29）删除；OpenProjected 流现在的服务端资源是它的确认卡订阅与实时会话台上的订阅（常驻的整投影
+/// 跟着它），同样要在取消后退掉。
 @Suite
 struct StreamCleanupTests {
 
@@ -33,26 +34,31 @@ struct StreamCleanupTests {
     }
   }
 
-  @Test func cancellingTheOpenStreamDropsItsPromptSubscription() async throws {
+  @Test func cancellingTheOpenStreamDropsItsSubscriptions() async throws {
     try await base.withSources(lines: [base.userMsg("在", "0001")]) { server, _, _, chat, _ in
       try await client(server) { chatClient, _ in
         let (arrived, sink) = AsyncStream.makeStream(of: Void.self)
-        // 开一条 Open 流；快照到手后取消这条 RPC（= 手机关会话、45s 租约重发、断线）
+        // 开一条 OpenProjected 流；整串到手后取消这条 RPC（= 手机关会话、45s 租约重发、断线）
         let open = Task {
-          try await chatClient.open(
+          try await chatClient.openProjected(
             request: .init(message: .with { $0.terminal = "t1" }), options: base.options
           ) { stream in
             for try await _ in stream.messages { sink.yield(()) }
           }
         }
         // 首事件 5 秒内必须到：等不到要变红，不能永远挂着
-        #expect(await firstEventArrived(arrived), "5 秒内没等到首事件（快照）")
+        #expect(await firstEventArrived(arrived), "5 秒内没等到首事件（整串）")
         #expect(await chat.promptSubscriberCount == 1)
+        #expect(await chat.live.subscriberCount == 1)
         open.cancel()
         // 回归时这条流的订阅永远退不掉：之后每个确认卡事件都往没人读的流里再塞一份
         #expect(
           await awaitUntil { await chat.promptSubscriberCount == 0 },
-          "客户端取消 Open 流后，服务端应退掉它的确认卡订阅")
+          "客户端取消 OpenProjected 流后，服务端应退掉它的确认卡订阅")
+        // 实时会话台上的订阅（连同它常驻的整投影）也要退掉，不随开过的流数涨
+        #expect(
+          await awaitUntil { await chat.live.subscriberCount == 0 },
+          "客户端取消 OpenProjected 流后，服务端应退掉它在实时会话台上的订阅")
         sink.finish()
       }
     }
@@ -84,24 +90,24 @@ struct StreamCleanupTests {
 
   /// bridge 优雅停机（菜单「停止」）时，grpc-swift 对在飞的流走的也是 RPC 取消回调
   /// （`ChannelShouldQuiesceEvent` → cancelRPC），服务端据此收尾，见 `CancellableEventStream.relay`。
-  /// 这里钉住：流必须结束，而且是出错结束、状态码是 UNAVAILABLE，不能按 OK 正常走完——Open 流的
+  /// 这里钉住：流必须结束，而且是出错结束、状态码是 UNAVAILABLE，不能按 OK 正常走完——OpenProjected 流的
   /// 客户端把「流正常结束」当终态，会话流会从此不再重开；Watch 流的客户端两种都会重开，钉住是为了
   /// 两条流同一契约。状态码可以钉死：GOAWAY 不关在飞的流，trailer 先于连接关闭下发，不会和连接层
   /// 的关闭竞速。
   @Test func gracefulStopEndsTheOpenStreamWithAnError() async throws {
     let chat = InMemoryChatSource()
-    await chat.seed(terminal: "t1", messages: [message("m1")])
+    await chat.seed(terminal: "t1", entries: [entry("m1")])
     let server = try await BridgeServer.start(agents: InMemoryAgentSource(), chat: chat)
     try await client(server) { chatClient, _ in
       let end = await howItEnds {
-        try await chatClient.open(
+        try await chatClient.openProjected(
           request: .init(message: .with { $0.terminal = "t1" }), options: base.options
         ) { stream in
           try await stopBridgeAfterFirstEvent(server, messages: stream.messages)
         }
       }
       let error = try #require(
-        end.failure, "bridge 优雅停机后 Open 流应以出错收尾，不能按 OK 正常走完；实际：\(end)")
+        end.failure, "bridge 优雅停机后 OpenProjected 流应以出错收尾，不能按 OK 正常走完；实际：\(end)")
       #expect((error as? RPCError)?.code == .unavailable, "停机收尾应是 UNAVAILABLE；实际：\(error)")
     }
   }
@@ -122,20 +128,18 @@ struct StreamCleanupTests {
 
   // MARK: - 辅助
 
-  private func message(_ id: String) -> Bridge_V1_ChatMessage {
+  private func entry(_ id: String) -> Bridge_V1_ProjectedEntry {
     .with {
       $0.id = id
-      $0.terminal = "t1"
-      $0.role = .user
       $0.ts = "2026-11-20T12:00:00Z"
-      $0.parts = [.with { $0.text = "在" }]
+      $0.user = .with { $0.text = "在" }
     }
   }
 
   /// 读一条流：收到首事件后停机（菜单「停止 bridge」的等价物），之后把流读到结束。
   ///
   /// 首事件之后先停一会儿再停机：让服务端 handler 停稳在事件流的 for-await 上，停机一定落在取消
-  /// 回调上。停得太早（handler 还在写快照）时写失败也会让流出错，就分不清是不是这条保证在起作用。
+  /// 回调上。停得太早（handler 还在写整串）时写失败也会让流出错，就分不清是不是这条保证在起作用。
   private func stopBridgeAfterFirstEvent<Message: Sendable>(
     _ server: BridgeServer, messages: RPCAsyncSequence<Message, any Error>
   ) async throws {

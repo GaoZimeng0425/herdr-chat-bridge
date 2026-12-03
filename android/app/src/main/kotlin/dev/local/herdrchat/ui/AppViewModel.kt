@@ -2,6 +2,7 @@ package dev.local.herdrchat.ui
 
 import android.content.Context
 import android.util.Log
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -38,7 +39,6 @@ import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.SessionInfo
 import dev.local.herdrchat.net.isCursorExpired
 import dev.local.herdrchat.net.isPromptResolved
-import dev.local.herdrchat.newMessageModelKey
 import dev.local.herdrchat.ui.theme.FontScale
 import dev.local.herdrchat.usageReminderKey
 import dev.local.herdrchat.widget.WidgetRenderer
@@ -72,12 +72,8 @@ data class Snapshot(
     val messages: List<UiMessage> = emptyList(),
     /** 进行中的块（还没落盘的正文），接在消息列表末尾；见 [dev.local.herdrchat.chat.LiveBlock]。 */
     val liveBlocks: List<LiveBlock> = emptyList(),
-    /** Mods 是否在为打开的会话上报；false = 只有历史（会话页底部提示），null = 快照还没到。 */
-    val modsConnected: Boolean? = null,
-    /** 回复进行中（mods-live-channel 07）：会话页的打字光标亮着；见 [dev.local.herdrchat.chat.ChatStore.replying]。 */
-    val replying: Boolean = false,
-    /** 新消息模型（message-model 04）：投影层给出的光标锚定；旧路为 null。 */
-    val projectedCursor: ProjectedCursor? = null,
+    /** 打字光标（message-model 04）：投影层给出的是否在回复与锚定；见 [dev.local.herdrchat.chat.ChatStore.projectedCursor]。 */
+    val projectedCursor: ProjectedCursor = ProjectedCursor(),
     /** 当前会话挂起的确认（最新一条）；会话页 blocked 以它为准。 */
     val prompt: Prompt? = null,
     /** 当前确认卡是否正在提交作答（防弱网连点）。 */
@@ -90,7 +86,7 @@ data class Snapshot(
     val moreHistory: Boolean = false,
     /** 正在拉取更早一页历史（顶部浮层轻提示 + 防重入）。 */
     val loadingEarlier: Boolean = false,
-    /** 服务端给的下一页历史游标（供顶部自动翻页按游标防失败死循环）。 */
+    /** 往前翻的编号（最上面那条；供顶部自动翻页按编号防失败死循环）。 */
     val historyCursor: String = "",
     /** 本地配对偏好是否已完成首次读取：未就绪前不决定引导/主界面路由，避免冷启动首帧闪过引导页。 */
     val prefsLoaded: Boolean = false,
@@ -104,8 +100,6 @@ data class Snapshot(
     val toolVisibility: ToolVisibility = ToolVisibility.ShowAll,
     /** 全局字体缩放档位（设置页「字体大小」；与系统字体大小叠乘）。 */
     val fontScale: FontScale = FontScale.Standard,
-    /** 设置里的「新消息模型（试验）」（message-model 02，默认关）：开着时打开会话走 OpenProjected、按整串画。 */
-    val newMessageModel: Boolean = false,
     /** 账户用量（session-info 03）：bridge 转来的最新一份读数；null = 还没有（Inbox 不显示小条）。 */
     val accountUsage: dev.local.herdrchat.net.AccountUsage? = null,
     /** 用量页「额度恢复时提醒我」开关（本票只存设置，提醒怎么发另议）。 */
@@ -148,7 +142,6 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private var prefsLoaded = false
     private var toolVisibility: ToolVisibility = ToolVisibility.ShowAll
     private var fontScale: FontScale = FontScale.Standard
-    private var newMessageModel = false
     private var usageReminder = false
 
     /** 命令清单 UI 态（当前打开会话的）及请求代次保护，防旧慢回包覆写新清单。 */
@@ -161,15 +154,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private val client = GrpcBridgeClient(
         viewModelScope,
         onEvent = { event ->
-            // Open 流推来同终端的新快照或重置（如 /clear、重连）：取消在途翻页并作废其代次，防止旧页晚到回灌
-            if (
-                (event is BridgeEvent.ChatSnapshot && event.terminal == store.openTerminal) ||
-                (event is BridgeEvent.ChatReset && event.terminal == store.openTerminal)
-            ) {
+            // 同终端的新整串（重开、重连）：取消在途翻页并作废其代次，防止旧页晚到回灌
+            if (event is BridgeEvent.ProjectedList && event.terminal == store.openTerminal) {
                 invalidateHistoryPaging()
-                if (event is BridgeEvent.ChatReset) {
-                    refreshCommands(event.terminal, reset = false)
-                }
             }
             // 横幅（parity-1-discover 05）：与事件到达前的会话表比较，先算再并入 store
             val banner = bannerFor(store.agents, event)
@@ -188,7 +175,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             publish()
         },
         onReady = {
-            // 重连成功：自动重开当前会话（快照回来前 UI 转圈——弱网恢复语义）
+            // 重连成功：自动重开当前会话（整串回来前 UI 转圈——弱网恢复语义）
             store.openTerminal?.let(::openChat)
         },
     )
@@ -197,9 +184,13 @@ class AppViewModel(private val context: Context) : ViewModel() {
     val snapshot: StateFlow<Snapshot> = _snapshot
 
     init {
-        // 命令收藏已删（2026-12-03）：清掉旧版本留在偏好里的收藏键，没有代码再读它
+        // 已删的设置（2026-12-03）：命令收藏、「新消息模型（试验）」开关（message-model 09 起新路是唯一的路）——
+        // 清掉旧版本留在偏好里的键，没有代码再读它们
         viewModelScope.launch {
-            context.bridgePrefs.edit { it.remove(stringSetPreferencesKey("cmdpal.favorites")) }
+            context.bridgePrefs.edit {
+                it.remove(stringSetPreferencesKey("cmdpal.favorites"))
+                it.remove(booleanPreferencesKey("newMessageModel"))
+            }
         }
         viewModelScope.launch {
             context.bridgePrefs.data.collect { prefs ->
@@ -208,7 +199,6 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 if (url.isNotBlank() && token.isNotBlank()) client.connect(url, token)
                 toolVisibility = ToolVisibility.fromRaw(prefs[stringPreferencesKey("toolCallVisibility")])
                 fontScale = FontScale.fromRaw(prefs[fontScaleKey])
-                newMessageModel = prefs[newMessageModelKey] ?: false
                 usageReminder = prefs[usageReminderKey] ?: false
                 prefsLoaded = true
                 // 未配置 = 引导页：不弹横幅（已挂着的也撤下）
@@ -242,7 +232,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
         client.disconnect()
     }
 
-    /** 打开会话：Open 流挂起到断开为止（首快照 15s 不到 → 错误态 + 重试）。 */
+    /** 打开会话：OpenProjected 流挂起到断开为止（首条整串 15s 不到 → 错误态 + 重试）。 */
     fun openChat(terminal: String) {
         // 切走前把旧会话的去抖落盘补上（末 300ms 输入不丢），草稿先切到新会话内存值
         // （首帧不串显旧草稿；进程刚起内存 miss 时先空、盘值 restore 到达后覆盖）
@@ -251,8 +241,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
         if (previousTerminal != null) {
             viewModelScope.launch { draftStore.flush(previousTerminal) }
         }
-        val projected = newMessageModel
-        store.open(terminal, projected)
+        store.open(terminal)
         currentDraft = draftStore.draft(terminal)
         refreshCommands(terminal) // 命令面板清单随会话拉取（cmdpal 02 票）
         // 写已读（parity-1-discover 01）：换了会话就忘掉上一轮发过的记录（在眼前与否不变）；打开时先问一次
@@ -264,9 +253,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
             val restored = draftStore.restore(terminal) // 进程重启后从 DataStore 捞回
             if (restored != currentDraft) publish()
             try {
-                // 事件经 onEvent 回流 store；试验开关开着走新消息模型（message-model 02）
-                if (projected) client.openProjectedSession(terminal) else client.openSession(terminal)
-                // 正常返回 = 服务端收流。快照到过就只是流结束（等 onReady 重开）；
+                // 事件经 onEvent 回流 store
+                client.openProjectedSession(terminal)
+                // 正常返回 = 服务端收流。整串到过就只是流结束（等 onReady 重开）；
                 // 仍在 loading 说明一个事件都没来——给错误态而不是无声转圈
                 if (store.loading) store.markOpenFailed()
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -385,7 +374,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
         sendAndReconcile(terminal, text)
     }
 
-    /** 发送占位与 unary 回执对账：成功 Sending→Sent，失败 →Failed（UI 出重试）。 */
+    /** 发送占位与 unary 回执对账：成功撤本地占位（之后由投影层出它），失败 →Failed（UI 出重试）。 */
     private fun sendAndReconcile(terminal: String, text: String) {
         launchUnary(
             "send",
@@ -404,9 +393,8 @@ class AppViewModel(private val context: Context) : ViewModel() {
     }
 
     /**
-     * 往更早翻一页（History unary，带服务端给的游标，同会话同一时刻至多一笔在途；新消息模型走 HistoryProjected，
-     * 带最上面那条的编号）。游标失效（会话已切换）→ 提示并重新打开会话回到最新一页（新消息模型 = 重发整串）；
-     * 其他失败静默复位，下次滚动再翻。
+     * 往更早翻一页（HistoryProjected unary，带最上面那条的编号，同会话同一时刻至多一笔在途）。编号对不上（会话已切换）
+     * → 提示并重新打开会话回到最新（= 重发整串）；其他失败静默复位，下次滚动再翻。
      */
     fun loadEarlier(onExpired: (String) -> Unit = {}) {
         val terminal = store.openTerminal ?: return
@@ -415,15 +403,15 @@ class AppViewModel(private val context: Context) : ViewModel() {
         publish()
         historyJob = viewModelScope.launch {
             try {
-                // 新消息模型（07）：给最上面那条的编号，从 bridge 常驻的整投影里取之前 50 条
-                val page = if (store.projected) client.historyProjected(terminal, before) else client.history(terminal, before)
+                // 给最上面那条的编号，从 bridge 常驻的整投影里取之前 50 条（message-model 07）
+                val page = client.historyProjected(terminal, before)
                 if (historySeq == seq && store.openTerminal == terminal) {
                     store.onEvent(page)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "history 失败: ${e.message}")
+                Log.w(TAG, "historyProjected 失败: ${e.message}")
                 if (isCursorExpired(e) && historySeq == seq && store.openTerminal == terminal) {
                     onExpired("会话已切换，已回到最新")
                     openChat(terminal)
@@ -536,15 +524,6 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     }
 
-    /**
-     * 设置里的「新消息模型（试验）」（message-model 02）：落盘；开着的会话按新的开关重开（快照回来前转圈）。
-     */
-    fun setNewMessageModel(on: Boolean) {
-        newMessageModel = on
-        viewModelScope.launch { context.bridgePrefs.edit { it[newMessageModelKey] = on } }
-        store.openTerminal?.let(::openChat) ?: publish()
-    }
-
     /** 用量页「额度恢复时提醒我」（session-info 03）：只落盘，由偏好收集器汇入快照；提醒怎么发另议。 */
     fun setUsageReminder(on: Boolean) {
         viewModelScope.launch { context.bridgePrefs.edit { it[usageReminderKey] = on } }
@@ -611,8 +590,6 @@ class AppViewModel(private val context: Context) : ViewModel() {
             openTerminal = store.openTerminal,
             messages = store.messages,
             liveBlocks = store.liveBlocks,
-            modsConnected = store.modsConnected,
-            replying = store.replying,
             projectedCursor = store.projectedCursor,
             prompt = store.prompt,
             promptAnswering = store.promptAnswering,
@@ -629,7 +606,6 @@ class AppViewModel(private val context: Context) : ViewModel() {
             commands = commandsUi,
             toolVisibility = toolVisibility,
             fontScale = fontScale,
-            newMessageModel = newMessageModel,
             accountUsage = store.accountUsage,
             usageReminder = usageReminder,
             terminalScreenTerminal = terminalScreenTerminal,

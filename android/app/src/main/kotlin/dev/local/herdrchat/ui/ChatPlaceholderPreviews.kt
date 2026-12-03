@@ -3,7 +3,7 @@ package dev.local.herdrchat.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import dev.local.herdrchat.chat.LiveBlock
-import dev.local.herdrchat.net.LiveEvent.BlockKind
+import dev.local.herdrchat.net.LiveBlockKind
 import dev.local.herdrchat.net.ProjectedCursor
 
 /**
@@ -17,10 +17,9 @@ internal fun ChatProjectedWaitingPreview() {
         previewAgent("working"),
         previewUser("跑一下测试"),
         liveBlocks = listOf(
-            LiveBlock("b1", BlockKind.TEXT, "好，先跑单元测试，再看覆盖率"),
-            LiveBlock("b2", BlockKind.USER_INPUT, "跑完告诉我结果", waiting = true),
+            LiveBlock("b1", LiveBlockKind.TEXT, "好，先跑单元测试，再看覆盖率"),
+            LiveBlock("b2", LiveBlockKind.USER_INPUT, "跑完告诉我结果", waiting = true),
         ),
-        replying = true,
         projectedCursor = ProjectedCursor(replying = true, anchor = ProjectedCursor.Anchor.LiveBlock("b1")),
     )
 }

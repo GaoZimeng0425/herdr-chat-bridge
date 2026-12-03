@@ -1,5 +1,5 @@
 // mods-live-channel 06：在 node 里用假的 $ 驱动 herdr-chat-bridge 的 Mods（register.js），看它真正发出去的上报。
-// 用途：工具入参与结果的截断（MB 级的输出不经过上报通道）、工具卡片的上报形状。不进 CI（JS），改 Mods 后手动跑：
+// 用途：工具入参的截断（MB 级的入参不经过 tool 上报）、工具卡片的上报形状、落盘后心跳不再带它。不进 CI（JS），改 Mods 后手动跑：
 //   node scripts/mods-spike/tool-reports-check.mjs
 // 通过时打印每条上报的事件名与字节数，最后一行 OK；任何一条断言不成立就以非零退出。
 import { register } from '../../mods/herdr-chat-bridge/hooks/register.js';
@@ -38,7 +38,7 @@ await fire('tool.call', { tool: 'mcp__x__y', tool_use_id: 'repl_w', nested: wide
 // 同一个调用号再来几次：只报一次
 await fire('tool.call', { tool: 'Read', tool_use_id: 'repl_2', file_path: '/tmp/out.txt' });
 await fire('tool.call', { tool: 'Read', tool_use_id: 'repl_2', file_path: '/tmp/out.txt', offset: 1000 });
-// 引擎补写的合成行与它的结果（结果 2 MB，字符串与块数组两种形态）
+// 引擎补写的合成行与它的结果（结果 2 MB，字符串与块数组两种形态；只原样转发）
 await fire('session.append', { uuid: 'u-s1', origin: { kind: 'model', model: '<synthetic>' },
   message: { type: 'assistant', content: [{ type: 'tool_use', id: 'repl_1', name: 'Bash', input: { command: 'seq 1 300000', blob: MB } }] } }, 'response');
 await fire('session.append', { uuid: 'u-r1', origin: { kind: 'tool', tool: 'Bash' },
@@ -62,16 +62,11 @@ assert.equal(tools[0].json.tool.name, 'Bash');
 assert.equal(tools[0].json.tool.input.description, '很长的输出');
 assert.equal(tools[0].json.tool.input.blob.length, 1000, '入参的字符串截到 1000 字');
 assert.equal(tools[0].json.tool.input.tool, undefined, '入参里不混进 tool / tool_use_id');
-const synthetic = reports.find((r) => r.json.ev === 'append' && r.json.synthetic === true);
-assert.ok(synthetic, '合成行带 synthetic');
+assert.ok(!reports.some((r) => r.json.ev === 'append'), '0.10.0 起不再有旧路的 append 上报');
+const synthetic = reports.find((r) => r.json.ev === 'row' && r.json.uuid === 'u-s1');
+assert.ok(synthetic, '合成行原样转发');
 assert.equal(synthetic.json.step, undefined, '合成行不带 step');
-assert.equal(synthetic.json.message.content[0].input.blob.length, 1000);
-const results = reports.filter((r) => r.json.ev === 'append' && r.json.message.type === 'user');
-assert.equal(results.length, 2);
-assert.deepEqual(results.map((r) => r.json.message.content[0].content.length), [2000, 2000], '结果截到 2000 字');
-assert.equal(results[1].json.message.content[0].is_error, true);
-assert.deepEqual(results[0].json.prompts, []);
-// 旧路的上报（原样转发的行按自己的上限截，见 row-reports-check.mjs）
+// 除原样转发的行外（它按自己的上限截，见 row-reports-check.mjs）
 const biggest = Math.max(...reports.filter((r) => r.json.ev !== 'row').map((r) => r.body.length));
 assert.ok(biggest < 8 * 1024, '最大的一条上报 ' + biggest + ' 字节');
 assert.ok(reports.filter((r) => r.json.ev === 'row').every((r) => r.body.length < 70 * 1024), '原样转发的行：每个字符串截到 64K 字');

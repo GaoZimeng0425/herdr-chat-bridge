@@ -4,7 +4,7 @@ import Testing
 
 /// 07 票 live 对拍：手机端将走的 **BridgeClientService 全链路**对已部署的
 /// mac app（/Applications 单进程版，监听 Tailscale 地址）验证——鉴权 token、
-/// Watch 快照、真 agent 会话 Open 快照、History unary。默认跳过；
+/// Watch 快照、真 agent 会话 OpenProjected 整串。默认跳过；
 /// `APP_LIVE=1 swift test --filter LiveClientTests` 才跑（与 LiveAppTests 同门）。
 /// 写路径（send/interrupt）的服务端真 hc 链路已由 LiveChatTests（04 票）钉住，
 /// 客户端侧 send/流式回声的组合在 RecoveryDisciplineTests 的 loopback 全链路
@@ -26,18 +26,18 @@ struct LiveClientTests {
     var agents: [Agent] = []
     var spaces: [Space] = []
     var states: [BridgeState] = []
-    var chatSnapshots: [(terminal: String, count: Int, more: Bool)] = []
+    var chatLists: [(terminal: String, count: Int, more: Bool)] = []
     func apply(_ e: BridgeEvent) {
       switch e {
       case .agentsSnapshot(let a, let s): agents = a; spaces = s
-      case .chatSnapshot(let t, let m, let more, _): chatSnapshots.append((t, m.count, more))
+      case .projectedList(let t, let m, let more): chatLists.append((t, m.count, more))
       default: break
       }
     }
     func addState(_ s: BridgeState) { states.append(s) }
   }
 
-  @Test func fullChainWatchOpenHistory() async throws {
+  @Test func fullChainWatchOpen() async throws {
     let parsed = try #require(parseTarget(Self.target))
     #expect(!Self.token.isEmpty, "读不到 token（~/.config/herdr-chat-bridge/token）")
 
@@ -56,27 +56,18 @@ struct LiveClientTests {
     let states = await rec.states
     #expect(states.contains(.ready))
 
-    // ② 真会话 Open：挑一个有 transcript 的 agent 打开（只读）
-    let terminal = await rec.agents.first(where: { $0.state != nil })?.terminal
+    // ② 真会话 OpenProjected：挑一个有 transcript 的 agent 打开（只读）
+    let terminal = await rec.agents.first(where: { $0.state != nil && $0.hasTranscript })?.terminal
     if let terminal {
       let openTask = Task { try await service.openSession(terminal: terminal) }
       defer { openTask.cancel() }
-      try await until("会话快照") {
-        await rec.chatSnapshots.contains { $0.terminal == terminal }
+      try await until("会话整串") {
+        await rec.chatLists.contains { $0.terminal == terminal }
       }
-      // ③ History unary（真 deadline）——只在快照非空的会话上跑
-      //（无 transcript 的终端服务端按「会话未打开」拒，是业务档不是故障）
-      if await rec.chatSnapshots.contains(where: { $0.terminal == terminal && $0.count > 0 }) {
-        let page = try await service.history(terminal: terminal, before: "")
-        guard case .historyPage = page else {
-          Issue.record("history 应返回 HistoryPage")
-          return
-        }
-      } else {
-        print("LIVE-CLIENT 会话无消息，History 段跳过（Open 快照已到）")
-      }
+      let lists = await rec.chatLists.filter { $0.terminal == terminal }
+      print("LIVE-CLIENT \(terminal) 整串 \(lists.first?.count ?? 0) 条，more=\(lists.first?.more ?? false)")
     } else {
-      print("LIVE-CLIENT 当前无带 transcript 的 agent，Open/History 段跳过（Watch 段已过）")
+      print("LIVE-CLIENT 当前无带 transcript 的 agent，Open 段跳过（Watch 段已过）")
     }
 
     // ④ keepalive 无 GOAWAY：挂 120s（覆盖 8 轮客户端 15s keepalive + 4 轮

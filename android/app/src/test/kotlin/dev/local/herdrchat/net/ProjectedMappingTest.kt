@@ -122,9 +122,9 @@ class ProjectedMappingTest {
         ).build()
         val mappedList = ProtoMapping.projectedEvent(listEv, "tA") as BridgeEvent.ProjectedList
         val expectedBlocks = listOf(
-            ProjectedLiveBlock("b1", LiveEvent.BlockKind.THINKING, text = "先想"),
-            ProjectedLiveBlock("b2", LiveEvent.BlockKind.TEXT, text = "正在说"),
-            ProjectedLiveBlock("b3", LiveEvent.BlockKind.TOOL, toolName = "Bash", summary = "ls"),
+            ProjectedLiveBlock("b1", LiveBlockKind.THINKING, text = "先想"),
+            ProjectedLiveBlock("b2", LiveBlockKind.TEXT, text = "正在说"),
+            ProjectedLiveBlock("b3", LiveBlockKind.TOOL, toolName = "Bash", summary = "ls"),
         )
         assertEquals(expectedBlocks, mappedList.liveBlocks)
         assertEquals(ProjectedCursor(replying = true, anchor = ProjectedCursor.Anchor.LiveBlock("b2")), mappedList.cursor)
@@ -173,9 +173,9 @@ class ProjectedMappingTest {
             BridgeEvent.ProjectedLiveReset(
                 "tA",
                 listOf(
-                    ProjectedLiveBlock("b1", LiveEvent.BlockKind.TEXT, text = "在跑"),
-                    ProjectedLiveBlock("b2", LiveEvent.BlockKind.USER_INPUT, text = "跑完告诉我", waiting = true),
-                    ProjectedLiveBlock("b3", LiveEvent.BlockKind.USER_INPUT, text = "帮我看看"),
+                    ProjectedLiveBlock("b1", LiveBlockKind.TEXT, text = "在跑"),
+                    ProjectedLiveBlock("b2", LiveBlockKind.USER_INPUT, text = "跑完告诉我", waiting = true),
+                    ProjectedLiveBlock("b3", LiveBlockKind.USER_INPUT, text = "帮我看看"),
                 ),
                 ProjectedCursor(),
             ),
@@ -218,5 +218,58 @@ class ProjectedMappingTest {
         assertEquals("tA", mapped.terminal)
         assertEquals(true, mapped.more)
         assertEquals(listOf(ChatMessage("u1", "tA", "user", "2026-12-02T09:00:00Z", listOf(Part.Text("更早的一句")))), mapped.entries)
+    }
+
+    @Test
+    fun `确认卡内容 权限与选择题逐项映射 认不出的内容归 Unsupported`() {
+        fun shown(prompt: Bridge.ChatPrompt.Builder) =
+            (ProtoMapping.projectedEvent(Bridge.ProjectedEvent.newBuilder().setPrompt(prompt).build(), "tA") as BridgeEvent.PromptShown).prompt
+
+        assertEquals(
+            Prompt("tA", "r1", PromptContent.Permission("Bash", "ls -la", "列目录"), createdAt = 42),
+            shown(
+                Bridge.ChatPrompt.newBuilder().setRequestId("r1").setCreatedAt(42)
+                    .setPermission(Bridge.ToolPermission.newBuilder().setToolName("Bash").setSummary("ls -la").setDescription("列目录")),
+            ),
+        )
+        assertEquals(
+            PromptContent.Questions(listOf(Question("选哪种颜色？", "颜色", listOf(QuestionOption("红", "热烈")), multiSelect = true))),
+            shown(
+                Bridge.ChatPrompt.newBuilder().setRequestId("r2").setQuestion(
+                    Bridge.QuestionPrompt.newBuilder().addQuestions(
+                        Bridge.Question.newBuilder().setQuestion("选哪种颜色？").setHeader("颜色").setMultiSelect(true)
+                            .addOptions(Bridge.QuestionOption.newBuilder().setLabel("红").setDescription("热烈")),
+                    ),
+                ),
+            ).content,
+        )
+        // 认不出的内容（无 content）归 Unsupported，不崩
+        assertEquals(PromptContent.Unsupported, shown(Bridge.ChatPrompt.newBuilder().setRequestId("r3")).content)
+    }
+
+    @Test
+    fun `AI 条目里工具调用的任务变更 两种都映射 普通工具为 null`() {
+        fun toolPart(call: Bridge.ToolCall.Builder): Part.Tool {
+            val ev = Bridge.ProjectedEvent.newBuilder().setAppended(
+                entry("a1") { setAssistant(Bridge.ProjectedAssistant.newBuilder().addParts(Bridge.Part.newBuilder().setTool(call))) },
+            ).build()
+            return (ProtoMapping.projectedEvent(ev, "tA") as BridgeEvent.ProjectedAppended).entry.parts.single() as Part.Tool
+        }
+
+        val created = toolPart(
+            Bridge.ToolCall.newBuilder().setToolUseId("tu1").setName("TaskCreate")
+                .setTaskCreated(Bridge.TaskCreated.newBuilder().setId(4).setTitle("换掉硬编码颜色").setDescription("把 #fff 换成 token")),
+        )
+        assertEquals(TaskChange.Created(4, "换掉硬编码颜色", "把 #fff 换成 token"), created.task)
+
+        val status = toolPart(
+            Bridge.ToolCall.newBuilder().setToolUseId("tu2").setName("TaskUpdate")
+                .setTaskStatus(Bridge.TaskStatusUpdated.newBuilder().setId(1).setStatus("in_progress")),
+        )
+        assertEquals(TaskChange.Status(1, "in_progress"), status.task)
+
+        val plain = toolPart(Bridge.ToolCall.newBuilder().setToolUseId("tu3").setName("Bash").setSummary("ls"))
+        assertNull(plain.task)
+        assertEquals("ls", plain.summary)
     }
 }

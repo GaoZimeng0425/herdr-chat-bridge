@@ -29,8 +29,9 @@ import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeState
-import dev.local.herdrchat.net.LiveEvent.BlockKind
+import dev.local.herdrchat.net.LiveBlockKind
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.ProjectedCursor
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.PromptContent
 import dev.local.herdrchat.net.Question
@@ -85,15 +86,13 @@ class ChatScreenComposerAndWaitingTest {
         prompt: Prompt? = null,
         promptAnswering: Boolean = false,
         loading: Boolean = false,
-        modsConnected: Boolean? = null,
-        replying: Boolean = false,
+        projectedCursor: ProjectedCursor = ProjectedCursor(),
     ) = Snapshot(
         agents = listOf(Agent(terminal = "t1", title = "测试会话", state = state)),
         openTerminal = "t1",
         messages = messages,
         liveBlocks = liveBlocks,
-        modsConnected = modsConnected,
-        replying = replying,
+        projectedCursor = projectedCursor,
         commands = commands,
         prompt = prompt,
         promptAnswering = promptAnswering,
@@ -603,12 +602,12 @@ class ChatScreenComposerAndWaitingTest {
         compose.onNodeWithText("发送中…").assertDoesNotExist()
         compose.onNodeWithText("等待回复…").assertIsDisplayed()
 
-        // Mods 报了思考块开始（Started 事件：块出现的同时 ChatStore 把 replying 置 true），
-        // 会话状态也翻成 working：等待回复行让位给「思考中」
+        // 投影层报了思考块（整段重设：块出现的同时光标状态 replying = true），会话状态也翻成 working：
+        // 等待回复行让位给「思考中」
         h.snapshot.value = h.snapshot.value.copy(
             agents = listOf(Agent(terminal = "t1", title = "测试会话", state = "working")),
-            replying = true,
-            liveBlocks = listOf(LiveBlock("b1", BlockKind.THINKING, "")),
+            projectedCursor = ProjectedCursor(replying = true),
+            liveBlocks = listOf(LiveBlock("b1", LiveBlockKind.THINKING, "")),
         )
         compose.waitForIdle()
 
@@ -620,40 +619,42 @@ class ChatScreenComposerAndWaitingTest {
 
     private fun cursors() = compose.onAllNodesWithTag(STREAMING_CURSOR_TAG, useUnmergedTree = true)
 
+    private val standalone = ProjectedCursor(replying = true, anchor = ProjectedCursor.Anchor.Standalone)
+
     @Test
-    fun `装了 Mods 的会话 Claude 还没出字 只画光标 不叠等待回复行`() {
-        // 真实链路：手机上刚发的那句已是正式消息（或 Mac 上敲的），Mods 报 replying=true，正文还没出
+    fun `Claude 还没出字 只画光标 不叠等待回复行`() {
+        // 真实链路：你说的那句已是正式消息，投影层报在回复、光标单独一行，正文还没出
         val said = UiMessage("u1", "user", "", listOf(Part.Text("新请求")))
-        val h = show(baseSnapshot(state = "working", messages = listOf(said), modsConnected = true, replying = true))
+        val h = show(baseSnapshot(state = "working", messages = listOf(said), projectedCursor = standalone))
 
         cursors().assertCountEquals(1)
         compose.onNodeWithText("等待回复…").assertDoesNotExist()
     }
 
     @Test
-    fun `装了 Mods 的会话 一轮说完了 光标灭了 也不挂等待回复行`() {
+    fun `一轮说完了 光标灭了 也不挂等待回复行`() {
         val said = UiMessage("u1", "user", "", listOf(Part.Text("新请求")))
-        // 会话状态还是 working（后台任务没跑完），但 Mods 已报「说完了」
-        val h = show(baseSnapshot(state = "working", messages = listOf(said), modsConnected = true, replying = false))
+        // 会话状态还是 working（后台任务没跑完），但投影层已报「说完了」
+        val h = show(baseSnapshot(state = "working", messages = listOf(said)))
 
         cursors().assertCountEquals(0)
         compose.onNodeWithText("等待回复…").assertDoesNotExist()
     }
 
     @Test
-    fun `没装 Mods 的会话 光标永远不亮 工作空档由等待回复行兜底`() {
+    fun `在回复但光标没地方贴 空档由等待回复行兜底`() {
         val said = UiMessage("u1", "user", "", listOf(Part.Text("新请求")))
-        val h = show(baseSnapshot(state = "working", messages = listOf(said), modsConnected = false))
+        val h = show(baseSnapshot(state = "idle", messages = listOf(said), projectedCursor = ProjectedCursor(replying = true)))
 
         cursors().assertCountEquals(0)
         compose.onNodeWithText("等待回复…").assertIsDisplayed()
     }
 
     @Test
-    fun `空会话里 Mods 报了在回复 画光标 不被空会话占位吞掉`() {
-        // 刚开的新会话、列表还是空的（手机上发的那句也还没落盘 / 还没回流），Mods 已经报 replying=true：
-        // 此时光标落点是 CursorAt.Alone——要画出来，「空会话 · 从手机发第一句」占位让位
-        val h = show(baseSnapshot(state = "working", messages = emptyList(), modsConnected = true, replying = true))
+    fun `空会话里投影层报了在回复 画光标 不被空会话占位吞掉`() {
+        // 刚开的新会话、列表还是空的（你说的那句也还没落盘），投影层已经报在回复、光标单独一行：
+        // 要画出来，「空会话 · 从手机发第一句」占位让位
+        val h = show(baseSnapshot(state = "working", messages = emptyList(), projectedCursor = standalone))
 
         cursors().assertCountEquals(1)
         compose.onNodeWithText("空会话 · 从手机发第一句").assertDoesNotExist()
@@ -663,7 +664,7 @@ class ChatScreenComposerAndWaitingTest {
     @Test
     fun `空会话且不在回复 照常显示空会话占位`() {
         // 对照：同样是空列表，但没在回复（replying=false）——没有光标可画，照常显示空会话占位
-        val h = show(baseSnapshot(state = "idle", messages = emptyList(), modsConnected = true, replying = false))
+        val h = show(baseSnapshot(state = "idle", messages = emptyList()))
 
         cursors().assertCountEquals(0)
         compose.onNodeWithText("空会话 · 从手机发第一句").assertIsDisplayed()

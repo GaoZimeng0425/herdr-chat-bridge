@@ -6,7 +6,7 @@ import HerdrBridgeKitProto
 import Testing
 
 /// HcChatSource 读路径集成——fake hc 子进程 + 临时 claude 目录驱动真
-/// resolver/reader/normalize 链路，经 loopback gRPC 验 Open/History 契约。
+/// resolver/reader/投影链路，经 loopback gRPC 验 OpenProjected / HistoryProjected 契约与写路径错误码。
 @Suite
 struct HcChatSourceTests {
 
@@ -78,26 +78,33 @@ struct HcChatSourceTests {
     try handle.write(contentsOf: Data(text.utf8))
   }
 
-  func texts(_ snap: Bridge_V1_ChatSnapshot) -> [String] {
-    snap.messages.map { $0.parts.first?.text ?? "" }
+  /// 整串里各条的文字（用户气泡取原文；这里的会话只有用户行）。
+  func texts(_ entries: [Bridge_V1_ProjectedEntry]) -> [String] {
+    entries.map { entry in
+      switch entry.kind {
+      case .user(let user): user.text
+      case .assistant(let ai): ai.parts.first?.text ?? ""
+      default: ""
+      }
+    }
   }
 
-  /// 开一条 Open 流，把事件收进序列直到流结束（这里由客户端超时收尾）；首条快照到达后执行 afterSnapshot。
+  /// 开一条 OpenProjected 流，把事件收进序列直到流结束（这里由客户端超时收尾）；首条整串到达后执行 afterList。
   /// 流怎么结束不重要，所以超时不算错，已收到的事件照常交回。
   func openAndCollect(
     _ chat: Bridge_V1_ChatService.Client<HTTP2ClientTransport.Posix>,
     timeout: Duration,
-    afterSnapshot: @escaping @Sendable () async throws -> Void
-  ) async -> [Bridge_V1_ChatEvent] {
-    let (events, sink) = AsyncStream.makeStream(of: Bridge_V1_ChatEvent.self)
+    afterList: @escaping @Sendable () async throws -> Void
+  ) async -> [Bridge_V1_ProjectedEvent] {
+    let (events, sink) = AsyncStream.makeStream(of: Bridge_V1_ProjectedEvent.self)
     let reading = Task {
       var options = CallOptions.defaults
       options.timeout = timeout
       do {
-        try await chat.open(request: .init(message: .with { $0.terminal = "t1" }), options: options) { stream in
+        try await chat.openProjected(request: .init(message: .with { $0.terminal = "t1" }), options: options) { stream in
           for try await event in stream.messages {
             sink.yield(event)
-            if case .snapshot = event.kind { try await afterSnapshot() }
+            if case .list = event.kind { try await afterList() }
           }
         }
       } catch {
@@ -105,13 +112,13 @@ struct HcChatSourceTests {
       }
       sink.finish()
     }
-    var collected: [Bridge_V1_ChatEvent] = []
+    var collected: [Bridge_V1_ProjectedEvent] = []
     for await event in events { collected.append(event) }
     _ = await reading.result
     return collected
   }
 
-  /// 票 08：定时看文件删掉之后，打开会话只出一次快照——之后会话文件再长，这条流上也不再有内容事件。
+  /// 票 08：定时看文件删掉之后，打开会话只出一次整串——之后会话文件再长（Mods 没报），这条流上也不再有内容事件。
   @Test func fileGrowthAfterOpenIsNotPushed() async throws {
     try await withServer(lines: [userMsg("第1句", "0001"), userMsg("第2句", "0002")]) { server, claudeDir, sessionId in
       try await withGRPCClient(
@@ -126,24 +133,24 @@ struct HcChatSourceTests {
         }
         // 留足时间：原先每 40ms 看一次文件，2 秒内早该推上来了
         #expect(events.count == 1, "流上的事件：\(events.map(\.kind))")
-        guard case .snapshot(let snap) = events.first?.kind else {
-          Issue.record("首条应为快照，实际：\(String(describing: events.first))")
+        guard case .list(let list) = events.first?.kind else {
+          Issue.record("首条应为整串，实际：\(String(describing: events.first))")
           return
         }
-        #expect(self.texts(snap) == ["第1句", "第2句"])
+        #expect(self.texts(list.entries) == ["第1句", "第2句"])
         // 重新打开才看得到新的一句
         let reopened = await self.openAndCollect(chat, timeout: .seconds(2)) {}
-        guard case .snapshot(let fresh) = reopened.first?.kind else {
-          Issue.record("重开的首条应为快照，实际：\(String(describing: reopened.first))")
+        guard case .list(let fresh) = reopened.first?.kind else {
+          Issue.record("重开的首条应为整串，实际：\(String(describing: reopened.first))")
           return
         }
-        #expect(self.texts(fresh) == ["第1句", "第2句", "第3句"])
+        #expect(self.texts(fresh.entries) == ["第1句", "第2句", "第3句"])
       }
     }
   }
 
   /// 票 08 / 10：`/clear`、`/resume` 之后，开着的流靠 Mods 为新会话的上报（或 hc 表变化时读到的进程文件）
-  /// 才 reset 到新会话（ModsLiveChannelTests 的会话切换几条）；两样都没有时不会自己发现——没有定时器，
+  /// 才以 `session_switched` 结束（ModsSessionSwitchTests）；两样都没有时不会自己发现——没有定时器，
   /// 重新打开才看到新会话。
   @Test func sessionSwitchIsOnlySeenOnReopen() async throws {
     try await withServer(
@@ -170,17 +177,17 @@ struct HcChatSourceTests {
         }
         // 留足时间：原先每 60ms 看一次会话位置，2 秒内早该 reset 了
         #expect(events.count == 1, "流上的事件：\(events.map(\.kind))")
-        guard case .snapshot(let snap) = events.first?.kind else {
-          Issue.record("首条应为快照，实际：\(String(describing: events.first))")
+        guard case .list(let list) = events.first?.kind else {
+          Issue.record("首条应为整串，实际：\(String(describing: events.first))")
           return
         }
-        #expect(self.texts(snap) == ["旧1", "旧2"])
+        #expect(self.texts(list.entries) == ["旧1", "旧2"])
         let reopened = await self.openAndCollect(chat, timeout: .seconds(2)) {}
-        guard case .snapshot(let fresh) = reopened.first?.kind else {
-          Issue.record("重开的首条应为快照，实际：\(String(describing: reopened.first))")
+        guard case .list(let fresh) = reopened.first?.kind else {
+          Issue.record("重开的首条应为整串，实际：\(String(describing: reopened.first))")
           return
         }
-        #expect(self.texts(fresh) == ["新1"])
+        #expect(self.texts(fresh.entries) == ["新1"])
       }
     }
   }
@@ -242,71 +249,6 @@ struct HcChatSourceTests {
     }
   }
 
-  /// 会话文件在、却读不了（这里是没有读权限）：不把它当空会话，Open 报 UNAVAILABLE。
-  @Test func unreadableTranscriptFailsTheOpen() async throws {
-    try await withServer(lines: []) { server, claudeDir, sessionId in
-      let jsonl = claudeDir.appendingPathComponent("projects/-Users-demo/\(sessionId).jsonl")
-      try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: jsonl.path)
-      try await withGRPCClient(
-        transport: .http2NIOPosix(
-          target: .ipv4(host: server.host, port: server.port), transportSecurity: .plaintext
-        )
-      ) { grpc in
-        let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
-        do {
-          _ = try await chat.open(
-            request: .init(message: .with { $0.terminal = "t1" }), options: options
-          ) { stream in
-            for try await _ in stream.messages {}
-          }
-          Issue.record("读不了的会话文件应让 Open 返回 UNAVAILABLE")
-        } catch let error as RPCError {
-          #expect(error.code == .unavailable)
-          #expect(error.message.hasPrefix("read_transcript_failed"), "实际 message：\(error.message)")
-        }
-      }
-    }
-  }
-
-  @Test func openSnapshotLimitMoreAndHistory() async throws {
-    try await withServer(
-      lines: [userMsg("第1句", "0001"), userMsg("第2句", "0002"), userMsg("第3句", "0003")]
-    ) { server, _, _ in
-      try await withGRPCClient(
-        transport: .http2NIOPosix(
-          target: .ipv4(host: server.host, port: server.port),
-          transportSecurity: .plaintext
-        )
-      ) { grpc in
-        let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
-        let first: Bridge_V1_ChatEvent? = try await chat.open(
-          request: .init(message: .with { $0.terminal = "t1"; $0.limit = 2 }), options: options
-        ) { stream in
-          for try await event in stream.messages { return event }
-          return nil
-        }
-        // 首条 = 快照：limit=2 截断 + more
-        guard case .snapshot(let snap) = first?.kind else {
-          Issue.record("首条应为快照，实际：\(String(describing: first))")
-          return
-        }
-        #expect(snap.messages.map { $0.parts.first?.text } == ["第2句", "第3句"])
-        #expect(snap.more)
-
-        // History 分页：before = 快照给的游标，limit=1 → 第1句
-        let page = try await chat.history(
-          .with {
-            $0.terminal = "t1"
-            $0.before = snap.before
-            $0.limit = 1
-          }, options: options
-        )
-        #expect(page.messages.map { $0.parts.first?.text } == ["第1句"])
-        #expect(!page.more)
-      }
-    }
-  }
-
   @Test func agentWithoutTranscriptOpensEmptySession() async throws {
     // jsonl 未落盘（claude 刚起没说过话）：空会话页而非 NOT_FOUND（对齐 bun page=null → messages []）
     try await withServer(lines: []) { server, claudeDir, sessionId in
@@ -321,22 +263,22 @@ struct HcChatSourceTests {
         )
       ) { grpc in
         let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
-        let first: Bridge_V1_ChatEvent? = try await chat.open(
+        let first: Bridge_V1_ProjectedEvent? = try await chat.openProjected(
           request: .init(message: .with { $0.terminal = "t1" }), options: options
         ) { stream in
-          var found: Bridge_V1_ChatEvent?
+          var found: Bridge_V1_ProjectedEvent?
           for try await event in stream.messages {
             found = event
             break
           }
           return found
         }
-        guard case .snapshot(let snap) = first?.kind else {
-          Issue.record("应为空快照，实际：\(String(describing: first))")
+        guard case .list(let list) = first?.kind else {
+          Issue.record("应为空整串，实际：\(String(describing: first))")
           return
         }
-        #expect(snap.messages.isEmpty)
-        #expect(!snap.more)
+        #expect(list.entries.isEmpty)
+        #expect(!list.more)
       }
     }
   }
@@ -355,7 +297,7 @@ struct HcChatSourceTests {
         let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
         // 未知终端 → NOT_FOUND（bun no_such_terminal）
         do {
-          _ = try await chat.open(
+          _ = try await chat.openProjected(
             request: .init(message: .with { $0.terminal = "nope" }), options: options
           ) { stream in
             for try await _ in stream.messages {}  // 服务端拒 → 首次读消息时抛
@@ -366,7 +308,7 @@ struct HcChatSourceTests {
         }
         // 终端在但无 status（非 agent）→ FAILED_PRECONDITION（bun not_an_agent）
         do {
-          _ = try await chat.open(
+          _ = try await chat.openProjected(
             request: .init(message: .with { $0.terminal = "t9" }), options: options
           ) { stream in
             for try await _ in stream.messages {}
@@ -508,47 +450,9 @@ struct HcChatSourceTests {
     }
   }
 
-  @Test func historyIsStatelessQueryWithoutOpen() async throws {
-    // 查询无副作用（stateless-bridge 03）：不需要先 Open；会话文件未落盘 → INVALID_ARGUMENT
-    try await withServer(
-      lines: [userMsg("第1句", "0001"), userMsg("第2句", "0002")]
-    ) { server, claudeDir, sessionId in
-      try await withGRPCClient(
-        transport: .http2NIOPosix(
-          target: .ipv4(host: server.host, port: server.port),
-          transportSecurity: .plaintext
-        )
-      ) { grpc in
-        let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
-        let latest = try await chat.history(
-          .with { $0.terminal = "t1"; $0.before = ""; $0.limit = 1 }, options: options
-        )
-        #expect(latest.messages.map { $0.parts.first?.text } == ["第2句"])
-        let page = try await chat.history(
-          .with { $0.terminal = "t1"; $0.before = latest.before; $0.limit = 10 }, options: options
-        )
-        #expect(page.messages.map { $0.parts.first?.text } == ["第1句"])
-        #expect(!page.more)
-
-        try FileManager.default.removeItem(
-          at: claudeDir.appendingPathComponent("projects/-Users-demo/\(sessionId).jsonl")
-        )
-        do {
-          _ = try await chat.history(
-            .with { $0.terminal = "t1"; $0.before = ""; $0.limit = 10 }, options: options
-          )
-          Issue.record("会话未落盘的 history 应返回 INVALID_ARGUMENT")
-        } catch let error as RPCError {
-          #expect(error.code == .invalidArgument)
-          #expect(error.message.contains("会话未落盘"))
-        }
-      }
-    }
-  }
-
   @Test func pidFileWithTrailingResidueStillOpensRealSession() async throws {
     // 13 票：Claude 原地覆写 pid 文件、新内容比旧的短 → 合法 JSON 后残留一个 `}`（2026-11-23 实测）。
-    // 严格解析会把它当无会话，手机显示「空会话」；应照常拿到真快照与 History。
+    // 严格解析会把它当无会话，手机显示「空会话」；应照常拿到真整串，往上翻页也照常。
     try await withServer(
       lines: [userMsg("第1句", "0001"), userMsg("第2句", "0002")]
     ) { server, claudeDir, sessionId in
@@ -563,28 +467,26 @@ struct HcChatSourceTests {
         )
       ) { grpc in
         let chat = Bridge_V1_ChatService.Client(wrapping: grpc)
-        let first: Bridge_V1_ChatEvent? = try await chat.open(
-          request: .init(message: .with { $0.terminal = "t1"; $0.limit = 10 }), options: options
-        ) { stream in
+        let (list, page) = try await chat.openProjected(
+          request: .init(message: .with { $0.terminal = "t1"; $0.limit = 1 }), options: options
+        ) { stream -> (Bridge_V1_ProjectedList?, Bridge_V1_ProjectedHistoryReply?) in
           for try await event in stream.messages {
-            return event
+            guard case .list(let list) = event.kind, let oldest = list.entries.first else { return (nil, nil) }
+            // 翻页取自开着的流常驻的整投影：在流开着时翻
+            let page = try await chat.historyProjected(
+              .with { $0.terminal = "t1"; $0.beforeID = oldest.id; $0.limit = 10 }, options: self.options)
+            return (list, page)
           }
-          return nil
+          return (nil, nil)
         }
-        guard case .snapshot(let snap) = first?.kind else {
-          Issue.record("首条应为快照，实际：\(String(describing: first))")
+        guard let list else {
+          Issue.record("首条应为非空整串")
           return
         }
-        #expect(snap.messages.map { $0.parts.first?.text } == ["第1句", "第2句"])
-
-        let latest = try await chat.history(
-          .with { $0.terminal = "t1"; $0.before = ""; $0.limit = 1 }, options: options
-        )
-        #expect(latest.messages.map { $0.parts.first?.text } == ["第2句"])
-        let page = try await chat.history(
-          .with { $0.terminal = "t1"; $0.before = latest.before; $0.limit = 10 }, options: options
-        )
-        #expect(page.messages.map { $0.parts.first?.text } == ["第1句"])
+        #expect(self.texts(list.entries) == ["第2句"])
+        #expect(list.more)
+        #expect(page.map { self.texts($0.entries) } == ["第1句"])
+        #expect(page?.more == false)
       }
     }
   }

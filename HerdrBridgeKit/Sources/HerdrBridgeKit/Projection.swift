@@ -472,7 +472,7 @@ extension TranscriptProjection {
   }
 
   /// 用户行的正文：全是文字块时拼成字符串（文件里是字符串）；带图片等别的块时原样（文件里也是块数组）。
-  /// 用换行拼，与 Mods 旧路配原文的拼法（register.js 的 contentText）相同。
+  /// 用换行拼。
   private static func promptContent(_ content: HcJSON?) -> HcJSON? {
     guard let blocks = content?.array, !blocks.isEmpty,
       blocks.allSatisfy({ $0["type"]?.string == "text" && $0["text"]?.string != nil })
@@ -661,7 +661,6 @@ struct ProjectedLiveArea: Equatable, Sendable {
       case .text: return block.text.isEmpty ? nil : ProjectedLiveBlockValue(id: block.id, kind: .text(block.text))
       case .thinking: return ProjectedLiveBlockValue(id: block.id, kind: .thinking(block.shown))
       case .tool: return ProjectedLiveBlockValue(id: block.id, kind: .tool(name: block.toolName, summary: block.summary))
-      case .userInput: return nil
       }
     }
     return reply + pending.items.map { ProjectedLiveBlockValue(id: $0.id, kind: .user(text: $0.text, waiting: $0.waiting)) }
@@ -695,11 +694,10 @@ struct ProjectedLiveArea: Equatable, Sendable {
       guard !blocks.contains(where: { $0.key == key }), !landedTools.contains(id) else { return }
       append(key: key, kind: .tool, text: "", toolName: name, summary: summary)
     case .hello(let carried):
-      let reply = carried.filter { $0.kind != .userInput }
-      if !reply.isEmpty { turnActive = true }
-      let kept = Set(reply.map(\.key))
+      if !carried.isEmpty { turnActive = true }
+      let kept = Set(carried.map(\.key))
       blocks.removeAll { !$0.leftover && !kept.contains($0.key) }
-      for block in reply {
+      for block in carried {
         if case .tool(let id) = block.key, landedTools.contains(id) { continue }
         if let i = blocks.firstIndex(where: { !$0.leftover && $0.key == block.key }) {
           if block.kind == blocks[i].kind && block.text.hasPrefix(blocks[i].text) {
@@ -774,14 +772,13 @@ struct ProjectedLiveArea: Equatable, Sendable {
     switch block.kind {
     case .tool: return true
     case .text, .thinking: return !block.text.isEmpty
-    case .userInput: return false
     }
   }
 
   private static func order(_ kind: ModsBlockKind) -> Int {
     switch kind {
     case .thinking: return 0
-    case .text, .userInput: return 1
+    case .text: return 1
     case .tool: return 2
     }
   }

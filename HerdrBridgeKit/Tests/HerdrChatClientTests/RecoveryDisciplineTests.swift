@@ -21,14 +21,25 @@ import Testing
     return c
   }
 
-  func protoMsg(_ id: String, role: Bridge_V1_Role, text: String) -> Bridge_V1_ChatMessage {
+  func userEntry(_ id: String, text: String) -> Bridge_V1_ProjectedEntry {
     .with {
       $0.id = id
-      $0.terminal = "t1"
-      $0.role = role
       $0.ts = "2026-11-21T10:00:00.000Z"
-      $0.parts = [.with { $0.text = text }]
+      $0.user = .with { $0.text = text }
     }
+  }
+
+  func assistantEntry(_ id: String, text: String) -> Bridge_V1_ProjectedEntry {
+    .with {
+      $0.id = id
+      $0.ts = "2026-11-21T10:00:00.000Z"
+      $0.assistant = .with { $0.parts = [.with { $0.text = text }] }
+    }
+  }
+
+  static func isList(_ e: BridgeEvent) -> Bool {
+    if case .projectedList = e { return true }
+    return false
   }
 
   static let testToken = "test-token"
@@ -38,7 +49,7 @@ import Testing
       Bridge_V1_Agent.with { $0.terminal = "t1"; $0.title = "题"; $0.state = .idle }
     ])
     let chat = InMemoryChatSource()
-    await chat.seed(terminal: "t1", messages: [protoMsg("m1", role: .user, text: "第一句")])
+    await chat.seed(terminal: "t1", entries: [userEntry("m1", text: "第一句")])
     // 鉴权常开（live 对拍曾抓到 unary 裸奔不带 metadata 的真 P1——loopback 不许再裸奔）
     let server = try await BridgeServer.start(
       agents: agents, chat: chat,
@@ -96,8 +107,8 @@ import Testing
       try await service.openSession(terminal: "t1")
     }
     defer { openTask.cancel() }
-    await waitUntil("会话快照") {
-      await rec.events.contains { if case .chatSnapshot = $0 { return true } else { return false } }
+    await waitUntil("会话整串") {
+      await rec.events.contains(where: Self.isList)
     }
 
     // 菜单「停止→启动」等价物
@@ -112,19 +123,20 @@ import Testing
       await rec.events.count(where: { if case .agentsSnapshot = $0 { return true } else { return false } }) >= 2
     }
 
-    // ② 会话流恢复：新服务端上的 append 在 chat 租约内到达。
+    // ② 会话流恢复：新服务端上的「历史追加一条」在 chat 租约内到达。
     //    09 票：会话流与 agents 流各自重连——先等会话流在新服务端重开（第二条
-    //    chatSnapshot；open 先登记订阅再回快照），再 append。否则满载下 append
-    //    抢在重开之前，消息进了新快照而非 append 事件，下面的等待只能超时。
+    //    整串；open 先登记订阅再回整串），再 append。否则满载下 append
+    //    抢在重开之前，条目进了新整串而非 appended 事件，下面的等待只能超时。
     await waitUntil("停启后会话流重开", timeout: 8) {
-      await rec.events.count(where: { if case .chatSnapshot = $0 { return true } else { return false } }) >= 2
+      await rec.events.count(where: Self.isList) >= 2
     }
-    await chat2.append(
-      terminal: "t1",
-      message: protoMsg("after-restart", role: .assistant, text: "重启后的话"))
+    await chat2.append(terminal: "t1", entry: assistantEntry("after-restart", text: "重启后的话"))
     await waitUntil("停启后会话流恢复", timeout: 8) {
       await rec.events.contains {
-        if case .chatAppended(_, let m) = $0, m.id == "after-restart" { return true } else { return false }
+        if case .projectedAppended(let t, let m) = $0, t == "t1", m.id == "after-restart" {
+          return m.parts == [.text("重启后的话")]
+        }
+        return false
       }
     }
 
@@ -193,16 +205,12 @@ import Testing
 }
 
 extension RecoveryDisciplineTests {
-  /// 长会话大快照（>4MB 默认收向上限）经服务全链路可传——32MiB 配置钉住。
-  @Test func oversizedSnapshotPassesThrough() async throws {
+  /// 长会话大整串（>4MB 默认收向上限）经服务全链路可传——32MiB 配置钉住。
+  @Test func oversizedListPassesThrough() async throws {
     let (server, _, chat) = try await makeServer(port: 0)
     // 9MB 文本（3M 个三字节汉字；server→client 方向：服务端不设发送上限，客户端 32MiB 收向）
     let big = String(repeating: "长", count: 3 * 1024 * 1024)  // 9MB UTF-8
-    await chat.seed(
-      terminal: "t1",
-      messages: [
-        protoMsg("big", role: .assistant, text: big),
-      ])
+    await chat.seed(terminal: "t1", entries: [assistantEntry("big", text: big)])
 
     let rec = Recorder()
     let service = BridgeClientService(
@@ -215,10 +223,10 @@ extension RecoveryDisciplineTests {
 
     let openTask = Task { try await service.openSession(terminal: "t1") }
     defer { openTask.cancel() }
-    let got = await waitUntil("大快照到达", timeout: 15) {
+    let got = await waitUntil("大整串到达", timeout: 15) {
       await rec.events.contains {
-        if case .chatSnapshot(_, let msgs, _, _) = $0, let m = msgs.first, m.id == "big" {
-          return true
+        if case .projectedList(_, let msgs, _) = $0, let m = msgs.first, m.id == "big" {
+          return m.parts == [.text(big)]
         }
         return false
       }

@@ -144,8 +144,8 @@ internal fun UserBubblesPreview() {
     val long = (1..30).joinToString("\n") { "第 $it 行：这是一条很长的用户消息，用来展示折叠。" }
     HerdrTheme {
         Column(Modifier.background(C.Bg).padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            UserBubble(UiMessage(id = "s", role = "user", ts = "", parts = listOf(Part.Text("把 `make-signing-cert.sh` 改成 10 年期稳定自签证书\n顺便把 `build.sh` 的回退去掉"))), showQueued = false, onRetry = {})
-            UserBubble(UiMessage(id = "l", role = "user", ts = "", parts = listOf(Part.Text(long))), showQueued = false, onRetry = {})
+            UserBubble(UiMessage(id = "s", role = "user", ts = "", parts = listOf(Part.Text("把 `make-signing-cert.sh` 改成 10 年期稳定自签证书\n顺便把 `build.sh` 的回退去掉"))), onRetry = {})
+            UserBubble(UiMessage(id = "l", role = "user", ts = "", parts = listOf(Part.Text(long))), onRetry = {})
         }
     }
 }

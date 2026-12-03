@@ -81,7 +81,7 @@ let package = Package(
     // 对拍/排障小工具（工单 03 live 对拍用；05 票后也可当 dump 调试口）
     .executableTarget(
       name: "herdr-chat-dump",
-      dependencies: ["HerdrBridgeKit"]
+      dependencies: ["HerdrBridgeKit", "HerdrBridgeKitProto"]
     ),
     // mac 菜单栏 app（部署入口，仅 macOS）：源码留在 mac/HerdrChatBridge，经 Sources 下的
     // 符号链接进包，与 swift test 共用同一份 .build；iOS 工程也引用本包，源文件以 #if os(macOS) 包住

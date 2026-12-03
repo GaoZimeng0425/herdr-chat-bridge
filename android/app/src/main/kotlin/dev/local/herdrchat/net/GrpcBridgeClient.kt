@@ -26,9 +26,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
-/** Open 流首事件超时（黑洞链路 15s 内出错误态，替代 WS 时代的手写超时 job）。 */
+/** 会话流首事件超时（黑洞链路 15s 内出错误态，替代 WS 时代的手写超时 job）。 */
 class OpenTimeoutException(val terminal: String) :
-    Exception("打开会话超时（15s 无快照）：$terminal")
+    Exception("打开会话超时（15s 无整串）：$terminal")
 
 /**
  * bridge 的 gRPC 客户端（06 票，替代 OkHttp WS 版 BridgeClient）。
@@ -38,7 +38,7 @@ class OpenTimeoutException(val terminal: String) :
  * 流式调用配 waitForReady 挂住等恢复，unary 快败快重试（调用方决定）。
  *
  * keepalive 15s + keepAliveWithoutCalls（服务端已放宽 min ping 到 10s，
- * 见 mac 侧 05 票）；收方向 32MiB（长会话快照可超默认 4MB）。
+ * 见 mac 侧 05 票）；收方向 32MiB（长会话整串可超默认 4MB）。
  */
 class GrpcBridgeClient(
     private val scope: CoroutineScope,
@@ -103,22 +103,10 @@ class GrpcBridgeClient(
     }
 
     /**
-     * 打开会话流：首事件（快照）15s 内不到抛 [OpenTimeoutException]，调用方转
-     * 错误态 + 重试入口。真正的 gRPC deadline 不适用于长寿流（15s 会杀健康流），
-     * 首事件闸门用结构化超时——超时取消级联取消底层 RPC，语义等同 deadline。
+     * 打开会话流（OpenProjected，message-model 02 起）：首条是整串，之后是历史追加 / 按编号改、进行中接字 / 整段重设与确认卡事件。
+     * 首事件（整串）15s 内不到抛 [OpenTimeoutException]，调用方转错误态 + 重试入口。真正的 gRPC deadline 不适用于长寿流
+     * （15s 会杀健康流），首事件闸门用结构化超时——超时取消级联取消底层 RPC，语义等同 deadline。
      * 流中断（断线/服务端关停）以异常冒出；正常返回只发生在服务端收流。
-     */
-    suspend fun openSession(terminal: String, firstEventTimeoutMs: Long = OPEN_FIRST_EVENT_TIMEOUT_MS) {
-        val ch = requireChannel()
-        val request = Bridge.OpenRequest.newBuilder().setTerminal(terminal).build()
-        collectSession(streamStub(ch).open(request, authMetadata()), terminal, firstEventTimeoutMs) {
-            ProtoMapping.chatEvent(it, terminal)
-        }
-    }
-
-    /**
-     * 打开会话·新消息模型（message-model 02，设置里的试验开关打开时）：首条是整串，之后只有确认卡事件。
-     * 首事件超时与流中断的语义同 [openSession]。
      */
     suspend fun openProjectedSession(terminal: String, firstEventTimeoutMs: Long = OPEN_FIRST_EVENT_TIMEOUT_MS) {
         val ch = requireChannel()
@@ -149,7 +137,7 @@ class GrpcBridgeClient(
         }
     }
 
-    /** 发一句话（unary，10s deadline）。成功 = hc 收下；canonical 消息经流上的 append 到达。 */
+    /** 发一句话（unary，10s deadline）。成功 = hc 收下；之后由投影层在流上出它（占位 → 正式那条）。 */
     suspend fun sendText(terminal: String, text: String) {
         val ch = requireChannel()
         unaryStub(ch).send(
@@ -158,20 +146,8 @@ class GrpcBridgeClient(
         )
     }
 
-    /** 往更早翻页（unary，15s deadline）。 */
-    suspend fun history(terminal: String, before: String, limit: Int = 30): BridgeEvent.HistoryPage {
-        val ch = requireChannel()
-        val reply = unaryStub(ch, HISTORY_DEADLINE_SECONDS).history(
-            Bridge.HistoryRequest.newBuilder()
-                .setTerminal(terminal).setBefore(before).setLimit(limit)
-                .build(),
-            authMetadata(),
-        )
-        return ProtoMapping.historyPage(reply, terminal)
-    }
-
     /**
-     * 新消息模型往上翻页（message-model 07，unary，deadline 同 [history]）：给最上面那条的编号，取整串里它之前的一页
+     * 往上翻页（message-model 07，unary，15s deadline）：给最上面那条的编号，取整串里它之前的一页
      * （条数由服务端定，默认 50）。
      * 编号对不上（会话已换号）抛 FAILED_PRECONDITION（[isCursorExpired]），调用方重开会话 = 重发整串。
      */
@@ -187,7 +163,7 @@ class GrpcBridgeClient(
     }
 
     /**
-     * 按引用取图（message-model 08，unary，deadline 同 [history]）：图片原始字节。引用失效（会话已换号、那一行还没写进
+     * 按引用取图（message-model 08，unary，deadline 同 [historyProjected]）：图片原始字节。引用失效（会话已换号、那一行还没写进
      * 会话文件等）抛 FAILED_PRECONDITION（message 前缀 image_unavailable），调用方显示失败、可重试。
      */
     suspend fun imageProjected(terminal: String, ref: ImageRef): ByteArray {
