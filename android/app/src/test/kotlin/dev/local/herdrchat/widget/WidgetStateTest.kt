@@ -5,6 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 /** widget 快照：排序复用 Inbox 分组序（需要你置顶）、序列化 round-trip、数据年龄。 */
 class WidgetStateTest {
@@ -69,14 +71,12 @@ class WidgetStateTest {
     }
 
     @Test
-    fun `数据年龄 边界 取整`() {
-        val now = 1_000_000L
-        assertEquals("刚刚", ageLabel(now, now - 59_000))
-        assertEquals("1 分钟前", ageLabel(now, now - 61_000))
-        assertEquals("59 分钟前", ageLabel(now, now - 59 * 60_000))
-        assertEquals("1 小时前", ageLabel(now, now - 61 * 60_000))
-        assertEquals("23 小时前", ageLabel(now, now - (24 * 60 - 1) * 60_000)) // 23h59m 边界仍在小时档
-        assertEquals("1 天前", ageLabel(now, now - 25 * 3_600_000))
-        assertEquals("刚刚", ageLabel(now, now + 5_000)) // 时钟漂移到未来按刚刚
+    fun `数据时刻 当天只给时分 跨天带日期`() {
+        val zone = ZoneId.of("UTC")
+        fun at(day: Int, hour: Int, minute: Int): Long =
+            ZonedDateTime.of(2026, 12, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
+        assertEquals("20:58", snapshotTimeLabel(nowMs = at(3, 21, 4), snapshotAtMs = at(3, 20, 58), zone))
+        // 跨了午夜：只给「23:50」会被读成「20 分钟前」，其实是 24 小时 20 分钟前
+        assertEquals("12-02 23:50", snapshotTimeLabel(nowMs = at(3, 0, 10), snapshotAtMs = at(2, 23, 50), zone))
     }
 }

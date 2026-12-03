@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- widget 容器（方案 A 原型 .wg.wash）：半透明黑承底 + 16dp 圆角，行卡浮其上。 -->
+<!-- widget 容器（方案 A 原型 .wg.wash）：glass.veil 90% 黑承底 + 16dp 圆角，行卡浮其上。
+     顶栏 / 空态 / 计数行直接落在这个底上，太透会被浅色壁纸冲淡
+     （黑 45% 时白壁纸上 text-secondary 对比度仅约 1.2:1，2026-12-03 用户反馈「透明背景看不清文字」）。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#73000000" />
+    <solid android:color="#E6000000" />
     <corners android:radius="16dp" />
 </shape>

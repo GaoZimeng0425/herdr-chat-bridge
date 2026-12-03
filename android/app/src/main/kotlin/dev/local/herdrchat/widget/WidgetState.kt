@@ -5,6 +5,9 @@ import dev.local.herdrchat.net.Agent
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /** widget 行数据：Agent 的最小投影（渲染层按 DESIGN.md 映射色/字号）。 */
 @Serializable
@@ -44,14 +47,14 @@ fun encodeWidgetState(s: WidgetState): String = json.encodeToString(s)
 fun decodeWidgetState(text: String): WidgetState? =
     runCatching { json.decodeFromString<WidgetState>(text) }.getOrNull()
 
-/** 数据年龄：<1 分钟「刚刚」；<60 分钟「N 分钟前」；<24h「N 小时前」；再往上「N 天前」。未来按刚刚。 */
-fun ageLabel(nowMs: Long, snapshotAtMs: Long): String {
-    val age = (nowMs - snapshotAtMs).coerceAtLeast(0)
-    val minutes = age / 60_000
-    return when {
-        minutes < 1 -> "刚刚"
-        minutes < 60 -> "$minutes 分钟前"
-        minutes < 24 * 60 -> "${minutes / 60} 小时前"
-        else -> "${minutes / 60 / 24} 天前"
-    }
+private val TIME_TODAY: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val TIME_OTHER_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
+
+/** 顶栏的数据时刻：快照的绝对时刻——当天只给「20:58」，跨天带日期「12-02 23:50」。
+ *  不用相对年龄（「刚刚 / N 分钟前」）：RemoteViews 不会自己重绘，相对年龄只在重绘那一刻成立，
+ *  之后会一直挂着「刚刚」（2026-12-03 用户反馈「widget 一直显示老数据」）。 */
+fun snapshotTimeLabel(nowMs: Long, snapshotAtMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    val at = Instant.ofEpochMilli(snapshotAtMs).atZone(zone)
+    val sameDay = at.toLocalDate() == Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+    return at.format(if (sameDay) TIME_TODAY else TIME_OTHER_DAY)
 }

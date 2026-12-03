@@ -187,11 +187,12 @@ object WidgetRenderer {
     /** 前 [Budget.rows] 行上卡，其余折叠进底部计数（不留计数时连计数也不出，给矮格子让位）。 */
     private fun bind(context: Context, budget: Budget, state: WidgetState?, rows: List<WidgetRow>): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_status)
-        // 顶栏三态：未连接（从未有快照）/ 离线（有历史数据但拉取失败）/ 在线（数据年龄）
+        // 顶栏三态：未连接（从未有快照）/ 离线（有历史数据但拉取失败）/ 在线；后两态带数据时刻
+        val updatedAt = state?.let { snapshotTimeLabel(System.currentTimeMillis(), it.snapshotAt) }
         val topText = when {
             state == null -> "未连接"
-            state.online -> ageLabel(System.currentTimeMillis(), state.snapshotAt)
-            else -> "离线 · " + ageLabel(System.currentTimeMillis(), state.snapshotAt)
+            state.online -> "更新 $updatedAt"
+            else -> "离线 · 更新 $updatedAt"
         }
         views.setImageViewResource(R.id.online_dot, if (state?.online == true) R.drawable.dot_ok else R.drawable.dot_err)
         views.setTextViewText(R.id.age, topText)
