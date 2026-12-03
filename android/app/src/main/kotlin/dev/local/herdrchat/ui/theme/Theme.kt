@@ -100,6 +100,9 @@ object S {
     val usageChipBarWidth = 46.dp // spacing.usage-chip-bar：Inbox 标题行用量小条里的进度条宽（session-info 03）
     val usageChipBarHeight = 5.dp // spacing.usage-chip-bar：同上，条高（全圆）
     val usageBarHeight = 6.dp // spacing.usage-bar-height：用量页每个窗口的进度条高（全圆；session-info 03）
+    val sheetGrabWidth = 36.dp // spacing.sheet-grab：底部抽屉顶端拖拽把手宽（全圆；session-info 02）
+    val sheetGrabHeight = 4.dp // spacing.sheet-grab：同上，把手高
+    val infoRowV = 8.dp // spacing.info-row：会话信息抽屉每行上下内距（session-info 02）
     val contextBarHeight = 3.dp // spacing.context-bar-height：会话卡底部贴边用量进度条高度（session-card-v2）
     val statusIndicatorBox = 12.dp // spacing.status-indicator：会话卡右侧状态标记占位格
     val toolsBadgeMin = 18.dp // spacing.tools-badge-min：tools 圆形角标最小宽高
