@@ -1,7 +1,7 @@
 package dev.local.herdrchat.net
 
 /**
- * ChatStore 的输入事件（gRPC 视图）：Watch 流与 Open 流的 proto 事件经
+ * ChatStore 的输入事件（gRPC 视图）：Watch 流与 OpenProjected 流的 proto 事件经
  * ProtoMapping 映射后的形态。对比 WS 时代：rid 簿记与 ack 对账全部消失——
  * unary 调用结果即回执，流事件按 terminal 归属。
  */
@@ -20,30 +20,9 @@ sealed interface BridgeEvent {
     data class AccountUsageChanged(val usage: AccountUsage) : BridgeEvent
 
     /**
-     * Open 流首条（及 reset 后同流新快照）：整表替换该终端的消息。
-     * [before] = 更早一页的不透明游标（原样带回 History；空 = 没有更早）。
-     */
-    data class ChatSnapshot(
-        val terminal: String,
-        val messages: List<ChatMessage>,
-        val more: Boolean = false,
-        val before: String = "",
-        // 打开这一刻 Mods 是否已为这条会话报到；false = 这条会话眼下只有历史、没有实时内容
-        val modsConnected: Boolean = false,
-    ) : BridgeEvent
-
-    /** History 分页结果：往更早方向的前插页；[before] 同上。 */
-    data class HistoryPage(
-        val terminal: String,
-        val messages: List<ChatMessage>,
-        val more: Boolean = false,
-        val before: String = "",
-    ) : BridgeEvent
-
-    /**
      * 新消息模型（message-model 02 / 04）OpenProjected 流的首条：整串——投影层算好的条目，按 [ChatMessage] 的形状给
      * （id = 条目编号；用户气泡 role="user" 一块正文，AI 条目 role="assistant" 若干块），并附打开这一刻的进行中块
-     * （全文）与光标状态。客户端整体替换、照画。[more] = 前面还有更早的条目（翻页 07 票做）。
+     * （全文）与光标状态。客户端整体替换、照画。[more] = 前面还有更早的条目（往上翻见 [ProjectedPage]）。
      */
     data class ProjectedList(
         val terminal: String,
@@ -79,29 +58,23 @@ sealed interface BridgeEvent {
         val cursor: ProjectedCursor,
     ) : BridgeEvent
 
-    data class ChatAppended(val terminal: String, val message: ChatMessage) : BridgeEvent
-
-    data class ChatUpdated(val terminal: String, val message: ChatMessage) : BridgeEvent
-
-    data class ChatReset(val terminal: String) : BridgeEvent
-
     data class PromptShown(val prompt: Prompt) : BridgeEvent
 
     /** 该确认已结束（任一端作答、电脑上答、超时、被打断）：按 requestId 撤卡。 */
     data class PromptResolved(val terminal: String, val requestId: String) : BridgeEvent
-
-    /** 实时内容（进行中的块、落盘取代、这一轮结束……），形状见 [LiveEvent]。 */
-    data class ChatLive(val terminal: String, val live: LiveEvent) : BridgeEvent
 }
 
+/** 进行中的块的种类：正文、思考、工具调用、你说的话还没落盘的占位（message-model 05）。 */
+enum class LiveBlockKind { TEXT, THINKING, TOOL, USER_INPUT }
+
 /**
- * 新消息模型（message-model 04）的一块进行中内容：协议映射后的形态，与旧 [LiveEvent] 解耦。
- * 你说的话还没落盘的占位（05）是 [LiveEvent.BlockKind.USER_INPUT]：[waiting] = 等待中（回复中途说的、在等 Claude 接收），
+ * 新消息模型（message-model 04）的一块进行中内容：协议映射后的形态。
+ * 你说的话还没落盘的占位（05）是 [LiveBlockKind.USER_INPUT]：[waiting] = 等待中（回复中途说的、在等 Claude 接收），
  * 否则发送中。
  */
 data class ProjectedLiveBlock(
     val id: String,
-    val kind: LiveEvent.BlockKind,
+    val kind: LiveBlockKind,
     val text: String = "",
     val toolName: String = "",
     val summary: String = "",

@@ -1,10 +1,9 @@
 import Foundation
 import Observation
 
-/// 本地占位气泡的发送状态（客户端契约：发送中 → 已发出 → 回声替换）。
+/// 本地占位气泡的发送状态：发送请求返回前是发送中；成功即撤（之后由整串里正式的那条出现），失败留着出重试。
 public enum SendState: Equatable, Sendable {
   case sending
-  case sent
   case failed
 }
 
@@ -27,8 +26,8 @@ public struct UiMessage: Equatable, Identifiable, Sendable {
   }
 }
 
-/// 客户端状态归约：agent 列表 + 当前打开的会话 + 发送占位（Android ChatStore
-/// 的 Swift 镜像，语义逐一对应——06 票保下的 loading/failed/reopen UX 契约）。
+/// 客户端状态归约：agent 列表 + 当前打开的会话 + 发送占位（Android ChatStore 的最小镜像：只画整串与
+/// 「历史追加 / 按编号改」，进行中区域不显示——iOS 不跟新功能；06 票保下的 loading/failed/reopen UX 契约）。
 /// 纯逻辑不碰网络：网络层（BridgeClientService）把事件切回 MainActor 喂进来，
 /// 发送回执走 markSendResult。SwiftUI 直接观察本类。
 @MainActor
@@ -46,20 +45,16 @@ public final class ChatStore {
   public var prompt: Prompt? { prompts.last }
   /// 上一次作答失败的提示（下一次作答或换会话时清掉）。
   public private(set) var promptError: String?
-  /// 快照请求进行中（UI 转圈）；快照事件或失败清除。
+  /// 打开请求进行中（UI 转圈）；整串到达或失败清除。
   public private(set) var loading = false
-  /// 快照没回来（超时/被拒/断流）——UI 给错误 + 重试入口。
+  /// 整串没回来（超时/被拒/断流）——UI 给错误 + 重试入口。
   public private(set) var openFailed = false
-  /// 当前会话还有更早的可翻（History）。
-  public private(set) var moreHistory = false
-  /// 服务端给的更早一页游标（不透明，原样带回 History）；空 = 没有更早。
-  private var cursor = ""
 
   private var localSeq = 0
 
   public init() {}
 
-  /// 打开会话：清屏转圈；快照事件（chatSnapshot）落地即解除。
+  /// 打开会话：清屏转圈；整串（projectedList）落地即解除。
   public func open(terminal: String) {
     openTerminal = terminal
     messages = []
@@ -67,8 +62,6 @@ public final class ChatStore {
     promptError = nil
     loading = true
     openFailed = false
-    moreHistory = false
-    cursor = ""
   }
 
   /// 关闭会话（返回 Inbox）：解绑当前终端，事件不再落地。
@@ -79,11 +72,9 @@ public final class ChatStore {
     promptError = nil
     loading = false
     openFailed = false
-    moreHistory = false
-    cursor = ""
   }
 
-  /// 快照没回来（超时/流错误）：停转圈，UI 出错误 + 重试。
+  /// 整串没回来（超时/流错误）：停转圈，UI 出错误 + 重试。
   public func markOpenFailed() {
     guard loading else { return }
     loading = false
@@ -109,25 +100,22 @@ public final class ChatStore {
     send(text: text)
   }
 
-  /// unary 回执：Sending → Sent（等流上的 canonical 回声替换）/ Failed（UI 出重试）。
-  ///  同文本占位只动最早一条（文本对账的歧义边界——连发两条相同文本不连坐）。
+  /// unary 回执：成功即撤本地占位（之后由整串里正式的那条出现，手机不按文字替换）；失败标 failed（UI 出重试）。
+  ///  同文本占位只动最早一条（连发两条相同文本不连坐）。
   public func markSendResult(text: String, ok: Bool) {
-    let state: SendState = ok ? .sent : .failed
     guard
       let idx = messages.firstIndex(where: {
         $0.sendState == .sending && Self.textOf($0.parts) == text
       })
     else { return }
+    if ok {
+      messages.remove(at: idx)
+      return
+    }
     messages[idx] = UiMessage(
       id: messages[idx].id, role: messages[idx].role, ts: messages[idx].ts,
-      parts: messages[idx].parts, sendState: state
+      parts: messages[idx].parts, sendState: .failed
     )
-  }
-
-  /// 往更早翻页的游标（服务端给的，原样带回 History）；没有更早时 nil。
-  /// 服务端回游标失效（FAILED_PRECONDITION + `cursor_expired`）时客户端应重新 Open。
-  public func historyCursor() -> String? {
-    cursor.isEmpty ? nil : cursor
   }
 
   public func onEvent(_ event: BridgeEvent) {
@@ -149,57 +137,29 @@ public final class ChatStore {
     case .bridgeStatus(let status):
       bridgeStatus = status
 
-    case .chatSnapshot(let terminal, let messages, let more, let before):
+    case .projectedList(let terminal, let entries, _):
       guard terminal == openTerminal else { return }
-      // 整表替换；但未对账的本地占位（sending/sent，canonical 回声未到）保留在
-      // 尾部——Open 租约幂等重发在健康链路上不丢用户刚发的话（07 票）。
-      let snap = messages.map(Self.uiMessage)
-      let snapUserTexts = Set(
-        snap.filter { $0.sendState == nil && $0.role == .user }.map { Self.textOf($0.parts) })
-      let keepPlaceholders = self.messages.filter {
-        guard $0.sendState != nil else { return false }
-        return !snapUserTexts.contains(Self.textOf($0.parts))
-      }
-      self.messages = snap + keepPlaceholders
+      // 整串整体替换、照画；还没回执的本地占位（发送中 / 失败）留在最底下
+      let local = self.messages.filter { $0.sendState != nil }
+      self.messages = entries.map(Self.uiMessage) + local
       loading = false
       openFailed = false
-      moreHistory = more
-      cursor = before
 
-    case .historyPage(let terminal, let messages, let more, let before):
+    case .projectedAppended(let terminal, let entry):
       guard terminal == openTerminal else { return }
-      let existing = Set(self.messages.map(\.id))
-      self.messages = messages.filter { !existing.contains($0.id) }.map(Self.uiMessage)
-        + self.messages
-      moreHistory = more
-      cursor = before
-
-    case .chatAppended(let terminal, let message):
-      guard terminal == openTerminal else { return }
-      let text = Self.textOf(message.parts)
-      // canonical 回声：替换最早一条同文本占位（连发相同文本不批量连坐）
-      if message.role == .user,
-        let idx = messages.firstIndex(where: {
-          $0.sendState != nil && Self.textOf($0.parts) == text
-        })
-      {
-        messages[idx] = Self.uiMessage(message)
+      if let idx = messages.firstIndex(where: { $0.id == entry.id }) {
+        messages[idx] = Self.uiMessage(entry)
       } else {
-        messages.append(Self.uiMessage(message))
+        // 接在末尾，自己刚发还没回执的那句仍留在最底下
+        let local = messages.reversed().prefix { $0.sendState != nil }.count
+        messages.insert(Self.uiMessage(entry), at: messages.count - local)
       }
 
-    case .chatUpdated(let terminal, let message):
+    case .projectedUpdated(let terminal, let entry):
       guard terminal == openTerminal else { return }
-      if let idx = messages.firstIndex(where: { $0.id == message.id }) {
-        messages[idx] = Self.uiMessage(message)
+      if let idx = messages.firstIndex(where: { $0.id == entry.id }) {
+        messages[idx] = Self.uiMessage(entry)
       }
-
-    case .chatReset(let terminal):
-      guard terminal == openTerminal else { return }
-      // 挂起的确认不随会话切换清：它们由服务端 resolved 撤
-      messages = []
-      moreHistory = false
-      cursor = ""
 
     case .promptShown(let prompt):
       guard prompt.terminal == openTerminal else { return }

@@ -1,10 +1,10 @@
 /// 只扫字节、不建对象地取出一行 JSON 顶层某个字符串键的值（如记录的 `"type"`）——
 /// 给「解析前先看类型」的预筛用。真实大会话里三分之二的行是与聊天无关的记录（钩子结果、
-/// 请求体、文件快照…），一行行完整解析它们是翻页的主要成本之一。
+/// 请求体、文件快照…），一行行完整解析它们是打开长会话的主要成本之一。
 ///
 /// 它只许否定，不许肯定出错：任何拿不准的情况一律返回 nil，调用方照旧完整解析。拿不准包括
 /// 顶层不是对象、键名含转义、值不是字符串或含转义、该键出现不止一次、结构中途断了（半行）。
-/// 所以它最坏只会慢，不会让归一化结果变样。
+/// 所以它最坏只会慢，不会让投影结果变样。
 ///
 /// `earlyExit`：读到的值命中就立即返回，不再扫完这一行去确认该键后面没有重复。调用方只在
 /// 「这个值意味着要完整解析」时才这样用——那种行的最终结果由解析器说了算。
@@ -23,12 +23,6 @@ func topLevelStringField(
 func topLevelStringFields(_ keys: Set<String>, in bytes: some Collection<UInt8>) -> [String: String] {
   var scanner = TopLevelFieldScanner(bytes)
   return scanner.collect(Dictionary(uniqueKeysWithValues: keys.map { (Array($0.utf8), $0) })) ?? [:]
-}
-
-/// 一行是不是归一化可能关心的记录（`type` 为 user / assistant）。拿不准按「可能相关」处理。
-func mayBeChatRecord(_ bytes: some Collection<UInt8>) -> Bool {
-  guard let type = topLevelStringField("type", in: bytes, earlyExit: isChatRecordType) else { return true }
-  return isChatRecordType(type)
 }
 
 /// 一行是不是投影层可能关心的记录（message-model 02）：user / assistant，排队附件（`queued_command`），
@@ -50,7 +44,7 @@ private func contains(_ bytes: some Collection<UInt8>, _ needle: [UInt8]) -> Boo
   }
 }
 
-/// 归一化只认这两种记录（与 ``TranscriptNormalizer`` 的判断同源）。
+/// 用户行与助手行：投影层一定要完整解析的两种记录。
 private func isChatRecordType(_ type: String) -> Bool {
   type == "user" || type == "assistant"
 }

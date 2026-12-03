@@ -209,11 +209,11 @@ struct PermissionApprovalTests {
     return (Int(text[split.upperBound...]) ?? -1, String(text[..<split.lowerBound]))
   }
 
-  // MARK: - Open 流记录
+  // MARK: - OpenProjected 流记录
 
   actor StreamLog {
-    private(set) var events: [Bridge_V1_ChatEvent] = []
-    func add(_ event: Bridge_V1_ChatEvent) { events.append(event) }
+    private(set) var events: [Bridge_V1_ProjectedEvent] = []
+    func add(_ event: Bridge_V1_ProjectedEvent) { events.append(event) }
 
     var prompts: [Bridge_V1_ChatPrompt] {
       events.compactMap { if case .prompt(let p) = $0.kind { return p } else { return nil } }
@@ -224,14 +224,14 @@ struct PermissionApprovalTests {
     }
   }
 
-  /// 后台开一条 Open 流，事件逐条记进 log；返回的 Task 取消即关流。
+  /// 后台开一条 OpenProjected 流，事件逐条记进 log；返回的 Task 取消即关流。
   func openStream(
     _ chat: Bridge_V1_ChatService.Client<HTTP2ClientTransport.Posix>, log: StreamLog
   ) -> Task<Void, Never> {
     Task {
       var options = CallOptions.defaults
       options.timeout = .seconds(20)
-      _ = try? await chat.open(
+      _ = try? await chat.openProjected(
         request: .init(message: .with { $0.terminal = "t1" }), options: options
       ) { stream in
         for try await event in stream.messages { await log.add(event) }
@@ -284,7 +284,7 @@ struct PermissionApprovalTests {
         let (logA, logB) = (StreamLog(), StreamLog())
         let streams = [openStream(chat, log: logA), openStream(chat, log: logB)]
         defer { streams.forEach { $0.cancel() } }
-        await eventually("两条流都拿到快照") {
+        await eventually("两条流都拿到整串") {
           let (a, b) = (await logA.events.count, await logB.events.count)
           return a > 0 && b > 0
         }
@@ -339,7 +339,7 @@ struct PermissionApprovalTests {
         let log = StreamLog()
         let stream = openStream(chat, log: log)
         defer { stream.cancel() }
-        await eventually("快照") { await log.events.count > 0 }
+        await eventually("整串") { await log.events.count > 0 }
         let hook = try postHook(world)
         await eventually("prompt.shown") { await log.prompts.count == 1 }
         hook.terminate()  // 打断：Claude 给 hook 发 SIGTERM，连接随之关闭
@@ -358,7 +358,7 @@ struct PermissionApprovalTests {
         let log = StreamLog()
         let stream = openStream(chat, log: log)
         defer { stream.cancel() }
-        await eventually("快照") { await log.events.count > 0 }
+        await eventually("整串") { await log.events.count > 0 }
         let hook = try postHook(world)
         await eventually("prompt.shown") { await log.prompts.count == 1 }
         // 先来一条别的工具结果（不相干）：不该触发
@@ -394,7 +394,7 @@ struct PermissionApprovalTests {
         let log = StreamLog()
         let stream = openStream(chat, log: log)
         defer { stream.cancel() }
-        await eventually("快照") { await log.events.count > 0 }
+        await eventually("整串") { await log.events.count > 0 }
         let hook = try postHook(world)
         await eventually("prompt.shown") { await log.prompts.count == 1 }
         FileManager.default.createFile(atPath: trigger.path, contents: nil)  // hc：blocked → working
@@ -414,7 +414,7 @@ struct PermissionApprovalTests {
         let log = StreamLog()
         let stream = openStream(chat, log: log)
         defer { stream.cancel() }
-        await eventually("快照") { await log.events.count > 0 }
+        await eventually("整串") { await log.events.count > 0 }
         let hook = try postHook(world)
         await eventually("prompt.resolved") { await log.resolved.count == 1 }
         #expect(await log.prompts.count == 1)
@@ -426,13 +426,13 @@ struct PermissionApprovalTests {
 
   // MARK: - 补推与计时
 
-  @Test func newStreamReplaysPendingPromptRightAfterSnapshot() async throws {
+  @Test func newStreamReplaysPendingPromptRightAfterTheList() async throws {
     try await withWorld { world in
       try await client(world) { chat, _ in
         let first = StreamLog()
         let stream = openStream(chat, log: first)
         defer { stream.cancel() }
-        await eventually("快照") { await first.events.count > 0 }
+        await eventually("整串") { await first.events.count > 0 }
         let hook = try postHook(world)
         await eventually("prompt.shown") { await first.prompts.count == 1 }
         let shown = try #require(await first.prompts.first)
@@ -442,8 +442,8 @@ struct PermissionApprovalTests {
         defer { lateStream.cancel() }
         await eventually("新流补推") { await late.events.count >= 2 }
         let events = await late.events
-        guard case .snapshot = events.first?.kind else {
-          Issue.record("首条应为快照：\(events)")
+        guard case .list = events.first?.kind else {
+          Issue.record("首条应为整串：\(events)")
           return
         }
         #expect(events[1].prompt == shown)
@@ -461,7 +461,7 @@ struct PermissionApprovalTests {
         let log = StreamLog()
         let stream = openStream(chat, log: log)
         defer { stream.cancel() }
-        await eventually("快照") { await log.events.count > 0 }
+        await eventually("整串") { await log.events.count > 0 }
         // 已开着的 Watch：挂起一出现就收到该终端的 updated（hc 不再变也要推）
         // 09 票：首快照到手 = 服务端已订阅（AgentsService 先 subscribe 再写快照），
         // 以它为就绪信号再 POST hook，替代固定睡 200ms
@@ -505,7 +505,7 @@ struct PermissionApprovalTests {
         let log = StreamLog()
         let stream = openStream(chat, log: log)
         defer { stream.cancel() }
-        await eventually("快照") { await log.events.count > 0 }
+        await eventually("整串") { await log.events.count > 0 }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hk-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let secretFile = dir.appendingPathComponent("hook-secret")
@@ -530,7 +530,7 @@ struct PermissionApprovalTests {
         let log = StreamLog()
         let stream = openStream(chat, log: log)
         defer { stream.cancel() }
-        await eventually("快照") { await log.events.count > 0 }
+        await eventually("整串") { await log.events.count > 0 }
         try await Task.sleep(for: .milliseconds(300))
         #expect(await log.prompts.isEmpty)
       }

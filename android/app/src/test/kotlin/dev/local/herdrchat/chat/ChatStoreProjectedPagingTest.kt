@@ -24,7 +24,7 @@ class ChatStoreProjectedPagingTest {
     private val whole = (0 until 137).map(::entry)
 
     private fun opened(entries: List<ChatMessage>, more: Boolean) = ChatStore().apply {
-        open("tA", projected = true)
+        open("tA")
         onEvent(BridgeEvent.ProjectedList(terminal = "tA", entries = entries, more = more))
     }
 

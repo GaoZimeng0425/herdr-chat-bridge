@@ -96,8 +96,6 @@ internal fun MainShell(
                         onToolVisibilityChange = vm::setToolVisibility,
                         fontScale = snapshot.fontScale,
                         onFontScaleChange = vm::setFontScale,
-                        newMessageModel = snapshot.newMessageModel,
-                        onNewMessageModelChange = vm::setNewMessageModel,
                     )
                     sel == null -> EmptyState("从左侧选择一个会话")
                     else -> {
@@ -141,7 +139,6 @@ internal fun MainShell(
             onOpen = onOpen,
             onToolVisibilityChange = vm::setToolVisibility,
             onFontScaleChange = vm::setFontScale,
-            onNewMessageModelChange = vm::setNewMessageModel,
             onOpenSpace = onOpenSpace,
             onOpenSearch = onOpenSearch,
             onOpenUsage = onOpenUsage,
@@ -177,7 +174,6 @@ private fun PhoneTabs(
     onOpenUsage: () -> Unit = {},
     onToolVisibilityChange: (ToolVisibility) -> Unit = {},
     onFontScaleChange: (FontScale) -> Unit = {},
-    onNewMessageModelChange: (Boolean) -> Unit = {},
 ) {
     val pagerState = rememberPagerState { MainTab.entries.size }
     LaunchedEffect(tab) { pagerState.scrollToPage(tab) } // 受控：状态只从 hoisted tab 来（瞬切无动画）
@@ -200,8 +196,6 @@ private fun PhoneTabs(
                     onToolVisibilityChange = onToolVisibilityChange,
                     fontScale = snapshot.fontScale,
                     onFontScaleChange = onFontScaleChange,
-                    newMessageModel = snapshot.newMessageModel,
-                    onNewMessageModelChange = onNewMessageModelChange,
                 )
             }
         }

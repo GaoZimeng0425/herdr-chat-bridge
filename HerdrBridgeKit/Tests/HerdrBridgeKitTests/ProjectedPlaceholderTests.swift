@@ -31,9 +31,12 @@ struct ProjectedPlaceholderTests {
   }
 
   /// Mods 的 prompt 上报（prompt.submit 的原文）；`queued` = 事件带着 turnId（回复进行中说的）。
-  static func prompt(_ world: ModsLiveChannelTests.World, _ text: String, queued: Bool) -> ModsReport {
+  /// `agentId`（Mods 0.11.0 起）：子代理的输入带它。
+  static func prompt(
+    _ world: ModsLiveChannelTests.World, _ text: String, queued: Bool, agentId: String? = nil
+  ) -> ModsReport {
     world.report([
-      "v": 1, "ev": "prompt", "sid": .string(world.sessionId), "term": "t1", "t": 1,
+      "v": 1, "ev": "prompt", "sid": .string(world.sessionId), "term": "t1", "t": 1, "agentId": world.str(agentId),
       "prompt": .string(UUID().uuidString), "text": .string(text), "queued": .bool(queued),
     ])
   }
@@ -116,7 +119,9 @@ struct ProjectedPlaceholderTests {
       let stream = ProjectedLiveTests.open(world)
       _ = await stream.events(1)
       await #expect(throws: RPCError.self) { try await Self.send(world, "发不出去") }
-      let events = await stream.events(1)
+      // 整串、占位出现、送不到撤回——等三条都到了再看（只等一条会赶上「出现」那一拍）
+      let events = await stream.events(3)
+      #expect(events.count == 3)
       #expect(Self.placeholders(View.apply(events)).isEmpty)
       stream.close()
     }
@@ -133,21 +138,6 @@ struct ProjectedPlaceholderTests {
       let view = await Self.view(stream) { Self.entries($0).count == 2 }
       #expect(Self.entries(view).count == 2)
       #expect(Self.placeholders(view).isEmpty)
-      stream.close()
-    }
-  }
-
-  /// 只开着旧路（Open）时发送不记占位：旧路的状态不多挂东西；之后再开新路流也看不到它。
-  @Test func sendWithOnlyTheLegacyStreamOpenRecordsNothing() async throws {
-    try await mods.withWorld(lines: [base.userMsg("在吗", "0001")]) { world in
-      await world.ingest([world.hello()])
-      let legacy = world.open()
-      _ = await legacy.events(1)
-      try await Self.send(world, "旧路发的")
-      let stream = ProjectedLiveTests.open(world)
-      let events = await stream.events(1)
-      #expect(Self.placeholders(View.apply(events)).isEmpty)
-      legacy.close()
       stream.close()
     }
   }
@@ -370,6 +360,25 @@ struct ProjectedPlaceholderTests {
       ])
       let view = await Self.view(stream) { Self.entries($0).count == 2 }
       #expect(Self.placeholders(view).isEmpty)
+      stream.close()
+    }
+  }
+
+  /// 回复中途 Mods 报来的输入与历史同一口径（mods-live-channel 05 迁来）：后台任务通知、剥掉系统标签后只剩空白的，
+  /// 都不是你说的话，不出「等待中」；随后一句真话照常出。
+  @Test func promptsThatAreNotSpeechMakeNoPlaceholder() async throws {
+    try await mods.withWorld(lines: [base.userMsg("跑一下测试", "0001")]) { world in
+      await world.ingest([world.hello()])
+      let stream = ProjectedLiveTests.open(world)
+      _ = await stream.events(1)
+      await world.ingest([
+        Self.turnStep(world, "好的，我先跑"),
+        Self.prompt(world, "[SYSTEM NOTIFICATION]\n<task-notification>完成</task-notification>", queued: true),
+        Self.prompt(world, "<system-reminder>x</system-reminder> \n", queued: true),
+        Self.prompt(world, "留下", queued: true),
+      ])
+      let waiting = await Self.view(stream) { !Self.placeholders($0).isEmpty }
+      #expect(Self.placeholders(waiting) == ["等待中:留下"])
       stream.close()
     }
   }

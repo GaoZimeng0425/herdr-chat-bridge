@@ -6,7 +6,7 @@ import HerdrBridgeKitProto
 import Testing
 
 /// 「是 agent」单点判定（status 上报过、状态可识别、终端仍 live）在设备可见面上的口径：
-/// fake hc 子进程 + loopback gRPC，只经 Watch/Open/Send 观察（stateless-bridge 票 02）。
+/// fake hc 子进程 + loopback gRPC，只经 Watch/OpenProjected/Send 观察（stateless-bridge 票 02）。
 @Suite
 struct AgentLivenessTests {
 
@@ -152,7 +152,7 @@ struct AgentLivenessTests {
         _ = try await chat.send(.with { $0.terminal = "t1"; $0.text = "hi" }, options: options)
       }
       await expectCode(.failedPrecondition) {
-        try await chat.open(request: .init(message: .with { $0.terminal = "t1" }), options: options) { stream in
+        try await chat.openProjected(request: .init(message: .with { $0.terminal = "t1" }), options: options) { stream in
           for try await _ in stream.messages {}
         }
       }

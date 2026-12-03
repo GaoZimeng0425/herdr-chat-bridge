@@ -2,7 +2,7 @@ package dev.local.herdrchat.chat
 
 import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.ChatMessage
-import dev.local.herdrchat.net.LiveEvent
+import dev.local.herdrchat.net.LiveBlockKind
 import dev.local.herdrchat.net.Notice
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.ProjectedCursor
@@ -10,12 +10,11 @@ import dev.local.herdrchat.net.ProjectedLiveBlock
 import dev.local.herdrchat.net.ToolResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 新消息模型（message-model 02，试验开关打开时）的 ChatStore 归约：整串到达即整体替换、照画，
+ * 新消息模型（message-model 02–09）的 ChatStore 归约：整串到达即整体替换、照画，
  * 手机不合并、不去重、不判断语义；本地只在发送请求返回前显示自己刚发的那句。
  */
 class ChatStoreProjectedTest {
@@ -41,9 +40,9 @@ class ChatStoreProjectedTest {
     }
 
     @Test
-    fun `整串照条目画 解除转圈 不提示 Mods`() {
+    fun `整串照条目画 解除转圈`() {
         val store = ChatStore()
-        store.open("tA", projected = true)
+        store.open("tA")
         assertTrue(store.loading)
         store.onEvent(
             list(
@@ -63,14 +62,12 @@ class ChatStoreProjectedTest {
         // 有更早的（07）：滑到顶自动翻，往前翻的编号 = 最上面那条
         assertTrue(store.moreHistory)
         assertEquals("u1", store.historyCursor())
-        // 新流不带 Mods 状态：不出「没装 Mods」提示
-        assertNull(store.modsConnected)
     }
 
     @Test
     fun `再来一次整串 整体替换 不与旧的合并`() {
         val store = ChatStore()
-        store.open("tA", projected = true)
+        store.open("tA")
         store.onEvent(list(user("u1", "一"), ai("a1", Part.Text("二"))))
         store.onEvent(list(user("u1", "一"), ai("a1", Part.Text("二改")), user("u2", "三")))
         assertEquals(listOf("user u1 一", "assistant a1 二改", "user u2 三"), store.shape())
@@ -79,16 +76,16 @@ class ChatStoreProjectedTest {
     @Test
     fun `别的终端的整串不动当前会话`() {
         val store = ChatStore()
-        store.open("tA", projected = true)
+        store.open("tA")
         store.onEvent(list(user("u1", "一")))
         store.onEvent(list(user("x1", "别处"), terminal = "tB"))
         assertEquals(listOf("user u1 一"), store.shape())
     }
 
     @Test
-    fun `新模型下发送成功即撤掉本地那句 失败留着可重试`() {
+    fun `发送成功即撤掉本地那句 失败留着可重试`() {
         val store = ChatStore()
-        store.open("tA", projected = true)
+        store.open("tA")
         store.onEvent(list(user("u1", "一")))
         store.send("二")
         assertEquals(SendState.Sending, store.messages.last().sendState)
@@ -101,19 +98,9 @@ class ChatStoreProjectedTest {
     }
 
     @Test
-    fun `旧模型下发送成功仍留着等回声`() {
-        val store = ChatStore()
-        store.open("tA")
-        store.onEvent(BridgeEvent.ChatSnapshot(terminal = "tA", messages = listOf(user("u1", "一"))))
-        store.send("二")
-        store.markSendResult("二", ok = true)
-        assertEquals(SendState.Sent, store.messages.last().sendState)
-    }
-
-    @Test
     fun `历史追加一条接在末尾 按编号改一条整条换掉 没有这一条就忽略`() {
         val store = ChatStore()
-        store.open("tA", projected = true)
+        store.open("tA")
         store.onEvent(list(user("u1", "改成圆角"), ai("a1", Part.Text("我看看"))))
         store.onEvent(BridgeEvent.ProjectedUpdated("tA", ai("a1", Part.Text("我看看"), Part.Tool("t1", "Bash", "找按钮", ToolResult(true, "")))))
         store.onEvent(BridgeEvent.ProjectedAppended("tA", user("q1", "顺便换颜色")))
@@ -128,7 +115,7 @@ class ChatStoreProjectedTest {
     @Test
     fun `追加的编号已在列表里 按改处理不出两条 别的终端不动`() {
         val store = ChatStore()
-        store.open("tA", projected = true)
+        store.open("tA")
         store.onEvent(list(user("u1", "一")))
         store.onEvent(BridgeEvent.ProjectedAppended("tA", user("u1", "一改")))
         store.onEvent(BridgeEvent.ProjectedAppended("tB", user("x1", "别处")))
@@ -138,7 +125,7 @@ class ChatStoreProjectedTest {
     @Test
     fun `自己刚发还没回执的那句留在最底下 追加的条目排在它前面`() {
         val store = ChatStore()
-        store.open("tA", projected = true)
+        store.open("tA")
         store.onEvent(list(user("u1", "一")))
         store.send("二")
         store.onEvent(BridgeEvent.ProjectedAppended("tA", ai("a1", Part.Text("回一"))))
@@ -149,16 +136,16 @@ class ChatStoreProjectedTest {
     @Test
     fun `打开即带进行中全文与光标 接字只接对应块 整段重设替换块与光标`() {
         val store = ChatStore()
-        store.open("tA", projected = true)
+        store.open("tA")
         store.onEvent(
             BridgeEvent.ProjectedList(
                 terminal = "tA",
                 entries = listOf(user("u1", "讲讲")),
-                liveBlocks = listOf(ProjectedLiveBlock("b1", LiveEvent.BlockKind.TEXT, text = "说到一半")),
+                liveBlocks = listOf(ProjectedLiveBlock("b1", LiveBlockKind.TEXT, text = "说到一半")),
                 cursor = ProjectedCursor(replying = true, anchor = ProjectedCursor.Anchor.LiveBlock("b1")),
             ),
         )
-        assertEquals(listOf(LiveBlock("b1", LiveEvent.BlockKind.TEXT, "说到一半")), store.liveBlocks)
+        assertEquals(listOf(LiveBlock("b1", LiveBlockKind.TEXT, "说到一半")), store.liveBlocks)
         assertTrue(store.replying)
         assertEquals(ProjectedCursor(true, ProjectedCursor.Anchor.LiveBlock("b1")), store.projectedCursor)
 
@@ -166,7 +153,7 @@ class ChatStoreProjectedTest {
         store.onEvent(BridgeEvent.ProjectedLiveDelta("tA", "b1", "，继续"))
         store.onEvent(BridgeEvent.ProjectedLiveDelta("tA", "missing", "跳过"))
         store.onEvent(BridgeEvent.ProjectedLiveDelta("tB", "b1", "别处"))
-        assertEquals(listOf(LiveBlock("b1", LiveEvent.BlockKind.TEXT, "说到一半，继续")), store.liveBlocks)
+        assertEquals(listOf(LiveBlock("b1", LiveBlockKind.TEXT, "说到一半，继续")), store.liveBlocks)
 
         // 落盘行到达 + 进行中整段重设：进行中的块撤掉，光标移到已落盘条目
         store.onEvent(BridgeEvent.ProjectedAppended("tA", ai("a1", Part.Text("说到一半，继续"))))
@@ -182,10 +169,10 @@ class ChatStoreProjectedTest {
         assertEquals(ProjectedCursor(true, ProjectedCursor.Anchor.Entry("a1")), store.projectedCursor)
 
         // 一轮结束留半截：块留着，replying 与光标熄灭；别的终端不动
-        val half = ProjectedLiveBlock("b2", LiveEvent.BlockKind.TEXT, text = "半截")
+        val half = ProjectedLiveBlock("b2", LiveBlockKind.TEXT, text = "半截")
         store.onEvent(BridgeEvent.ProjectedLiveReset("tA", listOf(half), ProjectedCursor(replying = false)))
         store.onEvent(BridgeEvent.ProjectedLiveReset("tB", emptyList(), ProjectedCursor(replying = true)))
-        assertEquals(listOf(LiveBlock("b2", LiveEvent.BlockKind.TEXT, "半截")), store.liveBlocks)
+        assertEquals(listOf(LiveBlock("b2", LiveBlockKind.TEXT, "半截")), store.liveBlocks)
         assertFalse(store.replying)
         assertEquals(ProjectedCursor(false, ProjectedCursor.Anchor.None), store.projectedCursor)
     }
@@ -193,22 +180,22 @@ class ChatStoreProjectedTest {
     @Test
     fun `自己那句只在发送请求返回前临时显示 之后照服务端的占位画 不做文字替换`() {
         val store = ChatStore()
-        store.open("tA", projected = true)
+        store.open("tA")
         store.onEvent(list(user("u1", "一")))
         store.send("帮我看看")
         // 请求还没返回时服务端的「发送中」占位先到：同一句不出两条
-        val sending = ProjectedLiveBlock("b1", LiveEvent.BlockKind.USER_INPUT, text = "帮我看看")
+        val sending = ProjectedLiveBlock("b1", LiveBlockKind.USER_INPUT, text = "帮我看看")
         store.onEvent(BridgeEvent.ProjectedLiveReset("tA", listOf(sending), ProjectedCursor()))
         assertEquals(emptyList<LiveBlock>(), shownLiveBlocks(store.liveBlocks, store.messages))
         // 请求返回：本地那句撤掉，服务端占位接着显示
         store.markSendResult("帮我看看", ok = true)
         assertEquals(listOf("user u1 一"), store.shape())
-        assertEquals(listOf(LiveBlock("b1", LiveEvent.BlockKind.USER_INPUT, "帮我看看")), shownLiveBlocks(store.liveBlocks, store.messages))
+        assertEquals(listOf(LiveBlock("b1", LiveBlockKind.USER_INPUT, "帮我看看")), shownLiveBlocks(store.liveBlocks, store.messages))
 
         // 回复中途：服务端把它换成「等待中」
         val waiting = sending.copy(waiting = true)
         store.onEvent(BridgeEvent.ProjectedLiveReset("tA", listOf(waiting), ProjectedCursor(replying = true)))
-        assertEquals(listOf(LiveBlock("b1", LiveEvent.BlockKind.USER_INPUT, "帮我看看", waiting = true)), store.liveBlocks)
+        assertEquals(listOf(LiveBlock("b1", LiveBlockKind.USER_INPUT, "帮我看看", waiting = true)), store.liveBlocks)
 
         // 被插入：历史追加正式那条、整段重设撤掉占位——手机不按文字找、不替换
         store.onEvent(BridgeEvent.ProjectedAppended("tA", user("q1", "帮我看看")))
@@ -220,7 +207,7 @@ class ChatStoreProjectedTest {
     @Test
     fun `提示行照条目画 带着提示种类与原文`() {
         val store = ChatStore()
-        store.open("tA", projected = true)
+        store.open("tA")
         val apiError = Notice(Notice.Kind.ApiError, "API Error: Connection lost")
         store.onEvent(
             list(

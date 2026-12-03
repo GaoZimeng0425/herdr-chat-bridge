@@ -1,10 +1,11 @@
 import Foundation
-// 222350c 的用例断言内部的 messageGroupKey（分页切点口径），要 testable 才看得见
 @testable import HerdrBridgeKit
 import HerdrBridgeKitProto
 import Testing
 
-/// 归一化——逐条移植 bridge/test/transcript/normalize.test.ts（bun 版为规格）。
+/// 会话记录的显示规则落在投影层（message-model 09 起旧归一化 `TranscriptNormalizer` 删除）：这里沿用
+/// bridge/test/transcript/normalize.test.ts 移植来的夹具与用例，断言改到投影出的整串上——
+/// 工具摘要 / 结果预览、思考截断、sidechain 与注入内容跳过、isMeta 与任务通知不成气泡、任务变更的线上形态。
 /// fixture 原随 bridge TS 树，cutover 迁入 kit（真实记录形状 claude 2.1.327 抓样，内容虚构）。
 @Suite
 struct NormalizeTests {
@@ -24,53 +25,82 @@ struct NormalizeTests {
     return text.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
   }()
 
-  let messages = normalizeRecords(Self.fixtureLines, terminal: "t16y")
-
-  private func textParts(_ m: ChatMsg) -> [String] {
-    m.parts.compactMap { if case .text(let t) = $0 { return t } else { return nil } }
+  /// 逐行解析（坏行跳过）后一次性投影。
+  static func project(_ lines: [String]) -> [ProjectedEntry] {
+    TranscriptProjection.project(lines.compactMap { HcJSON.parse(Data($0.utf8))?.object })
   }
 
-  private func allTexts(_ list: [ChatMsg]) -> [String] {
-    list.flatMap(textParts)
+  let entries = NormalizeTests.project(NormalizeTests.fixtureLines)
+
+  private func parts(_ entry: ProjectedEntry) -> [ChatPart] {
+    if case .assistant(let parts) = entry.kind { return parts }
+    return []
   }
 
-  private func toolPart(_ m: ChatMsg) -> ChatToolCall? {
-    for part in m.parts {
+  private func userText(_ entry: ProjectedEntry) -> String? {
+    if case .user(let text, _) = entry.kind { return text }
+    return nil
+  }
+
+  private func textParts(_ entry: ProjectedEntry) -> [String] {
+    parts(entry).compactMap { if case .text(let t) = $0 { return t } else { return nil } }
+  }
+
+  private func allTexts(_ list: [ProjectedEntry]) -> [String] {
+    list.flatMap { textParts($0) + [userText($0)].compactMap { $0 } }
+  }
+
+  private func toolPart(_ entry: ProjectedEntry) -> ChatToolCall? {
+    for part in parts(entry) {
       if case .tool(let call) = part { return call }
     }
     return nil
   }
 
-  @Test func overallFourMessagesInFileOrder() {
-    #expect(messages.map(\.role) == [.user, .assistant, .user, .assistant])
+  private func kinds(_ list: [ProjectedEntry]) -> [String] {
+    list.map {
+      switch $0.kind {
+      case .user: "user"
+      case .assistant: "ai"
+      case .notice: "notice"
+      }
+    }
+  }
+
+  /// 夹具第 7 行的斜杠命令显示成命令名（06 起的规则，见 ProjectedBranchesTests）；工具结果行把同一 message.id 的
+  /// 回复断成前后两条；sidechain、未知类型、数组形态的注入文字不出条目。
+  @Test func overallEntriesInFileOrder() {
+    #expect(kinds(entries) == ["user", "ai", "ai", "user", "ai"])
+    #expect(entries.map(\.id) == [
+      "u0001-0000-0000-0000-000000000001", "a0002-0000-0000-0000-000000000002",
+      "a0006-0000-0000-0000-000000000006", "u0007-0000-0000-0000-000000000007",
+      "a0012-0000-0000-0000-000000000012",
+    ])
   }
 
   @Test func userStringContentBecomesBubble() {
-    let m = messages[0]
-    #expect(m.id == "u0001-0000-0000-0000-000000000001")
-    #expect(m.role == .user)
-    #expect(m.ts == "2026-11-20T10:00:01.000Z")
-    #expect(m.terminal == "t16y")
-    #expect(m.parts == [.text("帮我看下这个报错")])
+    let e = entries[0]
+    #expect(e.id == "u0001-0000-0000-0000-000000000001")
+    #expect(e.ts == "2026-11-20T10:00:01.000Z")
+    #expect(e.kind == .user("帮我看下这个报错"))
   }
 
-  @Test func sameMessageIdBlocksMergeInOrder() {
-    let a = messages[1]
-    #expect(a.id == "a0002-0000-0000-0000-000000000002")  // 首条记录的 uuid
-    #expect(a.ts == "2026-11-20T10:00:02.000Z")  // 首条记录的时间
-    // 05 票起 thinking block 产出思考块：fixture 首条记录（msg_demo_A）是纯
-    // thinking（此前跳过），现排在最前
-    #expect(a.parts.map {
+  @Test func sameMessageIdBlocksMergeInOrderUntilAToolResult() {
+    let a = entries[1]
+    #expect(a.id == "a0002-0000-0000-0000-000000000002")  // 首行的 uuid
+    #expect(a.ts == "2026-11-20T10:00:02.000Z")  // 首行的时间
+    // 纯 thinking 的首行出思考块、排在最前
+    #expect(parts(a).map {
       if case .text = $0 { return "text" }
       if case .reasoning = $0 { return "thinking" }
       return "tool"
-    } == ["thinking", "text", "tool", "text"])
-    #expect(textParts(a).first == "我来看下日志。")
-    #expect(textParts(a).last == "找到了，是 app.py 第 3 行的拼写问题。")
+    } == ["thinking", "text", "tool"])
+    #expect(textParts(a) == ["我来看下日志。"])
+    #expect(textParts(entries[2]) == ["找到了，是 app.py 第 3 行的拼写问题。"])
   }
 
   @Test func toolUseSummaryAndLateToolResultAttach() {
-    let tool = toolPart(messages[1])
+    let tool = toolPart(entries[1])
     #expect(tool?.toolUseId == "toolu_demo_01")
     #expect(tool?.name == "Bash")
     #expect(tool?.summary == "看日志末尾")  // Bash 优先 input.description
@@ -81,30 +111,35 @@ struct NormalizeTests {
   }
 
   @Test func editSummaryUsesFileNameAndArrayContentPreview() {
-    let tool = toolPart(messages[3])
+    let tool = toolPart(entries[4])
     #expect(tool?.name == "Edit")
     #expect(tool?.summary == "app.py")
     #expect(tool?.result == ChatToolResult(ok: false, preview: "The file /tmp/demo/app.py has been updated."))
+    #expect(textParts(entries[4]) == ["改好了"])
   }
 
   @Test func userInputStripsSystemTags() {
-    #expect(messages[2].parts == [.text("那修一下吧")])
+    let lines = [
+      #"{"type":"user","uuid":"u1","timestamp":"t","message":{"role":"user","content":"<system-reminder>内部提醒不要展示</system-reminder>\n那修一下吧"}}"#,
+    ]
+    #expect(Self.project(lines).map(\.kind) == [.user("那修一下吧")])
   }
 
   @Test func sidechainSubAgentSkipped() {
-    #expect(!allTexts(messages).joined(separator: "\n").contains("子 agent"))
+    #expect(!allTexts(entries).joined(separator: "\n").contains("子 agent"))
   }
 
   @Test func unknownTypesAndInjectedTextBlocksSkipped() {
-    #expect(!allTexts(messages).joined(separator: "\n").contains("注入内容"))
-    #expect(!messages.contains { $0.id == "at0011-0000-0000-0000-000000000011" })
+    #expect(!allTexts(entries).joined(separator: "\n").contains("注入内容"))
+    #expect(!entries.contains { $0.id == "at0011-0000-0000-0000-000000000011" })
+    #expect(!entries.contains { $0.id == "u0014-0000-0000-0000-000000000014" })
   }
 
   @Test func badJsonLinesAreSkippedSilently() {
     let mixed = ["{\"garbage\":true}", "not even json"] + Self.fixtureLines
-    let again = normalizeRecords(mixed, terminal: "t16y")
-    #expect(again.count == 4)
-    #expect(again == messages)
+    let again = Self.project(mixed)
+    #expect(again.count == 5)
+    #expect(again == entries)
   }
 
   // MARK: - 思考块（thinking block → reasoning，05 票）
@@ -115,33 +150,24 @@ struct NormalizeTests {
       ["type": "text", "text": "结论如下"],
     ])
     let lines = [
-      "{\"type\":\"assistant\",\"timestamp\":\"2026-11-22T10:00:00.000Z\",\"message\":{\"id\":\"think-1\",\"content\":PLACEHOLDER}}".replacingOccurrences(of: "PLACEHOLDER", with: content),
+      "{\"type\":\"assistant\",\"uuid\":\"think-1\",\"timestamp\":\"2026-11-22T10:00:00.000Z\",\"message\":{\"id\":\"think-1\",\"content\":PLACEHOLDER}}".replacingOccurrences(of: "PLACEHOLDER", with: content),
     ]
-    let msgs = normalizeRecords(lines, terminal: "t")
-    guard msgs.count == 1, msgs[0].parts.count == 2 else {
-      Issue.record("thinking 与 text 各成 part、顺序保持")
-      return
-    }
-    guard case .reasoning(let thinking)? = msgs[0].parts.first else {
-      Issue.record("首个 part 应为思考块")
-      return
-    }
-    #expect(thinking.text == "先想清楚再动")
-    guard case .text(let text)? = msgs[0].parts.last else { return }
-    #expect(text == "结论如下")
+    let list = Self.project(lines)
+    #expect(list.count == 1)
+    #expect(list.first.map(parts) == [.reasoning(ChatThinking(text: "先想清楚再动")), .text("结论如下")])
   }
 
   @Test func thinkingTextTruncatedTo2000() {
     let long = String(repeating: "考", count: 2_500)
     let content = jsonEscaped([["type": "thinking", "thinking": long]])
     let lines = [
-      "{\"type\":\"assistant\",\"timestamp\":\"2026-11-22T10:00:00.000Z\",\"message\":{\"id\":\"think-2\",\"content\":PLACEHOLDER}}".replacingOccurrences(of: "PLACEHOLDER", with: content),
+      "{\"type\":\"assistant\",\"uuid\":\"think-2\",\"timestamp\":\"2026-11-22T10:00:00.000Z\",\"message\":{\"id\":\"think-2\",\"content\":PLACEHOLDER}}".replacingOccurrences(of: "PLACEHOLDER", with: content),
     ]
-    guard case .reasoning(let thinking)? = normalizeRecords(lines, terminal: "t").first?.parts.first else {
+    guard case .reasoning(let thinking)? = Self.project(lines).first.map(parts)?.first else {
       Issue.record("应为思考块")
       return
     }
-    #expect(thinking.text.count == 2_001)  // 2000 + 省略号
+    #expect(thinking.text == String(repeating: "考", count: 2_000) + "…")  // 2000 + 省略号
   }
 
   /// 测试行内联 JSON 数组（jsonl content 字段是 JSON 字符串）。
@@ -150,60 +176,31 @@ struct NormalizeTests {
     return String(data: data, encoding: .utf8)!
   }
 
-  // MARK: - 排队标记（promptSource → queued，00 票）
-
-  static let queuedFixturePath = URL(fileURLWithPath: #filePath)
-    .deletingLastPathComponent()  // NormalizeTests.swift
-    .deletingLastPathComponent()  // HerdrBridgeKitTests
-    .appendingPathComponent("Fixtures/session-queued.jsonl")
-
-  static let queuedFixtureLines: [String] = {
-    guard let text = try? String(contentsOf: queuedFixturePath, encoding: .utf8) else { return [] }
-    return text.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
-  }()
-
-  @Test func queuedPromptSourceFlagsUserMessage() {
-    let msgs = normalizeRecords(Self.queuedFixtureLines, terminal: "t9")
-    #expect(msgs.map(\.id) == [
-      "q0001-0000-0000-0000-000000000001",
-      "q0002-0000-0000-0000-000000000002",
-      "q0003-0000-0000-0000-000000000003",
-    ])
-    // 记录级 promptSource:"queued" → true；typed / 缺省（旧版本）→ nil
-    #expect(msgs.map(\.queued) == [nil, true, nil])
-  }
-
-  /// isMeta 的 user 记录是系统注入（图片元信息、local-command-caveat），不是用户说的话
-  /// （stateless-bridge 05：spike 01 的分组规则，否则分页切点会落进一条助手消息中间）。
+  /// isMeta 的 user 记录是系统注入（图片元信息、local-command-caveat），不是用户说的话。
   @Test func isMetaUserRecordIsNotABubble() {
     let lines = [
       #"{"type":"user","uuid":"u1","timestamp":"t","message":{"role":"user","content":"真问题"}}"#,
       #"{"type":"user","uuid":"m1","isMeta":true,"timestamp":"t","message":{"role":"user","content":"[Image: original 3024x1896]"}}"#,
     ]
-    #expect(normalizeRecords(lines, terminal: "t1").map(\.id) == ["u1"])
+    #expect(Self.project(lines).map(\.id) == ["u1"])
   }
 
   /// 后台任务完成通知以 user 身份落盘（<task-notification> 块，外面还包着一段「[SYSTEM NOTIFICATION…]」
-  /// 说明），整条是宿主注入，不是用户说的话——不开用户气泡，也不算一轮的起点（2026-11-28 pad 真机反馈）。
+  /// 说明），整条是宿主注入，不是用户说的话——不开用户气泡（2026-11-28 pad 真机反馈）。
   @Test func taskNotificationIsNotABubble() {
     let lines = [
       #"{"type":"user","uuid":"u1","timestamp":"t","message":{"role":"user","content":"真问题"}}"#,
       #"{"type":"user","uuid":"n1","timestamp":"t","message":{"role":"user","content":"[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event.\n<task-notification>\n<task-id>exec_1</task-id>\n<status>completed</status>\n</task-notification>"}}"#,
     ]
-    #expect(normalizeRecords(lines, terminal: "t1").map(\.id) == ["u1"])
-    #expect(messageGroupKey(lines[1]) == nil)
+    #expect(Self.project(lines).map(\.id) == ["u1"])
   }
 
   // MARK: - 任务变更（TaskCreate / TaskUpdate → 工具调用上的结构化字段；parity-1-discover 00）
   // 夹具与它的线上期望形态见 TasksFixture（TestSupport.swift），与回环契约测试共用一份。
 
-  /// 线上形态的工具调用（归一化 → toProto），按出现顺序——断言落在客户端看得到的字段上。
+  /// 线上形态的工具调用（投影 → toProto），按出现顺序——断言落在客户端看得到的字段上。
   private func wireTools(_ lines: [String]) -> [Bridge_V1_ToolCall] {
-    wireTools(normalizeRecords(lines, terminal: "t1"))
-  }
-
-  private func wireTools(_ messages: [ChatMsg]) -> [Bridge_V1_ToolCall] {
-    messages.map(toProto).flatMap(\.parts).compactMap {
+    Self.project(lines).flatMap(parts).map(toProto).compactMap {
       if case .tool(let call)? = $0.kind { return call }
       return nil
     }

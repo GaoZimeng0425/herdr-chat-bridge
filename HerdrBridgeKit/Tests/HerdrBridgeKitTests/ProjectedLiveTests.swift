@@ -51,14 +51,14 @@ struct ProjectedLiveTests {
     func set(_ e: RPCError) { lock.withLock { error = e } }
   }
 
-  static func open(_ world: ModsLiveChannelTests.World, terminal: String = "t1") -> Stream {
+  static func open(_ world: ModsLiveChannelTests.World, terminal: String = "t1", limit: Int32 = 0) -> Stream {
     let box = Box()
     let ended = EndBox()
     let chat = world.chat
     let task = Task {
       do {
         try await chat.openProjected(
-          request: .init(message: .with { $0.terminal = terminal }), options: CallOptions.defaults
+          request: .init(message: .with { $0.terminal = terminal; $0.limit = limit }), options: CallOptions.defaults
         ) { stream in
           for try await event in stream.messages { await box.add(event) }
         }
@@ -368,18 +368,6 @@ struct ProjectedLiveTests {
       #expect(stream.ended.value?.code == .unavailable)
       #expect(stream.ended.value?.message.hasPrefix("session_switched") == true)
       stream.close()
-    }
-  }
-
-  /// 旧路不受影响：原样转发的行不进旧 Open 流。
-  @Test func oldOpenStreamIgnoresRows() async throws {
-    try await mods.withWorld(lines: [base.userMsg("一", "0001")]) { world in
-      let old = world.open()
-      _ = await old.events(1)
-      await world.ingest([Self.response(world, "a1", [Self.text("二")])])
-      try await Task.sleep(for: .milliseconds(150))
-      #expect(await old.box.count == 1)
-      old.close()
     }
   }
 }

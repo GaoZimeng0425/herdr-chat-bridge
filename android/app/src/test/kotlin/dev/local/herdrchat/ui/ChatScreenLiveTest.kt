@@ -21,8 +21,9 @@ import dev.local.herdrchat.chat.LiveBlock
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.net.Agent
-import dev.local.herdrchat.net.LiveEvent.BlockKind
+import dev.local.herdrchat.net.LiveBlockKind
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.ProjectedCursor
 import dev.local.herdrchat.net.ToolResult
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
@@ -58,7 +59,7 @@ class ChatScreenLiveTest {
     /** 每行独立成段（空行分隔）：单换行在 markdown 里是软换行，会折成一段、不够高。 */
     private fun lines(prefix: String, count: Int) = (1..count).joinToString("\n\n") { "${prefix}第 $it 行" }
 
-    private fun live(id: String, text: String) = LiveBlock(id = id, kind = BlockKind.TEXT, text = text)
+    private fun live(id: String, text: String) = LiveBlock(id = id, kind = LiveBlockKind.TEXT, text = text)
 
     private fun user(id: String, text: String, sendState: SendState? = null) =
         UiMessage(id = id, role = "user", ts = "", parts = listOf(Part.Text(text)), sendState = sendState)
@@ -161,7 +162,7 @@ class ChatScreenLiveTest {
     // —— mods-live-channel 06：工具卡片 ——
 
     private fun toolBlock(id: String, name: String, summary: String) =
-        LiveBlock(id = id, kind = BlockKind.TOOL, text = "", toolName = name, summary = summary)
+        LiveBlock(id = id, kind = LiveBlockKind.TOOL, text = "", toolName = name, summary = summary)
 
     private fun toolMessage(id: String, vararg tools: Part.Tool) = UiMessage(id = id, role = "assistant", ts = "", parts = tools.toList())
 
@@ -205,8 +206,8 @@ class ChatScreenLiveTest {
             idle.copy(
                 messages = before.messages + toolMessage("s1", call("repl_1", "Bash", "编译", ok = true)),
                 liveBlocks = listOf(toolBlock("b1", "Read", "hosts")),
-                // Mods 说这一轮还在进行（07 票起「在跑」跟着它，不看会话状态）
-                replying = true,
+                // 投影层说这一轮还在进行（07 票起「在跑」跟着它，不看会话状态）
+                projectedCursor = ProjectedCursor(replying = true),
             ),
         )
         compose.waitForIdle()
@@ -222,19 +223,19 @@ class ChatScreenLiveTest {
             idle.copy(
                 messages = before.messages + toolMessage("s1", call("repl_1", "Bash", "编译", ok = true)),
                 liveBlocks = listOf(toolBlock("b1", "Read", "hosts")),
-                replying = false,
+                projectedCursor = ProjectedCursor(replying = false),
             ),
         )
         compose.waitForIdle()
         compose.onAllNodesWithText("hosts").assertCountEquals(0)
     }
 
-    // —— mods-live-channel 05：思考与你发的话 ——
+    // —— mods-live-channel 05：思考与你说的话的占位（message-model 05） ——
 
     @Test
     fun `思考块按现有样式显示思考中 空的也显示 接在列表末尾`() {
         // 一轮进行中（07 票起「思考中」跟着回复进行中走，一轮结束后留下的思考不再是「思考中」）
-        show(screen(4, live("b1", "").copy(kind = BlockKind.THINKING)).copy(replying = true))
+        show(screen(4, live("b1", "").copy(kind = LiveBlockKind.THINKING)).copy(projectedCursor = ProjectedCursor(replying = true)))
         compose.waitForIdle()
 
         compose.onNodeWithText("思考中").assertIsDisplayed()
@@ -245,22 +246,22 @@ class ChatScreenLiveTest {
 
     @Test
     fun `思考有正文时逐段变长 先给几行思路`() {
-        val snapshot = show(screen(4, live("b1", "先想").copy(kind = BlockKind.THINKING)).copy(replying = true))
+        val snapshot = show(screen(4, live("b1", "先想").copy(kind = LiveBlockKind.THINKING)).copy(projectedCursor = ProjectedCursor(replying = true)))
         compose.waitForIdle()
         compose.onNodeWithText("先想").assertIsDisplayed()
 
-        snapshot.value = screen(4, live("b1", "先想一想").copy(kind = BlockKind.THINKING)).copy(replying = true)
+        snapshot.value = screen(4, live("b1", "先想一想").copy(kind = LiveBlockKind.THINKING)).copy(projectedCursor = ProjectedCursor(replying = true))
         compose.waitForIdle()
         compose.onNodeWithText("先想一想").assertIsDisplayed()
         compose.onNodeWithText("思考中").assertIsDisplayed()
     }
 
     @Test
-    fun `你发的话立刻显示为用户消息 排在进行中的回复之前`() {
+    fun `你说的话的占位显示为用户消息 排在进行中的回复之后`() {
         show(
             screen(
                 4,
-                live("b1", "短句").copy(kind = BlockKind.USER_INPUT),
+                live("b1", "短句").copy(kind = LiveBlockKind.USER_INPUT),
                 live("b2", "回复的开头"),
             ),
         )
@@ -269,7 +270,7 @@ class ChatScreenLiveTest {
         compose.onNodeWithText("短句").assertIsDisplayed()
         val said = compose.onNodeWithTag(blockTestTag("live:b1")).fetchSemanticsNode().boundsInRoot
         val reply = compose.onNodeWithTag(blockTestTag("live:b2")).fetchSemanticsNode().boundsInRoot
-        assertTrue("你发的话在回复之前", said.bottom <= reply.top)
+        assertTrue("你说的话的占位画在 Claude 正在写的回复之后", reply.bottom <= said.top)
         // 用户气泡靠右（正文靠左）：短句的字落在右半边
         val words = compose.onNodeWithText("短句").fetchSemanticsNode().boundsInRoot
         val width = list().fetchSemanticsNode().boundsInRoot.width
@@ -277,12 +278,12 @@ class ChatScreenLiveTest {
     }
 
     @Test
-    fun `手机上发的那句占位还在时 不出第二条`() {
+    fun `手机上发的那句本地占位还在时 投影层同文的占位不出第二条`() {
         val base = screen(4)
         show(
             base.copy(
-                messages = base.messages + user("local:1", "手机发的", SendState.Sent),
-                liveBlocks = listOf(live("b1", "手机发的").copy(kind = BlockKind.USER_INPUT)),
+                messages = base.messages + user("local:1", "手机发的", SendState.Sending),
+                liveBlocks = listOf(live("b1", "手机发的").copy(kind = LiveBlockKind.USER_INPUT)),
             ),
         )
         compose.waitForIdle()
@@ -504,7 +505,7 @@ class ChatScreenLiveTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("手机发来的一句").assertIsDisplayed()
-        assertAtTail(WAITING_REPLY_KEY)
+        assertAtTail("m31")
     }
 
     @Test

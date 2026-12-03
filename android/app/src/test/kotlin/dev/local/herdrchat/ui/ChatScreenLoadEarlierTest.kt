@@ -34,7 +34,7 @@ import kotlin.math.abs
  * - 往上滑到顶部附近自动触发加载，加载中浮层不挤压消息位置；
  * - 更早的消息从上面补进来后，用户眼前的消息在屏幕上纹丝不动（既不跳到最顶，也不被拉回底部），
  *   用户自己继续往上滑就能看到更早的消息；
- * - 短列表、跨页合并工具组、加载失败不死循环且再滑可重试。
+ * - 短列表、加载失败不死循环且再滑可重试。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], qualifiers = "w360dp-h800dp-xhdpi")
@@ -49,9 +49,6 @@ class ChatScreenLoadEarlierTest {
 
     private fun user(id: String, text: String) =
         UiMessage(id = id, role = "user", ts = "", parts = listOf(Part.Text(text)))
-
-    private fun toolMsg(id: String, toolId: String) =
-        UiMessage(id = id, role = "assistant", ts = "", parts = listOf(Part.Tool(toolId, "Read", "读 $toolId", null)))
 
     private fun screen(
         messages: List<UiMessage>,
@@ -229,29 +226,6 @@ class ChatScreenLoadEarlierTest {
             abs(topAfter - topBefore) <= 2f,
         )
         assertTrue(compose.onAllNodesWithText("第 1 条消息").fetchSemanticsNodes().isEmpty())
-    }
-
-    @Test
-    fun `跨页合并工具组导致旧首块 key 消失时 视口仍留在合并后的工具组不跳回最顶`() {
-        // 旧列表首块是 tools:t31，下面跟着 30 条消息
-        val initial = listOf(toolMsg("a31", "t31")) + (32..60).map { user("m$it", "第 $it 条消息") }
-        val state = show(screen(initial, moreHistory = true, historyCursor = "c1"))
-        scrollListToTop()
-        compose.onNodeWithText("第 32 条消息").assertIsDisplayed()
-
-        // 前插页前面 25 条普通消息 + 末尾一条工具消息 t30（与 t31 合并成 tools:t30,t31，旧 key tools:t31 消失）
-        val older = (1..25).map { user("m$it", "第 $it 条消息") } + listOf(toolMsg("a30", "t30"))
-        state.value = state.value.copy(
-            messages = older + initial,
-            moreHistory = false,
-            loadingEarlier = false,
-            historyCursor = "",
-        )
-        compose.waitForIdle()
-
-        // 视口依然留在第 32 条附近，没有跳到最顶的第 1 条
-        compose.onNodeWithText("第 32 条消息").assertIsDisplayed()
-        assertTrue("跨页合并工具组不应跳到最顶的第 1 条", compose.onAllNodesWithText("第 1 条消息").fetchSemanticsNodes().isEmpty())
     }
 
     @Test

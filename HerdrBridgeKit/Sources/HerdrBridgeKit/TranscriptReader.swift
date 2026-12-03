@@ -11,40 +11,6 @@ struct TranscriptReadError: Error, CustomStringConvertible {
   var description: String { "会话文件读取失败: \(path)（\(reason)）" }
 }
 
-/// 整读后的归一化消息（`herdr-chat-dump --chat` 用；bridge 内部用带偏移的 ``readWholeTranscript``）。
-public func readWholeTranscriptMessages(path: String, terminal: String) throws -> [ChatMsg] {
-  try readWholeTranscript(path: path, terminal: terminal).messages
-}
-
-/// 一次性读完整份会话文件并归一化（技术方案 §4.3）。算完即弃：结果里只有归一化后的消息和每条
-/// 消息首行记录的字节偏移（快照按 limit 截断时取更早一页的切点），不持有文件句柄，
-/// 也没有留着等下次用的状态。
-///
-/// 按 1MB 分块读，跨块的半行拼起来再解析；文件末尾没有换行的半行（Claude 正在写）这一遍不算。
-/// 文件打不开、或者读到一半读不下去，抛 ``TranscriptReadError``（会话还没落盘的情况到不了这里：
-/// 那时连路径都没有）。
-/// 归一化走 ``TranscriptNormalizer``（与倒读分页同一份合并逻辑）；无关类型的行在解析前就被筛掉。
-func readWholeTranscript(path: String, terminal: String) throws -> IndexedTranscript {
-  var normalizer = TranscriptNormalizer(terminal: terminal)
-  try forEachTranscriptLine(path: path) { bytes, offset in normalizer.feed(bytes, mark: offset) }
-  return IndexedTranscript(messages: normalizer.messages, offsets: normalizer.marks)
-}
-
-/// 一次性读完整份会话文件，逐行喂投影层（message-model 02），交出整串。与 `readWholeTranscript` 同一份逐行读取；
-/// 投影层不关心的行（元数据、除排队附件外的附件…）在解析前就筛掉——只是省事，筛不筛结果一样。
-func readProjection(path: String) throws -> [ProjectedEntry] {
-  try readProjectionState(path: path).entries
-}
-
-/// 同 `readProjection`，交出投影值本身：打开会话后它跟着流留在内存，实时一侧（message-model 03）接着 apply。
-///
-/// 只取当前分支（message-model 06，`TranscriptBranch`）：边读边按文件先后喂投影，同时记下每一行在树上的位置
-/// （投影不认的行只扫顶层的 uuid / parentUuid，不整行解析）。读完若喂过的行全在当前分支上（绝大多数会话：没改写过），
-/// 结果就是它；有行落在被放弃的分支上，再读一遍、只喂当前分支上的行。
-func readProjectionState(path: String) throws -> TranscriptProjection {
-  try readProjectionRead(path: path).projection
-}
-
 /// 读出的整份投影，连同读到的位置（文件里最后一个完整行之后的字节偏移；压缩后补读尾部从这里起，06）。
 struct ProjectionRead: Sendable {
   var projection: TranscriptProjection
@@ -53,6 +19,14 @@ struct ProjectionRead: Sendable {
   var imageRows: [String: Int] = [:]
 }
 
+/// 一次性读完整份会话文件，逐行喂投影层（message-model 02），交出整份投影（打开会话后它跟着流留在内存，实时一侧接着 apply）。
+/// 投影层不关心的行（元数据、除排队附件外的附件…）在解析前就筛掉——只是省事，筛不筛结果一样。
+///
+/// 只取当前分支（message-model 06，`TranscriptBranch`）：边读边按文件先后喂投影，同时记下每一行在树上的位置
+/// （投影不认的行只扫顶层的 uuid / parentUuid，不整行解析）。读完若喂过的行全在当前分支上（绝大多数会话：没改写过），
+/// 结果就是它；有行落在被放弃的分支上，再读一遍、只喂当前分支上的行。
+///
+/// 按 1MB 分块读（`forEachTranscriptLine`）；文件打不开、或者读到一半读不下去，抛 `TranscriptReadError`。
 func readProjectionRead(path: String) throws -> ProjectionRead {
   var projection = TranscriptProjection()
   var branch = TranscriptBranch()

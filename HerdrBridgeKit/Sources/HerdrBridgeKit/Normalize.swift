@@ -1,6 +1,7 @@
 import Foundation
 
-/// tool_use 摘要与 tool_result 预览的生成规则（移植 summarize.ts，技术方案 §4.2）。
+/// 会话记录里几样字段的读法，投影层、Agent 视图、实时会话台共用：tool_use 摘要与 tool_result 预览的生成规则
+/// （移植 summarize.ts，技术方案 §4.2）、「你说的话」的口径、模型 / effort / 上下文用量。
 let summaryLimit = 80
 let previewLimit = 500
 
@@ -40,7 +41,7 @@ func resultText(content: HcJSON?) -> String {
   }
 }
 
-/// 工具结果的预览（截 500 字）：旧归一化与投影层同一份截断规则。
+/// 工具结果的预览（截 500 字）：读文件与 Mods 实时两条路同一份截断规则。
 func toolResultPreview(_ text: String) -> String {
   truncate(text, limit: previewLimit)
 }
@@ -49,193 +50,8 @@ private func truncate(_ s: String, limit: Int) -> String {
   s.count > limit ? String(s.prefix(limit)) + "…" : s
 }
 
-/// Claude 会话 jsonl 记录 → 归一化 ChatMsg（移植 normalize.ts，技术方案 §4.2）。
-/// 独立易碎模块：格式没有公开约定，未知记录类型一律静默跳过，永不抛错。
-///
-/// 规则：
-/// - user 且 content 是字符串 → user 气泡（剥离 command-name/system-reminder 等系统标签）
-/// - user 数组里的 tool_result → 挂回对应 tool_use（按 tool_use_id）；数组里的 text 块是
-///   系统注入（skill 展开等），跳过
-/// - assistant 按 message.id 合并多行 block（thinking 跳过），消息 id 取首条记录 uuid
-/// - isSidechain 子 agent 对话、未知 type（attachment/mode/ai-title/…）全部跳过
-public func normalizeRecords(_ lines: [String], terminal: String) -> [ChatMsg] {
-  normalizeIndexed(lines, terminal: terminal).messages
-}
-
-/// 一条记录若「开」一条消息，返回它所属消息组的键；不开消息的记录（tool_result / isMeta 的
-/// user、未知类型、坏行、sidechain）返回 nil。与 ``normalizeIndexed`` 的建消息条件同源——
-/// 倒读分页靠它计组，两边口径必须一致（stateless-bridge 05，spike 01 分组规则）。
-/// 翻页逐行调用它，所以自己排空：剥系统标签会产生延迟释放对象。
-func messageGroupKey(_ line: String) -> String? {
-  autoreleasepool {
-    guard mayBeChatRecord(line.utf8) else { return nil }  // 非 user / assistant 的记录不开消息
-    guard let r = HcJSON.parse(Data(line.utf8))?.object else { return nil }
-    return messageGroupKey(record: r)
-  }
-}
-
-/// 已解析记录的分组键，不经预筛——预筛的契约测试拿它当基准，所以不设 private。
-func messageGroupKey(record r: [String: HcJSON]) -> String? {
-  if r["isSidechain"]?.bool == true { return nil }
-  let message = r["message"]
-  switch r["type"]?.string {
-  case "user":
-    guard userInputText(r) != nil else { return nil }
-    return "u:" + (r["uuid"]?.string ?? line(r))
-  case "assistant":
-    guard case .array? = message?["content"] else { return nil }
-    return "a:" + (message?["id"]?.string ?? r["uuid"]?.string ?? line(r))
-  default:
-    return nil
-  }
-}
-
-/// 无 id 的记录：用整条记录当键（不与别的记录合并）。
-private func line(_ r: [String: HcJSON]) -> String {
-  String(decoding: HcJSON.object(r).encoded(), as: UTF8.self)
-}
-
-/// ``normalizeRecords`` 加上每条消息首条记录在 lines 里的下标（分页切点）。
-func normalizeIndexed(_ lines: [String], terminal: String) -> (messages: [ChatMsg], firstLines: [Int]) {
-  var normalizer = TranscriptNormalizer(terminal: terminal)
-  for (index, line) in lines.enumerated() { normalizer.feed(line.utf8, mark: index) }
-  return (normalizer.messages, normalizer.marks)
-}
-
-/// 归一化的可恢复状态：逐条喂入完整记录，随时可取当前消息。整读
-/// （``readWholeTranscript``）与倒读分页（``normalizeIndexed``）共用它——合并规则只有这一份。
-struct TranscriptNormalizer {
-  private let terminal: String
-  private var messageIndexById: [String: Int] = [:]  // message.id → messages 下标
-  private var partIndexByToolUseId: [String: (msg: Int, part: Int)] = [:]
-  /// 归一化消息；marks 与之一一对应（每条消息首条记录的标记，由喂入方定：行下标或字节偏移）
-  private(set) var messages: [ChatMsg] = []
-  private(set) var marks: [Int] = []
-
-  init(terminal: String) {
-    self.terminal = terminal
-  }
-
-  /// 这个调用号的工具调用已经在某条消息里了（那一行已落盘）。
-  func hasTool(_ toolUseId: String) -> Bool {
-    partIndexByToolUseId[toolUseId] != nil
-  }
-
-  /// 喂一条完整记录（一行的 UTF-8 字节）。无关类型的行（请求体、文件快照…）在解析前就筛掉，
-  /// 坏行解析失败同样跳过——两者都不会动到消息。
-  mutating func feed(_ bytes: some Collection<UInt8>, mark: Int) {
-    autoreleasepool {
-      guard mayBeChatRecord(bytes), let record = HcJSON.parse(Data(bytes))?.object else { return }
-      apply(record, mark: mark)
-    }
-  }
-
-  /// 一条已解析的记录并入现有消息（``normalizeRecords`` 列的规则全在这里）。不经预筛——
-  /// 预筛的契约测试拿它当基准，所以不设 private。
-  /// 返回这次动到的消息在 `messages` 里的下标（新建的，或被追加内容 / 回填结果的那条）；这条记录
-  /// 没动任何消息（未知类型、sidechain、结果先于调用）返回 nil。实时会话台靠它知道该发哪条消息的落盘取代。
-  @discardableResult
-  mutating func apply(_ r: [String: HcJSON], mark: Int) -> Int? {
-    if r["isSidechain"]?.bool == true { return nil }
-    let type = r["type"]?.string
-    let message = r["message"]
-
-    if type == "user", let message {
-      if let text = userInputText(r) {
-        marks.append(mark)
-        messages.append(ChatMsg(
-          id: r["uuid"]?.string ?? UUID().uuidString,
-          terminal: terminal,
-          role: .user,
-          ts: r["timestamp"]?.string ?? "",
-          parts: [.text(text)],
-          queued: r["promptSource"]?.string == "queued" ? true : nil
-        ))
-        return messages.count - 1
-      }
-      var touched: Int?
-      if case .array(let blocks)? = message["content"] {
-        for block in blocks {
-          if let attached = attachToolResult(block, partIndexByToolUseId: &partIndexByToolUseId, messages: &messages) {
-            touched = attached
-          }
-        }
-      }
-      return touched
-    }
-
-    if type == "assistant", let message, case .array(let content)? = message["content"] {
-      let key = message["id"]?.string ?? r["uuid"]?.string ?? UUID().uuidString
-      var index = messageIndexById[key]
-      if index == nil {
-        marks.append(mark)
-        messages.append(ChatMsg(
-          id: r["uuid"]?.string ?? UUID().uuidString,
-          terminal: terminal,
-          role: .assistant,
-          ts: r["timestamp"]?.string ?? "",
-          parts: []
-        ))
-        index = messages.count - 1
-        messageIndexById[key] = index
-      }
-      for block in content {
-        let blockType = block["type"]?.string
-        if blockType == "text" {
-          messages[index!].parts.append(.text(block["text"]?.string ?? ""))
-        } else if blockType == "thinking" {
-          // 05 票：思考块透传（此前跳过）；text 截 2000、signature 忽略、无时长
-          let text = block["thinking"]?.string ?? ""
-          if !text.isEmpty {
-            messages[index!].parts.append(.reasoning(ChatThinking(text: truncateThinking(text))))
-          }
-        } else if blockType == "tool_use" {
-          let name = block["name"]?.string ?? "?"
-          if replShellTools.contains(name) { continue }
-          let call = ChatToolCall(
-            toolUseId: block["id"]?.string ?? UUID().uuidString,
-            name: name,
-            summary: toolSummary(name: name, input: block["input"]),
-            task: taskChange(name: name, input: block["input"])
-          )
-          messages[index!].parts.append(.tool(call))
-          partIndexByToolUseId[call.toolUseId] = (index!, messages[index!].parts.count - 1)
-        }
-        // thinking 等其他 block：跳过
-      }
-      return index
-    }
-    // 未知 type：跳过
-    return nil
-  }
-}
-
-/// 把一个 tool_result 块挂回对应的工具调用；返回被回填的消息下标，没挂上（非 tool_result、
-/// 结果先于调用或来自被过滤的 sidechain）返回 nil。
-private func attachToolResult(
-  _ block: HcJSON,
-  partIndexByToolUseId: inout [String: (msg: Int, part: Int)],
-  messages: inout [ChatMsg]
-) -> Int? {
-  guard block["type"]?.string == "tool_result",
-    let toolUseId = block["tool_use_id"]?.string,
-    let target = partIndexByToolUseId[toolUseId]
-  else {
-    return nil
-  }
-  guard case .tool(var call) = messages[target.msg].parts[target.part] else { return nil }
-  let text = resultText(content: block["content"])
-  call.result = ChatToolResult(ok: block["is_error"]?.bool != true, preview: toolResultPreview(text))
-  // TaskCreate 的编号只在结果文本里，到这里才凑齐；认不出就保持没有编号（不上线）
-  if case .created(nil, let title, let description)? = call.task, let id = createdTaskId(text) {
-    call.task = .created(id: id, title: title, description: description)
-  }
-  messages[target.msg].parts[target.part] = .tool(call)
-  return target.msg
-}
-
 /// 一条记录是不是「用户输入」：type=user、非 sidechain、非 isMeta、不是后台任务通知、content 为
-/// 字符串且剥掉系统标签后非空——返回剥好的正文，否则 nil。normalize 的 user 气泡与 state_since
+/// 字符串且剥掉系统标签后非空——返回剥好的正文，否则 nil。投影层的用户气泡与 state_since
 /// 的轮起点共用此口径。
 func userInputText(_ r: [String: HcJSON]) -> String? {
   guard

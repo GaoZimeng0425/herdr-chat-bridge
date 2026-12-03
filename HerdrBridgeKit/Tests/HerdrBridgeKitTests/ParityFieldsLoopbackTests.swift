@@ -7,7 +7,7 @@ import Testing
 
 /// parity-1-discover 00 的回环契约测试（最高缝，先例 LoopbackContractTests）：三个新字段从数据源
 /// 一路到达线上——假 hc 快照里的 `parent`、会话记录夹具里的模型名与 TaskCreate / TaskUpdate →
-/// 真 bridge（HcAgentSource + HcChatSource）→ 进程内真客户端。断言只落在线上协议的首份快照。
+/// 真 bridge（HcAgentSource + HcChatSource）→ 进程内真客户端。断言只落在线上协议的首份快照 / 首条整串。
 @Suite
 struct ParityFieldsLoopbackTests {
 
@@ -91,18 +91,22 @@ struct ParityFieldsLoopbackTests {
         #expect(child?.model == "sonnet-5")  // 夹具末条助手消息的模型，去掉 claude- 前缀
         #expect(snap.agents.first { $0.terminal == "t3" }?.parent == "")
 
-        // Open 首份快照：工具调用带任务变更
+        // OpenProjected 首条整串：工具调用带任务变更
         let chatClient = Bridge_V1_ChatService.Client(wrapping: client)
-        let opened = try await chatClient.open(.with { $0.terminal = "t9" }, options: options) {
-          stream -> Bridge_V1_ChatEvent? in
+        let opened = try await chatClient.openProjected(.with { $0.terminal = "t9" }, options: options) {
+          stream -> Bridge_V1_ProjectedEvent? in
           for try await event in stream.messages { return event }
           return nil
         }
-        guard case .snapshot(let messages) = opened?.kind else {
-          Issue.record("Open 首条应为快照，实际：\(String(describing: opened))")
+        guard case .list(let list) = opened?.kind else {
+          Issue.record("OpenProjected 首条应为整串，实际：\(String(describing: opened))")
           return
         }
-        let tools = messages.messages.flatMap(\.parts).compactMap {
+        let parts = list.entries.flatMap { entry -> [Bridge_V1_Part] in
+          if case .assistant(let ai)? = entry.kind { return ai.parts }
+          return []
+        }
+        let tools = parts.compactMap {
           if case .tool(let call)? = $0.kind { return call }
           return nil
         }

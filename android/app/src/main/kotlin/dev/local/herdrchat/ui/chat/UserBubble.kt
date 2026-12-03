@@ -34,7 +34,6 @@ import dev.local.herdrchat.chat.Segment
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.chat.segmentParts
-import dev.local.herdrchat.ui.Tag
 import dev.local.herdrchat.ui.markdown.MarkdownContent
 import dev.local.herdrchat.ui.markdown.MarkdownTone
 import dev.local.herdrchat.ui.theme.C
@@ -50,7 +49,6 @@ import dev.local.herdrchat.ui.theme.Ty
 @Composable
 internal fun UserBubble(
     message: UiMessage,
-    showQueued: Boolean,
     onRetry: () -> Unit,
     waiting: Boolean = false,
     images: ChatImages = ChatImages.Placeholder,
@@ -73,9 +71,6 @@ internal fun UserBubble(
                         // 你粘贴的图（message-model 08）：画在文字之后
                         is Segment.Images -> ChatImageColumn(segment.refs, images, Modifier.padding(top = 6.dp))
                     }
-                }
-                if (showQueued) {
-                    Tag("排队中 · 本轮结束后处理", modifier = Modifier.padding(top = 5.dp))
                 }
                 if (waiting) {
                     Text(WAITING_LABEL, fontSize = Ty.microSize, color = C.T2, modifier = Modifier.padding(top = 3.dp))

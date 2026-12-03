@@ -27,19 +27,18 @@ package bridge.v1;
 
 import "google/protobuf/empty.proto";
 
-// 会话流：Open/History/Send/Interrupt/AnswerPrompt/ReadScreen。
+// 会话流：OpenProjected/HistoryProjected/ImageProjected/Send/Interrupt/AnswerPrompt/ReadScreen/SessionInfo。
+// 旧的 Open（ChatEvent：快照 + 追加 / 覆盖 + 进行中块事件）与 History（不透明游标）随 message-model 09 删除，
+// 编号与名字不复用（service 方法无编号；旧消息类型整段删除）。
 service ChatService {
-  // 打开会话：首条事件必为快照（messages + more），随后 append/update/reset/prompt/resolved
-  // 增量事件，以及 live（实时内容，见 ChatLive）。客户端关闭流 = 退订（取代 WS 的 chat.close）。
-  // reset（会话切换：/clear、/resume）之后服务端在同一条流上推新快照，客户端无需重开。
-  // 同一条流上，事件严格按服务端产出的顺序到达。
-  rpc Open(OpenRequest) returns (stream ChatEvent);
-
-  // 打开会话·新消息模型（message-model 02，手机设置里「新消息模型（试验）」打开时走这条；旧 Open 照旧是默认）。
+  // 打开会话（message-model 02；09 起唯一的打开方式）。
   // 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
   // 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
   // 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
-  // 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt / resolved，语义同 Open）。错误码同 Open。
+  // 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt：出现一个待确认，打开后补推仍挂起的；resolved：该确认已结束，
+  // 客户端按 request_id 撤卡）。客户端关闭流 = 退订。同一条流上，事件严格按服务端产出的顺序到达。
+  // 终端换了会话（/clear、/resume）→ 以 UNAVAILABLE（message 前缀 session_switched）结束，客户端重开 = 重发整串。
+  // 错误：无此终端 NOT_FOUND；非 agent FAILED_PRECONDITION（not_an_agent）；会话文件读不了 UNAVAILABLE（read_transcript_failed）。
   // OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50（打开给最后一屏够用的条数，更早的经 HistoryProjected 翻）。
   rpc OpenProjected(OpenRequest) returns (stream ProjectedEvent);
 
@@ -47,7 +46,7 @@ service ChatService {
   // 至多 limit 条（旧 → 新；0 = 服务端默认 50）与 more（前面还有没有）。取自这个终端上开着的 OpenProjected 流
   // 常驻内存的那份整投影（打开时整读一次），不再读会话文件；与流上的整串同源，所以翻页处不重复、不错位。
   // 编号对不上（会话已换号：/clear、/resume；或这个终端上没有开着的新路流）→ FAILED_PRECONDITION
-  // （message 前缀 cursor_expired，同 History），客户端重开 OpenProjected 流（重开 = 重发整串）。
+  // （message 前缀 cursor_expired），客户端重开 OpenProjected 流（重开 = 重发整串）。
   // 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
   rpc HistoryProjected(ProjectedHistoryRequest) returns (ProjectedHistoryReply);
 
@@ -58,13 +57,8 @@ service ChatService {
   // 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
   rpc ImageProjected(ProjectedImageRequest) returns (ProjectedImageReply);
 
-  // 往上翻页。before = 服务端给的不透明游标（快照或上一页 HistoryReply 的 before，原样带回、
-  // 不得解析）；空串 = 取最新一页。游标属于某个会话：会话已切换（/clear、/resume、Claude
-  // 重启）或文件被截断重写时返回 FAILED_PRECONDITION（message 含「游标失效」），客户端应重新 Open。
-  rpc History(HistoryRequest) returns (HistoryReply);
-
-  // 发一句话（透传 hc terminal.send）。ok（Empty 返回）= hc 收下，可能排队；
-  // 规范消息经后续 append 事件到达，客户端以同文本 user 消息对齐。
+  // 发一句话（透传 hc terminal.send）。ok（Empty 返回）= hc 收下，可能排队；bridge 同时记下「待落盘的发送」，
+  // 开着这条会话的流上出「发送中」占位（live_reset），落盘后历史里追加正式那条——客户端请求返回即撤本地占位，不按文字对齐。
   rpc Send(SendRequest) returns (google.protobuf.Empty);
 
   // 打断（透传 hc terminal.interrupt）。
@@ -115,19 +109,7 @@ service CommandsService {
 
 message OpenRequest {
   string terminal = 1;  // 终端 id，如 "t16y"
-  int32 limit = 2;      // 快照条数上限；0 = 服务端默认
-}
-
-message HistoryRequest {
-  string terminal = 1;
-  string before = 2;    // 不透明游标（ChatSnapshot/HistoryReply.before 原样带回）；空串 = 取最新一页
-  int32 limit = 3;
-}
-
-message HistoryReply {
-  repeated ChatMessage messages = 1;  // 旧 → 新
-  bool more = 2;                  // 还有更早的可翻
-  string before = 3;              // 再往前一页的游标（下次 HistoryRequest.before 原样带回）；more=false 时为空
+  int32 limit = 2;      // 整串条数上限；0 = 服务端默认
 }
 
 // 新消息模型翻页请求（message-model 07）。
@@ -239,30 +221,7 @@ message CommandInfo {
   optional string scope = 3;   // Mods source："builtin" | "plugin" | "user" | "mcp"
 }
 
-// ── Open 流事件 ──────────────────────────────────────────────
-
-message ChatEvent {
-  oneof kind {
-    ChatSnapshot snapshot = 1;  // 首条（及 reset 后的新快照，按 OpenRequest.limit 同参截断）
-    ChatMessage append = 2;     // 新消息
-    ChatMessage update = 3;     // 已有消息追加内容/工具结果：按 message.id 整条覆盖
-    ChatReset reset = 4;        // 会话切换：客户端清空，等新快照（同一条流上，无需重开）
-    ChatPrompt prompt = 5;      // prompt.shown：出现一个待确认（新 Open 流在首个快照后补推仍挂起的）
-    PromptResolved resolved = 6;  // prompt.resolved：该确认已结束，客户端按 request_id 撤卡
-    ChatLive live = 7;            // 实时内容（进行中的块、落盘取代、这一轮结束）；见 ChatLive
-  }
-}
-
-message ChatSnapshot {
-  repeated ChatMessage messages = 1;  // 旧 → 新
-  bool more = 2;                  // 还有更早的可翻（History）
-  string before = 3;              // 更早一页的游标（HistoryRequest.before 原样带回）；more=false 时为空
-  bool mods_connected = 4;        // 打开这一刻 Mods 是否已为这条会话报到。false = 这条会话眼下只有
-                                  // 历史、没有实时内容（没装 Mods，或装了还没报到）；之后变了经
-                                  // ChatLive.mods_state 推
-}
-
-message ChatReset {}
+// ── 确认卡（OpenProjected 流上的 prompt / resolved）──────────────
 
 // 一个待确认（stateless-bridge 10）。同一终端可同时挂多条，按 request_id 区分；
 // 客户端以挂起的 prompt（而非 agent.state）判定会话页是否 blocked。
@@ -312,77 +271,7 @@ enum PromptOutcome {
   PROMPT_OUTCOME_CANCELLED = 4;           // 被打断（hook 连接关闭）
 }
 
-// ── 实时内容（mods-live-channel）─────────────────────────────
-// 实时内容来自 Claude Code 里 Mods 的上报，不读会话文件。两种东西：
-//   · 进行中的块：还没写进会话文件的内容，没有消息编号；用临时块 id 标识，挂在列表末尾。
-//   · 正式消息：Mods 报了落盘的（不等会话文件真写出来），带消息编号（ChatMessage.id），按既有
-//     append/update 规则合并。
-// 顺序保证：同一条 Open 流上严格按服务端产出的顺序到达；commit 一定排在它撤掉的临时块之后。
-// 打开、重连、会话切换后的每个快照后面，服务端都紧跟重放：先发快照里没有的已完成消息（append），
-// 再对每个进行中的块发一条 started 和一条带「到目前为止全文」的 delta。快照会让客户端整体替换
-// 列表——不重放的话，正在出现的那段会消失到写完为止。
-// 临时块 id 由服务端定，一轮之内唯一。一条正式消息可以取代多个临时块（同一次回复的思考 + 正文）。
-// 不认识 live 的旧客户端按「未知事件」跳过，历史与翻页不受影响。
-message ChatLive {
-  string terminal = 1;    // 这条流对应的终端，与 OpenRequest.terminal 相同
-  oneof kind {
-    LiveBlockStarted started = 2;  // 一块进行中内容开始
-    LiveTextDelta delta = 3;       // 往一块追加文本
-    LiveCommit commit = 4;         // 落盘取代：撤掉临时块，并入正式消息
-    LiveDrop drop = 5;             // 作废：撤掉这些临时块
-    LiveTurnDone turn_done = 6;    // 这一轮结束
-    LiveModsState mods_state = 7;  // Mods 是否在为这条会话上报（变了才推）
-  }
-}
-
-message LiveBlockStarted {
-  string block_id = 1;   // 临时块 id；之后的 delta / commit / drop 用它指这一块
-  LiveBlockKind kind = 2;
-  string tool_name = 3;  // kind = TOOL 时的工具名；其余为空
-  string summary = 4;    // kind = TOOL 时的一句话说明（入参摘要）；其余为空
-  bool queued = 5 [deprecated = true];  // 已废弃（2026-12-02 撤回）：bridge 不再填。排队改由消息投影层重做，编号保留不复用
-}
-
-enum LiveBlockKind {
-  LIVE_BLOCK_KIND_UNSPECIFIED = 0;
-  LIVE_BLOCK_KIND_TEXT = 1;         // 助手正文
-  LIVE_BLOCK_KIND_THINKING = 2;     // 思考
-  LIVE_BLOCK_KIND_TOOL = 3;         // 工具调用
-  LIVE_BLOCK_KIND_USER_INPUT = 4;   // 用户输入（手机上发的、Mac 上敲的）；落盘后被正式的用户消息取代
-}
-
-// 往一块进行中内容追加文本：正文、思考、工具入参摘要都用它。
-message LiveTextDelta {
-  string block_id = 1;
-  string text = 2;       // 接在这块已有内容之后的文本
-}
-
-// 落盘取代：先撤掉 drop_block_ids 里的临时块，再并入正式消息。
-// append = 这条消息第一次出现（按 append 的既有规则）；update = 列表里已有它（同一条消息
-// 分几行落盘：先 append 后 update），按 message.id 整条覆盖。
-message LiveCommit {
-  repeated string drop_block_ids = 1;
-  oneof change {
-    ChatMessage append = 2;
-    ChatMessage update = 3;
-  }
-}
-
-// 作废：撤掉这些临时块（如下一轮开始时，上一轮没落盘的半截）。
-message LiveDrop {
-  repeated string block_ids = 1;
-}
-
-// 这一轮结束：助手不说了。包括被打断——被打断前已经说出来的部分会落盘，由 commit 并入。
-message LiveTurnDone {}
-
-// Mods 是否在为这条会话上报：打开之后才报到（如在 Claude Code 里敲了 /reload-plugins）、
-// 或 bridge 重启后它重新报到时为 true；变了才推。
-message LiveModsState {
-  bool connected = 1;
-}
-
-// ── 新消息模型：OpenProjected 流事件（message-model）──────────────
+// ── OpenProjected 流事件（message-model）──────────────────────────
 // 整串 = 投影层的输出：会话文件按文件里的先后排（分支选择 06 票起），用户消息（普通用户行、插入这一轮的
 // 排队附件）一律是 user 条目；相邻的 AI 块成一个 assistant 条目，中间隔了工具结果就分开；任务通知、hook
 // 注入、环境信息等附件不出条目。条目编号 = 这一条第一行的 uuid，之后不变（03 起的「按编号改一条」靠它）。
@@ -390,8 +279,8 @@ message LiveModsState {
 message ProjectedEvent {
   oneof kind {
     ProjectedList list = 1;         // 首条：整串，客户端整体替换
-    ChatPrompt prompt = 2;          // 同 ChatEvent.prompt
-    PromptResolved resolved = 3;    // 同 ChatEvent.resolved
+    ChatPrompt prompt = 2;          // 出现一个待确认（打开后补推仍挂起的）
+    PromptResolved resolved = 3;    // 该确认已结束：客户端按 request_id 撤卡
     // 历史追加一条（message-model 03）：接在整串末尾。客户端已有同编号的一条时按 updated 处理（不出两条）。
     ProjectedEntry appended = 4;
     // 历史按编号改一条（03）：同编号的那条整条换成它（工具结果回填、同一段 AI 回复长出新块）。
@@ -540,7 +429,7 @@ message Space {
   AgentState hottest = 4;        // 空间内 agent 最热状态；UNSPECIFIED = 无 agent（WS 的 null）
 }
 
-// ── 数据类型（对齐 WS v1.1 的 Agent/ChatMessage/Part） ────────
+// ── 数据类型（对齐 WS v1.1 的 Agent/Part） ────────
 
 message Agent {
   string terminal = 1;
@@ -586,29 +475,12 @@ enum AgentState {
   AGENT_STATE_ERROR = 5;
 }
 
-message ChatMessage {
-  string id = 1;       // 首条记录的 uuid（合并多行 block 的锚）
-  string terminal = 2;
-  Role role = 3;
-  string ts = 4;       // ISO 8601
-  repeated Part parts = 5;
-  reserved 6; reserved "source";  // 会话来源字段已删（zcode 移除，2026-11-23）
-  optional bool queued = 7;  // 排队输入（jsonl 记录级 promptSource=="queued"，00 票）；
-                             // true=turn 进行中发出的输入，客户端显示「排队中」；缺省=普通输入
-}
-
-enum Role {
-  ROLE_UNSPECIFIED = 0;
-  ROLE_USER = 1;
-  ROLE_ASSISTANT = 2;
-}
-
 message Part {
   oneof kind {
     string text = 1;       // 文本块
     ToolCall tool = 2;     // 工具块
     Reasoning reasoning = 3;  // 思考块（thinking/reasoning，两源透传；05 票）
-    ImageRef image = 4;       // 图片引用（message-model 08，只在新路的整串里出现）：按引用经 ImageProjected 取图
+    ImageRef image = 4;       // 图片引用（message-model 08）：按引用经 ImageProjected 取图
   }
 }
 
@@ -649,7 +521,7 @@ message ToolResult {
 
 // TaskCreate 的结构化形态。编号从工具结果文本解析（"Task #4 created successfully: …"）：
 // 编号不连续（见过 #1 后直接 #4），不能数第几个；结果未到或文本认不出 → 整个任务变更字段缺省，
-// 结果到达后经 update 事件补上。
+// 结果到达后经 updated 事件补上。
 message TaskCreated {
   int32 id = 1;
   string title = 2;        // 入参 subject

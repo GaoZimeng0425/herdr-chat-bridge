@@ -153,11 +153,11 @@ class SessionCardBehaviorTest {
         }
         compose.waitForIdle()
 
-        // 1. 点 agent 子会话 → 进它的会话页（c1 处于 working 态，显示统一等待行）
+        // 1. 点 agent 子会话 → 进它的会话页（还没有消息：空会话占位）
         compose.onNodeWithText("reviewer · 两轴评审").performClick()
         compose.waitForIdle()
         assertEquals(Chat("c1"), route)
-        compose.onNodeWithText("等待回复…").assertIsDisplayed()
+        compose.onNodeWithText("空会话 · 从手机发第一句").assertIsDisplayed()
 
         // 2. 返回列表，点普通程序子会话 → 进只读终端画面并读一次屏
         compose.onNodeWithContentDescription("返回").performClick()

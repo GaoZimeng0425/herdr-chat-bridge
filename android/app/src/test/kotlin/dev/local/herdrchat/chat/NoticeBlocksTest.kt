@@ -55,10 +55,4 @@ class NoticeBlocksTest {
         )
         assertEquals(listOf("u1", "n1", "a2:0"), visibleBlocks(blocks, ToolVisibility.Zen).map { it.key })
     }
-
-    @Test
-    fun `提示行是末块 Claude 又在回复 光标单独一行`() {
-        val blocks = displayBlocks(listOf(ai("a1", Part.Text("第一")), notice("n1", Notice.Kind.Interrupted)))
-        assertEquals(CursorAt.Alone, cursorPlacement(replying = true, blocks = blocks, live = emptyList()))
-    }
 }

@@ -251,6 +251,8 @@ struct ProjectedInProgressTests {
       #expect(view.entries.map(ProjectedOpenTests.shape) == ["ai a1 [Read a.swift]"])
       #expect(view.liveBlocks.isEmpty)
       #expect(Self.cursorShape(view.cursor) == "reply@none")
+      // 实时会话台留着补发的那份（同一个值类型，自己记落盘的调用号）也不开卡
+      #expect(await world.live.inProgress(sessionId: world.sessionId).blocks == 0)
       stream.close()
     }
   }

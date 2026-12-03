@@ -5,8 +5,8 @@ import Testing
 /// 2026-11-28 真机回归：手机一连上，mac bridge 吃满一个核、两分半涨到 5.4GB。
 /// 根因 = 跟随器每次 poll 都把会话文件从头解析一遍（203MB / 3 万行一轮约 4 秒，追不上 2 秒一拍），
 /// 叠加 JSONSerialization 的解析树是自动释放对象、追不上时循环从不让出线程 → 无人回收。
-/// 跟随器本身已随 mods-live-channel 票 08（2026-11-29）删除；这里留下的是整读、倒读分页和归一化
-/// 在大会话上仍然成立的保证：结果与一次性归一化相同、延迟释放对象就地排空、预览不钉着来源。
+/// 跟随器本身已随 mods-live-channel 票 08（2026-11-29）删除；这里留下的是整读与投影在大会话上仍然成立的保证：
+/// 分块整读的结果与一次性投影相同、延迟释放对象就地排空、预览不钉着来源（倒读分页随 message-model 09 删除）。
 /// 数据按真实大会话的形状合成（体积大头是与聊天无关的大行）。
 /// 同组串行：内存读数不该被同组的其他测试搅到。别的组仍并行，所以这里的断言只用
 /// 线程局部的计数，或「释放前后之差」这种两次读数之间只隔一次释放的窗口。
@@ -19,25 +19,20 @@ struct TranscriptScaleTests {
     return url
   }
 
-  // MARK: - 行为：整读一份超过读取块大小的文件（含横跨多块的单行），结果与一次性归一化相同
+  // MARK: - 行为：整读一份超过读取块大小的文件（含横跨多块的单行），结果与一次性投影相同
 
-  @Test func wholeReadOfAMultiChunkFileMatchesOneShotNormalization() throws {
+  @Test func wholeReadOfAMultiChunkFileMatchesOneShotProjection() throws {
     let lines = SyntheticTranscript.lines(turns: 8, fillerBytesPerTurn: 2_400_000)  // 单行最大 1.2MB，跨块
     let file = try writeTemporary(lines)
     defer { try? FileManager.default.removeItem(at: file) }
-    let transcript = try readWholeTranscript(path: file.path, terminal: "t")
+    let read = try readProjectionRead(path: file.path)
 
-    let expected = normalizeIndexed(lines, terminal: "t")
-    var lineStarts: [Int] = []
-    var offset = 0
-    for line in lines {
-      lineStarts.append(offset)
-      offset += line.utf8.count + 1
-    }
-    #expect(transcript.messages.count == 16)
-    #expect(transcript.messages == expected.messages)
-    // 每条消息首条记录的字节偏移 = 它那一行的行首（快照与翻页的切点靠它）
-    #expect(transcript.offsets == expected.firstLines.map { lineStarts[$0] })
+    let expected = TranscriptProjection.project(lines.compactMap { HcJSON.parse(Data($0.utf8))?.object })
+    // 每轮 = 用户气泡 + 工具结果前后两条 AI 条目
+    #expect(read.projection.entries.count == 24)
+    #expect(read.projection.entries == expected)
+    // 读到的位置 = 文件末尾（每行都以换行结尾；压缩后补读尾部从这里起）
+    #expect(read.endOffset == lines.reduce(0) { $0 + $1.utf8.count + 1 })
   }
 
   // MARK: - 内存：解析树不滞留在当前线程的延迟释放池里
@@ -86,18 +81,20 @@ struct TranscriptScaleTests {
       #"{"type":"user","uuid":"r1","message":{"role":"user","content":[{"tool_use_id":"toolu_1","type":"tool_result","content":""#.utf8
     ) + Data(repeating: 0x61, count: 64 << 20) + Data("\"}]}}".utf8)
     let lines = [toolUse, String(decoding: toolResult, as: UTF8.self)]
-    var messages: [ChatMsg] = []
-    autoreleasepool { messages = normalizeRecords(lines, terminal: "t") }  // 解析树在这里面就放掉了
+    var entries: [ProjectedEntry] = []
+    autoreleasepool {  // 解析树在这里面就放掉了
+      entries = TranscriptProjection.project(lines.compactMap { HcJSON.parse(Data($0.utf8))?.object })
+    }
     do {
-      guard case .tool(let call)? = messages.first?.parts.first else {
-        Issue.record("没归一化出工具调用")
+      guard case .assistant(let parts)? = entries.first?.kind, case .tool(let call)? = parts.first else {
+        Issue.record("没投影出工具调用")
         return
       }
       #expect(call.result?.preview == String(repeating: "a", count: 500) + "…")  // 前 500 字加省略号
     }
     // 来源（解析树）已经放掉：这条消息还占着多少，就是预览自己钉着的量
     let before = bytesInUseMB()
-    messages.removeAll()
+    entries.removeAll()
     let held = before - bytesInUseMB()
     // 性质：截断产物是独立存储。工具输出动辄几十 KB，预览若还引用着来源，
     // 一份 2.2MB 的消息就能在内存里占出上百 MB
@@ -110,37 +107,19 @@ struct TranscriptScaleTests {
     defer { try? FileManager.default.removeItem(at: file) }
     var counts: [Int] = []
     for _ in 0..<5 {
-      counts.append(try autoreleasedObjects { try readWholeTranscript(path: file.path, terminal: "t") })
+      counts.append(try autoreleasedObjects { _ = try readProjectionRead(path: file.path) })
     }
     // 回归时每读一块留一个对象（read 返回的 Data 是自动释放对象）：206MB 的会话整读后挂了 212MB，
-    // 是归一化结果（5MB）的 40 倍
+    // 是读出结果（5MB）的 40 倍
     #expect(counts.filter { $0 == 0 }.count >= 4, "每次整读留在当前线程延迟释放池里的对象数 \(counts)")
   }
 
-  @Test func pagingLeavesNothingInTheThreadsReleaseQueue() throws {
-    // 约 6MB：连翻五页，每页要倒读好几个块、逐行判分组
-    let file = try writeTemporary(SyntheticTranscript.lines(turns: 180, fillerBytesPerTurn: 16_000))
-    defer { try? FileManager.default.removeItem(at: file) }
-    let size = (try FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.intValue ?? 0
-    var counts: [Int] = []
-    var cursor: Int? = nil
-    for _ in 0..<5 {
-      var page = TranscriptPage(messages: [], olderOffset: nil)
-      counts.append(
-        try autoreleasedObjects {
-          page = readPageBackward(path: file, terminal: "t", end: cursor ?? size, limit: 20)
-        })
-      #expect(!page.messages.isEmpty)
-      cursor = page.olderOffset
-    }
-    // 回归时逐行剥系统标签、每块读取都会留下延迟释放对象
-    #expect(counts.filter { $0 == 0 }.count >= 4, "每次翻页留在当前线程延迟释放池里的对象数 \(counts)")
-  }
 }
 
 /// 按真实大会话形状合成的会话记录（内容虚构）：每轮 = 用户输入 + 助手（思考/文本 → 工具调用 →
 /// 收尾，同一 message.id 分三行）+ 工具结果，中间夹 api-request / file-history-snapshot /
-/// last-prompt 等与聊天无关的行——真实文件里它们占三分之二的行数和绝大部分体积。
+/// last-prompt 等与聊天无关的行——真实文件里它们占三分之二的行数和绝大部分体积。带 uuid 的行按先后串成
+/// 一条 parentUuid 链（与真实文件一样只有一条分支），整读时的当前分支 = 全部行。
 /// 直接拼 JSON 文本而不走 HcJSON.encoded()：后者逐个字符串调 Foundation 序列化，几万次调用
 /// 的中间对象同样滞留在测试线程上，既慢又把邻座测试的内存测量带偏。
 enum SyntheticTranscript {
@@ -166,7 +145,7 @@ enum SyntheticTranscript {
 
   static func userLine(index i: Int) -> String {
     record([
-      str("parentUuid", "p\(i)"), raw("isSidechain", "false"), str("cwd", "/tmp/demo"),
+      str("parentUuid", "q\(i)-1"), raw("isSidechain", "false"), str("cwd", "/tmp/demo"),
       str("type", "user"), str("uuid", "u\(i)"), str("timestamp", stamp(i)),
       raw("message", record([
         str("role", "user"),
@@ -182,7 +161,8 @@ enum SyntheticTranscript {
       let mid = str("id", "m\(i)")
       return [
         record([
-          str("type", "api-request"), str("uuid", "q\(i)-1"), ts,
+          str("type", "api-request"), str("uuid", "q\(i)-1"),
+          i == 0 ? raw("parentUuid", "null") : str("parentUuid", "a\(i - 1)-3"), ts,
           raw("request", record([
             str("model", "claude"), str("system", half),
             raw("messages", array([record([
@@ -193,7 +173,7 @@ enum SyntheticTranscript {
         ]),
         userLine(index: i),
         record([
-          str("type", "assistant"), str("uuid", "a\(i)-1"), ts,
+          str("type", "assistant"), str("uuid", "a\(i)-1"), str("parentUuid", "u\(i)"), ts,
           raw("message", record([
             mid, str("role", "assistant"),
             raw("content", array([
@@ -211,7 +191,7 @@ enum SyntheticTranscript {
           ])),
         ]),
         record([
-          str("type", "assistant"), str("uuid", "a\(i)-2"), ts,
+          str("type", "assistant"), str("uuid", "a\(i)-2"), str("parentUuid", "a\(i)-1"), ts,
           raw("message", record([
             mid, str("role", "assistant"),
             raw("content", array([record([
@@ -221,7 +201,7 @@ enum SyntheticTranscript {
           ])),
         ]),
         record([
-          str("type", "user"), str("uuid", "r\(i)"), ts,
+          str("type", "user"), str("uuid", "r\(i)"), str("parentUuid", "a\(i)-2"), ts,
           raw("message", record([
             str("role", "user"),
             raw("content", array([record([
@@ -231,11 +211,11 @@ enum SyntheticTranscript {
           ])),
         ]),
         record([
-          str("type", "api-request"), str("uuid", "q\(i)-2"), ts,
+          str("type", "api-request"), str("uuid", "q\(i)-2"), str("parentUuid", "r\(i)"), ts,
           raw("request", record([str("model", "claude"), str("system", half), raw("messages", "[]")])),
         ]),
         record([
-          str("type", "assistant"), str("uuid", "a\(i)-3"), ts,
+          str("type", "assistant"), str("uuid", "a\(i)-3"), str("parentUuid", "q\(i)-2"), ts,
           raw("message", record([
             mid, str("role", "assistant"),
             raw("content", array([record([str("type", "text"), str("text", "搞定第 \(i) 处。")])])),

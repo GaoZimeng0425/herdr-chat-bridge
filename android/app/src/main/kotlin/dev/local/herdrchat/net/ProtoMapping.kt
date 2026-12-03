@@ -1,14 +1,8 @@
 package dev.local.herdrchat.net
 
 import bridge.v1.Bridge
-import bridge.v1.appendOrNull
-import bridge.v1.liveOrNull
-import bridge.v1.promptOrNull
-import bridge.v1.resetOrNull
-import bridge.v1.resolvedOrNull
 import bridge.v1.snapshotOrNull
 import bridge.v1.statusOrNull
-import bridge.v1.updateOrNull
 import bridge.v1.updatedOrNull
 import bridge.v1.usageOrNull
 
@@ -58,17 +52,7 @@ object ProtoMapping {
         hottest = agentState(s.hottest),
     )
 
-    fun chatMessage(m: Bridge.ChatMessage): ChatMessage = ChatMessage(
-        id = m.id,
-        terminal = m.terminal,
-        role = if (m.role == Bridge.Role.ROLE_ASSISTANT) "assistant" else "user",
-        ts = m.ts,
-        parts = m.partsList.mapNotNull(::part),
-        // optional：缺省与显式 false 都归 false（00 票）
-        queued = m.hasQueued() && m.queued,
-    )
-
-    /** 一块；未知形态归 null，调用方跳过不崩（易碎逻辑纪律）。旧消息与新整串的 AI 条目共用。 */
+    /** 一块（整串的 AI 条目里的）；未知形态归 null，调用方跳过不崩（易碎逻辑纪律）。 */
     private fun part(p: Bridge.Part): Part? = when (p.kindCase) {
         Bridge.Part.KindCase.TEXT -> Part.Text(p.text)
         Bridge.Part.KindCase.TOOL -> Part.Tool(
@@ -121,13 +105,13 @@ object ProtoMapping {
 
     private fun projectedLiveBlock(b: Bridge.ProjectedLiveBlock): ProjectedLiveBlock? = when (b.kindCase) {
         Bridge.ProjectedLiveBlock.KindCase.TEXT ->
-            ProjectedLiveBlock(id = b.id, kind = LiveEvent.BlockKind.TEXT, text = b.text)
+            ProjectedLiveBlock(id = b.id, kind = LiveBlockKind.TEXT, text = b.text)
         Bridge.ProjectedLiveBlock.KindCase.THINKING ->
-            ProjectedLiveBlock(id = b.id, kind = LiveEvent.BlockKind.THINKING, text = b.thinking)
+            ProjectedLiveBlock(id = b.id, kind = LiveBlockKind.THINKING, text = b.thinking)
         Bridge.ProjectedLiveBlock.KindCase.TOOL ->
-            ProjectedLiveBlock(id = b.id, kind = LiveEvent.BlockKind.TOOL, toolName = b.tool.name, summary = b.tool.summary)
+            ProjectedLiveBlock(id = b.id, kind = LiveBlockKind.TOOL, toolName = b.tool.name, summary = b.tool.summary)
         Bridge.ProjectedLiveBlock.KindCase.USER ->
-            ProjectedLiveBlock(id = b.id, kind = LiveEvent.BlockKind.USER_INPUT, text = b.user.text, waiting = b.user.waiting)
+            ProjectedLiveBlock(id = b.id, kind = LiveBlockKind.USER_INPUT, text = b.user.text, waiting = b.user.waiting)
         else -> null
     }
 
@@ -222,67 +206,6 @@ object ProtoMapping {
         more = reply.more,
     )
 
-    /** History 回复 → 前插页（带更早一页的不透明游标）。 */
-    fun historyPage(reply: Bridge.HistoryReply, terminal: String) = BridgeEvent.HistoryPage(
-        terminal = terminal,
-        messages = reply.messagesList.map(::chatMessage),
-        more = reply.more,
-        before = reply.before,
-    )
-
-    /** Open 流事件。terminal 一律取流上下文——ChatMessage / ChatLive 里自带的那个不读。 */
-    fun chatEvent(ev: Bridge.ChatEvent, terminal: String): BridgeEvent? = when {
-        ev.snapshotOrNull != null -> BridgeEvent.ChatSnapshot(
-            terminal = terminal,
-            messages = ev.snapshot.messagesList.map(::chatMessage),
-            more = ev.snapshot.more,
-            before = ev.snapshot.before,
-            modsConnected = ev.snapshot.modsConnected,
-        )
-        ev.appendOrNull != null -> BridgeEvent.ChatAppended(terminal, chatMessage(ev.append))
-        ev.updateOrNull != null -> BridgeEvent.ChatUpdated(terminal, chatMessage(ev.update))
-        ev.resetOrNull != null -> BridgeEvent.ChatReset(terminal)
-        ev.promptOrNull != null -> BridgeEvent.PromptShown(prompt(ev.prompt, terminal))
-        ev.resolvedOrNull != null -> BridgeEvent.PromptResolved(terminal, ev.resolved.requestId)
-        ev.liveOrNull != null -> liveEvent(ev.live, terminal)
-        else -> null
-    }
-
-    /**
-     * 实时内容六种各归其位。认不出的归 null：没有种类或种类不认识、块的种类未填或不认识
-     * （对端以后新增的分支）、commit 没带正式消息。
-     */
-    private fun liveEvent(live: Bridge.ChatLive, terminal: String): BridgeEvent? {
-        val event = when (live.kindCase) {
-            Bridge.ChatLive.KindCase.STARTED -> {
-                val kind = blockKind(live.started.kind) ?: return null
-                LiveEvent.Started(live.started.blockId, kind, live.started.toolName, live.started.summary)
-            }
-            Bridge.ChatLive.KindCase.DELTA -> LiveEvent.Delta(live.delta.blockId, live.delta.text)
-            Bridge.ChatLive.KindCase.COMMIT ->
-                if (live.commit.hasAppend()) {
-                    LiveEvent.Commit(live.commit.dropBlockIdsList.toList(), chatMessage(live.commit.append), overwrite = false)
-                } else if (live.commit.hasUpdate()) {
-                    LiveEvent.Commit(live.commit.dropBlockIdsList.toList(), chatMessage(live.commit.update), overwrite = true)
-                } else {
-                    return null
-                }
-            Bridge.ChatLive.KindCase.DROP -> LiveEvent.Drop(live.drop.blockIdsList.toList())
-            Bridge.ChatLive.KindCase.TURN_DONE -> LiveEvent.TurnDone
-            Bridge.ChatLive.KindCase.MODS_STATE -> LiveEvent.ModsState(live.modsState.connected)
-            else -> return null
-        }
-        return BridgeEvent.ChatLive(terminal, event)
-    }
-
-    private fun blockKind(kind: Bridge.LiveBlockKind): LiveEvent.BlockKind? = when (kind) {
-        Bridge.LiveBlockKind.LIVE_BLOCK_KIND_TEXT -> LiveEvent.BlockKind.TEXT
-        Bridge.LiveBlockKind.LIVE_BLOCK_KIND_THINKING -> LiveEvent.BlockKind.THINKING
-        Bridge.LiveBlockKind.LIVE_BLOCK_KIND_TOOL -> LiveEvent.BlockKind.TOOL
-        Bridge.LiveBlockKind.LIVE_BLOCK_KIND_USER_INPUT -> LiveEvent.BlockKind.USER_INPUT
-        Bridge.LiveBlockKind.LIVE_BLOCK_KIND_UNSPECIFIED, Bridge.LiveBlockKind.UNRECOGNIZED -> null
-    }
-
     /** 任务变更：只有 TaskCreate / TaskUpdate 的调用带；其余（含对端以后新增的分支）归 null。 */
     private fun taskChange(tool: Bridge.ToolCall): TaskChange? = when (tool.taskCase) {
         Bridge.ToolCall.TaskCase.TASK_CREATED -> TaskChange.Created(
@@ -306,15 +229,15 @@ object ProtoMapping {
     }
 }
 
-/**
- * History 回游标失效：会话已切换（/clear、/resume、Claude 重启）或文件被重写。
- * 服务端约定 FAILED_PRECONDITION + message 前缀 `cursor_expired`（同码的 `not_an_agent` 不算）；
- * 客户端收到后重新打开会话回到最新一页。
- */
 /** 确认已被处理（别的设备或电脑上先答、超时、被打断）：AnswerPrompt 的 ABORTED。 */
 fun isPromptResolved(error: Throwable): Boolean =
     error is io.grpc.StatusException && error.status.code == io.grpc.Status.Code.ABORTED
 
+/**
+ * HistoryProjected 编号对不上：会话已换号（/clear、/resume、Claude 重启）或流已关。
+ * 服务端约定 FAILED_PRECONDITION + message 前缀 `cursor_expired`（同码的 `not_an_agent` 不算）；
+ * 客户端收到后重新打开会话（= 重发整串）。
+ */
 fun isCursorExpired(error: Throwable): Boolean =
     error is io.grpc.StatusException &&
         error.status.code == io.grpc.Status.Code.FAILED_PRECONDITION &&

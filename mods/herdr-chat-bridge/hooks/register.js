@@ -2,24 +2,23 @@
 //
 // 只订阅、只往本机上报；每个事件原样 next(e) 放行，不改任何内容。手机发消息走另一条路（hc），不在这里。
 // 报出去的只有会话里的内容：报到（hello：会话开始时一次、之后每隔 HEARTBEAT_MS 一次、任何一次上报失败之后的
-// 第一次成功之前也补一声——都带着进行中各块的全文），模型正文与思考逐段（delta），助手记录落盘时
-// （append：正文行与思考行——思考行决定消息编号，必须一起报），你发的一句话（prompt：prompt.submit 的原文）
-// 与它那一行用户记录落盘时（append，prompt 门），一轮结束（turn_done，带上还在等落盘的输入），
+// 第一次成功之前也补一声——都带着进行中各块的全文），模型正文与思考逐段（delta），一行记录存进会话之前原样转发
+// （row，见下），输入的一句话（prompt：prompt.submit 的原文，带不带 turnId），一轮结束（turn_done），
 // 一次工具调用开始执行（tool：tool.call 的真正工具名与截断过的入参——用户环境里模型调的是 REPL 外壳，
-// 里面每次调用各报一条），工具调用那一行与工具结果那一行落盘时（append：response 门的 tool_use、
-// tool-result 门的 tool_result；引擎补写的合成行带 synthetic，06）。
+// 里面每次调用各报一条）。这一行算什么、怎么显示，一律归 bridge 的投影层，这里不做判断。
+// 0.11.0（message-model 09）起不做任何语义过滤：子代理的片段 / 工具 / 输入、以 / 开头的输入也照报，片段、工具、输入
+// 与 hello 的每块都带 agentId（主会话为 null）——要不要显示归投影层。只剩运输层的取舍：空白输入没有内容可转发，不报。
 // 另有一份不是会话内容的清单：斜杠命令（commands：$.command.list() 的原样列表，每条说明截到 COMMAND_DESC_MAX 字）——
 // 会话启动、换会话、bridge 换地址、清单内容变了（/reload-plugins 等）时各报一次，手机 `/` 面板的数据源。
 // 还有账户用量（usage：session.measure 的 rateLimits 原样，5 小时 / 7 天窗口的已用百分比与重置时刻，session-info 03）——
 // 每次 session.measure 都过一遍：窗口挪了（整 1 个点）立刻报，没挪最多每分钟重报一次刷新测得时刻；会话启动、换会话、bridge 换地址后用 $.session.usage() 补报一次。
 // 不另起定时器（心跳只在还没补报成功时顺手再试）。
-// 体积（06 定）：入参里每个字符串至多 INPUT_TEXT_MAX 字、结果至多 RESULT_TEXT_MAX 字——手机上只用得到预览，
-// 完整内容走会话文件这条历史通道，MB 级的工具输出永远不经过这里。
+// 体积（06 定）：工具入参里每个字符串至多 INPUT_TEXT_MAX 字（只用来算一句话说明）。
 //
 // 原样转发行（row，message-model 03）：一个 session.append 钩子用数组门订 ROW_DOORS 七个门，每一行（含子代理的，带 agentId）
 // 带着 door / origin / uuid 原样报给 bridge，不做任何挑选——这一行算什么、显不显示，归 bridge 的投影层。只做运输层的机械处理：
-// 图片块的 data 省略、字符串超过 ROW_TEXT_MAX 字截断，都记进 clipped。上面那些旧路的上报（append / prompt / tool…）照旧，
-// 新路切换（message-model 09）时删。
+// 图片块的 data 省略、字符串超过 ROW_TEXT_MAX 字截断，都记进 clipped。
+// 0.10.0（message-model 09）删掉了旧路的逐类行上报（append）与 hello 里还没落盘的输入（user_input）：你说的话的占位改由投影层出。
 // 线上格式（v1）与 bridge 那头的解析在 HerdrBridgeKit/Sources/HerdrBridgeKit/ModsReport.swift 的头注释里。
 // 票 00 实测出来的硬要求（都会让上报悄悄失效，改之前先看 .scratch/mods-live-channel/issues/00-spike-premises.md）：
 //   · session.append 按门匹配着订阅（否则会话里会多出一行「herdr-chat-bridge: its session.append hook was skipped」）；
@@ -28,7 +27,8 @@
 //   · 读配置要懒加载：启动期就有事件，配置文件每次用到时重读（bridge 换端口不用重装）；
 //   · 正文片段的上报不等待——等的话每段正文都要晚一个往返才到终端；
 //   · 片段必须逐段 yield 往上透传，最后 return 结束值，否则吞掉模型输出；
-//   · 带 agentId 的是子代理的请求与记录（带着主会话号报上来），一律不报；
+//   · 带 agentId 的是子代理的请求（带着主会话号报上来）：片段、工具、输入、记录一律照报、带上 agentId，显不显示归投影层；
+//     子代理的片段按它自己那次请求（turnId, index）记块，不能串进主会话的 currentStep；
 //   · 流式路径上（turn.step）的上报一律不等回包：等的话模型请求会被 bridge 的快慢拖住；
 //   · `$.command` 这类 `$` 上的命名空间不能当值读（`typeof $.command.list` 过不了官方 `claude plugin validate`：
 //     「$.command is used as a value」），只能在调用处直接 `$.command.list()`，取不到就当没有；
@@ -36,7 +36,7 @@
 //     开着的会话靠它在一个间隔内重新被认出。
 
 const REPORT_VERSION = 1;
-const PLUGIN_VERSION = '0.9.0';
+const PLUGIN_VERSION = '0.11.0';
 const TOKEN_HEADER = 'X-Herdr-Mods-Token';
 // bridge 的地址与口令：Mac app 写在 Mods 目录里的生成文件
 const CONFIG_FILE = 'endpoint.json';
@@ -44,14 +44,12 @@ const CONFIG_FILE = 'endpoint.json';
 const HEARTBEAT_MS = 5000;
 // 排着队还没发完的正文片段上限；超过就丢（这一段落盘后会被正式消息整条取代）
 const PENDING_CHUNKS_MAX = 300;
-// 等一条上报发完的最长时间：记录落盘、一轮结束不能被 bridge 拖住
+// 等一条上报发完的最长时间：会话启动、一轮结束不能被 bridge 拖住
 const SEND_WAIT_MS = 2000;
-// 块的种类在响应里的先后（与 bridge 同一条规则）：思考、正文、工具调用
+// 块的种类在响应里的先后（与 bridge 投影层同一条规则）：思考、正文、工具调用
 const BLOCK_ORDER = { thinking: 0, text: 1, tool_use: 2 };
 // 工具入参里每个字符串字段最多带多少字（一句话说明只用描述、命令或文件名，80 字以内）
 const INPUT_TEXT_MAX = 1000;
-// 工具结果最多带多少字（手机上的预览是 500 字）
-const RESULT_TEXT_MAX = 2000;
 // 入参往下截几层、数组与对象各留几项（入参是模型写的 JSON，形状不定）
 const INPUT_DEPTH_MAX = 3;
 const INPUT_ITEMS_MAX = 20;
@@ -70,8 +68,10 @@ let config = null;
 // 上报串行发出：上一条发出（等到回包或失败）才发下一条，bridge 按到达顺序落地
 let queue = Promise.resolve();
 let pendingChunks = 0;
-// 当前这次模型请求（turn.step 的 turnId 与序号）：同一请求的各行归一条消息
+// 当前这次模型请求（turn.step 的 turnId 与序号）：主会话 response 门的行带上它，投影层按它撤掉被这一行取代的进行中的块
 let currentStep = null;
+// 子代理各自当前的模型请求（agentId → { turn, index }）：它的片段按这个记块，它的 response 门行落盘时按这个剪块
+const agentSteps = new Map();
 let lastSid = null;
 let lastTerm = null;
 // 心跳定时器；session.start（含模块重载）时重起
@@ -97,13 +97,9 @@ function resetSyncState() {
   usageSynced = false;
   lastUsageHash = null;
 }
-// 你发的每句话的编号：会话内递增，带上模块起来的时刻，模块重载后也不和之前的撞
-const PROMPT_EPOCH = Date.now().toString(36);
-let promptSeq = 0;
-// 这一轮进行中的各块：「轮 / 请求序号 / 块下标」→ { step, block, kind, 到目前为止的全文 text }；
-// 你发的还没落盘的话：「prompt/编号」→ { prompt, kind: 'user_input', text, queuedIn（回复进行中发的：那一轮的 turnId）}。
-// 还在跑的工具：「tool/调用号」→ { kind: 'tool', tool: { id, name, input（截断过）} }。
-// 落盘的块从这里剪掉（与 bridge 撤块的规则一致），一轮结束清空。没有 bridge（没配置）时也记着：
+// 这一轮进行中的各块：「子代理号 / 轮 / 请求序号 / 块下标」→ { step, block, kind, agentId, 到目前为止的全文 text }；
+// 还在跑的工具：「tool/调用号」→ { kind: 'tool', agentId, tool: { id, name, input（截断过）} }。主会话的 agentId 为 null。
+// 落盘的块从这里剪掉（与 bridge 投影层撤块的规则一致），一轮结束清空。没有 bridge（没配置）时也记着：
 // bridge 中途才起来的话，第一声 hello 就能交出整块
 const liveBlocks = new Map();
 // 这一轮里调用那一行已经落盘的调用号：不经 REPL 的环境里它先于 tool.call，之后来的 tool.call 不再开卡。一轮结束清空
@@ -161,16 +157,15 @@ function envelope(ev, extra) {
   );
 }
 
-function blockKey(step, block) {
-  return step.turn + '/' + step.index + '/' + block;
+function blockKey(step, block, agentId) {
+  return (agentId || '') + '/' + step.turn + '/' + step.index + '/' + block;
 }
 
-// hello 带的：进行中的各块，按开始的先后
+// hello 带的：进行中的各块，按开始的先后，每块标 agentId（主会话为 null）
 function carriedBlocks() {
   return Array.from(liveBlocks.values()).map((b) => {
-    if (b.kind === 'user_input') return { kind: 'user_input', prompt: b.prompt, text: b.text };
-    if (b.kind === 'tool') return { kind: 'tool', tool: b.tool };
-    return { step: { turn: b.step.turn, index: b.step.index }, block: b.block, kind: b.kind, text: b.text };
+    if (b.kind === 'tool') return { kind: 'tool', agentId: b.agentId, tool: b.tool };
+    return { step: { turn: b.step.turn, index: b.step.index }, block: b.block, kind: b.kind, agentId: b.agentId, text: b.text };
   });
 }
 
@@ -188,12 +183,6 @@ function clipInput(value, depth) {
   const out = {};
   for (const key of Object.keys(value).slice(0, INPUT_ITEMS_MAX)) out[key] = clipInput(value[key], level + 1);
   return out;
-}
-
-// 截断过的结果：字符串原样截；块数组取文字块用换行拼（与 bridge 的 resultText 同一条规则），图片等丢掉
-function clipResult(content) {
-  const text = typeof content === 'string' ? content : contentText(content);
-  return text.length > RESULT_TEXT_MAX ? text.slice(0, RESULT_TEXT_MAX) : text;
 }
 
 // 不劈开 UTF-16 代理对的安全截断：落单的半个代理对 bridge 那头 JSON 解不开，整条上报会被拒
@@ -238,48 +227,6 @@ function toolInput(e) {
     if (key !== 'tool' && key !== 'tool_use_id' && key !== 'agentId' && key !== 'turnId') input[key] = e[key];
   }
   return input;
-}
-
-// 助手记录里要报的块：正文、思考（签名不带）、加密的思考（只报类型）、工具调用（入参截断）。别的块认不出，整行不报
-function reportedBlock(b) {
-  if (!b) return null;
-  if (b.type === 'thinking') return { type: 'thinking', thinking: b.thinking || '' };
-  if (b.type === 'redacted_thinking') return { type: 'redacted_thinking' };
-  if (b.type === 'text') return { type: 'text', text: b.text || '' };
-  if (b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string') {
-    return { type: 'tool_use', id: b.id, name: b.name, input: clipInput(b.input || {}) };
-  }
-  return null;
-}
-
-function promptKey(id) {
-  return 'prompt/' + id;
-}
-
-// 一行用户记录落的是哪几句话：原文完全对得上的那一句；对不上时，原文里依次包含的那几句（排队的几句被合成
-// 一行落盘时——05 实测里排队的每句各落一行，没碰到合并，这是兜底）。都对不上（命令、技能展开出来的行）就
-// 一句也不配——宁可那句话等这一轮结束时撤掉、重开会话再看，也不拿别人的行去撤它
-function pendingPromptsFor(text) {
-  const pending = Array.from(liveBlocks.values()).filter((b) => b.kind === 'user_input');
-  const exact = pending.find((b) => b.text === text);
-  if (exact) return [exact];
-  let from = 0;
-  const contained = [];
-  for (const b of pending) {
-    const at = b.text ? text.indexOf(b.text, from) : -1;
-    if (at < 0) continue;
-    contained.push(b);
-    from = at + b.text.length;
-  }
-  return contained;
-}
-
-// 用户记录的 content 是块数组（请求携带的形态）：拿文字块拼出原文，用来和 prompt.submit 的原文对。
-// 用换行拼：与 bridge 把这一行拼成文件形态的规则相同（LiveSessions.swift 的 userRecord），改一边要改另一边
-function contentText(content) {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
 }
 
 function helloPayload($) {
@@ -335,6 +282,7 @@ async function syncSession($, wait) {
   lastSid = sid;
   lastTerm = await currentTerminal($);
   liveBlocks.clear();
+  agentSteps.clear();
   resetSyncState();
   await send($, helloPayload($), wait);
   syncCommands($, true).catch(() => {});
@@ -418,10 +366,12 @@ async function report($, ev, extra, wait) {
   return send($, envelope(ev, extra), wait);
 }
 
-// 落盘的块从进行中的集合里剪掉：与 bridge 撤块同一条规则——思考行落盘只收思考的（正文还在往外流），
+// 落盘的块从进行中的集合里剪掉：与 bridge 投影层撤块同一条规则——思考行落盘只收思考的（正文还在往外流），
 // 正文行落盘连思考的一起收，工具调用那一行连正文一起收；行里的每个工具调用收掉同一调用号的工具块。
-// 合成行（step 为 null）只收它自己的工具块。不剪的话下一次心跳会把已经落盘的内容又报成新的块
-function forgetLanded(step, message) {
+// 合成行（step 为 null）只收它自己的工具块。子代理的行只收它自己（同一 agentId、同一请求）的块。
+// 不剪的话下一次心跳会把已经落盘的内容又报成新的块
+function forgetLanded(step, message, agentId) {
+  if (!message || !Array.isArray(message.content)) return;
   let frontier = -1;
   for (const b of message.content) {
     if (b && BLOCK_ORDER[b.type] !== undefined) frontier = Math.max(frontier, BLOCK_ORDER[b.type]);
@@ -432,7 +382,8 @@ function forgetLanded(step, message) {
   }
   if (!step) return;
   for (const [key, b] of liveBlocks) {
-    if (b.kind === 'user_input' || b.kind === 'tool') continue;
+    if (b.kind === 'tool') continue;
+    if (b.agentId !== agentId) continue;
     if (b.step.turn === step.turn && b.step.index === step.index && BLOCK_ORDER[b.kind] <= frontier) liveBlocks.delete(key);
   }
 }
@@ -440,18 +391,20 @@ function forgetLanded(step, message) {
 // 一段正文或思考：先记进进行中的块，再上报入队，不等回包。思考片段可以是空串（Opus 5.5 / Sonnet 5.5 实测），
 // 照样报：块要开起来，手机上显示「思考中」。排着队还没发完的片段有上限：bridge 很慢或积压时多出来的
 // 片段丢掉（这一段落盘后会被正式消息整条取代）。配置没读到（没有 bridge 的地址）就不报，但照记。
-function reportChunk($, chunk) {
-  const step = currentStep;
+// step / agentId：这一段属于哪次模型请求、哪个子代理（主会话为 null）。
+function reportChunk($, chunk, step, agentId) {
   // 要补 hello 的话，它带的全文不含这一段（这一段后面单独报），否则 bridge 会把这一段发两遍
   if (config && !synced) send($, helloPayload($), false);
-  const key = blockKey(step, chunk.index);
+  const key = blockKey(step, chunk.index, agentId);
   const prev = liveBlocks.get(key);
   liveBlocks.set(key, {
-    step: { turn: step.turn, index: step.index }, block: chunk.index, kind: chunk.kind, text: (prev ? prev.text : '') + (chunk.text || ''),
+    step: { turn: step.turn, index: step.index }, block: chunk.index, kind: chunk.kind, agentId: agentId,
+    text: (prev ? prev.text : '') + (chunk.text || ''),
   });
   if (!config || pendingChunks >= PENDING_CHUNKS_MAX) return;
   pendingChunks += 1;
   send($, envelope('delta', {
+    agentId: agentId,
     step: { turn: step.turn, index: step.index },
     block: chunk.index,
     kind: chunk.kind,
@@ -473,6 +426,7 @@ function startHeartbeat($) {
         lastSid = sid;
         lastTerm = await currentTerminal($);
         liveBlocks.clear();
+        agentSteps.clear();
         resetSyncState();
       }
       send($, helloPayload($), false);
@@ -485,73 +439,21 @@ function startHeartbeat($) {
   });
 }
 
+// 这一行是主会话里的哪次模型请求：非合成的 response 门行才有（合成行、子代理行、其它门没有）
+function rowStep(e) {
+  const synthetic = !!(e.origin && e.origin.model === '<synthetic>');
+  if (e.door !== 'response' || e.agentId || synthetic || !currentStep) return null;
+  return { turn: currentStep.turn, index: currentStep.index };
+}
+
 // 原样转发一行：门、来源、行编号、子代理号照抄，message 只做机械处理。主会话非合成的 response 门另带当前模型请求
 // （step，message-model 04：投影层按请求撤掉被这一行取代的进行中的块）。不等回包（先后由串行队列保证）
-function forwardRow($, e) {
+function forwardRow($, e, step) {
   const marks = [];
   const message = clipRow(e.message || {}, '', marks, 0);
-  const synthetic = !!(e.origin && e.origin.model === '<synthetic>');
   const extra = { door: e.door, origin: e.origin || {}, uuid: e.uuid || null, agentId: e.agentId || null, message: message };
-  if (e.door === 'response' && !e.agentId && !synthetic && currentStep) {
-    extra.step = { turn: currentStep.turn, index: currentStep.index };
-  }
+  if (step) extra.step = step;
   return report($, 'row', marks.length > 0 ? Object.assign(extra, { clipped: marks }) : extra, false);
-}
-
-// 一行记录存进去之前。只订 response 这一门，报助手记录里的正文块、思考块、加密的思考块（redacted_thinking）
-// 与工具调用（06）：思考行先于正文落盘，消息编号取的是它的 uuid，不报的话手机上这条消息的编号会与文件对不上；
-// redacted_thinking 同理（它可能是一行的头一种块），内容是加密的数据，bridge 用不上，只报个类型。
-// 引擎补写的合成行（REPL 层里真正的工具调用，origin.model 是 <synthetic>）在文件里自成一条消息：带 synthetic、
-// 不带 step（它不属于哪次请求）。REPL / Poll 外壳那一行照报——不出卡是 bridge 的归一化规则，与历史同一口径。
-async function reportResponseRow($, e) {
-  const message = e.message;
-  const synthetic = !!(e.origin && e.origin.model === '<synthetic>');
-  if (!e.agentId && (currentStep || synthetic) && message && message.type === 'assistant'
-      && Array.isArray(message.content)) {
-    const content = message.content.map(reportedBlock);
-    if (content.every((b) => b !== null)) {
-      const step = synthetic ? null : { turn: currentStep.turn, index: currentStep.index };
-      // 要补 hello 的话它排在这一行前面、带着这一块（这一行落盘后 bridge 才撤它），与平时的先后一致。
-      // 带工具调用的行不等回包：等的话每次调用都要多等一个往返（bridge 慢时最多 SEND_WAIT_MS）才开始执行
-      const calls = content.some((b) => b.type === 'tool_use');
-      await report($, 'append', Object.assign(
-        synthetic ? { synthetic: true } : { step: step },
-        { uuid: e.uuid, message: { type: 'assistant', role: 'assistant', content: content } }
-      ), !calls);
-      forgetLanded(step, message);
-    }
-  }
-}
-
-// 工具结果那一行存进去之前（tool-result 门，06）：只报 tool_result 块，结果截到 RESULT_TEXT_MAX 字。
-// 不等回包（一轮里可能有很多次）。认不出调用号的结果（REPL 外壳、脚本的汇总）bridge 挂不上，照报无妨
-async function reportToolResultRow($, e) {
-  const message = e.message;
-  if (!e.agentId && message && message.type === 'user' && Array.isArray(message.content)) {
-    const content = message.content
-      .filter((b) => b && b.type === 'tool_result' && typeof b.tool_use_id === 'string')
-      .map((b) => ({ type: 'tool_result', tool_use_id: b.tool_use_id, content: clipResult(b.content), is_error: b.is_error === true }));
-    if (content.length > 0) {
-      await report($, 'append', { prompts: [], uuid: e.uuid, message: { type: 'user', role: 'user', content: content } }, false);
-    }
-  }
-}
-
-// 你那句话的用户记录存进去之前（prompt 门；排队时 queue 门那一条不落进文件，不订）。只报配得上话的：
-// 落的是哪几句由这里定（bridge 按编号撤那几块），配不上的（命令等）不报。
-async function reportPromptRow($, e) {
-  const message = e.message;
-  if (!e.agentId && message && message.type === 'user') {
-    const landed = pendingPromptsFor(contentText(message.content));
-    if (landed.length > 0) {
-      for (const b of landed) liveBlocks.delete(promptKey(b.prompt));
-      await report($, 'append', {
-        prompts: landed.map((b) => b.prompt),
-        uuid: e.uuid,
-        message: { type: 'user', role: 'user', content: message.content },
-      }, true);
-    }
-  }
 }
 
 export function register(on) {
@@ -584,36 +486,36 @@ export function register(on) {
     return next(e);
   });
 
-  // 一行记录存进去之前：一个钩子、数组门订七个门（ROW_DOORS）。先原样转发（新路，message-model 03），再按门走旧路的上报
-  // （reportResponseRow / reportToolResultRow / reportPromptRow，09 删旧路时一起删）。
+  // 一行记录存进去之前：一个钩子、数组门订七个门（ROW_DOORS），原样转发（message-model 03）。response 门行（主会话的
+  // 与子代理的）落盘后，它取代的进行中的块从这里剪掉（心跳不再把它报成新的块）。
   // door / origin 要在 next(e) 之前取：next 的结果（留下的那一行）不带它们（01 实测）
   on('session.append', { door: ROW_DOORS }, async ($, e, next) => {
     try {
-      if (config) await forwardRow($, e);
+      const step = rowStep(e);
+      if (config) await forwardRow($, e, step);
+      const synthetic = !!(e.origin && e.origin.model === '<synthetic>');
+      // 这一行所属的请求：主会话取 rowStep，子代理取它自己的当前请求；合成行（或还不知道请求的）没有——只收同号的工具块
+      const agentId = e.agentId || null;
+      const own = synthetic ? null : agentId ? agentSteps.get(agentId) || null : step;
+      if (e.door === 'response') forgetLanded(own, e.message, agentId);
     } catch (err) {
       // 转发出任何错都不挡会话
-    }
-    try {
-      if (e.door === 'response') await reportResponseRow($, e);
-      else if (e.door === 'tool-result') await reportToolResultRow($, e);
-      else if (e.door === 'prompt') await reportPromptRow($, e);
-    } catch (err) {
-      // 同上
     }
     return next(e);
   });
 
   // 一次工具调用开始执行（06）。用户环境里模型调的是 REPL 外壳，tool.call 报的是脚本里每一次真正的调用
   // （外壳本身不触发它，实测）；同一个调用号会来好几次（REPL 读超长输出时连着十几次 Read），只报第一次。
-  // 不等回包：工具不能被 bridge 的快慢拖住。
+  // 子代理的调用也报，带 agentId。不等回包：工具不能被 bridge 的快慢拖住。
   on('tool.call', async ($, e, next) => {
     try {
       const id = e && typeof e.tool_use_id === 'string' ? e.tool_use_id : '';
       const name = e && typeof e.tool === 'string' ? e.tool : '';
-      if (!e.agentId && id && name && !liveBlocks.has(toolKey(id)) && !landedTools.has(id)) {
+      if (id && name && !liveBlocks.has(toolKey(id)) && !landedTools.has(id)) {
+        const agentId = e.agentId || null;
         const tool = { id: id, name: name, input: clipInput(toolInput(e)) };
-        liveBlocks.set(toolKey(id), { kind: 'tool', tool: tool });
-        if (config) await report($, 'tool', { tool: tool }, false);
+        liveBlocks.set(toolKey(id), { kind: 'tool', agentId: agentId, tool: tool });
+        if (config) await report($, 'tool', { agentId: agentId, tool: tool }, false);
       }
     } catch (err) {
       // 不挡工具
@@ -625,10 +527,13 @@ export function register(on) {
   // 这段代码跑在模型输出的必经之路上：片段必须逐段 yield 往上透传、最后 return 结束值，上报出任何错
   // 都不能让它漏出去——否则吞掉的是模型的输出。
   on('turn.step', async function* ($, e, next) {
-    // 带 agentId 的是子代理的请求：不报，原样透传
+    // 带 agentId 的是子代理的请求：片段照报（带 agentId），按它自己的请求记块，不动主会话的 currentStep
     const main = !e.agentId;
+    const agentId = main ? null : e.agentId;
+    const own = { turn: e.turnId, index: e.index };
     // 先记下这次请求（上报里要用它归并行），再去读配置、对会话号——后两步出错了也不影响后面的片段上报
-    if (main) currentStep = { turn: e.turnId, index: e.index };
+    if (main) currentStep = own;
+    else agentSteps.set(agentId, own);
     if (main) {
       try {
         await refreshConfig($);
@@ -648,9 +553,9 @@ export function register(on) {
         }
         const chunk = step.value;
         // 上报不等回包；它自己出错也只丢这一条
-        if (main && chunk && (chunk.kind === 'text' || chunk.kind === 'thinking')) {
+        if (chunk && (chunk.kind === 'text' || chunk.kind === 'thinking')) {
           try {
-            reportChunk($, chunk);
+            reportChunk($, chunk, own, agentId);
           } catch (err) {
             // 丢这一条，不影响输出
           }
@@ -670,19 +575,16 @@ export function register(on) {
   });
 
   // 你发的一句话（手机上发的经 hc 敲进终端，和 Mac 上敲的是同一条路）。比那一行用户记录落盘早约 120–250 毫秒；
-  // 回复进行中发的（排队，事件带着那一轮的 turnId）要等这一轮结束才落盘。以 / 开头的是命令（不一定落成一句话），不报。
+  // 回复进行中发的（排队，事件带着那一轮的 turnId）要等 Claude 接收它才落盘。以 / 开头的命令、子代理的输入（带 agentId）
+  // 也照报——是不是你说的话归投影层判断；只有空白输入不报（没有内容可转发）。
   on('prompt.submit', async ($, e, next) => {
     try {
       const text = typeof e.text === 'string' ? e.text : '';
-      if (!e.agentId && text.trim() && !text.trim().startsWith('/')) {
-        promptSeq += 1;
-        const id = PROMPT_EPOCH + '-' + promptSeq;
-        // 先对会话号（可能是新的），再记块：换了会话号会清掉进行中的块
+      if (text.trim()) {
+        // 先对会话号（可能是新的）：换了会话号要先为新的报到
         await syncSession($, false);
-        // queuedIn：回复进行中发的（事件带着那一轮的 turnId）——排队，留到落盘
-        liveBlocks.set(promptKey(id), { prompt: id, kind: 'user_input', text: text, queuedIn: e.turnId || null });
-        // queued（0.7.0，message-model 05）：事件带着 turnId = 回复进行中说的，新路据此出「等待中」占位
-        if (config) await report($, 'prompt', { prompt: id, text: text, queued: !!e.turnId }, false);
+        // queued（0.7.0，message-model 05）：事件带着 turnId = 回复进行中说的，投影层据此出「等待中」占位
+        if (config) await report($, 'prompt', { agentId: e.agentId || null, text: text, queued: !!e.turnId }, false);
       }
     } catch (err) {
       // 不挡你的输入
@@ -692,20 +594,20 @@ export function register(on) {
 
   on('turn.complete', async ($, e, next) => {
     try {
-      if (!e.agentId) {
-        // 回复进行中发的话（排队）要等它前面的几轮都结束才落盘：一律留着，直到落盘——同一轮里排了两句时，
-        // 第二句要跨过第一句那一轮（05 评审指出，p05q2 实测）。别的（没落盘的半截、没排队却没配上记录的输入）都丢
-        const waiting = [];
+      if (e.agentId) {
+        // 子代理这一轮结束：它没落盘的块不再交代（主会话的照旧挂着）
+        agentSteps.delete(e.agentId);
+        for (const [key, b] of liveBlocks) if (b.agentId === e.agentId) liveBlocks.delete(key);
+      } else {
+        // 一轮结束：没落盘的半截留不留在屏幕上由投影层定，这里不再交代它们
         landedTools.clear();
-        for (const [key, b] of liveBlocks) {
-          if (b.kind === 'user_input' && b.queuedIn) waiting.push(b.prompt);
-          else liveBlocks.delete(key);
-        }
+        liveBlocks.clear();
+        agentSteps.clear();
         // 还没为任何会话号报过到（比如这一轮早于 session.start）：没有会话号的上报 bridge 认不出，不报
         if (lastSid) {
           // bridge 那头还没有这条会话的话先补一声 hello：bridge 先把进行中的块对齐，再由 turn_done 收掉这一轮
           if (!synced) send($, helloPayload($), false);
-          await send($, envelope('turn_done', { aborted: !!e.isAborted, prompts: waiting }), true);
+          await send($, envelope('turn_done', { aborted: !!e.isAborted }), true);
         }
       }
     } catch (err) {

@@ -143,89 +143,90 @@ struct LoopbackContractTests {
     }
   }
 
-  // MARK: - Open 流
+  // MARK: - OpenProjected 流
 
-  @Test func openFirstEventIsSnapshotThenAppendUpdate() async throws {
+  @Test func openFirstEventIsListThenAppendedUpdated() async throws {
     let fake = InMemoryChatSource()
-    await fake.seed(terminal: "t1", messages: [message("m1", .user, ["跑一下"]), message("m2", .assistant, ["好"])])
+    await fake.seed(terminal: "t1", entries: [userEntry("m1", "跑一下"), aiEntry("m2", ["好"])])
     try await withServer(chat: fake) { server, _, _ in
       try await withClient(server) { client in
         let chat = Bridge_V1_ChatService.Client(wrapping: client)
-        let events = try await chat.open(.with { $0.terminal = "t1"; $0.limit = 1 }, options: options) { stream in
-          var collected: [Bridge_V1_ChatEvent] = []
+        let events = try await chat.openProjected(.with { $0.terminal = "t1"; $0.limit = 1 }, options: options) { stream in
+          var collected: [Bridge_V1_ProjectedEvent] = []
           for try await event in stream.messages {
             collected.append(event)
             if collected.count == 1 {
-              // 快照已到，驱动假源增量
-              await fake.append(terminal: "t1", message: message("m3", .assistant, ["做完了"]))
-              var m2 = message("m2", .assistant, ["好"])
-              m2.parts.append(textPart("结果：0 处失败"))
-              await fake.update(terminal: "t1", message: m2)
+              // 整串已到，驱动假源的变化
+              await fake.append(terminal: "t1", entry: aiEntry("m3", ["做完了"]))
+              await fake.update(terminal: "t1", entry: aiEntry("m2", ["好", "结果：0 处失败"]))
             }
             if collected.count == 3 { break }
           }
           return collected
         }
-        // 首条=快照（limit=1 只带最新一条，more 指向更早）
-        // append=新消息；update=按 id 整条覆盖（含追加了 part 的新版本）
+        // 首条=整串（limit=1 只带最新一条，more 说明前面还有）
+        // appended=末尾加一条；updated=按编号整条换掉（含追加了块的新版本）
         #expect(describe(events) == [
-          "snapshot:[m2] more=true",
-          "append:m3",
-          "update:m2 parts=2",
+          "list:[m2] more=true",
+          "appended:m3",
+          "updated:m2 parts=2",
         ])
-        if case .update(let m) = events[2].kind, let lastPart = m.parts.last,
-          case .text(let last) = lastPart.kind
+        if case .updated(let entry) = events[2].kind, case .assistant(let ai)? = entry.kind,
+          case .text(let last)? = ai.parts.last?.kind
         {
           #expect(last == "结果：0 处失败")
         } else {
-          Issue.record("update 事件应携带整条覆盖的新消息，实际：\(events[2])")
+          Issue.record("updated 事件应携带整条换掉的新版本，实际：\(events[2])")
         }
       }
     }
   }
 
-  @Test func openResetIsFollowedByFreshSnapshotOnSameStream() async throws {
+  @Test func sessionSwitchEndsTheStreamAndReopeningGetsTheNewList() async throws {
     let fake = InMemoryChatSource()
-    await fake.seed(
-      terminal: "t1",
-      messages: [message("m1", .user, ["旧"]), message("m2", .user, ["会话"]), message("m3", .user, ["三条"])]
-    )
+    await fake.seed(terminal: "t1", entries: [userEntry("m1", "旧"), userEntry("m2", "会话"), userEntry("m3", "三条")])
     try await withServer(chat: fake) { server, _, _ in
       try await withClient(server) { client in
         let chat = Bridge_V1_ChatService.Client(wrapping: client)
-        let events = try await chat.open(.with { $0.terminal = "t1"; $0.limit = 2 }, options: options) { stream in
-          var collected: [Bridge_V1_ChatEvent] = []
-          for try await event in stream.messages {
-            collected.append(event)
-            if collected.count == 1 {
-              // 会话切换（/clear、/resume）：reset 后同流推新快照，客户端无需重开；
-              // 新快照按原 OpenRequest.limit 同参截断（/resume 长会话不全量首推）
-              await fake.reset(
-                terminal: "t1",
-                newMessages: [message("n1", .user, ["新"]), message("n2", .user, ["会话"]), message("n3", .user, ["三条"])]
-              )
+        let log = EventLog()
+        var ended: RPCError?
+        do {
+          try await chat.openProjected(.with { $0.terminal = "t1"; $0.limit = 2 }, options: options) { stream in
+            for try await event in stream.messages {
+              await log.add(event)
+              if await log.events.count == 1 {
+                // 会话切换（/clear、/resume）：这条流以给定错误结束，手机重开拿新会话的整串
+                await fake.end(
+                  terminal: "t1", with: RPCError(code: .unavailable, message: "session_switched: t1"),
+                  entries: [userEntry("n1", "新"), userEntry("n2", "会话"), userEntry("n3", "三条")])
+              }
             }
-            if collected.count == 3 { break }
           }
-          return collected
+        } catch let error as RPCError {
+          ended = error
         }
-        #expect(describe(events) == [
-          "snapshot:[m2, m3] more=true",
-          "reset",
-          "snapshot:[n2, n3] more=true",
-        ])
+        #expect(describe(await log.events) == ["list:[m2, m3] more=true"])
+        #expect(ended?.code == .unavailable)
+        #expect(ended?.message.hasPrefix("session_switched") == true, "实际：\(String(describing: ended))")
+        // 重开 = 新会话的整串，按同一个 limit 截断
+        let reopened = try await chat.openProjected(.with { $0.terminal = "t1"; $0.limit = 2 }, options: options) {
+          stream -> Bridge_V1_ProjectedEvent? in
+          for try await event in stream.messages { return event }
+          return nil
+        }
+        #expect(describe(reopened.map { [$0] } ?? []) == ["list:[n2, n3] more=true"])
       }
     }
   }
 
   @Test func openPromptLifecycleEventsReachStream() async throws {
     let fake = InMemoryChatSource()
-    await fake.seed(terminal: "t1", messages: [message("m1", .user, ["装依赖"])])
+    await fake.seed(terminal: "t1", entries: [userEntry("m1", "装依赖")])
     try await withServer(chat: fake) { server, _, _ in
       try await withClient(server) { client in
         let chat = Bridge_V1_ChatService.Client(wrapping: client)
-        let events = try await chat.open(.with { $0.terminal = "t1" }, options: options) { stream in
-          var collected: [Bridge_V1_ChatEvent] = []
+        let events = try await chat.openProjected(.with { $0.terminal = "t1" }, options: options) { stream in
+          var collected: [Bridge_V1_ProjectedEvent] = []
           for try await event in stream.messages {
             collected.append(event)
             if collected.count == 1 {
@@ -241,7 +242,7 @@ struct LoopbackContractTests {
           return collected
         }
         #expect(describe(events) == [
-          "snapshot:[m1] more=false",
+          "list:[m1] more=false",
           "prompt:r1 Bash rm -rf build",
           "resolved:r1 answeredElsewhere",
         ])
@@ -250,60 +251,48 @@ struct LoopbackContractTests {
   }
 
   @Test func openCarriesLiveEventsUnchangedAndInOrder() async throws {
-    // mods-live-channel 01：实时内容这一类事件原样过线（顺序、字段都不变），快照带 mods_connected
+    // 进行中区域这一类事件（接字 / 整段重设）原样过线：顺序、字段都不变；只推给开着这个终端的流
     let fake = InMemoryChatSource()
-    await fake.seed(terminal: "t1", messages: [message("m1", .user, ["问"])], modsConnected: true)
-    await fake.seed(terminal: "t2", messages: [message("n1", .user, ["另一条"])])
-    let lives: [Bridge_V1_ChatLive] = [
-      .with { $0.terminal = "t1"; $0.started = .with { $0.blockID = "b1"; $0.kind = .text } },
-      .with { $0.terminal = "t1"; $0.delta = .with { $0.blockID = "b1"; $0.text = "你好" } },
-      .with {
-        $0.terminal = "t1"
-        $0.commit = .with {
-          $0.dropBlockIds = ["b1"]
-          $0.append = message("m2", .assistant, ["你好"])
-        }
-      },
-      .with { $0.terminal = "t1"; $0.drop = .with { $0.blockIds = ["b2"] } },
-      .with { $0.terminal = "t1"; $0.turnDone = .init() },
-      .with { $0.terminal = "t1"; $0.modsState = .with { $0.connected = true } },
-    ]
+    await fake.seed(terminal: "t1", entries: [userEntry("m1", "问")])
+    await fake.seed(terminal: "t2", entries: [userEntry("n1", "另一条")])
+    let reset: Bridge_V1_ProjectedLiveState = .with {
+      $0.blocks = [.with { $0.id = "b1"; $0.text = "你" }]
+      $0.cursor = .with { $0.replying = true; $0.liveBlockID = "b1" }
+    }
+    let delta: Bridge_V1_ProjectedLiveDelta = .with { $0.id = "b1"; $0.text = "好" }
+    let idle: Bridge_V1_ProjectedLiveState = .with { $0.cursor = .with { $0.replying = false } }
+    let expected: [Bridge_V1_ProjectedEvent.OneOf_Kind] = [.liveReset(reset), .liveDelta(delta), .liveReset(idle)]
     try await withServer(chat: fake) { server, _, _ in
       try await withClient(server) { client in
         let chat = Bridge_V1_ChatService.Client(wrapping: client)
-        let events = try await chat.open(.with { $0.terminal = "t1" }, options: options) { stream in
-          var collected: [Bridge_V1_ChatEvent] = []
+        let otherLog = EventLog()
+        let other = Task {
+          try await chat.openProjected(.with { $0.terminal = "t2" }, options: options) { stream in
+            for try await event in stream.messages { await otherLog.add(event) }
+          }
+        }
+        let events = try await chat.openProjected(.with { $0.terminal = "t1" }, options: options) { stream in
+          var collected: [Bridge_V1_ProjectedEvent] = []
           for try await event in stream.messages {
             collected.append(event)
             if collected.count == 1 {
-              for live in lives { await fake.live(terminal: "t1", live) }
+              await fake.liveReset(terminal: "t1", reset)
+              await fake.liveDelta(terminal: "t1", delta)
+              await fake.liveReset(terminal: "t1", idle)
             }
-            if collected.count == 1 + lives.count { break }
+            if collected.count == 1 + expected.count { break }
           }
           return collected
         }
-        guard case .snapshot(let snapshot) = events[0].kind else {
-          Issue.record("首条应是快照，实际：\(events[0])")
-          return
-        }
-        #expect(snapshot.modsConnected)
-        #expect(snapshot.messages.map(\.id) == ["m1"])
-        #expect(events.dropFirst().map(\.kind) == lives.map { Bridge_V1_ChatEvent.OneOf_Kind.live($0) })
-
-        // 没有标 Mods 报到的会话：快照里 mods_connected 为 false
-        let plain = try await chat.open(.with { $0.terminal = "t2" }, options: options) { stream in
-          var first: Bridge_V1_ChatEvent?
-          for try await event in stream.messages {
-            first = event
-            break
-          }
-          return first
-        }
-        guard case .snapshot(let plainSnapshot)? = plain?.kind else {
-          Issue.record("t2 首条应是快照，实际：\(String(describing: plain))")
-          return
-        }
-        #expect(plainSnapshot.modsConnected == false)
+        #expect(describe(Array(events.prefix(1))) == ["list:[m1] more=false"])
+        #expect(events.dropFirst().map(\.kind) == expected)
+        // t2 的流只有它自己的整串
+        _ = await awaitUntil { await otherLog.events.count >= 1 }
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(describe(await otherLog.events) == ["list:[n1] more=false"])
+        await fake.end(terminal: "t2", with: RPCError(code: .unavailable, message: "done"))
+        let otherResult = await other.result
+        #expect((try? otherResult.get()) == nil, "t2 的流应以给定错误结束")
       }
     }
   }
@@ -313,7 +302,7 @@ struct LoopbackContractTests {
       try await withClient(server) { client in
         let chat = Bridge_V1_ChatService.Client(wrapping: client)
         do {
-          _ = try await chat.open(.with { $0.terminal = "nope" }, options: options) { stream in
+          _ = try await chat.openProjected(.with { $0.terminal = "nope" }, options: options) { stream in
             for try await _ in stream.messages {}
           }
           Issue.record("未知终端应返回 NOT_FOUND")
@@ -324,93 +313,46 @@ struct LoopbackContractTests {
     }
   }
 
-  @Test func openCarriesQueuedFlagFromPromptSource() async throws {
-    // 00 票契约：jsonl 记录级 promptSource=="queued" 的 user 消息，Open 流里（快照与
-    // append 事件）都带 queued=true；typed / 缺省 → 字段缺省（false），老客户端不受影响。
-    let jsonl = [
-      "{\"type\":\"user\",\"uuid\":\"k1-0000\",\"timestamp\":\"2026-11-22T09:00:01.000Z\",\"isSidechain\":false,\"promptSource\":\"typed\",\"message\":{\"role\":\"user\",\"content\":\"先跑测试\"}}",
-      "{\"type\":\"user\",\"uuid\":\"k2-0000\",\"timestamp\":\"2026-11-22T09:00:05.000Z\",\"isSidechain\":false,\"promptSource\":\"queued\",\"message\":{\"role\":\"user\",\"content\":\"跑完再部署\"}}",
-    ]
+  // MARK: - HistoryProjected
+
+  @Test func historyPagesBackwardBeforeAnEntryId() async throws {
     let fake = InMemoryChatSource()
-    await fake.seed(
-      terminal: "t1", messages: normalizeRecords(jsonl, terminal: "t1").map(toProto)
-    )
+    await fake.seed(terminal: "t1", entries: (1...5).map { userEntry("m\($0)", "第\($0)条") })
     try await withServer(chat: fake) { server, _, _ in
       try await withClient(server) { client in
         let chat = Bridge_V1_ChatService.Client(wrapping: client)
-        let events = try await chat.open(.with { $0.terminal = "t1" }, options: options) { stream in
-          var collected: [Bridge_V1_ChatEvent] = []
-          for try await event in stream.messages {
-            collected.append(event)
-            if collected.count == 1 {
-              // 运行中新到的排队输入（append 事件同样带标）
-              await fake.append(
-                terminal: "t1",
-                message: toProto(ChatMsg(
-                  id: "k3-0000", terminal: "t1", role: .user, ts: "2026-11-22T09:00:09.000Z",
-                  parts: [.text("新排队")], queued: true
-                ))
-              )
-            }
-            if collected.count == 2 { break }
-          }
-          return collected
+        // 整串 limit 2 → [m4, m5]，more
+        let opened = try await chat.openProjected(.with { $0.terminal = "t1"; $0.limit = 2 }, options: options) {
+          stream -> Bridge_V1_ProjectedEvent? in
+          for try await event in stream.messages { return event }
+          return nil
         }
-        guard case .snapshot(let snap) = events.first?.kind else {
-          Issue.record("首条应为快照，实际：\(events)")
+        guard case .list(let list)? = opened?.kind else {
+          Issue.record("首条应为整串，实际：\(String(describing: opened))")
           return
         }
-        #expect(snap.messages.map(\.id) == ["k1-0000", "k2-0000"])
-        #expect(snap.messages.map(\.hasQueued) == [false, true])
-        #expect(snap.messages.map(\.queued) == [false, true])
-        guard case .append(let m3) = events.last?.kind else {
-          Issue.record("第二条应为 append，实际：\(events)")
-          return
-        }
-        #expect(m3.hasQueued && m3.queued)
-      }
-    }
-  }
+        #expect(list.entries.map(\.id) == ["m4", "m5"])
+        #expect(list.more)
 
-  // MARK: - History
-
-  @Test func historyPagesBackwardWithBeforeCursor() async throws {
-    let fake = InMemoryChatSource()
-    await fake.seed(
-      terminal: "t1",
-      messages: (1...5).map { message("m\($0)", .user, ["第\($0)条"]) }
-    )
-    try await withServer(chat: fake) { server, _, _ in
-      try await withClient(server) { client in
-        let chat = Bridge_V1_ChatService.Client(wrapping: client)
-        // 快照 limit 2 → [m4, m5]，more
-        let opened = try await chat.open(.with { $0.terminal = "t1"; $0.limit = 2 }, options: options) { stream in
-          var first: Bridge_V1_ChatEvent?
-          for try await event in stream.messages {
-            first = event
-            break
-          }
-          return first
-        }
-        guard let opened, case .snapshot(let snap) = opened.kind else {
-          Issue.record("首条应为快照，实际：\(String(describing: opened))")
-          return
-        }
-        #expect(snap.messages.map(\.id) == ["m4", "m5"])
-        #expect(snap.more)
-
-        let page1 = try await chat.history(
-          .with { $0.terminal = "t1"; $0.before = snap.before; $0.limit = 2 }, options: options
-        )
-        #expect(page1.messages.map(\.id) == ["m2", "m3"])
+        let page1 = try await chat.historyProjected(
+          .with { $0.terminal = "t1"; $0.beforeID = "m4"; $0.limit = 2 }, options: options)
+        #expect(page1.entries.map(\.id) == ["m2", "m3"])
         #expect(page1.more)
 
-        let page2 = try await chat.history(
-          .with { $0.terminal = "t1"; $0.before = page1.before; $0.limit = 2 }, options: options
-        )
-        #expect(page2.messages.map(\.id) == ["m1"])
+        let page2 = try await chat.historyProjected(
+          .with { $0.terminal = "t1"; $0.beforeID = "m2"; $0.limit = 2 }, options: options)
+        #expect(page2.entries.map(\.id) == ["m1"])
         #expect(!page2.more)
-        #expect(page2.before.isEmpty)
+
+        // 编号不在整串里：FAILED_PRECONDITION（cursor_expired），客户端重开
+        do {
+          _ = try await chat.historyProjected(
+            .with { $0.terminal = "t1"; $0.beforeID = "gone"; $0.limit = 2 }, options: options)
+          Issue.record("对不上的编号应返回 FAILED_PRECONDITION")
+        } catch let error as RPCError {
+          #expect(error.code == .failedPrecondition)
+          #expect(error.message.hasPrefix("cursor_expired"), "实际：\(error.message)")
+        }
       }
     }
   }
@@ -419,7 +361,7 @@ struct LoopbackContractTests {
 
   @Test func sendInterruptAnswerPromptAreAcceptedAndRecorded() async throws {
     let fake = InMemoryChatSource()
-    await fake.seed(terminal: "t1", messages: [message("m1", .user, ["在"])])
+    await fake.seed(terminal: "t1", entries: [userEntry("m1", "在")])
     try await withServer(chat: fake) { server, _, _ in
       try await withClient(server) { client in
         let chat = Bridge_V1_ChatService.Client(wrapping: client)
@@ -441,7 +383,7 @@ struct LoopbackContractTests {
 
   @Test func readScreenReturnsSourceScreenAndMapsMissingTerminal() async throws {
     try await withServer { server, _, chatSource in
-      await chatSource.seed(terminal: "t1", messages: [])
+      await chatSource.seed(terminal: "t1", entries: [])
       await chatSource.setScreen(terminal: "t1", " ❯ No, exit\n   Yes\n")
       try await withClient(server) { client in
         let chat = Bridge_V1_ChatService.Client(wrapping: client)
@@ -618,15 +560,27 @@ extension LoopbackContractTests {
     .with { $0.text = text }
   }
 
-  func message(
-    _ id: String, _ role: Bridge_V1_Role, _ texts: [String]
-  ) -> Bridge_V1_ChatMessage {
+  /// 流上收到的事件（跨并发闭包记账）。
+  actor EventLog {
+    private(set) var events: [Bridge_V1_ProjectedEvent] = []
+    func add(_ event: Bridge_V1_ProjectedEvent) { events.append(event) }
+  }
+
+  /// 整串里的一条用户气泡。
+  func userEntry(_ id: String, _ text: String) -> Bridge_V1_ProjectedEntry {
     .with {
       $0.id = id
-      $0.terminal = "t1"
-      $0.role = role
       $0.ts = "2026-11-20T12:00:00Z"
-      $0.parts = texts.map(textPart)
+      $0.user = .with { $0.text = text }
+    }
+  }
+
+  /// 整串里的一条 AI 条目（几段正文）。
+  func aiEntry(_ id: String, _ texts: [String]) -> Bridge_V1_ProjectedEntry {
+    .with {
+      $0.id = id
+      $0.ts = "2026-11-20T12:00:00Z"
+      $0.assistant = .with { $0.parts = texts.map(textPart) }
     }
   }
 
@@ -654,23 +608,24 @@ extension LoopbackContractTests {
     }
   }
 
-  func describe(_ events: [Bridge_V1_ChatEvent]) -> [String] {
+  func describe(_ events: [Bridge_V1_ProjectedEvent]) -> [String] {
     events.map { event in
       switch event.kind {
-      case .snapshot(let snapshot):
-        return "snapshot:[\(snapshot.messages.map(\.id).joined(separator: ", "))] more=\(snapshot.more)"
-      case .append(let message):
-        return "append:\(message.id)"
-      case .update(let message):
-        return "update:\(message.id) parts=\(message.parts.count)"
-      case .reset:
-        return "reset"
+      case .list(let list):
+        return "list:[\(list.entries.map(\.id).joined(separator: ", "))] more=\(list.more)"
+      case .appended(let entry):
+        return "appended:\(entry.id)"
+      case .updated(let entry):
+        guard case .assistant(let ai)? = entry.kind else { return "updated:\(entry.id) parts=0" }
+        return "updated:\(entry.id) parts=\(ai.parts.count)"
+      case .liveDelta(let delta):
+        return "live_delta:\(delta.id) \(delta.text)"
+      case .liveReset(let state):
+        return "live_reset:\(state.blocks.map(\.id))"
       case .prompt(let prompt):
         return "prompt:\(prompt.requestID) \(prompt.permission.toolName) \(prompt.permission.summary)"
       case .resolved(let resolved):
         return "resolved:\(resolved.requestID) \(resolved.outcome)"
-      case .live(let live):
-        return "live:\(live)"
       case nil:
         return "nil"
       }

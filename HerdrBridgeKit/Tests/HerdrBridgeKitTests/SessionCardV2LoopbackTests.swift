@@ -210,14 +210,14 @@ struct SessionCardV2LoopbackTests {
         #expect(c2?.title == "vite dev")
         #expect(c3?.title == "python3")
 
-        // ReadScreen 对非 agent 子终端放开；Open 对非 agent 仍拒绝（FAILED_PRECONDITION）
+        // ReadScreen 对非 agent 子终端放开；OpenProjected 对非 agent 仍拒绝（FAILED_PRECONDITION）
         let chatClient = Bridge_V1_ChatService.Client(wrapping: client)
         let screenReply = try await chatClient.readScreen(.with { $0.terminal = "c1"; $0.lines = 50 }, options: options)
         #expect(screenReply.screen.contains("Build complete!"))
 
         var openCode: RPCError.Code?
         do {
-          _ = try await chatClient.open(.with { $0.terminal = "c1" }, options: options) { stream in
+          _ = try await chatClient.openProjected(.with { $0.terminal = "c1" }, options: options) { stream in
             for try await _ in stream.messages {}
           }
         } catch let error as RPCError {

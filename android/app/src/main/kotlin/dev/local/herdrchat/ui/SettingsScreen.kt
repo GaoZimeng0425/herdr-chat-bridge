@@ -24,14 +24,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.chat.ToolVisibility
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.FontScale
-import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
 import dev.local.herdrchat.ui.theme.Ty
 
@@ -46,8 +44,6 @@ fun SettingsScreen(
     onScanPair: () -> Unit,
     toolVisibility: ToolVisibility = ToolVisibility.ShowAll,
     onToolVisibilityChange: (ToolVisibility) -> Unit = {},
-    newMessageModel: Boolean = false,
-    onNewMessageModelChange: (Boolean) -> Unit = {},
     fontScale: FontScale = FontScale.Standard,
     onFontScaleChange: (FontScale) -> Unit = {},
 ) {
@@ -147,18 +143,6 @@ fun SettingsScreen(
         }
         SetHint("隐藏 agent 执行的命令、修改与搜索；审批、提问与失败提示始终显示。")
 
-        // 新消息模型（message-model 02）：默认关；开着时打开会话按 bridge 投影层的整串画（本阶段没有实时，新回复重开才看得到）
-        SectionHeader("试验")
-        SetRow(onClick = { onNewMessageModelChange(!newMessageModel) }) {
-            Text("新消息模型（试验）", fontSize = 14.5.sp, color = C.T1)
-            Box(Modifier.weight(1f))
-            Text(if (newMessageModel) "开" else "关", fontSize = 12.5.sp, color = C.T2, modifier = Modifier.padding(end = 10.dp))
-            if (newMessageModel) {
-                Icon(HerdrIcons.Check, contentDescription = "已开启", tint = C.Tint, modifier = Modifier.size(18.dp))
-            }
-        }
-        SetHint("打开会话时按新的消息顺序显示最近 300 条历史（暂不能往上翻）；新回复要重新打开会话才看得到。")
-
         SectionHeader("关于")
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Text("herdr chat · 协议 bridge.v1（gRPC）", fontSize = 12.5.sp, color = C.T2)
@@ -237,22 +221,6 @@ private fun LabelControlRow(label: @Composable () -> Unit, control: @Composable 
                 label.placeRelative(0, 0)
                 control.placeRelative(constraints.maxWidth - control.width, label.height + gap)
             }
-        }
-    }
-}
-
-@Preview(widthDp = 360, heightDp = 900)
-@Composable
-internal fun SettingsNewMessageModelOnPreview() {
-    HerdrTheme {
-        Box(Modifier.background(C.Bg)) {
-            SettingsScreen(
-                snapshot = Snapshot(url = "100.64.0.1:7790"),
-                onConnect = { _, _ -> },
-                onDisconnect = {},
-                onScanPair = {},
-                newMessageModel = true,
-            )
         }
     }
 }

@@ -60,11 +60,15 @@ struct ModsContractTests {
     for field in ["v", "sid", "term", "agentId", "t", "ev"] {
       #expect(Self.script.contains("\(field):"), "Mods 的信封里找不到字段 \(field)")
     }
+    // 子代理的片段 / 工具 / 输入与 hello 的块各自带 agentId（0.11.0，message-model 09）：信封那一处之外还得有写点
+    #expect(
+      Self.script.components(separatedBy: "agentId:").count - 1 >= 3,
+      "Mods 只在信封里写 agentId：片段、工具、输入、hello 的块都要带上它")
     // 事件里的字段
     for field in [
-      "step", "turn", "index", "block", "kind", "text", "uuid", "message", "aborted",
+      "step", "turn", "index", "block", "kind", "text", "uuid", "message", "aborted", "queued",
       "plugin", "blocks",  // hello（04 票：心跳与失败后的补报带着进行中的各块）
-      "tool", "id", "name", "input", "synthetic",  // 工具卡片（06 票）
+      "tool", "id", "name", "input",  // 工具卡片（06 票）
       "door", "origin", "clipped",  // 原样转发的行（message-model 03）
       "commands", "description", "source",  // 斜杠命令清单（$.command.list()）
       "limits", "percentUsed", "resetsAt",  // 账户用量（session-info 03，session.measure 的 rateLimits）
@@ -90,7 +94,7 @@ struct ModsContractTests {
 
   /// 脚本里发出去的事件名，bridge 的解析都认得。
   @Test func everyEventTheModsSendsIsParsed() {
-    let names = ["hello", "delta", "append", "prompt", "tool", "turn_done", "row", "commands", "usage"]
+    let names = ["hello", "delta", "prompt", "tool", "turn_done", "row", "commands", "usage"]
     for name in names {
       let sent = Self.script.contains("envelope('\(name)'") || Self.script.contains("report($, '\(name)'")
       #expect(sent, "Mods 不再发 \(name) 了？bridge 这边的解析和实时会话台要跟着改")

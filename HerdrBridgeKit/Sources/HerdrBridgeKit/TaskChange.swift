@@ -11,7 +11,7 @@ public enum ChatTaskChange: Equatable, Sendable {
 }
 
 /// 工具入参 → 任务变更。TaskUpdate 调用一出现就齐；TaskCreate 此刻只知标题与说明，编号等
-/// 结果回填（见 attachToolResult）。其余工具、入参认不出 → nil。
+/// 结果回填（见投影层挂回工具结果处）。其余工具、入参认不出 → nil。
 func taskChange(name: String, input: HcJSON?) -> ChatTaskChange? {
   switch name {
   case "TaskCreate":

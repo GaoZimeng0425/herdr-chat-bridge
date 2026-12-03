@@ -66,13 +66,13 @@ struct LiveIdleCpuProbeTests {
       var metadata = Metadata()
       metadata.addString(Self.token, forKey: "authorization")
       let stream = Task {
-        try? await chat.open(
+        try? await chat.openProjected(
           request: ClientRequest(message: .with { $0.terminal = Self.terminal }, metadata: metadata)
         ) { s in
           for try await _ in s.messages { await count.bump() }
         }
       }
-      // 等快照到了、重放推完，再开始量
+      // 等整串到了、挂起的确认卡补推完，再开始量
       for _ in 0..<50 where await count.value == 0 { try await Task.sleep(for: .milliseconds(100)) }
       try await Task.sleep(for: .seconds(2))
       let settled = await count.value
@@ -85,7 +85,7 @@ struct LiveIdleCpuProbeTests {
       "CPU_PROBE bridge pid=\(pid) 窗口=\(Self.window) 基线（不开流）增量=\(String(format: "%.2f", baseline))s "
         + "开流（\(Self.terminal)）增量=\(String(format: "%.2f", measured.0))s "
         + "开流前收到 \(measured.1) 条事件、窗口内 \(measured.2) 条")
-    #expect(measured.1 >= 1, "开流后应先收到快照")
+    #expect(measured.1 >= 1, "开流后应先收到整串")
   }
 
   actor Counter {

@@ -5,8 +5,8 @@ import GRPCNIOTransportHTTP2
 import HerdrBridgeKitProto
 import Testing
 
-/// mods-live-channel 02 验收：真实的 Claude Code（跑在真 hc 终端里、装着仓里这份 Mods）→ 进程内 bridge
-/// （真 hc 连接、真上报入口、真实时会话台）→ 真实 gRPC 客户端。默认跳过，
+/// mods-live-channel 02 验收（message-model 09 起走 OpenProjected）：真实的 Claude Code（跑在真 hc 终端里、装着仓里
+/// 这份 Mods）→ 进程内 bridge（真 hc 连接、真上报入口、真实时会话台）→ 真实 gRPC 客户端。默认跳过，
 /// `MODS_LIVE=1 swift test --filter LiveModsEndToEndTests` 才跑（要真 hc、真 Claude Code，消耗账号额度）。
 ///
 /// 时间线（`timeline.jsonl`）与汇总（`summary.md`）写进 `$TMPDIR/herdr-mods-e2e-<时间>/`；实验会话留下的
@@ -57,14 +57,99 @@ struct LiveModsEndToEndTests {
   }
 
   actor EventBox {
-    private(set) var events: [Bridge_V1_ChatEvent] = []
-    func add(_ event: Bridge_V1_ChatEvent) { events.append(event) }
+    private(set) var events: [Bridge_V1_ProjectedEvent] = []
+    func add(_ event: Bridge_V1_ProjectedEvent) { events.append(event) }
     var count: Int { events.count }
-    func all() -> [Bridge_V1_ChatEvent] { events }
-    func sawTurnDone() -> Bool {
-      events.contains { event in
-        if case .live(let live) = event.kind, case .turnDone = live.kind { return true }
-        return false
+    func all() -> [Bridge_V1_ProjectedEvent] { events }
+    /// 这一轮说完了：光标从「在回复」落回「不在回复」（一轮结束、含被打断）。
+    func sawTurnDone() -> Bool { Mirror(events).turnEnds > 0 }
+  }
+
+  /// 客户端镜像（与手机同一规则）逐条应用事件，顺带记下进行中区域里出现过的块、被撤掉的块与光标的起落。
+  struct Mirror {
+    struct Seen {
+      var kind: String
+      var text: String
+      var toolName: String
+    }
+
+    private(set) var entries: [Bridge_V1_ProjectedEntry] = []
+    private(set) var liveBlocks: [Bridge_V1_ProjectedLiveBlock] = []
+    private(set) var cursor = Bridge_V1_ProjectedCursor()
+    /// 进行中区域里出现过的块（按首次出现的先后）：种类、最后看到的全文、工具名。
+    private(set) var order: [String] = []
+    private(set) var seen: [String: Seen] = [:]
+    /// 从进行中区域撤掉的块（落盘取代、下一轮开始、终端没了）。
+    private(set) var removed: Set<String> = []
+    /// 光标从「在回复」落回「不在回复」的次数。
+    private(set) var turnEnds = 0
+    private(set) var liveDeltas = 0
+    private(set) var liveResets = 0
+
+    init(_ events: [Bridge_V1_ProjectedEvent]) {
+      for event in events { apply(event) }
+    }
+
+    mutating func apply(_ event: Bridge_V1_ProjectedEvent) {
+      let replying = cursor.replying
+      let before = Set(liveBlocks.map(\.id))
+      switch event.kind {
+      case .list(let list):
+        entries = list.entries
+        liveBlocks = list.live.blocks
+        cursor = list.live.cursor
+      case .appended(let entry):
+        if let i = entries.firstIndex(where: { $0.id == entry.id }) { entries[i] = entry } else { entries.append(entry) }
+      case .updated(let entry):
+        if let i = entries.firstIndex(where: { $0.id == entry.id }) { entries[i] = entry }
+      case .liveDelta(let delta):
+        liveDeltas += 1
+        if let i = liveBlocks.firstIndex(where: { $0.id == delta.id }) {
+          switch liveBlocks[i].kind {
+          case .text(let s): liveBlocks[i].text = s + delta.text
+          case .thinking(let s): liveBlocks[i].thinking = s + delta.text
+          default: break
+          }
+        }
+      case .liveReset(let state):
+        liveResets += 1
+        liveBlocks = state.blocks
+        cursor = state.cursor
+      default:
+        return
+      }
+      for block in liveBlocks {
+        if seen[block.id] == nil { order.append(block.id) }
+        switch block.kind {
+        case .text(let s): seen[block.id] = Seen(kind: "text", text: s, toolName: "")
+        case .thinking(let s): seen[block.id] = Seen(kind: "thinking", text: s, toolName: "")
+        case .tool(let t): seen[block.id] = Seen(kind: "tool", text: "", toolName: t.name)
+        case .user(let u): seen[block.id] = Seen(kind: "user", text: u.text, toolName: "")
+        case .none: seen[block.id] = Seen(kind: "none", text: "", toolName: "")
+        }
+      }
+      removed.formUnion(before.subtracting(liveBlocks.map(\.id)))
+      if replying && !cursor.replying { turnEnds += 1 }
+    }
+
+    /// 出现过的某一种块（按先后）。
+    func blocks(_ kind: String) -> [(id: String, seen: Seen)] {
+      order.compactMap { id in seen[id].flatMap { $0.kind == kind ? (id, $0) : nil } }
+    }
+
+    /// 整串里所有 AI 条目的正文块。
+    var textParts: [String] {
+      entries.flatMap { entry -> [String] in
+        guard case .assistant(let ai)? = entry.kind else { return [] }
+        return ai.parts.compactMap { if case .text(let t)? = $0.kind { return t } else { return nil } }
+      }
+    }
+
+    /// 整串里所有 AI 条目的工具调用。
+    var toolCalls: [Bridge_V1_ToolCall] {
+      entries.flatMap { entry -> [Bridge_V1_ToolCall] in
+        guard case .assistant(let ai)? = entry.kind else { return [] }
+        return ai.parts.compactMap { if case .tool(let call)? = $0.kind { return call } else { return nil } }
       }
     }
   }
@@ -130,31 +215,22 @@ struct LiveModsEndToEndTests {
     return nil
   }
 
-  func text(_ message: Bridge_V1_ChatMessage) -> String {
-    message.parts.compactMap { part in
+  /// 一条 AI 条目的正文（各正文块接起来）。
+  func text(_ entry: Bridge_V1_ProjectedEntry) -> String {
+    guard case .assistant(let ai)? = entry.kind else { return "" }
+    return ai.parts.compactMap { part in
       if case .text(let t) = part.kind { return t }
       return nil
     }.joined()
   }
 
-  func label(_ event: Bridge_V1_ChatEvent) -> String {
+  func label(_ event: Bridge_V1_ProjectedEvent) -> String {
     switch event.kind {
-    case .snapshot(let s): return "snapshot(mods=\(s.modsConnected), ids=\(s.messages.map(\.id)))"
-    case .live(let live):
-      switch live.kind {
-      case .started(let s): return "started(\(s.blockID))"
-      case .delta(let d): return "delta(\(d.blockID),\(d.text.count)字)"
-      case .commit(let c):
-        if case .append(let m) = c.change { return "commit(append \(m.id), drop=\(c.dropBlockIds))" }
-        return "commit(update \(c.update.id), drop=\(c.dropBlockIds))"
-      case .drop(let d): return "drop(\(d.blockIds))"
-      case .turnDone: return "turn_done"
-      case .modsState(let m): return "mods_state(\(m.connected))"
-      case .none: return "live.none"
-      }
-    case .append(let m): return "append(\(m.id))"
-    case .update(let m): return "update(\(m.id))"
-    case .reset: return "reset"
+    case .list(let l): return "list(\(l.entries.count)条, live=\(l.live.blocks.map(\.id)), replying=\(l.live.cursor.replying))"
+    case .appended(let e): return "appended(\(e.id))"
+    case .updated(let e): return "updated(\(e.id))"
+    case .liveDelta(let d): return "live_delta(\(d.id),\(d.text.count)字)"
+    case .liveReset(let s): return "live_reset(\(s.blocks.map(\.id)), replying=\(s.cursor.replying))"
     case .prompt: return "prompt"
     case .resolved: return "resolved"
     case .none: return "none"
@@ -165,7 +241,6 @@ struct LiveModsEndToEndTests {
     switch report.event {
     case .hello: return "hello"
     case .delta: return "delta"
-    case .append, .userAppend: return "append"
     case .prompt: return "prompt"
     case .tool: return "tool"
     case .turnDone: return "turn_done"
@@ -178,8 +253,7 @@ struct LiveModsEndToEndTests {
   /// 一条上报带的内容有多少字节（落盘行按事件里那份 message 编码后的大小）。
   func reportBytes(_ report: ModsReport) -> Int {
     switch report.event {
-    case .append(_, _, let message), .userAppend(_, _, let message): return HcJSON.object(message).encoded().count
-    case .delta(_, _, _, let text), .prompt(_, let text, _): return text.utf8.count
+    case .delta(_, _, _, let text), .prompt(let text, _): return text.utf8.count
     case .tool(_, let name, let summary): return name.utf8.count + summary.utf8.count
     case .hello(_, let blocks): return blocks.reduce(0) { $0 + $1.text.utf8.count }
     case .turnDone: return 0
@@ -189,7 +263,7 @@ struct LiveModsEndToEndTests {
     }
   }
 
-  /// 06 票：再跑一轮带工具的——卡片上是真正的工具名（REPL / Poll 外壳不出卡）、每张卡都被正式消息取代、
+  /// 06 票：再跑一轮带工具的——卡片上是真正的工具名（REPL / Poll 外壳不出卡）、每张卡都被落盘的行取代、
   /// 失败的那次回填成失败、MB 级的输出不经过上报通道。
   func exerciseToolCards(
     client: Bridge_V1_ChatService.Client<HTTP2ClientTransport.Posix>, address: String, tape: Tape, runDir: URL
@@ -198,7 +272,7 @@ struct LiveModsEndToEndTests {
     let events = EventBox()
     let stream = Task {
       do {
-        try await client.open(
+        try await client.openProjected(
           request: .init(message: .with { $0.terminal = address }), options: CallOptions.defaults
         ) { s in
           for try await event in s.messages {
@@ -215,36 +289,26 @@ struct LiveModsEndToEndTests {
     let done = await awaitUntil(timeout: .seconds(300)) { await events.sawTurnDone() }
     stream.cancel()
     let all = await events.all()
-    try #require(done, "300 秒内没等到工具那一轮的 turn_done。事件：\(all.map(self.label))")
+    try #require(done, "300 秒内没等到工具那一轮说完（光标落回）。事件：\(all.map(self.label))")
 
-    let cards = all.compactMap { event -> Bridge_V1_LiveBlockStarted? in
-      guard let live = self.live(event), case .started(let s) = live.kind, s.kind == .tool else { return nil }
-      return s
-    }
-    var calls: [String: Bridge_V1_ToolCall] = [:]  // 正式消息里的工具调用（按调用号，后到的覆盖）
-    var replaced = Set<String>()
-    for event in all {
-      guard let live = self.live(event), case .commit(let c) = live.kind else { continue }
-      replaced.formUnion(c.dropBlockIds)
-      let message: Bridge_V1_ChatMessage
-      if case .append(let m) = c.change { message = m } else { message = c.update }
-      for part in message.parts { if case .tool(let call) = part.kind { calls[call.toolUseID] = call } }
-    }
-    #expect(cards.contains { $0.toolName == "Bash" }, "没出 Bash 的工具卡：\(cards.map(\.toolName))")
-    #expect(!cards.contains { replShellTools.contains($0.toolName) }, "外壳工具出了卡：\(cards.map(\.toolName))")
-    #expect(!calls.values.contains { replShellTools.contains($0.name) }, "正式消息里出现了外壳工具")
-    #expect(cards.allSatisfy { replaced.contains($0.blockID) }, "有工具卡没被正式消息取代")
+    let mirror = Mirror(all)
+    let cards = mirror.blocks("tool")
+    let calls = mirror.toolCalls  // 整串里的工具调用（已回填结果）
+    #expect(cards.contains { $0.seen.toolName == "Bash" }, "没出 Bash 的工具卡：\(cards.map(\.seen.toolName))")
+    #expect(!cards.contains { replShellTools.contains($0.seen.toolName) }, "外壳工具出了卡：\(cards.map(\.seen.toolName))")
+    #expect(!calls.contains { replShellTools.contains($0.name) }, "整串里出现了外壳工具")
+    #expect(cards.allSatisfy { mirror.removed.contains($0.id) }, "有工具卡没被落盘的行取代（还挂在进行中区域）")
     #expect(
-      calls.values.contains { $0.name == "Bash" && $0.hasResult && !$0.result.ok },
-      "失败的那次 Bash 没回填成失败：\(calls.values.map { "\($0.name) \($0.hasResult) \($0.result.ok)" })")
+      calls.contains { $0.name == "Bash" && $0.hasResult && !$0.result.ok },
+      "失败的那次 Bash 没回填成失败：\(calls.map { "\($0.name) \($0.hasResult) \($0.result.ok)" })")
     let sizes = await tape.all().filter { $0.src == "size" && $0.ms >= mark }.compactMap { Int($0.detail) }
     let biggest = sizes.max() ?? 0
     let total = sizes.reduce(0, +)
-    // seq 1 300000 的输出约 2 MB；截断后每条上报至多几 KB
-    #expect(biggest < 16 * 1024, "最大一条上报 \(biggest) 字节")
-    #expect(total < 512 * 1024, "这一轮上报合计 \(total) 字节")
+    // seq 1 300000 的输出约 2 MB；截断后每条上报至多几 KB（原样转发的行里超长字符串截到 64K 字）
+    #expect(biggest < 96 * 1024, "最大一条上报 \(biggest) 字节")
+    #expect(total < 1024 * 1024, "这一轮上报合计 \(total) 字节")
     let summary = """
-    - 工具那一轮：工具卡 \(cards.count) 张（\(cards.map(\.toolName).joined(separator: ","))），正式消息里的工具调用 \(calls.count) 次
+    - 工具那一轮：工具卡 \(cards.count) 张（\(cards.map(\.seen.toolName).joined(separator: ","))），整串里的工具调用 \(calls.count) 次
     - 上报 \(sizes.count) 条，最大一条 \(biggest) 字节、合计 \(total) 字节（seq 1 300000 的输出约 2 MB）
     """
     print(summary)
@@ -255,7 +319,7 @@ struct LiveModsEndToEndTests {
 
 
   /// 07 票：打断。A 说到一半打断（正文流出若干段之后按两次 esc）；B 工具跑到一半打断（sleep 30 跑起来之后）。
-  /// 记录：被打断的半截是由落盘取代并入、还是被撤掉；会话文件里有没有它。A 断言「已显示的文字不丢」。
+  /// 记录：被打断的半截是由落盘取代、还是留在进行中区域；会话文件里有没有它。A 断言「已显示的文字不丢」。
   func exerciseInterrupt(
     client: Bridge_V1_ChatService.Client<HTTP2ClientTransport.Posix>, address: String, tape: Tape, runDir: URL,
     transcriptPath: URL?
@@ -264,14 +328,14 @@ struct LiveModsEndToEndTests {
     var sendOptions = CallOptions.defaults
     sendOptions.timeout = .seconds(30)
 
-    /// 开一条流、发提示、等 `ready` 成立后按两次 esc、等 turn_done；交出这条流收到的全部事件。
+    /// 开一条流、发提示、等 `ready` 成立后按两次 esc、等这一轮说完（光标落回）；交出这条流收到的全部事件。
     func interruptedTurn(
-      _ prompt: String, ready: @escaping @Sendable ([Bridge_V1_ChatEvent]) -> Bool, settle: Duration
-    ) async throws -> (events: [Bridge_V1_ChatEvent], doneAfterEsc: Bool) {
+      _ prompt: String, ready: @escaping @Sendable ([Bridge_V1_ProjectedEvent]) -> Bool, settle: Duration
+    ) async throws -> (events: [Bridge_V1_ProjectedEvent], doneAfterEsc: Bool) {
       let events = EventBox()
       let stream = Task {
         do {
-          try await client.open(
+          try await client.openProjected(
             request: .init(message: .with { $0.terminal = address }), options: CallOptions.defaults
           ) { s in
             for try await event in s.messages {
@@ -290,45 +354,17 @@ struct LiveModsEndToEndTests {
       await tape.add("drv", "interrupt")
       _ = try run(Self.hcBin, ["keys", "--json", address, "esc", "esc"])
       let done = await awaitUntil(timeout: .seconds(60)) { await events.sawTurnDone() }
-      // turn_done 之后再等一会儿：看有没有迟到的落盘
+      // 说完之后再等一会儿：看有没有迟到的落盘
       try await Task.sleep(for: .seconds(2))
       stream.cancel()
       return (await events.all(), done)
     }
 
-    /// 块的去向：started 的块 id → 种类、流出来的全文、被什么撤掉（commit / drop / 留着）。
-    func fates(_ all: [Bridge_V1_ChatEvent]) -> [(
-      id: String, kind: Bridge_V1_LiveBlockKind, text: String, fate: String, landed: String?
-    )] {
-      var order: [String] = []
-      var kinds: [String: Bridge_V1_LiveBlockKind] = [:]
-      var texts: [String: String] = [:]
-      var fate: [String: String] = [:]
-      var landed: [String: String] = [:]  // 被落盘取代的块 → 取代它的那条消息的正文
-      for event in all {
-        guard let live = self.live(event) else { continue }
-        switch live.kind {
-        case .started(let s):
-          order.append(s.blockID)
-          kinds[s.blockID] = s.kind
-          texts[s.blockID] = ""
-        case .delta(let d): texts[d.blockID, default: ""] += d.text
-        case .commit(let c):
-          let m: Bridge_V1_ChatMessage
-          if case .append(let appended) = c.change { m = appended } else { m = c.update }
-          for id in c.dropBlockIds {
-            fate[id] = "commit(\(m.id): \(self.text(m).count)字)"
-            landed[id] = self.text(m)
-          }
-        case .drop(let d): for id in d.blockIds { fate[id] = "drop" }
-        default: break
-        }
-      }
-      return order.map { ($0, kinds[$0] ?? .unspecified, texts[$0] ?? "", fate[$0] ?? "留着", landed[$0]) }
-    }
-
-    func describe(_ all: [Bridge_V1_ChatEvent]) -> String {
-      fates(all).map { "\($0.id)/\($0.kind)/\($0.text.count)字→\($0.fate)" }.joined(separator: "; ")
+    /// 块的去向：进行中区域里出现过的块 → 种类、最后看到的全文、被撤掉还是留着。
+    func describe(_ mirror: Mirror) -> String {
+      mirror.order.compactMap { id in
+        mirror.seen[id].map { "\(id)/\($0.kind)/\($0.text.count)字→\(mirror.removed.contains(id) ? "撤掉" : "留着")" }
+      }.joined(separator: "; ")
     }
 
     // ── A：说到一半 ──
@@ -336,41 +372,49 @@ struct LiveModsEndToEndTests {
       Self.prompt,
       ready: { events in
         events.reduce(0) { n, e in
-          if case .live(let l) = e.kind, case .delta(let d) = l.kind, !d.text.isEmpty { return n + 1 }
+          if case .liveDelta(let d) = e.kind, !d.text.isEmpty { return n + 1 }
           return n
         } >= 15
       }, settle: .milliseconds(800))
-    let textBlocks = fates(a.events).filter { $0.kind == .text }
-    let shown = textBlocks.map(\.text).joined()
+    let mirrorA = Mirror(a.events)
+    let textBlocks = mirrorA.blocks("text")
+    let shown = textBlocks.map(\.seen.text).joined()
+    let liveTexts = mirrorA.liveBlocks.compactMap { block -> String? in
+      if case .text(let t) = block.kind { return t }
+      return nil
+    }
     var inFile = "（没有会话文件路径）"
-    if let path = transcriptPath, let id = self.appended(a.events).last?.id {
+    let lastAI = mirrorA.entries.last { if case .assistant? = $0.kind { return true } else { return false } }
+    if let path = transcriptPath, let id = lastAI?.id {
       let landed = await awaitUntil(timeout: .seconds(30)) {
         (try? String(contentsOf: path, encoding: .utf8))?.contains(id) == true
       }
       inFile = landed ? "文件里有 \(id)" : "30 秒内文件里没出现 \(id)"
     }
-    notes.append("- 打断 A（说到一半）：turn_done \(a.doneAfterEsc ? "到了" : "没到")；块：\(describe(a.events))；\(inFile)")
-    #expect(a.doneAfterEsc, "打断后 60 秒内没等到 turn_done")
+    notes.append("- 打断 A（说到一半）：这一轮\(a.doneAfterEsc ? "说完了" : "没说完")；块：\(describe(mirrorA))；\(inFile)")
+    #expect(a.doneAfterEsc, "打断后 60 秒内光标没落回")
     #expect(!shown.isEmpty, "打断前没流出正文")
-    #expect(textBlocks.allSatisfy { $0.fate.hasPrefix("commit") }, "被打断的正文块没被落盘取代：\(describe(a.events))")
-    #expect(
-      textBlocks.allSatisfy { ($0.landed ?? "").hasPrefix($0.text) }, "落盘的正文不以已显示的为前缀（显示过的文字丢了）")
+    // 已显示的文字不丢：每个正文块要么还在进行中区域，要么是某条落盘条目里正文块的前缀
+    for block in textBlocks {
+      let kept = liveTexts.contains { $0.hasPrefix(block.seen.text) }
+        || mirrorA.textParts.contains { $0.hasPrefix(block.seen.text) }
+      #expect(kept, "块 \(block.id) 显示过的「\(block.seen.text.prefix(40))…」丢了：\(describe(mirrorA))")
+    }
 
     // ── B：工具跑到一半 ──
     let b = try await interruptedTurn(
       "这是一次打断测试：不要用任何技能、不要派子代理。用一次 Bash 调用执行 sleep 30，然后回复「完成」。",
       ready: { events in
-        events.contains { e in
-          if case .live(let l) = e.kind, case .started(let s) = l.kind { return s.kind == .tool }
-          return false
-        }
+        Mirror(events).blocks("tool").isEmpty == false
       }, settle: .seconds(2))
-    notes.append("- 打断 B（工具跑到一半）：turn_done \(b.doneAfterEsc ? "到了" : "没到")；块：\(describe(b.events))")
-    #expect(b.doneAfterEsc, "打断后 60 秒内没等到 turn_done")
-    // turn_done 时工具卡不撤（07 票）；引擎随后补写的合成行原位取代它
-    let toolCards = fates(b.events).filter { $0.kind == .tool }
-    #expect(!toolCards.isEmpty, "没出工具卡：\(describe(b.events))")
-    #expect(toolCards.allSatisfy { $0.fate.hasPrefix("commit") }, "被打断的工具卡没被迟到的合成行取代：\(describe(b.events))")
+    let mirrorB = Mirror(b.events)
+    notes.append("- 打断 B（工具跑到一半）：这一轮\(b.doneAfterEsc ? "说完了" : "没说完")；块：\(describe(mirrorB))")
+    #expect(b.doneAfterEsc, "打断后 60 秒内光标没落回")
+    // 说完时工具卡不撤（07 票）；引擎随后补写的合成行取代它
+    let toolCards = mirrorB.blocks("tool")
+    #expect(!toolCards.isEmpty, "没出工具卡：\(describe(mirrorB))")
+    #expect(toolCards.allSatisfy { mirrorB.removed.contains($0.id) }, "被打断的工具卡没被迟到的合成行取代：\(describe(mirrorB))")
+    #expect(mirrorB.toolCalls.contains { $0.name == "Bash" }, "整串里没有被打断的那次 Bash")
 
     let summary = notes.joined(separator: "\n")
     print(summary)
@@ -383,22 +427,6 @@ struct LiveModsEndToEndTests {
     let sorted = values.sorted()
     guard !sorted.isEmpty else { return 0 }
     return sorted[min(sorted.count - 1, Int(Double(sorted.count - 1) * p))]
-  }
-
-  /// 事件里的一条 live。
-  func live(_ event: Bridge_V1_ChatEvent) -> Bridge_V1_ChatLive? {
-    if case .live(let live) = event.kind { return live }
-    return nil
-  }
-
-  /// 实时里 append 的消息：(编号, 正文)。
-  func appended(_ events: [Bridge_V1_ChatEvent]) -> [(id: String, text: String)] {
-    events.compactMap { event in
-      guard let live = live(event), case .commit(let c) = live.kind, case .append(let m) = c.change else {
-        return nil
-      }
-      return (m.id, text(m))
-    }
   }
 
   @Test func realModsStreamThroughTheBridge() async throws {
@@ -435,7 +463,7 @@ struct LiveModsEndToEndTests {
         var detail = ""
         switch report.event {
         case .delta(_, let block, _, let text): detail = "block=\(block) \(text.count)字"
-        case .append(_, let uuid, _): detail = uuid
+        case .row(let row): detail = "\(row.door) \(row.uuid ?? "-")"
         default: break
         }
         await tape.add("ingest", eventKind(report), detail)
@@ -504,7 +532,7 @@ struct LiveModsEndToEndTests {
         let events = EventBox()
         let stream = Task {
           do {
-            try await client.open(
+            try await client.openProjected(
               request: .init(message: .with { $0.terminal = address }), options: CallOptions.defaults
             ) { s in
               for try await event in s.messages {
@@ -523,24 +551,26 @@ struct LiveModsEndToEndTests {
         await tape.add("drv", "sent")
         let done = await awaitUntil(timeout: .seconds(180)) { await events.sawTurnDone() }
         let soFarEvents = await events.all()
-        try #require(done, "180 秒内没等到 turn_done。事件：\(soFarEvents.map(self.label))")
+        try #require(done, "180 秒内没等到这一轮说完（光标落回）。事件：\(soFarEvents.map(self.label))")
 
-        // 等文件把最后那条写出来再重开：对照「实时里的编号」与「文件里的编号」
+        // 等文件把最后那条写出来再重开：对照「实时镜像里的整串」与「重开时文件投影出的整串」
         var transcriptPath: URL?
         if let row = await hcClient.get(address), let pid = row.foreground?.pid {
           transcriptPath = resolveSession(pid: pid)?.transcriptPath
         }
-        if let path = transcriptPath, let last = self.appended(soFarEvents).last?.id {
+        if let path = transcriptPath, let last = Mirror(soFarEvents).entries.last?.id {
           _ = await awaitUntil(timeout: .seconds(30)) {
             (try? String(contentsOf: path, encoding: .utf8))?.contains(last) == true
           }
         }
+        try await Task.sleep(for: .milliseconds(500))
         stream.cancel()
         let all = await events.all()
+        let mirror = Mirror(all)
         let reopened = EventBox()
         let again = Task {
           do {
-            try await client.open(
+            try await client.openProjected(
               request: .init(message: .with { $0.terminal = address }), options: CallOptions.defaults
             ) { s in
               for try await event in s.messages { await reopened.add(event) }
@@ -549,87 +579,44 @@ struct LiveModsEndToEndTests {
         }
         _ = await awaitUntil { await reopened.count >= 1 }
         again.cancel()
-        let snapshotEvent = await reopened.all().first
+        let listEvent = await reopened.all().first
 
         // ── 对账 ──
         let rows = await tape.all()
-        // 空的思考片段（本机 Opus 5.5 / Sonnet 5.5 都是空的，05 票）只开块、不发追加
+        // 空的思考片段（本机 Opus 5.5 / Sonnet 5.5 都是空的，05 票）不发追加
         let ingestDeltas = rows.filter { $0.src == "ingest" && $0.name == "delta" && !$0.detail.hasSuffix(" 0字") }.count
-        // 1) 一段一条：客户端收到的 delta 数 == bridge 收到的非空片段数（正文与思考）
-        let deltas = all.compactMap { event -> Bridge_V1_LiveTextDelta? in
-          guard let live = self.live(event), case .delta(let d) = live.kind else { return nil }
-          return d
-        }
-        // 你发的那句（prompt）开块时带全文，也是一条 delta
-        let ingestPrompts = rows.filter { $0.src == "ingest" && $0.name == "prompt" }.count
+        // 1) 首条是整串，之后只有增量
+        #expect({ if case .list? = all.first?.kind { return true } else { return false } }(), "首条应为整串")
         #expect(
-          deltas.count == ingestDeltas + ingestPrompts,
-          "客户端 delta \(deltas.count) 条，bridge 收到非空片段 \(ingestDeltas) 条、你发的话 \(ingestPrompts) 条")
-        // 2) 顺序：started 在 delta 之前；commit / drop 只撤开着的块；turn_done 最后一条 live
-        var open: [String: String] = [:]  // 块 id → 到目前为止的正文
-        var streamed: [String: String] = [:]  // 被落盘取代撤掉的块 → 它流出来的全文
-        var orderOk = true
-        var lastLive = ""
-        for event in all {
-          guard let live = self.live(event) else { continue }
-          lastLive = self.label(event)
-          switch live.kind {
-          case .started(let s): open[s.blockID] = ""
-          case .delta(let d):
-            if open[d.blockID] != nil { open[d.blockID]! += d.text } else { orderOk = false }
-          case .commit(let c):
-            for id in c.dropBlockIds where open[id] == nil { orderOk = false }
-            for id in c.dropBlockIds { streamed[id] = open.removeValue(forKey: id) }
-          case .drop(let d):
-            for id in d.blockIds where open[id] == nil { orderOk = false }
-            for id in d.blockIds { _ = open.removeValue(forKey: id) }
-          default: break
-          }
-        }
-        #expect(orderOk, "有 delta 或撤块排在它所属的 started 之前")
-        #expect(lastLive == "turn_done", "这一轮最后一条 live 应是 turn_done，实际 \(lastLive)")
-        // 3) 每块：delta 拼起来 == 落盘取代里那条消息的正文
-        for event in all {
-          guard let live = self.live(event), case .commit(let c) = live.kind,
-            let dropped = c.dropBlockIds.first, let full = streamed[dropped],
-            case .append(let message) = c.change
-          else { continue }
-          #expect(
-            self.text(message) == full,
-            "块 \(dropped)：流出来的「\(full.prefix(40))…」≠ 落盘的「\(self.text(message).prefix(40))…」")
-        }
-        // 4) 编号与文件一致：重开后的快照里，实时提交过的消息都在、正文相同
-        let committed = self.appended(all)
-        if case .snapshot(let snap) = snapshotEvent?.kind {
-          for (id, body) in committed {
-            let inFile = snap.messages.first { $0.id == id }
-            #expect(inFile != nil, "实时提交的 \(id) 在重开的快照里找不到（实时与文件的编号不一致）")
-            #expect(inFile.map(self.text) == body, "快照里 \(id) 的正文与实时提交的不同")
-          }
+          all.dropFirst().allSatisfy { if case .list = $0.kind { return false } else { return true } }, "整串只该来一次")
+        // 2) 实时镜像的整串 == 重开时文件投影出的整串（编号、种类、正文都一致）
+        if case .list(let list)? = listEvent?.kind {
+          let fromFile = list.entries.map(ProjectedOpenTests.shape)
+          let fromLive = mirror.entries.map(ProjectedOpenTests.shape)
+          #expect(fromLive == fromFile, "实时镜像与重开的整串不同：\n实时 \(fromLive)\n文件 \(fromFile)")
         } else {
-          Issue.record("重开的首条应为快照")
+          Issue.record("重开的首条应为整串")
         }
-        // 4b) 你发的那句（05 票）：先以用户输入块出现、排在助手的任何块之前，再被一条正式的用户消息取代
-        var kinds: [String: Bridge_V1_LiveBlockKind] = [:]
-        for event in all { if let live = self.live(event), case .started(let s) = live.kind { kinds[s.blockID] = s.kind } }
-        let firstStarted = all.compactMap { event -> Bridge_V1_LiveBlockStarted? in
-          guard let live = self.live(event), case .started(let s) = live.kind else { return nil }
-          return s
-        }.first
-        #expect(firstStarted?.kind == .userInput, "第一块应是你发的那句（用户输入块），实际 \(String(describing: firstStarted?.kind))")
-        let userCommit = all.compactMap { event -> (drop: [String], message: Bridge_V1_ChatMessage)? in
-          guard let live = self.live(event), case .commit(let c) = live.kind, case .append(let m) = c.change,
-            m.role == .user
-          else { return nil }
-          return (c.dropBlockIds, m)
-        }.first
+        // 3) 你发的那句（05 票）：先以「发送中」占位出现，落盘后成为整串里的一条用户条目
+        let placeholders = mirror.blocks("user")
+        #expect(placeholders.contains { $0.seen.text == Self.prompt }, "没见到你发的那句的占位：\(placeholders.map(\.seen.text))")
+        #expect(placeholders.allSatisfy { mirror.removed.contains($0.id) }, "占位没被撤掉")
         #expect(
-          userCommit.map { $0.drop.contains { kinds[$0] == .userInput } } == true,
-          "你发的那句应被一条正式的用户消息取代（commit 撤掉用户输入块）")
-        let thinkingBlocks = kinds.values.filter { $0 == .thinking }.count
-        // 5) 同一条消息没有被 append 两次
-        let ids = committed.map(\.id)
-        #expect(Set(ids).count == ids.count, "同一条消息被 append 了两次：\(ids)")
+          mirror.entries.contains { if case .user(let u)? = $0.kind { return u.text == Self.prompt } else { return false } },
+          "你发的那句没落成整串里的用户条目")
+        // 4) 流出来的正文不丢：每个正文块流出来的全文是某条落盘正文块的前缀
+        let textBlocks = mirror.blocks("text")
+        #expect(!textBlocks.isEmpty, "这一轮没流出正文块")
+        for block in textBlocks {
+          #expect(
+            mirror.textParts.contains { $0.hasPrefix(block.seen.text) },
+            "块 \(block.id)：流出来的「\(block.seen.text.prefix(40))…」不是任何落盘正文的前缀")
+        }
+        #expect(mirror.liveBlocks.isEmpty, "说完了进行中区域还挂着块：\(mirror.liveBlocks.map(\.id))")
+        let thinkingBlocks = mirror.blocks("thinking").count
+        // 5) 同一条目没有被追加两次
+        let ids = mirror.entries.map(\.id)
+        #expect(Set(ids).count == ids.count, "同一条目出现了两次：\(ids)")
         // 6) 按门订阅：会话里没有「herdr-chat-bridge: its session.append hook was skipped」
         if let path = transcriptPath {
           let transcript = (try? String(contentsOf: path, encoding: .utf8)) ?? ""
@@ -638,17 +625,21 @@ struct LiveModsEndToEndTests {
         }
 
         // ── 数字（写进票面）──
-        let clientRows = rows.filter { $0.src == "client" && $0.name.hasPrefix("delta(") }
+        let clientRows = rows.filter { $0.src == "client" && $0.name.hasPrefix("live_delta(") }
         let intervals = zip(clientRows, clientRows.dropFirst()).map { $1.ms - $0.ms }
-        let sizes = deltas.map { $0.text.count }
+        let sizes = all.compactMap { event -> Int? in
+          if case .liveDelta(let d) = event.kind { return d.text.count }
+          return nil
+        }
+        let appendedCount = all.filter { if case .appended = $0.kind { return true } else { return false } }.count
         let firstDelta = clientRows.first?.ms ?? 0
-        let doneMs = rows.first { $0.src == "client" && $0.name == "turn_done" }?.ms ?? 0
+        let doneMs = rows.last { $0.src == "client" && $0.name.hasPrefix("live_reset(") && $0.name.hasSuffix("replying=false)") }?.ms ?? 0
         let summary = """
         - 终端 \(address)，会话 \(sid)，run 目录 \(runDir.path)
-        - 客户端事件 \(all.count) 条：非空片段 \(deltas.count) 条、落盘取代 \(committed.count) 次、turn_done 1 次；bridge 收到非空片段 \(ingestDeltas) 条
-        - 块：用户输入 \(kinds.values.filter { $0 == .userInput }.count) 块、思考 \(thinkingBlocks) 块、正文 \(kinds.values.filter { $0 == .text }.count) 块
+        - 客户端事件 \(all.count) 条：片段 \(mirror.liveDeltas) 条、整段重设 \(mirror.liveResets) 次、追加条目 \(appendedCount) 次；bridge 收到非空片段 \(ingestDeltas) 条
+        - 块：占位 \(placeholders.count) 块、思考 \(thinkingBlocks) 块、正文 \(textBlocks.count) 块
         - 正文片段：每段中位 \(percentile(sizes, 0.5)) 字、p90 \(percentile(sizes, 0.9)) 字、最长 \(sizes.max() ?? 0) 字；间隔中位 \(percentile(intervals, 0.5)) 毫秒、p90 \(percentile(intervals, 0.9)) 毫秒
-        - 从第一段到 turn_done：\(max(0, doneMs - firstDelta)) 毫秒
+        - 从第一段到说完：\(max(0, doneMs - firstDelta)) 毫秒
         - 对照票 00 的 p12：间隔中位 50 毫秒、每段中位 3 字（p90 7）
         """
         print(summary)
@@ -829,7 +820,7 @@ struct LiveModsEndToEndTests {
       let midBlocks = await tape.all().first { $0.src == "ingest#3" && $0.name == "hello" }?.detail ?? ""
       report.append("正在输出的会话：第一段之后立刻换端口重启 → \(max(0, midHello - restartAt2)) 毫秒后重新报到（\(midBlocks)）")
 
-      // 新 bridge 的流：快照之后重放进行中的全文，然后接增量；说完了落盘的那条 == 流出来的全文
+      // 新 bridge 的流：整串里带着进行中的全文，然后接增量；说完了落盘的正文以流出来的全文为前缀（不缺口、不重复）
       let events = EventBox()
       let server = slot.server!
       let stream = Task {
@@ -837,7 +828,7 @@ struct LiveModsEndToEndTests {
           try await withGRPCClient(
             transport: .http2NIOPosix(target: .ipv4(host: server.host, port: server.port), transportSecurity: .plaintext)
           ) { grpc in
-            try await Bridge_V1_ChatService.Client(wrapping: grpc).open(
+            try await Bridge_V1_ChatService.Client(wrapping: grpc).openProjected(
               request: .init(message: .with { $0.terminal = address }), options: CallOptions.defaults
             ) { s in
               for try await event in s.messages { await events.add(event) }
@@ -848,32 +839,23 @@ struct LiveModsEndToEndTests {
         }
       }
       let done = await awaitUntil(timeout: .seconds(180)) { await events.sawTurnDone() }
+      // 说完之后等落盘的那条进整串
+      _ = await awaitUntil(timeout: .seconds(30)) {
+        let m = Mirror(await events.all())
+        return m.blocks("text").contains { m.removed.contains($0.id) }
+      }
       stream.cancel()
       let all = await events.all()
-      var open: [String: String] = [:]
-      var streamed: [String: String] = [:]  // 被落盘取代撤掉的块 → 它流出来的全文
-      for event in all {
-        guard let live = self.live(event) else { continue }
-        switch live.kind {
-        case .started(let s): open[s.blockID] = ""
-        case .delta(let d): if open[d.blockID] != nil { open[d.blockID]! += d.text }
-        case .commit(let c): for id in c.dropBlockIds { streamed[id] = open.removeValue(forKey: id) }
-        default: break
-        }
-      }
-      var matched = false
-      for event in all {
-        guard let live = self.live(event), case .commit(let c) = live.kind, case .append(let message) = c.change,
-              let dropped = c.dropBlockIds.first, let full = streamed[dropped]
-        else { continue }
-        matched = true
+      let mirror = Mirror(all)
+      let landed = mirror.blocks("text").filter { mirror.removed.contains($0.id) }
+      for block in landed {
         #expect(
-          self.text(message) == full,
-          "流出来的「\(full.prefix(40))…」≠ 落盘的「\(self.text(message).prefix(40))…」（缺口或重复）")
+          mirror.textParts.contains { $0.hasPrefix(block.seen.text) },
+          "流出来的「\(block.seen.text.prefix(40))…」不是任何落盘正文的前缀（缺口或重复）")
       }
-      #expect(done, "180 秒内没等到 turn_done")
-      #expect(matched, "没等到落盘取代：\(all.map(self.label))")
-      report.append("新 bridge 的流上：客户端事件 \(all.count) 条，落盘取代 \(self.appended(all).count) 次，流出来的正文与落盘的一致")
+      #expect(done, "180 秒内没等到这一轮说完（光标落回）")
+      #expect(!landed.isEmpty, "没等到落盘取代：\(all.map(self.label))")
+      report.append("新 bridge 的流上：客户端事件 \(all.count) 条，落盘取代的正文块 \(landed.count) 个，流出来的正文与落盘的一致")
     } catch {
       await finish()
       try? report.joined(separator: "\n").write(

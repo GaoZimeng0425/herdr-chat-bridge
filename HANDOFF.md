@@ -22,23 +22,23 @@ Tailscale 连 `<tailscale-ip>:7790`（明文 h2c）。（zcode 第二来源已�
 | `bridge/` | **（已删，cutover 08）** 能力全部迁入 `HerdrBridgeKit/`（hcClient/ChatHub/transcriptReader/normalize + zcode 全链路）；契约在 proto | 迁移 01-08 票记录在 `.scratch/swift-grpc-bridge/` |
 | 确认流程 | **stateless-bridge 10–12 全 done（2026-11-24）**：PermissionRequest hook 为主（工具权限、选择题 AskUserQuestion，手机/平板/电脑先答者生效），hook 覆盖不到的终端弹框（信任文件夹等）与 hook 失效时**读屏兜底**（屏幕原文 + 解析出的选项，作答服务端重读核对后按键）；`ReadScreen` 已实装；详见技术方案 §6 | 三票各自真机验收过（工单 `.scratch/stateless-bridge/issues/10–12`） |
 | `mac/` | **HerdrChatBridge.app**（SwiftUI MenuBarExtra，LSUIElement）：状态图标（**C·herd 自绘剪影三态** `StatusBarGlyph.swift`：素形=hc 通/感叹号角标=hc 未通/斜杠=未运行）、启停 bridge、SMAppService 登录项开关、打开日志、退出；**「显示配对二维码」小窗**（R9，2026-11-21：`PairQrView` + kit `PairPayload`/`QrCode`）；单进程（05 票收编，多进程体系下线）；`build.sh` 一键构建 | SwiftPM 构建 + 组包脚本 27 项行为测试；换构建链后的部署核对（2026-11-25：进程路径/签名者/登录项/7790 均对上）；菜单栏图标真机验证（2026-11-21）；QR golden+往返测试；**新构建链的真机眼验留用户**（图标三态、配对二维码、登录项开关、手机回连） |
-| `android/` | **UI v2（定稿 B·Grok 风）已装机**：底部三 Tab Inbox/Spaces/设置；Inbox=需要你→置顶→回复中→空闲→完成(折叠)（看板 chips 已于 2026-12-01 删除）；**会话卡片 v2（session-card-v2，2026-12-01）**：左中右三栏全部单行（头像 / 标题 · 空间 `#tab` · 模型 · effort / 时间 · 四态状态标记（兼未读）· 浅橘 tools 角标）+ 底部上下文用量进度条 + 圆角竖折的单层子会话（agent 与普通程序都挂在父卡下，普通程序点开是只读终端画面）；Spaces 一列+空间内列表；会话页 AI 无气泡（secondary 色文本流，弃 CLAUDE 标）+工具段跨消息合成一簇+markdown 样式（码块底/链接 tint）+确认面板覆盖 Composer+加载更早(chat.history)；**实时内容（mods-live-channel，2026-12-02 收官）**：逐段正文、思考中、工具卡开始就出现、你的消息即时显示、打字光标、没装 Mods 的提示行；**首启引导=扫码配对主按钮（手输兜底）+ 设置「重新配对」**（R9：CameraX+zxing，旋转/解码在 `net/QrDecode.kt` 带 6 测试；断开连接=解配对回引导页，两端同语义）；**C·herd 自定义 launcher 图标**；**搜索 / 跳转（parity-1-discover 04，2026-12-02）**：Inbox 标题下常驻搜索框，搜索页按标题 / 空间 / 标签页 / 目录末段 / 子会话名过滤，结果 = 会话卡片 + 空间行两组，pad 占左栏 | `testDebugUnitTest` 全绿（spotless+截图 verify 机器门槛）；扫码配对真机眼验过（2026-11-21） |
-| `ios/` | xcodegen 工程 + SwiftUI（07 票最小闭环：Inbox/聊天/设置）；**扫码配对 sheet**（R9：AVFoundation，引导/设置双入口；`NSCameraUsageDescription` 已声明；`DEVELOPMENT_TEAM` 收编 project.yml） | xcodebuild BUILD SUCCEEDED；扫码 sheet **真机眼验留用户**（Xcode 连机 Run） |
+| `android/` | **UI v2（定稿 B·Grok 风）已装机**：底部三 Tab Inbox/Spaces/设置；Inbox=需要你→置顶→回复中→空闲→完成(折叠)（看板 chips 已于 2026-12-01 删除）；**会话卡片 v2（session-card-v2，2026-12-01）**：左中右三栏全部单行（头像 / 标题 · 空间 `#tab` · 模型 · effort / 时间 · 四态状态标记（兼未读）· 浅橘 tools 角标）+ 底部上下文用量进度条 + 圆角竖折的单层子会话（agent 与普通程序都挂在父卡下，普通程序点开是只读终端画面）；Spaces 一列+空间内列表；会话页 AI 无气泡（secondary 色文本流，弃 CLAUDE 标）+工具段跨消息合成一簇+markdown 样式（码块底/链接 tint）+确认面板覆盖 Composer+滑到顶加载更早（HistoryProjected）；**实时内容（message-model 09 起只走新路：照投影层的整串与四种操作画）**：逐段正文、思考中、工具卡开始就出现、你说的话的占位（发送中 / 等待中）、打字光标（投影层定位）、图片按引用取；**首启引导=扫码配对主按钮（手输兜底）+ 设置「重新配对」**（R9：CameraX+zxing，旋转/解码在 `net/QrDecode.kt` 带 6 测试；断开连接=解配对回引导页，两端同语义）；**C·herd 自定义 launcher 图标**；**搜索 / 跳转（parity-1-discover 04，2026-12-02）**：Inbox 标题下常驻搜索框，搜索页按标题 / 空间 / 标签页 / 目录末段 / 子会话名过滤，结果 = 会话卡片 + 空间行两组，pad 占左栏 | `testDebugUnitTest` 全绿（spotless+截图 verify 机器门槛）；扫码配对真机眼验过（2026-11-21） |
+| `ios/` | xcodegen 工程 + SwiftUI（07 票最小闭环：Inbox/聊天/设置）；**扫码配对 sheet**（R9：AVFoundation，引导/设置双入口；`NSCameraUsageDescription` 已声明；`DEVELOPMENT_TEAM` 收编 project.yml）；**message-model 09 起客户端库只走 OpenProjected**：发送成功即撤本地那句，而 iOS 不画进行中区域——那句话要等落盘才重新出现（回复中途说的会消失一整轮），按「iOS 暂缓」不修 | xcodebuild BUILD SUCCEEDED；扫码 sheet **真机眼验留用户**（Xcode 连机 Run） |
 | `protocol/` | **（已删，cutover 08）** WS fixtures 体系随旧层退役；Swift 测试输入在 `HerdrBridgeKit/Tests/Fixtures/` | — |
 
 hcClient 要点：两条 `hc connect` 子进程（事件订阅 / 普通请求）各自监督，心跳 45s 判死、退避 1s→30s、重连重订阅；事件形状全部抓包验证（`foreground` data 扁平、`labels` 嵌套、`status` 事件不带 status_ms；详见 `test/hc/*.test.ts` 与上轮记录）。
 
 transcript/session 要点：
 
-- `resolveSession(pid)`：`sessions/<pid>.json` → sessionId → `projects/` 目录 glob `<sessionId>.jsonl`（不拼目录名）。每次打开会话、每次翻页现查一遍；**2026-11-29 起不再盯 pid 文件**（`watchSession` 随 mods-live-channel 票 08 删除）：**票 10（2026-12-01）起**：`/clear`、`/resume` 之后 Mods 为新会话报到（或 hc 表变化时读到进程文件已换号）→ 开着的流同流推 `reset` + 新快照 + 重放；两样都没有时重新打开才看到新会话。
-- `normalizeRecords`：assistant 按 `message.id` 合并多行 block，thinking 透传成 reasoning 块（截 2000 字）；user 只认字符串 content（数组里的 text 块是 skill 注入，跳过）；tool_result 按 tool_use_id 挂回；isSidechain 与未知类型（attachment/mode/ai-title/atis-latch/cost-state 等 14 种，实测普查）静默跳过；坏 JSON 行跳过。fixtures 用真实形状+虚构内容：`test/transcript/fixtures/session-sample.jsonl`。
-- **会话文件只在打开和翻页时读**（mods-live-channel 票 08，2026-11-29，用户要求提前删）：打开 = `readWholeTranscript` 一次性整读（按 1MB 分块、一块一池，带每条消息首行的字节偏移）→ 取最后 50 条；翻页 = `TranscriptPager` 从文件末尾倒读。**「定时看文件」整套已删**（跟随器 `TranscriptFollower`、2 秒一拍的轮询、500ms 一次的会话监视、文件写事件监听、增量读取）：会话路径上没有任何定时器；Open 流上是快照、实时内容与确认卡事件。实时内容见下一条。解析前按字节预筛行类型（`TranscriptLinePeek`）。设计见 `docs/技术方案.md` §4.3。
-- **实时内容（mods-live-channel，2026-12-02 收官）**：Claude Code 里的 Mods（`mods/herdr-chat-bridge/`，0.4.0，Mac app 启动时自动安装）把你的输入、流式正文与思考、工具调用、落盘与「说完了」报到 bridge 的回环端口，实时会话台（`LiveSessions`）只转发给开着那条会话的 Open 流（快照 → 重放 → 增量），没有任何定时器。已经开着、装 Mods 之前起的会话要用户自己 `/reload-plugins`。设计、口令与配置文件位置、性能实测见 `docs/技术方案.md` §4.5 / §7.3 / §7.7。
+- `resolveSession(pid)`：`sessions/<pid>.json` → sessionId → `projects/` 目录 glob `<sessionId>.jsonl`（不拼目录名）。每次打开会话现查一遍；不盯 pid 文件。`/clear`、`/resume` 之后 Mods 为新会话报到（或 hc 表变化时读到进程文件已换号）→ 开着的 OpenProjected 流以 `UNAVAILABLE`（`session_switched`）结束，手机重开拿新会话的整串；两样都没有时重新打开才看到新会话。
+- **投影层**（`Projection.swift` `TranscriptProjection`，message-model）：会话内容唯一的翻译处——会话行（只取当前分支，`ProjectedBranch`）→ 整串：相邻 AI 块成一条、用户消息 / 工具结果行断开，工具结果回填到卡，排队附件成用户条目，压缩边界 / 打断 / API 出错出提示行，sidechain 与其余附件、元数据行不出条目；同一 uuid 只认一次。实时一侧把 Mods 原样转发的行还原成文件行的样子走同一个 `apply`（一致性性质测试钉）。按行类别转换的旧归一化（`normalizeRecords` / `TranscriptNormalizer`）已随 message-model 09 删除，`Normalize.swift` 只剩几样共用读法（工具摘要、结果预览、「你说的话」口径、模型 / effort / 上下文用量）。规则见 `docs/技术方案.md` §4.2。
+- **会话文件只在打开会话时整读一次**：`readProjectionRead` 按 1MB 分块、一块一池逐行喂投影层，整份投影跟着这条 OpenProjected 流留在内存（`ProjectedFeed`）；翻页（`HistoryProjected`）从这份投影里取、不读文件，取图（`ImageProjected`）只按记下的偏移读那一行，手动压缩后补读文件尾部（`CompactionTailReader`，有限几次）。倒读翻页器 `TranscriptPager` 与不透明游标已随 message-model 09 删除。会话路径上没有任何定时器。解析前按字节预筛行类型（`TranscriptLinePeek`）。设计见 `docs/技术方案.md` §4.3 / §4.4。
+- **实时内容**：Claude Code 里的 Mods（`mods/herdr-chat-bridge/`，0.11.0，Mac app 启动时自动安装）把每一行会话记录原样转发（`row`），另报流式正文与思考（`delta`）、工具开始（`tool`）、你发的一句（`prompt`）、一轮结束（`turn_done`）、报到心跳（`hello`）与命令清单 / 用量；实时会话台（`LiveSessions`）不判断内容，只原样转交给开着那条会话的 OpenProjected 流，由流手上的投影层算出「末尾加一条 / 按编号改一条 / 进行中接字 / 进行中整段重设」。没有任何定时器。已经开着、装（或升级）Mods 之前起的会话要用户自己 `/reload-plugins`。设计、口令与配置文件位置见 `docs/技术方案.md` §4.5 / §7.3 / §7.7。
 - **2026-11-29 修掉「客户端取消流后服务端不清理」**（merge `bca0b30`）：Open / Watch 流被取消（手机断开、
   或 bridge 停机）即退订，并以 `UNAVAILABLE`（`stream_cancelled`）收尾——两端客户端都把会话流的
   「正常结束」当终态，按 OK 收尾会让 bridge 停机后会话流不再重开。转发与收尾在 `CancellableEventStream.relay`，
-  契约见 proto 头部状态码表与 `docs/技术方案.md` §5。
-- `--chat`：hcClient 表查终端 → pid → resolveSession → `readWholeTranscriptMessages` → 打印。
+  契约见 proto 头部状态码表与 `docs/技术方案.md` §5。（今天的会话流是 OpenProjected；Open 已删。）
+- `herdr-chat-dump`（`HerdrBridgeKit/Sources/herdr-chat-dump/`，bun 时代 `--chat` 的对应物）：hc 表查终端 → `HcChatSource.openProjected(limit: 0)` → 打印投影层算出的整串（手机照它画的那串）。
 
 **完成标准验证记录**：
 
@@ -113,15 +113,16 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
     不自己回来；手打 `/` 的草稿还在，重新聚焦就再出现）；面板开着时 `+` 转 primary 色（原来转 tint）。聚焦与否由 `ChatScreen` 判定（`ComposerBar.onInputFocusChanged`）。
     测试：新增「加号开的面板点外面随失焦关、再聚焦不回来」「手打斜杠的面板失焦即关、再聚焦又出现」，两条反向变异都被杀（去掉请求聚焦 → 7 条红；
     面板不随失焦关 → 1 条红）；「键盘弹出」在 Robolectric 里观察不到，只能真机看。全量截图比对过（重录了命令面板两张基线）。没开评审轮。
-- **message-model 08 已合并部署（2026-12-03，用户免真机验收）**：新路（试验开关）图片——整串只给引用（行 uuid + 块 + 内层下标 + 格式 + 大小），
+- **message-model 09（切新路删旧路）已合并部署（2026-12-03，`d38d411`，用户免真机验收；Mac 已部署、Mods 0.11.0 已装、APK 已装 Pad；眼验清单在票 09）**——新路成唯一路径，试验开关删掉；Mods 升 0.11.0（不再报 append；剩下的语义过滤——子代理的片段 / 工具 / 输入、`/` 开头的输入不报——按用户决定搬进投影层，上报带 `agentId`；已开着的会话要 /reload-plugins，否则 0.9.0 的 append 上报会收到 422、user_input 块被跳过）；手机「没装 Mods」提示按用户决定直接删除，不移植。
+- **message-model 08 已合并部署（2026-12-03，用户免真机验收）**：新路图片——整串只给引用（行 uuid + 块 + 内层下标 + 格式 + 大小），
   Mac 已部署，APK 已装 Pad。手机滑到才按引用调 `ImageProjected` 取图；280×200dp 固定框占位（不跳）、点开全屏双指缩放；一页最多留 24 张解码图。Mods 未改（0.9.0）。
   实施记录与有意不做的（两种失败不分、实时新图不记位置）在 `.scratch/message-model/issues/08-images.md`。
-- **message-model 05 已合并、已部署（随上一条 12:19 的包）、待真机验收（2026-12-03）**：新路（试验开关）你说的话的占位——手机发的那句立刻出现（发送中，bridge 记「待落盘的发送」，
+- **message-model 05 已合并、已部署（随上一条 12:19 的包）、待真机验收（2026-12-03）**：新路你说的话的占位——手机发的那句立刻出现（发送中，bridge 记「待落盘的发送」，
   多设备一致），回复中途说的以灰色「等待中」挂在末尾，被插入后出现在原位、转成下一轮的出现在下一轮开头、在 Mac 上撤回的立刻消失。
   协议 `ProjectedLiveBlock.user`（占位属于进行中区域，走 `live_reset`）；Mods 升到 **0.7.0**（`prompt` 上报带 `queued`；**已开着的会话要 `/reload-plugins`**）。
   实施记录、有意的决定（bridge 重启不重放等待中、只开旧路时不记占位等）与 7 条验收清单在 `.scratch/message-model/issues/05-user-message-placeholders.md` Comments。
   Swift 70+418、Android 517 全绿，变异 35 个全杀；两轴评审 Standards APPROVE-WITH-NITS / Spec REQUEST-CHANGES（已返修）。下一张 = 06（分支、压缩与提示行）。
-- **message-model 04 已合并部署、待真机验收（2026-12-03，ff `7b560c0`）**：新路（试验开关）冒字——Claude 边说字边出现，光标由投影层定位。
+- **message-model 04 已合并部署、待真机验收（2026-12-03，ff `7b560c0`）**：新路冒字——Claude 边说字边出现，光标由投影层定位。
   协议加「进行中接字」（`live_delta`）「进行中整段重设」（`live_reset`）与光标锚定（`ProjectedCursor`：是否在回复 + 锚到哪条 / 哪块 / 单独一行），
   首条整串自带打开这一刻的进行中全文与光标；落盘行到达即取代它对应的进行中的块（漏几段片段也会被纠正，不出两遍）；
   一轮结束含被打断的半截留到下一轮开始。Mods 升到 **0.6.0**（response 门行带 `step`；Mac app 启动时自动装，**已开着的会话要 `/reload-plugins`**）。
@@ -129,7 +130,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   在 `.scratch/message-model/issues/04-in-progress-and-cursor.md` Comments。Swift 70+403、Android 513 全绿，变异 25 个全杀；
   两轴评审 Standards APPROVE-WITH-NITS / Spec APPROVE，返修只动措辞。部署租约归 main，验收后 `zsh mac/build.sh --release`。
   下一张 = 05（你说的话的占位）。
-- **message-model 03 已合并部署、待真机验收（2026-12-02）**：新路（试验开关）实时——Mods 0.5.0 一个数组门钩子原样转发行，
+- **message-model 03 已合并部署、待真机验收（2026-12-02）**：新路实时——Mods 0.5.0 一个数组门钩子原样转发行，
   投影层接在后面，OpenProjected 流上多了「历史追加一条 / 按编号改一条」。Claude 新回复不用重开就出现，回复中途的插话出现在被插入的位置。
   验收清单与有意的决定（工具结果预览两边都只取 `content` 等）在 `.scratch/message-model/issues/03-live-rows.md` Comments
   （Mods 已被 04 的 0.6.0 取代，清单里的 0.5.0 按此理解）。下一张 = 04（冒字）——**已做完，见上一条**。
