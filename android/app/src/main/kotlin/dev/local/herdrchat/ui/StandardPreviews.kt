@@ -180,6 +180,7 @@ private fun cardAgent(
     seen: Long = 0,
     model: String = "",
     effort: String = "",
+    branch: String = "",
     used: Long = 0,
     window: Long = 0,
     tools: Long = 0,
@@ -189,7 +190,7 @@ private fun cardAgent(
 ) = Agent(
     terminal = t, title = title, where = where, state = state,
     stateSince = System.currentTimeMillis() - 89_000,
-    turn = turn, seen = seen, model = model, effort = effort,
+    turn = turn, seen = seen, model = model, effort = effort, branch = branch,
     contextUsedTokens = used, contextWindowTokens = window, tools = tools,
     parent = parent, isAgent = isAgent,
 )
@@ -216,7 +217,7 @@ internal fun SessionCardChildren600Preview() {
         Column(Modifier.background(C.Bg)) {
             SessionCard(
                 SessionCardItem(
-                    cardAgent("p1", "mods-05-thinking.md 执行", "blocked", model = "opus-5-5", effort = "medium", tools = 2),
+                    cardAgent("p1", "mods-05-thinking.md 执行", "blocked", model = "opus-5-5", effort = "medium", branch = "main", tools = 2),
                     children = listOf(
                         cardAgent("c1", "build · swift build -c release", null, parent = "p1", isAgent = false, where = ""),
                         cardAgent("c2", "reviewer · 两轴评审", "working", parent = "p1"),
@@ -239,22 +240,22 @@ internal fun SessionCardChildren600Preview() {
     }
 }
 
-/** 三档用量条（<50% 绿 / 50–80% 黄 / ≥80% 红）+ 第三行「模型 · effort」；窗口为 0 不出条、两项都空不出行。 */
+/** 三档用量条（<50% 绿 / 50–80% 黄 / ≥80% 红）+ 第三行「分支 · 模型 · effort」（缺项不留分隔点，分离 HEAD 为短提交号）；窗口为 0 不出条、三项都空不出行。 */
 @Preview(widthDp = 600, heightDp = 500)
 @Composable
 internal fun SessionCardContextTiers600Preview() {
     HerdrTheme {
         Column(Modifier.background(C.Bg)) {
-            SessionCard(SessionCardItem(cardAgent("k1", "低用量", "idle", model = "sonnet-5-5", effort = "low", used = 180_000, window = 1_000_000)), onOpen = {})
-            SessionCard(SessionCardItem(cardAgent("k2", "过半", "working", model = "opus-5-5", effort = "high", used = 650_000, window = 1_000_000)), onOpen = {})
+            SessionCard(SessionCardItem(cardAgent("k1", "低用量", "idle", model = "sonnet-5-5", effort = "low", branch = "main", used = 180_000, window = 1_000_000)), onOpen = {})
+            SessionCard(SessionCardItem(cardAgent("k2", "过半", "working", model = "opus-5-5", effort = "high", branch = "feature/si-01-git-branch", used = 650_000, window = 1_000_000)), onOpen = {})
             SessionCard(SessionCardItem(cardAgent("k3", "快满了", "working", model = "opus-5-5", effort = "medium", used = 900_000, window = 1_000_000)), onOpen = {})
-            SessionCard(SessionCardItem(cardAgent("k4", "未知模型只有 effort", "done", turn = 2, seen = 2, model = "", effort = "medium", used = 1_500, window = 0)), onOpen = {})
+            SessionCard(SessionCardItem(cardAgent("k4", "未知模型只有 effort", "done", turn = 2, seen = 2, model = "", effort = "medium", branch = "0123456", used = 1_500, window = 0)), onOpen = {})
             SessionCard(SessionCardItem(cardAgent("k5", "都没有", "idle")), onOpen = {})
         }
     }
 }
 
-/** 超长文字全部单行截断（390 宽）：title / 空间 · tab / 模型 · effort / 子会话名。 */
+/** 超长文字全部单行截断（390 宽）：title / 空间 · tab / 分支 · 模型 · effort / 子会话名。 */
 @Preview(widthDp = 390, heightDp = 260)
 @Composable
 internal fun SessionCardLongText390Preview() {
@@ -268,6 +269,7 @@ internal fun SessionCardLongText390Preview() {
                         "working",
                         model = "opus-5-5-very-long-suffix-for-truncation-check",
                         effort = "max-reasoning-effort-long-label",
+                        branch = "feature/a-very-long-branch-name-for-truncation",
                         where = "herdr-chat-bridge-with-a-very-long-space-name / 票05 思考与消息即时显示的超长 tab 名",
                         tools = 3,
                     ),

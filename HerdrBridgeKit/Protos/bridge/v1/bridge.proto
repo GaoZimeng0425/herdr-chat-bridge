@@ -491,6 +491,9 @@ message Agent {
   int64 context_used_tokens = 19;    // 最近一条真实助手消息 usage 的 input + cache_creation + cache_read；取不到为 0
   int64 context_window_tokens = 20;  // 按模型短名查表得出的上下文窗口大小；查不到为 0（窗口为 0 时客户端不显示进度条）
   bool is_agent = 21;                // true = 上报过状态的 agent；false = 有 parent 的非 agent 子终端（普通程序）
+  string branch = 22;  // 会话 cwd 所在 git 仓库的当前分支（session-info 01）：bridge 不跑 git，从 cwd 往上找 .git、
+                       // 读 HEAD（.git 是文件时跟 gitdir: 指向）；分离 HEAD 为提交号前 7 位；
+                       // 不在仓库 / 读不了 / 非 agent 子终端为空串。随 hc 事件重算，无定时器
 }
 
 enum AgentState {

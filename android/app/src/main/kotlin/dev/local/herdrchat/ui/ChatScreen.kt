@@ -190,7 +190,7 @@ fun ChatScreen(
         // 头部见 ChatHeader（双栏不显返回箭头）；顶栏属于输入框外面，按下即失焦
         ChatHeader(
             title = agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
-            subtitle = agent?.let { chatSubtitle(it.cwd, it.model) }.orEmpty(),
+            subtitle = agent?.let { chatSubtitle(it.cwd, it.branch, it.model) }.orEmpty(),
             showBack = showBack,
             onBack = onBack,
             modifier = Modifier.blurOnPress(),

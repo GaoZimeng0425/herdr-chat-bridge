@@ -7,7 +7,8 @@ import HerdrBridgeKitProto
 public func toAgent(
   _ t: HcTerminal,
   hasTranscript: Bool,
-  tail: TranscriptTail = TranscriptTail()
+  tail: TranscriptTail = TranscriptTail(),
+  branch: String = ""
 ) -> Bridge_V1_Agent {
   let labels = t.labels
   // 非 agent 子会话名字：hc 终端名 → 终端标题 → 前台程序名（session-card-v2）
@@ -26,9 +27,10 @@ public func toAgent(
     $0.contextUsedTokens = tail.contextUsedTokens
     $0.contextWindowTokens = tail.contextWindowTokens
     $0.isAgent = t.isAgent
+    $0.branch = branch
     $0.where = labels["where"] ?? ""
     $0.space = labels["herdr.space"] ?? ""
-    $0.cwd = t.cwd ?? t.foreground?.cwd ?? ""
+    $0.cwd = t.sessionCwd
     $0.app = t.status?.app ?? (t.foreground?.name == "claude" ? "claude-code" : (t.foreground?.name ?? ""))
     $0.state = t.isAgent ? mapAgentState(t.status?.state) : .unspecified
     $0.stateSince = tail.stateSince
@@ -38,6 +40,11 @@ public func toAgent(
     $0.tools = Int32(t.tools ?? 0)
     $0.seen = labels["herdr.seen"].flatMap { Int32($0) } ?? 0
   }
+}
+
+extension HcTerminal {
+  /// 会话所在目录：hc 终端 cwd，缺省取前台程序的 cwd；都没有为空串。
+  var sessionCwd: String { cwd ?? foreground?.cwd ?? "" }
 }
 
 /// hc 状态 → 协议枚举；未知值归 UNSPECIFIED（hc 加新状态不炸客户端）。

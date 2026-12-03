@@ -1680,6 +1680,12 @@ public nonisolated struct Bridge_V1_Agent: @unchecked Sendable {
     set {_uniqueStorage()._isAgent = newValue}
   }
 
+  /// 会话 cwd 所在 git 仓库的当前分支（session-info 01）：bridge 不跑 git，从 cwd 往上找 .git、
+  public var branch: String {
+    get {_storage._branch}
+    set {_uniqueStorage()._branch = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -4267,7 +4273,7 @@ nonisolated extension Bridge_V1_Space: SwiftProtobuf.Message, SwiftProtobuf._Mes
 
 nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Agent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}title\0\u{1}where\0\u{1}space\0\u{1}cwd\0\u{1}app\0\u{1}state\0\u{3}state_since\0\u{1}turn\0\u{3}with_transcript\0\u{1}pinned\0\u{1}tools\0\u{1}seen\0\u{2}\u{3}parent\0\u{1}model\0\u{1}effort\0\u{3}context_used_tokens\0\u{3}context_window_tokens\0\u{3}is_agent\0\u{b}index\0\u{b}source\0\u{c}\u{e}\u{1}\u{c}\u{f}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}title\0\u{1}where\0\u{1}space\0\u{1}cwd\0\u{1}app\0\u{1}state\0\u{3}state_since\0\u{1}turn\0\u{3}with_transcript\0\u{1}pinned\0\u{1}tools\0\u{1}seen\0\u{2}\u{3}parent\0\u{1}model\0\u{1}effort\0\u{3}context_used_tokens\0\u{3}context_window_tokens\0\u{3}is_agent\0\u{1}branch\0\u{b}index\0\u{b}source\0\u{c}\u{e}\u{1}\u{c}\u{f}\u{1}")
 
   fileprivate class _StorageClass {
     var _terminal: String = String()
@@ -4289,6 +4295,7 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
     var _contextUsedTokens: Int64 = 0
     var _contextWindowTokens: Int64 = 0
     var _isAgent: Bool = false
+    var _branch: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -4318,6 +4325,7 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
       _contextUsedTokens = source._contextUsedTokens
       _contextWindowTokens = source._contextWindowTokens
       _isAgent = source._isAgent
+      _branch = source._branch
     }
   }
 
@@ -4355,6 +4363,7 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
         case 19: try { try decoder.decodeSingularInt64Field(value: &_storage._contextUsedTokens) }()
         case 20: try { try decoder.decodeSingularInt64Field(value: &_storage._contextWindowTokens) }()
         case 21: try { try decoder.decodeSingularBoolField(value: &_storage._isAgent) }()
+        case 22: try { try decoder.decodeSingularStringField(value: &_storage._branch) }()
         default: break
         }
       }
@@ -4420,6 +4429,9 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
       if _storage._isAgent != false {
         try visitor.visitSingularBoolField(value: _storage._isAgent, fieldNumber: 21)
       }
+      if !_storage._branch.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._branch, fieldNumber: 22)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -4448,6 +4460,7 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
         if _storage._contextUsedTokens != rhs_storage._contextUsedTokens {return false}
         if _storage._contextWindowTokens != rhs_storage._contextWindowTokens {return false}
         if _storage._isAgent != rhs_storage._isAgent {return false}
+        if _storage._branch != rhs_storage._branch {return false}
         return true
       }
       if !storagesAreEqual {return false}

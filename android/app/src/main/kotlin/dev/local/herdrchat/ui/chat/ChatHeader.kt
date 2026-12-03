@@ -21,7 +21,7 @@ import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 
 /**
- * 会话页头部（DESIGN.md chat-header）：返回（双栏不显）+ 标题，标题下一行副标题「项目目录 · 模型」
+ * 会话页头部（DESIGN.md chat-header）：返回（双栏不显）+ 标题，标题下一行副标题「项目目录 · 分支 · 模型」
  * （parity-1-discover 03）；副标题为空时不出这一行。两行都单行省略。
  */
 @Composable
@@ -64,7 +64,7 @@ fun ChatHeader(
     }
 }
 
-// —— Roborazzi 基线：「目录 · 模型」与「只有目录」，手机单栏（带返回）600 / pad 右栏（不带返回）840 ——
+// —— Roborazzi 基线：「目录 · 分支 · 模型」与「只有目录」，手机单栏（带返回）600 / pad 右栏（不带返回）840 ——
 
 @Composable
 private fun chatHeaderPreview(subtitle: String, showBack: Boolean) {
@@ -81,7 +81,7 @@ private fun chatHeaderPreview(subtitle: String, showBack: Boolean) {
 
 @Preview(widthDp = 600)
 @Composable
-internal fun ChatHeaderWithModel600() = chatHeaderPreview("octok-client · opus-5-5", showBack = true)
+internal fun ChatHeaderWithModel600() = chatHeaderPreview("octok-client · main · opus-5-5", showBack = true)
 
 @Preview(widthDp = 600)
 @Composable
@@ -89,7 +89,7 @@ internal fun ChatHeaderDirOnly600() = chatHeaderPreview("octok-client", showBack
 
 @Preview(widthDp = 840)
 @Composable
-internal fun ChatHeaderWithModel840() = chatHeaderPreview("octok-client · opus-5-5", showBack = false)
+internal fun ChatHeaderWithModel840() = chatHeaderPreview("octok-client · feature/si-01-git-branch · opus-5-5", showBack = false)
 
 @Preview(widthDp = 840)
 @Composable
