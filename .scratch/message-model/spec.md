@@ -3,7 +3,7 @@
 > 2026-12-02 定稿。上游：`findings.md`（调研结论 + 第六节 grill 定稿十条决定），原始报告在 `research/`。
 > 范围：bridge（Swift）+ Mods + Android；协议改动三端同一个提交，iOS 只要求仍能编译（AGENTS.md「当前范围」）。
 
-Status: ready-for-agent
+Status: done（2026-12-03 全 9 票收官，09 切新路删旧路合并 `4b7abf2` 并部署；09 用户免真机验收，眼验清单留用户，见 issues/09）
 
 ## 工单
 
