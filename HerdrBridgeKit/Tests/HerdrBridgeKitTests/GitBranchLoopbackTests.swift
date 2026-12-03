@@ -30,6 +30,9 @@ struct GitBranchLoopbackTests {
     var submodule: URL { mainRepo.appendingPathComponent("vendor/mod") }
     var detached: URL { root.appendingPathComponent("detached-repo") }
     var plain: URL { root.appendingPathComponent("not-a-repo/inner") }
+    /// 主仓库里一层无权限目录下的会话目录：读不了 → 空，不得越过它报外层仓库的分支
+    var locked: URL { mainRepo.appendingPathComponent("locked") }
+    var insideLocked: URL { locked.appendingPathComponent("inner") }
     var mainHead: URL { mainRepo.appendingPathComponent(".git/HEAD") }
   }
 
@@ -60,6 +63,9 @@ struct GitBranchLoopbackTests {
     try write("0123456789abcdef0123456789abcdef01234567\n", to: repos.detached.appendingPathComponent(".git/HEAD"))
     // 非仓库
     try mkdir(repos.plain)
+    // 读不了：主仓库里一层 000 目录
+    try mkdir(repos.insideLocked)
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: repos.locked.path)
     return repos
   }
 
@@ -108,6 +114,7 @@ struct GitBranchLoopbackTests {
         agentTerm("t-detached", cwd: repos.detached.path),
         agentTerm("t-plain", cwd: repos.plain.path),
         agentTerm("t-gone-dir", cwd: repos.root.appendingPathComponent("missing").path),
+        agentTerm("t-locked", cwd: repos.insideLocked.path),
         plainChild("c-build", parent: "t-main", cwd: repos.mainRepo.path),
       ],
     ]
@@ -159,13 +166,16 @@ struct GitBranchLoopbackTests {
         #expect(branch("t-detached") == "0123456")
         #expect(branch("t-plain") == "")
         #expect(branch("t-gone-dir") == "")
+        #expect(branch("t-locked") == "")
         // 非 agent 子终端不显示第三行，不读分支
         #expect(branch("c-build") == "")
         #expect(updatedMain?.branch == "feature/after-switch")
       }
       server.stop()
       await agents.stop()
+      try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: repos.locked.path)
     } catch {
+      try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: repos.locked.path)
       server.stop()
       await agents.stop()
       throw error

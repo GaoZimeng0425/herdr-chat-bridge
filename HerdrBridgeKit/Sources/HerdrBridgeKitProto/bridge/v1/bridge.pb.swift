@@ -1681,6 +1681,8 @@ public nonisolated struct Bridge_V1_Agent: @unchecked Sendable {
   }
 
   /// 会话 cwd 所在 git 仓库的当前分支（session-info 01）：bridge 不跑 git，从 cwd 往上找 .git、
+  /// 读 HEAD（.git 是文件时跟 gitdir: 指向）；分离 HEAD 为提交号前 7 位；
+  /// 不在仓库 / 读不了 / 非 agent 子终端为空串。随 hc 事件重算，无定时器
   public var branch: String {
     get {_storage._branch}
     set {_uniqueStorage()._branch = newValue}

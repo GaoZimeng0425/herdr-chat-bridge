@@ -193,10 +193,6 @@ fun formatWhere(where: String): String {
 /** 第三行「分支 · 模型 · effort」（session-info 01）：缺哪项不显示哪项、不留孤立分隔点，都没有返回空串。 */
 fun formatCardMeta(branch: String, model: String, effort: String): String = joinDotted(branch, model, effort)
 
-/** 非空项（去首尾空白）以「 · 」拼接；卡片第三行与会话页副标题共用。 */
-fun joinDotted(vararg parts: String): String =
-    parts.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · ")
-
 /** tools 角标数字：<= 0 返回 null（不显示），超过 99 返回 "99+"。 */
 fun formatToolsCount(tools: Long): String? = when {
     tools <= 0 -> null
