@@ -73,6 +73,11 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **message-model 05 已合并、待部署与真机验收（2026-12-03）**：新路（试验开关）你说的话的占位——手机发的那句立刻出现（发送中，bridge 记「待落盘的发送」，
+  多设备一致），回复中途说的以灰色「等待中」挂在末尾，被插入后出现在原位、转成下一轮的出现在下一轮开头、在 Mac 上撤回的立刻消失。
+  协议 `ProjectedLiveBlock.user`（占位属于进行中区域，走 `live_reset`）；Mods 升到 **0.7.0**（`prompt` 上报带 `queued`；**已开着的会话要 `/reload-plugins`**）。
+  实施记录、有意的决定（bridge 重启不重放等待中、只开旧路时不记占位等）与 7 条验收清单在 `.scratch/message-model/issues/05-user-message-placeholders.md` Comments。
+  Swift 70+418、Android 517 全绿，变异 35 个全杀；两轴评审 Standards APPROVE-WITH-NITS / Spec REQUEST-CHANGES（已返修）。下一张 = 06（分支、压缩与提示行）。
 - **message-model 04 已合并部署、待真机验收（2026-12-03，ff `7b560c0`）**：新路（试验开关）冒字——Claude 边说字边出现，光标由投影层定位。
   协议加「进行中接字」（`live_delta`）「进行中整段重设」（`live_reset`）与光标锚定（`ProjectedCursor`：是否在回复 + 锚到哪条 / 哪块 / 单独一行），
   首条整串自带打开这一刻的进行中全文与光标；落盘行到达即取代它对应的进行中的块（漏几段片段也会被纠正，不出两遍）；
