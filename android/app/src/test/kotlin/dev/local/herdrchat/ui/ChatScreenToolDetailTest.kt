@@ -60,7 +60,6 @@ class ChatScreenToolDetailTest {
 
     private val detail = ToolDetail(
         name = "Bash",
-        summary = "跑一遍单测",
         ok = true,
         sections = listOf(
             ToolDetailSection(ToolDetailSection.Kind.Text, "命令", "npm test"),

@@ -29,7 +29,7 @@ import dev.local.herdrchat.ui.theme.S
 /**
  * 会话页头部（DESIGN.md chat-header）：返回（双栏不显）+ 标题，标题下一行副标题「项目目录 · 分支 · 模型」
  * （parity-1-discover 03）；副标题为空时不出这一行。两行都单行省略。给了 [onOpenInfo] 时标题区可点
- * （session-info 02，打开会话信息抽屉），末尾一枚下箭头提示可点。
+ * （session-info 02，打开会话信息抽屉），末尾一枚下箭头提示可点；标题右边可以放东西（[trailing]，tool-detail 放复制钮）。
  */
 @Composable
 fun ChatHeader(
@@ -40,6 +40,8 @@ fun ChatHeader(
     modifier: Modifier = Modifier,
     /** 点标题区（session-info 02）：打开会话信息抽屉；null = 不可点、不出下箭头。 */
     onOpenInfo: (() -> Unit)? = null,
+    /** 标题右边的槽（tool-detail 放「已复制」与复制钮）；默认不放东西。 */
+    trailing: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -84,6 +86,7 @@ fun ChatHeader(
                 }
             }
         }
+        trailing()
     }
 }
 

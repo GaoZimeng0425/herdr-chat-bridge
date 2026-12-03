@@ -46,7 +46,6 @@ class ToolDetailTextTest {
     fun `复制的纯文本是每段标题加正文 段间空一行`() {
         val detail = ToolDetail(
             name = "Bash",
-            summary = "跑一遍单测",
             ok = true,
             sections = listOf(
                 ToolDetailSection(ToolDetailSection.Kind.Text, "命令", "npm test"),

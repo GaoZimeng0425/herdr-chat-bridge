@@ -48,7 +48,6 @@ object ProtoMapping {
     /** 工具调用详情（tool-detail）：ok 缺省 = 结果还没到；对端以后新增的段种类按正文画。 */
     fun toolDetail(r: Bridge.ProjectedToolDetailReply): ToolDetail = ToolDetail(
         name = r.name,
-        summary = r.summary,
         ok = if (r.hasOk()) r.ok else null,
         sections = r.sectionsList.map { s ->
             ToolDetailSection(
@@ -60,7 +59,6 @@ object ProtoMapping {
                 },
                 title = s.title,
                 text = s.text,
-                omitted = s.omitted,
             )
         },
     )

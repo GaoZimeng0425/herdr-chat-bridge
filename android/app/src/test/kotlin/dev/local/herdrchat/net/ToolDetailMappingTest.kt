@@ -12,11 +12,8 @@ class ToolDetailMappingTest {
     fun `详情按段换形状 ok 缺省是没有结果 认不出的段种类按正文`() {
         val reply = Bridge.ProjectedToolDetailReply.newBuilder()
             .setName("Edit")
-            .setSummary("WorkRows.kt")
             .addSections(Bridge.ProjectedToolSection.newBuilder().setKindValue(1).setTitle("文件").setText("/a/WorkRows.kt"))
-            .addSections(
-                Bridge.ProjectedToolSection.newBuilder().setKindValue(2).setTitle("改动").setText("@@ -1,2 +1,3 @@").setOmitted(12),
-            )
+            .addSections(Bridge.ProjectedToolSection.newBuilder().setKindValue(2).setTitle("改动").setText("@@ -1,2 +1,3 @@"))
             .addSections(Bridge.ProjectedToolSection.newBuilder().setKindValue(3).setTitle("失败").setText("boom"))
             .addSections(Bridge.ProjectedToolSection.newBuilder().setKindValue(4).setTitle("说明").setText("另存"))
             .addSections(Bridge.ProjectedToolSection.newBuilder().setKindValue(99).setTitle("新种类").setText("z"))
@@ -24,7 +21,6 @@ class ToolDetailMappingTest {
 
         val mapped = ProtoMapping.toolDetail(reply)
         assertEquals("Edit", mapped.name)
-        assertEquals("WorkRows.kt", mapped.summary)
         assertNull(mapped.ok)
         assertEquals(
             listOf(
@@ -38,7 +34,6 @@ class ToolDetailMappingTest {
         )
         assertEquals(listOf("文件", "改动", "失败", "说明", "新种类"), mapped.sections.map { it.title })
         assertEquals("@@ -1,2 +1,3 @@", mapped.sections[1].text)
-        assertEquals(12L, mapped.sections[1].omitted)
     }
 
     @Test

@@ -43,7 +43,7 @@ typography:
   md-link: "md-link 色，无下划线"
   md-spacing: "段落下距 8；标题上距 8；用户气泡里最后一块不留底距（气泡内边距上下各 8.75，留了就是上 8.75 下 16.75、文字偏上）；软换行：AI 消息渲染成空格、用户消息保留换行；列表符号与正文同色、符号后间距 12、紧凑列表项之间不留距 / 宽松 8；引用文字与正文同色、竖线 2dp + 间距 12；分隔线上下 8"
   md-row: "14sp / 行高 19sp foreground-muted（工具行标签、进行中的思路预览）"
-  md-caption: "12sp / 行高 16sp 等宽 foreground-muted（工具输出）"
+  md-caption: "12sp / 行高 16sp 等宽 foreground-muted（工具调用详情的正文，tool-detail；工具行里的内联预览 2026-12-03 已删）"
   md-label: "13sp medium 78% 白（「展开全文 / 收起」行）"
   md-micro: "11sp medium（「已复制」md-success 色）；代码块语言名 = 正文 ×0.9 ×0.85 medium，primary 色 60%"
   micro-label: "11sp tertiary（微标注：发送中/展开收起/turn 耗时签/提示行 notice-row）"
@@ -87,7 +87,7 @@ spacing:
   md-tool-row-min: 28dp           # 工具行最小高（min-h-8）；行左右内边距 1.75（px-0.5）；行距 1
   md-tool-mark-slot: 14dp         # 行尾「✕ / 箭头」的占位格（h-4；图标本身 11dp），两者间距 1dp（gap-px 是字面 1px）
   md-tool-group-max: 256dp        # 展开后的工具列表限高（超出内滚；只在溢出的那一侧有 12 的边缘渐隐）
-  tool-detail-section: 14dp       # 工具详情页段与段之间的距离（tool-detail）
+  tool-detail-section-gap: 14dp  # 工具详情页段与段之间的距离（tool-detail）
   tool-detail-title-gap: 4dp      # 工具详情页段标题到正文的距离（tool-detail）
   md-thinking-indent: 24.5dp      # 思考文本相对行头的左缩进（ml-7）
   md-thinking-max: 336dp          # 思考文本限高（max-h-96；只在溢出时底部渐隐）
@@ -152,7 +152,7 @@ components:
   thinking-block: "思考块（T3 的 thought 行与 reasoning 组）：进行中且还没展开时，行头直接显示至多 4 行思路（大脑图标顶对齐、弱化色），下面跟一行带微光的「思考中」，点一下展开；展开后思考全文按 markdown 渲染（正文刻度），限高 336 内滚；结束后默认收起，行头是「已思考」。与 T3 的结构差：T3 把思考和紧随的工具调用放进同一组、思路预览挂在工具组头上；这里思考与工具是两种独立的块"
   chat-image: "会话里的图片（message-model 08，ui/chat/ChatImage.kt）：整串里只有引用，图片框进入屏幕（列表滑到它）时才向 bridge 取，同一张只取一次、会话页开着时留着。框 = spacing.chat-image 固定大小、md-card 底 + 1dp md-border 发丝边框 + rounded.md-code-frame 8dp 裁形；三态同一个框：占位 = 20dp tertiary 图片图标 + micro-label「PNG · 418 KB」、取到 = 图等比放在框里（Fit，空出的两边露 md-card 底）、取失败 = 碎图图标 +「图片加载失败 · 点按重试」（点按重取，不自动重试）。位置：你粘贴的图在用户气泡里文字之后（上距 6）；工具看的图独占一块、靠左，打断前后工具组的合并；连着几张竖排间距 6。点已取到的图开 image-viewer；按压裁进圆角（总规矩 7）"
   image-viewer: "全屏看图（message-model 08，2026-12-03 用户定「固定框 + 点开全屏」）：整屏黑底（bg）对话框，图等比放满；双指缩放 1–5 倍、放大后可拖动；点一下或返回键收起；无动画、无保存 / 分享等其它操作（spec Out of Scope）"
-  tool-detail: "工具调用详情（tool-detail，ui/chat/ToolDetailPage.kt）：点一张已落盘的工具行打开的整屏页（承载同 image-viewer：整屏 bg 对话框，返回键 / 返回箭头收起，无动画）。顶栏 = 返回钮 + 工具标签（13.5sp semibold primary，单行省略）+ 标签下一行小字「工具名 · 成功 / 失败 / 没有结果」（12sp secondary；失败二字 md-danger）+ 右侧「已复制」+ 复制钮；取到前只有返回与标签。正文按段竖排（左右 18，列表懒加载）：段标题 11sp medium tertiary（失败段 md-danger），上距 tool-detail-section、到正文 tool-detail-title-gap；正文 12sp 等宽（md-caption 刻度）折行、不横向滚动，长文按行分块（每块至多 2000 字）；改动段逐行着色（+ md-success、- md-danger、@@ tint，其余 secondary），说明段 secondary，其余 primary。三态同一块地方：取的时候居中「加载中…」（13sp tertiary）；拿不到 = 居中「拿不到这次调用的详情 · 点按重试」（13sp secondary，可点、按压裁 6dp 圆角；不自动重试）。复制 = 整份详情（每段标题 + 正文）进剪贴板"
+  tool-detail: "工具调用详情（tool-detail，ui/chat/ToolDetailPage.kt）：点一张已落盘的工具行打开的整屏页（承载同 image-viewer：整屏 bg 对话框，返回键 / 返回箭头收起，无动画）。顶栏就是标准件 chat-header：返回钮 + 工具标签 + 副标题「工具名 · 成功 / 失败 / 没有结果」（secondary，不着色），标题右槽（trailing）放「已复制」与复制钮（取到前只有返回与标签）。正文按段竖排（左右 18，列表懒加载）：段标题 11sp medium tertiary（失败段 md-danger），上距 tool-detail-section-gap、到正文 tool-detail-title-gap；正文 12sp 等宽（md-caption 刻度）折行、不横向滚动，长文按行分块（每块至多 2000 字）；改动段逐行着色（+ md-success、- md-danger、@@ tint，其余 secondary），说明段 secondary，其余 primary。取的时候正文区是标准加载态 loading-state（「加载中…」）；拿不到 = 居中「拿不到这次调用的详情 · 点按重试」（13sp secondary，可点、按压裁 6dp 圆角，不自动重试）。复制 = 整份详情（每段标题 + 正文）进剪贴板"
   notice-row: "提示行（message-model 06）：会话里发生过的事，不是谁说的话——列表里独占一块、居中 micro-label（行高 caption 16），不带头像、不带按压态；不加分割线、不用状态色（总规矩 3 / 5）。三种：「已压缩上下文」、「已打断」、API 出错照原文（至多 3 行省略）。打断前后的工具不跨它合并；「仅最终回答」也留着它；它是末块且 Claude 又在回复时光标单独一行"
   session-info-sheet: "会话信息抽屉（session-info 02，ui/chat/SessionInfoSheet.kt）：点会话页头部弹出的底部抽屉（M3 ModalBottomSheet 承载：下滑 / 点遮罩 / 返回键关；pad 上同样贴底，宽度随 M3 默认上限）。外形同确认卡：Sheet 底 + confirm-panel-top 26dp 顶圆角；顶端 sheet-grab 把手（tertiary 色）；标题「会话信息」14sp semibold primary；下面逐行键值：左 13sp secondary 标签、右 13sp primary 值（靠右，单行省略；只有「用过的技能」可折至 3 行），行上下 info-row 内距，不加分割线（总规矩 3）。行序：模型（模型 · effort）/ 分支 / 上下文（「73%（730k / 1M）」，窗口未知只给已用）/ 会话时长（「27 小时 35 分」）/ 缓存命中（一位小数百分比）/ 权限模式（中文名；跳过所有确认时值用 err 色，见总规矩 5）/ 后台（「N 个在跑」，为 0 不出）/ 用过的技能（按首次出现「tdd · grilling」）。取不到的项整行不出、不留空行；bridge 那几项还在取时只显 Agent 已有的几行，取失败也一样（不出错误态）。行规则是纯函数 `chat/SessionInfoRows.kt`"
   confirm-panel: "挂起确认时的底部确认卡（盖住 Composer，会话页私有；chatv2 04 票起，stateless-bridge 11 改盖住）。工具权限（stateless-bridge 10）= ⚠ 标题「Claude 想执行 <工具>」+ 说明（text-primary，可空）+ 入参摘要（等宽 text-secondary）+ 作答失败提示（warn 行）+ 等宽两键「拒绝 | 批准」（玻璃胶囊 `glass-pill` 全圆，批准字色 tint）；选择题见 `question-panel` 行；认不出的内容只显「去 Mac 处理」（读屏兜底已于 2026-12-02 移除；zcode 只通知变体已随 zcode 支持移除 2026-11-23）"
@@ -174,9 +174,10 @@ components:
 2. **卡片底色统一 `surface-row`**——不用底色区分强调；强调只靠分组位置 + 状态点。
 3. **不用分割线**——分组靠留白 + SectionHeader。
 4. **tint 只做点缀**（勾/spinner/链接），不大面积铺；主按钮一律浅底黑字，次级按钮与选项一律玻璃胶囊（`glass-pill`，2026-12-02 用户拍板）。
-5. 状态色只用在 ≤8dp 的小点与圆环、用量进度条（`UsageBar`：会话卡底部上下文条、账户用量小条与用量页的窗口条，同一套分档）、用量页额度用完的警告行与用完窗口的百分比（err，session-info 03）、会话信息抽屉里「跳过所有确认」的权限模式值（err，session-info 02）、以及胶囊 Inbox 格的「需要你」计数角标（`tab-badge`）上。会话页消息件有两处例外，
+5. 状态色只用在 ≤8dp 的小点与圆环、用量进度条（`UsageBar`：会话卡底部上下文条、账户用量小条与用量页的窗口条，同一套分档）、用量页额度用完的警告行与用完窗口的百分比（err，session-info 03）、会话信息抽屉里「跳过所有确认」的权限模式值（err，session-info 02）、以及胶囊 Inbox 格的「需要你」计数角标（`tab-badge`）上。会话页消息件有几处例外，
    照 T3 Code：失败的工具用 `md-danger`（图标 40% 透明度 + 11dp 的 ✕）、「已复制」用 `md-success`
-   文字——它们是 `md-*` token，不是列表状态色。`tools-badge-*` 是浅橘专用色，也不占状态色。
+   文字；工具调用详情（`tool-detail`，2026-12-03）里失败段的小标题用 `md-danger`，改动段加的行用 `md-success`、删的行用 `md-danger`、
+   `@@` 行头用 tint——它们是 `md-*` token，不是列表状态色。`tools-badge-*` 是浅橘专用色，也不占状态色。
 6. **身份色**（identity-palette）只用于 space 头像底——区分实体用的稳定色
    （同名同色，hash 取色），不是状态色；配白字。
 7. **交互态裁形**（2026-11-21 用户拍板）：按压/选中的反馈必须裁进组件圆角——

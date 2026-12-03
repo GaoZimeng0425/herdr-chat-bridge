@@ -344,30 +344,25 @@ public actor LiveSessions {
   /// 往上翻页（message-model 07）：问这个终端上开着的流（会话换号时旧会话的流已整条清掉），谁的整串里有这个编号
   /// 就由谁切。同一会话的每条流整串相同，取第一个答得上的。没有开着的流、或都不认这个编号 → nil。
   func page(terminal: String, before id: String, limit: Int) -> Bridge_V1_ProjectedHistoryReply? {
-    for (key, entry) in sessions where key.terminal == terminal {
-      for subscriber in entry.subscribers.values {
-        if let page = subscriber.page(id, limit) { return page }
-      }
-    }
-    return nil
+    firstAnswer(terminal: terminal) { $0.page(id, limit) }
   }
 
-  /// 按引用取行（message-model 08 取图、tool-detail 取详情）：这个终端上开着的流打开时读的那份会话文件（会话换号时旧会话的流已整条清掉）。
+  /// 按引用取行（message-model 08 取图、tool-detail 取详情）：这个终端上开着的流打开时读的那份会话文件。
   /// 同一会话的每条流读的是同一个文件，取第一个已读完的。没有开着的流 → nil。
   func fileSource(terminal: String) -> ProjectedFileSource? {
-    for (key, entry) in sessions where key.terminal == terminal {
-      for subscriber in entry.subscribers.values {
-        if let source = subscriber.fileSource() { return source }
-      }
-    }
-    return nil
+    firstAnswer(terminal: terminal) { $0.fileSource() }
   }
 
   /// 一次调用的两行编号（tool-detail）：问这个终端上开着的流，谁的整串里有这个调用号就由谁给。没有开着的流、或都不认 → nil。
   func toolRow(terminal: String, id: String) -> ToolRowRef? {
+    firstAnswer(terminal: terminal) { $0.toolRow(id) }
+  }
+
+  /// 这个终端上开着的流里第一个答得上的（会话换号时旧会话的流已整条清掉）。
+  private func firstAnswer<T>(terminal: String, _ ask: (ProjectedSubscriber) -> T?) -> T? {
     for (key, entry) in sessions where key.terminal == terminal {
       for subscriber in entry.subscribers.values {
-        if let ref = subscriber.toolRow(id) { return ref }
+        if let hit = ask(subscriber) { return hit }
       }
     }
     return nil

@@ -152,7 +152,7 @@ object S {
 /** 会话页文字刻度（DESIGN.md typography 的 md 行；数值取自 T3 Code 手机端 MOBILE_TYPOGRAPHY）。 */
 object Ty {
     val microSize = 11.sp // md.micro：「已复制」
-    val captionSize = 12.sp // md.caption：等宽——工具输出
+    val captionSize = 12.sp // md.caption：等宽——工具调用详情的正文（tool-detail）
     val captionLine = 16.sp
     val labelSize = 13.sp // md.label：次要标签（「展开」）
     val rowSize = 14.sp // md.row：工具行标签、进行中的思考预览

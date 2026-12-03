@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -32,9 +31,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.local.herdrchat.chat.toolLabel
@@ -42,6 +39,7 @@ import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.ToolDetail
 import dev.local.herdrchat.net.ToolDetailSection
 import dev.local.herdrchat.ui.HerdrIcons
+import dev.local.herdrchat.ui.LoadingState
 import dev.local.herdrchat.ui.markdown.Mono
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
@@ -118,21 +116,39 @@ internal fun diffText(chunk: String): AnnotatedString = buildAnnotatedString {
     }
 }
 
+/** 一段怎么画：段标题色、正文色、是不是改动（改动的正文先按 diff 解析再逐行着色）。 */
+private data class SectionStyle(val title: Color, val body: Color, val diff: Boolean)
+
+private fun styleFor(kind: ToolDetailSection.Kind): SectionStyle = when (kind) {
+    ToolDetailSection.Kind.Text -> SectionStyle(title = C.T3, body = C.T1, diff = false)
+    ToolDetailSection.Kind.Failure -> SectionStyle(title = C.Danger, body = C.T1, diff = false)
+    ToolDetailSection.Kind.Diff -> SectionStyle(title = C.T3, body = C.T2, diff = true)
+    ToolDetailSection.Kind.Note -> SectionStyle(title = C.T3, body = C.T2, diff = false)
+}
+
 /** 列表里的一行：段标题，或一段正文的一块。 */
 private sealed interface DetailRow {
     val key: String
 
-    data class Title(override val key: String, val title: String, val kind: ToolDetailSection.Kind, val first: Boolean) : DetailRow
+    data class Title(override val key: String, val title: String, val color: Color, val first: Boolean) : DetailRow
 
-    data class Chunk(override val key: String, val text: String, val kind: ToolDetailSection.Kind) : DetailRow
+    data class Chunk(override val key: String, val text: String, val color: Color, val diff: Boolean) : DetailRow
 }
 
-/** 整份详情摊成列表的行：每段 = 标题 + 若干块。 */
+/** 整份详情摊成列表的行：每段 = 标题 + 若干块，颜色在这里定一次。 */
 private fun detailRows(detail: ToolDetail): List<DetailRow> =
     detail.sections.flatMapIndexed { index, section ->
-        listOf<DetailRow>(DetailRow.Title("t$index", section.title, section.kind, first = index == 0)) +
-            detailChunks(section.text).mapIndexed { c, chunk -> DetailRow.Chunk("s$index-$c", chunk, section.kind) }
+        val style = styleFor(section.kind)
+        listOf<DetailRow>(DetailRow.Title("t$index", section.title, style.title, first = index == 0)) +
+            detailChunks(section.text).mapIndexed { c, chunk -> DetailRow.Chunk("s$index-$c", chunk, style.body, style.diff) }
     }
+
+/** 状态词：成功 / 失败 / 没有结果。 */
+private fun statusWord(detail: ToolDetail): String = when (detail.ok) {
+    true -> "成功"
+    false -> "失败"
+    null -> "没有结果"
+}
 
 /**
  * 整屏的工具调用详情（DESIGN.md `tool-detail`）：打开即按调用号取一次，关掉再开重取；返回键 / 返回箭头收起。
@@ -169,8 +185,8 @@ internal fun ToolDetailDialog(
 }
 
 /**
- * 详情页的画面：顶栏（返回 + 工具标签 +「工具名 · 状态」小字 +「已复制」+ 复制钮）与三态同一块地方——
- * 取的时候「加载中…」、取到了分段正文、拿不到「点按重试」。与对话框承载分开，截图基线直接拍它。
+ * 详情页的画面：顶栏是标准件 [ChatHeader]（返回 + 工具标签 +「工具名 · 状态」小字，右槽放「已复制」与复制钮），下面三态同一块地方——
+ * 取的时候标准加载态、取到了分段正文、拿不到「点按重试」。与对话框承载分开，截图基线直接拍它。
  */
 @Composable
 internal fun ToolDetailContent(
@@ -190,86 +206,53 @@ internal fun ToolDetailContent(
     val context = LocalContext.current
     val detail = (state as? ToolDetailState.Loaded)?.detail
     Column(modifier.fillMaxSize().background(C.Bg).testTag(TOOL_DETAIL_TAG)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) { Icon(HerdrIcons.Back, "返回", tint = C.T2) }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    title,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = C.T1,
-                )
-                if (detail != null) StatusLine(detail)
-            }
-            if (copied) {
-                Text(
-                    "已复制",
-                    modifier = Modifier.padding(end = 4.dp),
-                    fontSize = Ty.microSize,
-                    fontWeight = FontWeight.Medium,
-                    color = C.Success,
-                )
-            }
-            if (detail != null) {
-                IconButton(onClick = {
-                    copyText(context, detailText(detail))
-                    copied = true
-                }) {
-                    Icon(HerdrIcons.Copy, "复制", tint = C.T2)
+        ChatHeader(
+            title = title,
+            subtitle = detail?.let { "${it.name} · ${statusWord(it)}" }.orEmpty(),
+            showBack = true,
+            onBack = onBack,
+            trailing = {
+                if (copied) {
+                    Text(
+                        "已复制",
+                        modifier = Modifier.padding(end = 4.dp),
+                        fontSize = Ty.microSize,
+                        fontWeight = FontWeight.Medium,
+                        color = C.Success,
+                    )
                 }
-            }
-        }
+                if (detail != null) {
+                    IconButton(onClick = {
+                        copyText(context, detailText(detail))
+                        copied = true
+                    }) {
+                        Icon(HerdrIcons.Copy, "复制", tint = C.T2)
+                    }
+                }
+            },
+        )
         when (state) {
-            ToolDetailState.Loading -> Centered("加载中…", C.T3, onTap = null, tag = TOOL_DETAIL_LOADING_TAG)
-            ToolDetailState.Failed -> Centered(TOOL_DETAIL_RETRY_LABEL, C.T2, onTap = onRetry, tag = TOOL_DETAIL_RETRY_TAG)
+            ToolDetailState.Loading -> LoadingState("加载中…", Modifier.testTag(TOOL_DETAIL_LOADING_TAG))
+            ToolDetailState.Failed -> RetryLabel(TOOL_DETAIL_RETRY_LABEL, onRetry)
             is ToolDetailState.Loaded -> Sections(detail!!)
         }
     }
 }
 
-/** 「工具名 · 状态」：状态 = 成功 / 失败（md-danger）/ 没有结果。 */
+/** 拿不到详情时居中的「点按重试」：可点，按压裁进圆角（总规矩 7）。 */
 @Composable
-private fun StatusLine(detail: ToolDetail) {
-    val status = when (detail.ok) {
-        true -> "成功"
-        false -> "失败"
-        null -> "没有结果"
-    }
-    Text(
-        buildAnnotatedString {
-            append("${detail.name} · ")
-            val start = length
-            append(status)
-            if (detail.ok == false) addStyle(SpanStyle(color = C.Danger), start, length)
-        },
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        color = C.T2,
-    )
-}
-
-/** 居中的一行（加载中 / 点按重试）；[onTap] 给了才可点，按压裁 6dp 圆角（总规矩 7）。 */
-@Composable
-private fun Centered(text: String, color: Color, onTap: (() -> Unit)?, tag: String) {
+private fun RetryLabel(text: String, onRetry: () -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val base = Modifier.testTag(tag)
-        if (onTap != null) {
-            Text(
-                text,
-                fontSize = Ty.labelSize,
-                color = color,
-                modifier = base.clip(S.toolRowPress).clickable(onClick = onTap).padding(horizontal = 12.dp, vertical = 8.dp),
-            )
-        } else {
-            Text(text, fontSize = Ty.labelSize, color = color, modifier = base)
-        }
+        Text(
+            text,
+            fontSize = Ty.labelSize,
+            color = C.T2,
+            modifier = Modifier
+                .testTag(TOOL_DETAIL_RETRY_TAG)
+                .clip(S.childRow)
+                .clickable(onClick = onRetry)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
     }
 }
 
@@ -287,25 +270,19 @@ private fun Sections(detail: ToolDetail) {
                     row.title,
                     fontSize = Ty.microSize,
                     fontWeight = FontWeight.Medium,
-                    color = if (row.kind == ToolDetailSection.Kind.Failure) C.Danger else C.T3,
-                    modifier = Modifier.padding(
-                        top = if (row.first) 0.dp else S.toolDetailSectionGap,
-                        bottom = S.toolDetailTitleGap,
-                    ),
+                    color = row.color,
+                    modifier = Modifier.padding(top = if (row.first) 0.dp else S.toolDetailSectionGap, bottom = S.toolDetailTitleGap),
                 )
                 is DetailRow.Chunk -> {
-                    val text = remember(row.key, row.text) {
-                        if (row.kind == ToolDetailSection.Kind.Diff) diffText(row.text) else AnnotatedString(row.text)
+                    val text = remember(row.key, row.text, row.diff) {
+                        if (row.diff) diffText(row.text) else AnnotatedString(row.text)
                     }
                     Text(
                         text,
                         fontFamily = Mono,
                         fontSize = Ty.captionSize,
                         lineHeight = Ty.captionLine,
-                        color = when (row.kind) {
-                            ToolDetailSection.Kind.Text, ToolDetailSection.Kind.Failure -> C.T1
-                            ToolDetailSection.Kind.Diff, ToolDetailSection.Kind.Note -> C.T2
-                        },
+                        color = row.color,
                         modifier = Modifier.fillMaxWidth().testTag(TOOL_DETAIL_CHUNK_TAG),
                     )
                 }

@@ -103,10 +103,10 @@ data class ImageRef(val rowId: String, val block: Int, val inner: Int?, val medi
  * 工具调用详情（tool-detail，proto ProjectedToolDetailReply）：点开一张已落盘的工具卡时按调用号向 bridge 取，
  * bridge 从会话文件里拼好、按「怎么画」分段。先「它干了什么」（命令 / 文件 / 参数），后结果；[ok] 为 null = 结果还没到。
  */
-data class ToolDetail(val name: String, val summary: String, val ok: Boolean?, val sections: List<ToolDetailSection>)
+data class ToolDetail(val name: String, val ok: Boolean?, val sections: List<ToolDetailSection>)
 
-/** 详情的一段：[kind] 决定怎么画，标题与正文是 bridge 给的（正文超长时留头尾，[omitted] = 中间省了多少字）。 */
-data class ToolDetailSection(val kind: Kind, val title: String, val text: String, val omitted: Long = 0) {
+/** 详情的一段：[kind] 决定怎么画，标题与正文是 bridge 给的（正文超长时 bridge 已留头尾、在正文里写明省略了多少）。 */
+data class ToolDetailSection(val kind: Kind, val title: String, val text: String) {
     enum class Kind {
         /** 等宽正文（命令、文件路径、参数、输出、内容、结果）。 */
         Text,

@@ -144,6 +144,7 @@ internal fun ToolLogRow(tool: Part.Tool, live: Boolean, onOpen: (() -> Unit)? = 
         iconTint = if (failed) C.Danger.copy(alpha = 0.4f) else C.FgMuted,
         live = live,
         expanded = false,
+        opensDetail = true,
         failed = failed,
         copied = copied,
         label = toolLabel(tool),
@@ -245,6 +246,8 @@ private fun WorkLogRow(
     copied: Boolean = false,
     maxLines: Int = 1,
     onLongPress: (() -> Unit)? = null,
+    /** 点了是打开这一行的详情（tool-detail），不是展开收起：箭头的说明随之不同。 */
+    opensDetail: Boolean = false,
 ) {
     Row(
         Modifier
@@ -299,7 +302,11 @@ private fun WorkLogRow(
             Box(Modifier.size(S.toolMarkSlot), contentAlignment = Alignment.Center) {
                 Icon(
                     if (expanded) HerdrIcons.ExpandLess else HerdrIcons.ExpandMore,
-                    contentDescription = if (expanded) "收起" else "展开",
+                    contentDescription = when {
+                        expanded -> "收起"
+                        opensDetail -> "查看详情"
+                        else -> "展开"
+                    },
                     tint = C.FgMuted,
                     modifier = Modifier.size(11.dp),
                 )

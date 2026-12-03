@@ -2,32 +2,32 @@ import Foundation
 import HerdrBridgeKitProto
 
 /// 工具调用详情的一段（tool-detail）。
-public struct ToolDetailSection: Equatable, Sendable {
+struct ToolDetailSection: Equatable, Sendable {
   /// 怎么画：正文（等宽文字）、改动（统一差异，逐行按 + / - 着色）、失败（小标题用失败色）、说明（次级色的一两行）。
-  public enum Kind: Equatable, Sendable {
+  enum Kind: Equatable, Sendable {
     case text
     case diff
     case failure
     case note
   }
 
-  public var kind: Kind
+  var kind: Kind
   /// 标题：命令 / 文件 / 参数 / 输出 / 错误输出 / 改动 / 内容 / 结果 / 失败 / 说明
-  public var title: String
+  var title: String
   /// 正文全文（超长的留头尾，中间一行「…（中间省略 N 字）…」）
-  public var text: String
+  var text: String
   /// 正文中间省略了多少字（0 = 没省略）
-  public var omitted: Int
+  var omitted: Int
 }
 
 /// 一次工具调用的完整详情（tool-detail）：先「它干了什么」、后结果，按先后分段；手机只照着画。
-public struct ToolDetailValue: Equatable, Sendable {
-  public var name: String
+struct ToolDetailValue: Equatable, Sendable {
+  var name: String
   /// 与卡片上同一句摘要
-  public var summary: String
+  var summary: String
   /// nil = 结果还没到
-  public var ok: Bool?
-  public var sections: [ToolDetailSection]
+  var ok: Bool?
+  var sections: [ToolDetailSection]
 }
 
 /// 一次调用的两行（投影层记的编号）：调用那一行、结果那一行（还没到 = nil）。
@@ -55,8 +55,8 @@ let detailSectionLimit = 60_000
 let detailSectionHead = 45_000
 let detailSectionTail = 15_000
 
-/// 文件类工具：入参只出文件路径。
-private let fileTools: Set<String> = ["Read", "Edit", "Write", "NotebookEdit", "MultiEdit"]
+/// 文件类工具：入参只出文件路径（规格只点了这三件；NotebookEdit 等仍按入参逐字段出）。
+private let fileTools: Set<String> = ["Read", "Edit", "Write"]
 
 /// 结果那一行里这次调用的东西：tool_result 块与行顶层的 `toolUseResult`。
 struct ToolResultRow {
@@ -68,13 +68,14 @@ struct ToolResultRow {
 /// 拼出一次调用的详情（tool-detail，纯函数）：`name` / `input` 是调用块（tool_use）的，`result` 是结果那一行的，nil = 结果还没到。
 ///
 /// 分段规则（spec `.scratch/tool-detail/spec.md`「bridge」）：
-/// - 先「它干了什么」：Bash → 命令；文件类工具 → 文件路径；其余 → 入参（字符串原样、逐字段、键名排序）。
+/// - 先「它干了什么」：Bash → 命令；Read / Edit / Write → 文件路径；其余 → 入参逐字段排版（见 `readableText`）。
 /// - 结果还没到 → 不出结果段。失败 → 一段「失败」，正文是 tool_result 的全文（Code Mode 下成功的结果 `content` 为空、
 ///   真结果在 `toolUseResult`；失败的没有 `toolUseResult`，`content` 是错误全文）。
 /// - 成功：带 `stdout` 的是命令类 → 「输出」+「错误输出」（非空才出），另存了文件再加一段「说明」；Write 新建 → 「内容」；
-///   带 `structuredPatch` 的 → 「改动」（带 `@@` 行头的统一差异）；Read 的文本 → 「内容」，图片等 → 一段「说明」；
+///   带 `structuredPatch` 的 → 「改动」（带 `@@` 行头的统一差异）；Read 的文本 → 「内容」，图片等非文本 → 一段「说明」；
 ///   其余 → 「结果」：字符串照给、文字块数组拼文字、对象 / 数组逐字段。
 /// - 没有 `toolUseResult` 而 `content` 非空（Skill 的「Launching skill」、别的形状）→ 「结果」= content 全文。
+/// - 形状不全时安静降级：缺的字段不出、不拿占位符凑。
 func makeToolDetail(name: String, input: HcJSON?, result: ToolResultRow?) -> ToolDetailValue {
   var sections = whatItDid(name: name, input: input)
   var ok: Bool?
@@ -95,7 +96,7 @@ private func whatItDid(name: String, input: HcJSON?) -> [ToolDetailSection] {
   if fileTools.contains(name) {
     return section(.text, "文件", input["file_path"]?.string ?? input["path"]?.string ?? input["notebook_path"]?.string)
   }
-  return section(.text, "参数", rendered(input))
+  return section(.text, "参数", readableText(input))
 }
 
 private func outcome(toolUseResult: HcJSON?, content: HcJSON?) -> [ToolDetailSection] {
@@ -103,8 +104,8 @@ private func outcome(toolUseResult: HcJSON?, content: HcJSON?) -> [ToolDetailSec
     if let stdout = fields["stdout"]?.string {
       var sections = section(.text, "输出", stdout) + section(.text, "错误输出", fields["stderr"]?.string)
       if let path = fields["persistedOutputPath"]?.string {
-        let size = fields["persistedOutputSize"]?.double.map { grouped(Int($0)) } ?? "？"
-        sections += section(.note, "说明", "输出太大，完整内容（\(size) 字节）存在 Mac 上：\(path)")
+        let size = fields["persistedOutputSize"]?.double.map { "（\(grouped(Int($0))) 字节）" } ?? ""
+        sections += section(.note, "说明", "输出太大，完整内容\(size)存在 Mac 上：\(path)")
       }
       return sections
     }
@@ -112,10 +113,10 @@ private func outcome(toolUseResult: HcJSON?, content: HcJSON?) -> [ToolDetailSec
     if let hunks = fields["structuredPatch"]?.array { return section(.diff, "改动", unifiedDiff(hunks)) }
     if let file = fields["file"]?.object {
       if fields["type"]?.string == "text" { return section(.text, "内容", file["content"]?.string) }
-      return section(.note, "说明", fileNote(file))
+      return section(.note, "说明", fileNote(file, kind: fields["type"]?.string))
     }
   }
-  return section(.text, "结果", rendered(toolUseResult) ?? resultText(content: content))
+  return section(.text, "结果", readableText(toolUseResult) ?? resultText(content: content))
 }
 
 /// 一段；正文为空就不出。超长的留头尾。
@@ -136,33 +137,36 @@ private func clipped(_ text: String) -> (text: String, omitted: Int) {
   )
 }
 
-/// `structuredPatch`（diff 包的形状，每块的 lines 不带 `@@` 行头）→ 带行头的统一差异。
+/// `structuredPatch`（diff 包的形状，每块的 lines 不带 `@@` 行头）→ 带行头的统一差异；行头的四个数缺任何一个就只给行。
 private func unifiedDiff(_ hunks: [HcJSON]) -> String {
   hunks.flatMap { hunk -> [String] in
-    let oldStart = number(hunk["oldStart"]), oldLines = number(hunk["oldLines"])
-    let newStart = number(hunk["newStart"]), newLines = number(hunk["newLines"])
     let lines = (hunk["lines"]?.array ?? []).compactMap(\.string).filter { !$0.hasPrefix("@@") }
+    guard let oldStart = whole(hunk["oldStart"]), let oldLines = whole(hunk["oldLines"]),
+      let newStart = whole(hunk["newStart"]), let newLines = whole(hunk["newLines"])
+    else { return lines }
     return ["@@ -\(oldStart),\(oldLines) +\(newStart),\(newLines) @@"] + lines
   }.joined(separator: "\n")
 }
 
-/// Read 到的不是文本（图片、PDF）：类型、尺寸、大小；base64 不出（图片本身在对话里，message-model 08）。
-private func fileNote(_ file: [String: HcJSON]) -> String {
-  var note = "文件类型 \(file["type"]?.string ?? "非文本")"
+/// Read 到的不是文本：类型、尺寸、大小，base64 不出。图片本身在对话里（message-model 08）；别的（PDF 等）只有类型与大小。
+private func fileNote(_ file: [String: HcJSON], kind: String?) -> String {
+  // 图片的 file.type 是格式（image/png）；别的（PDF 等）只有外层的类型；都没有就说「非文本文件」
+  var note = (file["type"]?.string ?? kind).map { "文件类型 \($0)" } ?? "非文本文件"
   if let size = file["dimensions"]?.object, let width = size["originalWidth"]?.double,
     let height = size["originalHeight"]?.double
   {
     note += "，\(Int(width))×\(Int(height))"
   }
-  if let bytes = file["originalSize"]?.double { note += "，\(grouped(Int(bytes))) 字节" }
-  return note + "（图片在对话里）"
+  if let bytes = file["originalSize"]?.double ?? file["fileSize"]?.double { note += "，\(grouped(Int(bytes))) 字节" }
+  if kind == "image" { note += "（图片在对话里）" }
+  return note
 }
 
 // MARK: - 通用排版
 
 /// 一个结果值的可读排版：字符串照给；文字块数组（`[{type:"text",text}]`）拼文字；对象 / 对象数组逐字段；数字、布尔照给。
 /// 空（空串、空对象、空数组、null）→ nil。
-func rendered(_ value: HcJSON?) -> String? {
+func readableText(_ value: HcJSON?) -> String? {
   guard let value else { return nil }
   switch value {
   case .string(let s): return s.isEmpty ? nil : s
@@ -170,8 +174,8 @@ func rendered(_ value: HcJSON?) -> String? {
   case .array(let items):
     if items.isEmpty { return nil }
     if let texts = textBlocks(items) { return texts.joined(separator: "\n") }
-    return items.compactMap { rendered($0) }.joined(separator: "\n")
-  case .number(let d): return number(d)
+    return items.compactMap { readableText($0) }.joined(separator: "\n")
+  case .number(let d): return numberText(d)
   case .bool(let b): return b ? "true" : "false"
   case .null: return nil
   }
@@ -218,12 +222,11 @@ private func textBlocks(_ items: [HcJSON]) -> [String]? {
   return texts.count == items.count ? texts : nil
 }
 
-private func number(_ value: HcJSON?) -> String {
-  guard let d = value?.double else { return "?" }
-  return number(d)
+private func whole(_ value: HcJSON?) -> Int? {
+  value?.double.flatMap { Int(exactly: $0) }
 }
 
-private func number(_ d: Double) -> String {
+private func numberText(_ d: Double) -> String {
   d.rounded() == d && abs(d) < 1e15 ? String(Int64(d)) : String(d)
 }
 

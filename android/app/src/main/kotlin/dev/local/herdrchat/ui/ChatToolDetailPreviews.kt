@@ -10,7 +10,6 @@ import dev.local.herdrchat.ui.theme.HerdrTheme
 
 private val bashDetail = ToolDetail(
     name = "Bash",
-    summary = "跑一遍单测",
     ok = true,
     sections = listOf(
         ToolDetailSection(ToolDetailSection.Kind.Text, "命令", "./gradlew testDebugUnitTest --tests 'dev.local.herdrchat.chat.*'"),
@@ -25,7 +24,6 @@ private val bashDetail = ToolDetail(
 
 private val editDetail = ToolDetail(
     name = "Edit",
-    summary = "WorkRows.kt",
     ok = true,
     sections = listOf(
         ToolDetailSection(ToolDetailSection.Kind.Text, "文件", "/Users/demo/app/src/WorkRows.kt"),
@@ -44,7 +42,7 @@ private val editDetail = ToolDetail(
 @Composable
 private fun toolDetailPreview(detail: ToolDetail) {
     HerdrTheme {
-        ToolDetailContent(title = detail.summary, state = ToolDetailState.Loaded(detail), onBack = {}, onRetry = {})
+        ToolDetailContent(title = "WorkRows.kt".takeIf { detail.name == "Edit" } ?: "跑一遍单测", state = ToolDetailState.Loaded(detail), onBack = {}, onRetry = {})
     }
 }
 
