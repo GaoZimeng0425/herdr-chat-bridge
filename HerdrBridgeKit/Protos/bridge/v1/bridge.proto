@@ -51,6 +51,13 @@ service ChatService {
   // 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
   rpc HistoryProjected(ProjectedHistoryRequest) returns (ProjectedHistoryReply);
 
+  // 按引用取图·新消息模型（message-model 08）：整串里只有图片引用（ImageRef：哪一行、第几块、格式、大小），
+  // 手机滑到那张图时才来取；bridge 从这个终端上开着的 OpenProjected 流所读的会话文件里找到那一行、解出图片原始字节。
+  // 引用失效（会话已换号：/clear、/resume；这个终端上没有开着的新路流；那一行 / 那一块不在或不是图片）→
+  // FAILED_PRECONDITION（message 前缀 image_unavailable）；会话文件读不了 → UNAVAILABLE（read_transcript_failed）。
+  // 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+  rpc ImageProjected(ProjectedImageRequest) returns (ProjectedImageReply);
+
   // 往上翻页。before = 服务端给的不透明游标（快照或上一页 HistoryReply 的 before，原样带回、
   // 不得解析）；空串 = 取最新一页。游标属于某个会话：会话已切换（/clear、/resume、Claude
   // 重启）或文件被截断重写时返回 FAILED_PRECONDITION（message 含「游标失效」），客户端应重新 Open。
@@ -133,6 +140,17 @@ message ProjectedHistoryRequest {
 message ProjectedHistoryReply {
   repeated ProjectedEntry entries = 1;  // 旧 → 新，紧挨在 before_id 那条之前
   bool more = 2;                        // 前面还有更早的条目
+}
+
+// 按引用取图请求（message-model 08）：ref 原样带回整串里给的那个（只用 row_id / block / inner 定位）。
+message ProjectedImageRequest {
+  string terminal = 1;
+  ImageRef ref = 2;
+}
+
+message ProjectedImageReply {
+  bytes data = 1;         // 图片原始字节（已从会话文件里的 base64 解出）
+  string media_type = 2;  // 如 image/png、image/jpeg
 }
 
 message SendRequest {
@@ -469,6 +487,7 @@ enum NoticeKind {
 
 message ProjectedUser {
   string text = 1;  // 你说的原文（排队附件取 attachment.prompt，不取包给模型的文本）
+  repeated ImageRef images = 2;  // 你粘贴的图片（message-model 08），按在这一行里的先后；画在气泡里文字之后
 }
 
 message ProjectedAssistant {
@@ -589,7 +608,19 @@ message Part {
     string text = 1;       // 文本块
     ToolCall tool = 2;     // 工具块
     Reasoning reasoning = 3;  // 思考块（thinking/reasoning，两源透传；05 票）
+    ImageRef image = 4;       // 图片引用（message-model 08，只在新路的整串里出现）：按引用经 ImageProjected 取图
   }
+}
+
+// 图片引用（message-model 08）：整串里不带图片数据，只说它在会话文件的哪一行、第几块，以及格式与大小。
+// 两种位置（01 实测）：你粘贴的图在用户行正文的顶层块（inner 缺省）；工具看的图在工具结果块里面一层
+// （block = 工具结果块的下标，inner = 它 content 里的下标）。读文件与 Mods 实时两条路给出的引用相同。
+message ImageRef {
+  string row_id = 1;       // 图片所在那一行的 uuid
+  int32 block = 2;         // 那一行 message.content 里的第几块（0 起）
+  optional int32 inner = 3;  // 工具结果块 content 里的第几块（0 起）；缺省 = 顶层图片块
+  string media_type = 4;   // 如 image/png
+  int64 bytes = 5;         // 图片大约多少字节（按 base64 长度 × 3 / 4 估算，占位框上显示用）
 }
 
 message Reasoning {

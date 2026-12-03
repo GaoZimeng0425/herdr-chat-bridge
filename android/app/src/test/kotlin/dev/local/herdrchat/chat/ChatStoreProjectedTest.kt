@@ -35,6 +35,7 @@ class ChatStoreProjectedTest {
                 is Part.Text -> p.text
                 is Part.Reasoning -> "[think ${p.text}]"
                 is Part.Tool -> "[${p.name}${p.result?.let { r -> if (r.ok) " ok" else " error" } ?: ""}]"
+                is Part.Image -> "[img ${p.ref.rowId}]"
             }
         }
     }

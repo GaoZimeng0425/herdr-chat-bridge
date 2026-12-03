@@ -33,7 +33,8 @@ fun cursorPlacement(replying: Boolean, blocks: List<DisplayBlock>, live: List<Li
         }
     }
     return when (val last = blocks.lastOrNull()) {
-        null, is DisplayBlock.User, is DisplayBlock.Notice -> CursorAt.Alone
+        // 末块是工具看的图（message-model 08）：图后面没有字可贴，单独一行
+        null, is DisplayBlock.User, is DisplayBlock.Notice, is DisplayBlock.Images -> CursorAt.Alone
         is DisplayBlock.Rich -> CursorAt.Message(last.key)
         is DisplayBlock.Reasoning, is DisplayBlock.Tools -> CursorAt.None
     }

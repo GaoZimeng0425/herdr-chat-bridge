@@ -124,6 +124,8 @@ public actor LiveSessions {
     let switched: @Sendable () -> Void
     /// 往上翻页（message-model 07）：从这条流常驻的整投影取编号之前的几条；编号不在它的整串里 → nil。
     let page: @Sendable (_ before: String, _ limit: Int) -> Bridge_V1_ProjectedHistoryReply?
+    /// 按引用取图（message-model 08）：这条流打开时读的那份会话文件；还没读完 → nil。
+    let images: @Sendable () -> ProjectedImageSource?
   }
 
   /// 每份状态留多少行最近原样转发的行：盖住「Mods 报了、文件还没写出来」的窗口（实测 0.1–8.7 秒）。
@@ -735,6 +737,17 @@ public actor LiveSessions {
     for (key, entry) in sessions where key.terminal == terminal {
       for subscriber in entry.projectedSubscribers.values {
         if let page = subscriber.page(id, limit) { return page }
+      }
+    }
+    return nil
+  }
+
+  /// 按引用取图（message-model 08）：这个终端上开着的新路流打开时读的那份会话文件（会话换号时旧会话的流已整条清掉）。
+  /// 同一会话的每条流读的是同一个文件，取第一个已读完的。没有开着的流 → nil。
+  func projectedImageSource(terminal: String) -> ProjectedImageSource? {
+    for (key, entry) in sessions where key.terminal == terminal {
+      for subscriber in entry.projectedSubscribers.values {
+        if let source = subscriber.images() { return source }
       }
     }
     return nil

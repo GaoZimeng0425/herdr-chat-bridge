@@ -1,5 +1,6 @@
 package dev.local.herdrchat.chat
 
+import dev.local.herdrchat.net.ImageRef
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.Notice as NoticeValue
 
@@ -12,16 +13,24 @@ sealed interface Segment {
     data class Text(val text: String) : Segment
     data class Reasoning(val text: String) : Segment
     data class Tools(val tools: List<Part.Tool>) : Segment
+
+    /** 连续的图片（message-model 08）：你粘贴的、工具看的。 */
+    data class Images(val refs: List<ImageRef>) : Segment
 }
 
 fun segmentParts(parts: List<Part>): List<Segment> {
     val segments = mutableListOf<Segment>()
     var tools: MutableList<Part.Tool>? = null
     var thinking: MutableList<Part.Reasoning>? = null
+    var images: MutableList<ImageRef>? = null
 
     fun flushTools() {
         tools?.takeIf { it.isNotEmpty() }?.let { segments += Segment.Tools(it.toList()) }
         tools = null
+    }
+    fun flushImages() {
+        images?.takeIf { it.isNotEmpty() }?.let { segments += Segment.Images(it.toList()) }
+        images = null
     }
     fun flushThinking() {
         thinking?.takeIf { it.isNotEmpty() }?.let {
@@ -35,20 +44,29 @@ fun segmentParts(parts: List<Part>): List<Segment> {
             is Part.Text -> {
                 flushThinking()
                 flushTools()
+                flushImages()
                 segments += Segment.Text(part.text)
             }
             is Part.Reasoning -> {
                 flushTools()
+                flushImages()
                 (thinking ?: mutableListOf<Part.Reasoning>().also { thinking = it }).add(part)
             }
             is Part.Tool -> {
                 flushThinking()
+                flushImages()
                 (tools ?: mutableListOf<Part.Tool>().also { tools = it }).add(part)
+            }
+            is Part.Image -> {
+                flushThinking()
+                flushTools()
+                (images ?: mutableListOf<ImageRef>().also { images = it }).add(part.ref)
             }
         }
     }
     flushThinking()
     flushTools()
+    flushImages()
     return segments
 }
 
@@ -75,6 +93,9 @@ sealed interface DisplayBlock {
         val text: String,
         val lastMessageId: String = "",
     ) : DisplayBlock
+
+    /** 图片（message-model 08）：工具看的图，独占一块、打断前后工具组的合并。 */
+    data class Images(override val key: String, val messageId: String, val refs: List<ImageRef>) : DisplayBlock
 
     /** 提示行（message-model 06：已压缩上下文 / 打断 / API 出错）：独占一块，打断前后的合并。 */
     data class Notice(override val key: String, val notice: NoticeValue) : DisplayBlock
@@ -157,6 +178,11 @@ fun displayBlocks(messages: List<UiMessage>): List<DisplayBlock> {
                     }
                     pendingThinkingLastMsg = message.id
                     (pendingThinking ?: mutableListOf<Segment.Reasoning>().also { pendingThinking = it }).add(segment)
+                }
+                is Segment.Images -> {
+                    flushThinking()
+                    flushTools()
+                    blocks += DisplayBlock.Images(key = "${message.id}:$segIndex", messageId = message.id, refs = segment.refs)
                 }
                 is Segment.Tools -> {
                     flushThinking()

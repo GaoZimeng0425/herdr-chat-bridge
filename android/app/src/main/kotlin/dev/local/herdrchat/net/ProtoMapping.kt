@@ -79,8 +79,17 @@ object ProtoMapping {
             task = taskChange(p.tool),
         )
         Bridge.Part.KindCase.REASONING -> Part.Reasoning(text = p.reasoning.text)
+        Bridge.Part.KindCase.IMAGE -> Part.Image(imageRef(p.image))
         else -> null
     }
+
+    private fun imageRef(r: Bridge.ImageRef) = ImageRef(
+        rowId = r.rowId,
+        block = r.block,
+        inner = if (r.hasInner()) r.inner else null,
+        mediaType = r.mediaType,
+        bytes = r.bytes,
+    )
 
     /**
      * 新消息模型（message-model 02）OpenProjected 流事件。条目照描述换成渲染模型，不做任何会话语义的判断；
@@ -135,7 +144,14 @@ object ProtoMapping {
 
     private fun projectedEntry(e: Bridge.ProjectedEntry, terminal: String): ChatMessage? = when (e.kindCase) {
         Bridge.ProjectedEntry.KindCase.USER ->
-            ChatMessage(id = e.id, terminal = terminal, role = "user", ts = e.ts, parts = listOf(Part.Text(e.user.text)))
+            // 你粘贴的图（message-model 08）画在文字之后
+            ChatMessage(
+                id = e.id,
+                terminal = terminal,
+                role = "user",
+                ts = e.ts,
+                parts = listOf(Part.Text(e.user.text)) + e.user.imagesList.map { Part.Image(imageRef(it)) },
+            )
         Bridge.ProjectedEntry.KindCase.ASSISTANT ->
             ChatMessage(id = e.id, terminal = terminal, role = "assistant", ts = e.ts, parts = e.assistant.partsList.mapNotNull(::part))
         Bridge.ProjectedEntry.KindCase.NOTICE -> notice(e.notice)?.let {

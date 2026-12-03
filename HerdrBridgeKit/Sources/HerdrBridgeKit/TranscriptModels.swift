@@ -53,6 +53,8 @@ public enum ChatPart: Equatable, Sendable {
   case text(String)
   case tool(ChatToolCall)
   case reasoning(ChatThinking)
+  /// 图片引用（message-model 08，只在新路的整串里出现）
+  case image(ImageRefValue)
 }
 
 public struct ChatMsg: Equatable, Sendable {
@@ -131,5 +133,7 @@ func toProto(_ part: ChatPart) -> Bridge_V1_Part {
     return .with {
       $0.reasoning = .with { $0.text = thinking.text }
     }
+  case .image(let ref):
+    return .with { $0.image = toProto(ref) }
   }
 }

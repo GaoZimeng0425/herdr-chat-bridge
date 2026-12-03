@@ -186,6 +186,23 @@ class GrpcBridgeClient(
         return ProtoMapping.projectedPage(reply, terminal)
     }
 
+    /**
+     * 按引用取图（message-model 08，unary，deadline 同 [history]）：图片原始字节。引用失效（会话已换号、那一行还没写进
+     * 会话文件等）抛 FAILED_PRECONDITION（message 前缀 image_unavailable），调用方显示失败、可重试。
+     */
+    suspend fun imageProjected(terminal: String, ref: ImageRef): ByteArray {
+        val ch = requireChannel()
+        val request = Bridge.ProjectedImageRequest.newBuilder()
+            .setTerminal(terminal)
+            .setRef(
+                Bridge.ImageRef.newBuilder()
+                    .setRowId(ref.rowId).setBlock(ref.block).setMediaType(ref.mediaType).setBytes(ref.bytes)
+                    .apply { ref.inner?.let { setInner(it) } },
+            )
+            .build()
+        return unaryStub(ch, HISTORY_DEADLINE_SECONDS).imageProjected(request, authMetadata()).data.toByteArray()
+    }
+
     suspend fun interrupt(terminal: String) {
         val ch = requireChannel()
         unaryStub(ch).interrupt(

@@ -41,6 +41,7 @@ private fun messageIdOf(block: DisplayBlock): String? = when (block) {
     is DisplayBlock.Tools -> block.lastMessageId.ifBlank { null }
     is DisplayBlock.User -> block.message.id
     is DisplayBlock.Notice -> null
+    is DisplayBlock.Images -> block.messageId
 }
 
 private fun parseTs(ts: String): Instant? = try {

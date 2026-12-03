@@ -30,6 +30,7 @@ import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.net.GrpcBridgeClient
+import dev.local.herdrchat.net.ImageRef
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.ProjectedCursor
 import dev.local.herdrchat.net.Prompt
@@ -293,6 +294,16 @@ class AppViewModel(private val context: Context) : ViewModel() {
     }
 
     /** 会话信息抽屉取数（session-info 02）：失败记日志后照样抛出，抽屉保持已有显示。 */
+    /** 按引用取图（message-model 08）：会话页滑到那张图时才来取；失败抛出，图片框显示可重试。 */
+    suspend fun projectedImage(terminal: String, ref: ImageRef): ByteArray = try {
+        client.imageProjected(terminal, ref)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "imageProjected 失败: ${e.message}")
+        throw e
+    }
+
     suspend fun sessionInfo(terminal: String): SessionInfo = try {
         client.sessionInfo(terminal)
     } catch (e: kotlinx.coroutines.CancellationException) {

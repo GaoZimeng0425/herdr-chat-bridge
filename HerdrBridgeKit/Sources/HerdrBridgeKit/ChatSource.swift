@@ -26,6 +26,11 @@ public protocol ChatSource: Sendable {
   /// FAILED_PRECONDITION（`cursor_expired`，客户端重开 = 重发整串）。默认实现回 UNIMPLEMENTED（内存假源不提供）。
   func historyProjected(terminal: String, before: String, limit: Int) async throws -> Bridge_V1_ProjectedHistoryReply?
 
+  /// 按引用取图·新消息模型（message-model 08）：从这个终端上开着的 OpenProjected 流所读的会话文件里取出引用的那张图。
+  /// nil = 无此终端；非 agent 抛 `notAnAgent`；引用失效（会话已换号、没有开着的新路流、那一行 / 那一块不在或不是图片）抛
+  /// FAILED_PRECONDITION（`image_unavailable`）。默认实现回 UNIMPLEMENTED（内存假源不提供）。
+  func imageProjected(terminal: String, ref: Bridge_V1_ImageRef) async throws -> Bridge_V1_ProjectedImageReply?
+
   /// 发一句话（04 票起真实现透传 hc terminal.send；假源只记账）。
   func send(terminal: String, text: String) async throws
 
@@ -81,6 +86,10 @@ extension ChatSource {
     terminal: String, before: String, limit: Int
   ) async throws -> Bridge_V1_ProjectedHistoryReply? {
     throw RPCError(code: .unimplemented, message: "historyProjected: 这个会话源不提供新消息模型")
+  }
+
+  public func imageProjected(terminal: String, ref: Bridge_V1_ImageRef) async throws -> Bridge_V1_ProjectedImageReply? {
+    throw RPCError(code: .unimplemented, message: "imageProjected: 这个会话源不提供新消息模型")
   }
 
   public func sessionInfo(terminal: String) async throws -> Bridge_V1_SessionInfoReply? {

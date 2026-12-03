@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Check
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Psychology
@@ -37,6 +39,8 @@ import androidx.compose.material.icons.rounded.WrapText
  */
 object HerdrIcons {
     val Back = Icons.AutoMirrored.Filled.ArrowBack
+    val Image = Icons.Rounded.Image // 图片占位框（message-model 08）
+    val BrokenImage = Icons.Rounded.BrokenImage // 图片取失败
     val Send = Icons.AutoMirrored.Filled.Send
 
     /** 可点的行内信息件尾巴（Inbox 用量小条的 ›）与用量页额度用完的警告（session-info 03）。 */

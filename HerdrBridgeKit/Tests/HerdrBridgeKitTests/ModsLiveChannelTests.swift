@@ -256,7 +256,7 @@ struct ModsLiveChannelTests {
       case .tool(let tool):
         guard tool.hasResult else { return "[tool \(tool.name)]" }
         return "[tool \(tool.name)=\(tool.result.ok ? "ok" : "error"):\(tool.result.preview)]"
-      case .none: return ""
+      case .image, .none: return ""
       }
     }.joined(separator: "|")
   }

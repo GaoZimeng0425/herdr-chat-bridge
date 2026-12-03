@@ -32,6 +32,11 @@
 ///                                   打开会话时会话文件打不开、或读到一半失败。不给半截快照，客户端
 ///                                   退避重开；message 前缀同上，如 "read_transcript_failed: …"）
 
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
+import Foundation
+#endif
 import SwiftProtobuf
 
 // If the compiler emits an error on this type, it is because this file
@@ -369,6 +374,46 @@ public nonisolated struct Bridge_V1_ProjectedHistoryReply: Sendable {
 
   /// 前面还有更早的条目
   public var more: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// 按引用取图请求（message-model 08）：ref 原样带回整串里给的那个（只用 row_id / block / inner 定位）。
+public nonisolated struct Bridge_V1_ProjectedImageRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var terminal: String = String()
+
+  public var ref: Bridge_V1_ImageRef {
+    get {_ref ?? Bridge_V1_ImageRef()}
+    set {_ref = newValue}
+  }
+  /// Returns true if `ref` has been explicitly set.
+  public var hasRef: Bool {self._ref != nil}
+  /// Clears the value of `ref`. Subsequent reads from it will return its default value.
+  public mutating func clearRef() {self._ref = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _ref: Bridge_V1_ImageRef? = nil
+}
+
+public nonisolated struct Bridge_V1_ProjectedImageReply: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// 图片原始字节（已从会话文件里的 base64 解出）
+  public var data: Data = Data()
+
+  /// 如 image/png、image/jpeg
+  public var mediaType: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -1499,6 +1544,9 @@ public nonisolated struct Bridge_V1_ProjectedUser: Sendable {
   /// 你说的原文（排队附件取 attachment.prompt，不取包给模型的文本）
   public var text: String = String()
 
+  /// 你粘贴的图片（message-model 08），按在这一行里的先后；画在气泡里文字之后
+  public var images: [Bridge_V1_ImageRef] = []
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1885,6 +1933,15 @@ public nonisolated struct Bridge_V1_Part: Sendable {
     set {kind = .reasoning(newValue)}
   }
 
+  /// 图片引用（message-model 08，只在新路的整串里出现）：按引用经 ImageProjected 取图
+  public var image: Bridge_V1_ImageRef {
+    get {
+      if case .image(let v)? = kind {return v}
+      return Bridge_V1_ImageRef()
+    }
+    set {kind = .image(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Kind: Equatable, Sendable {
@@ -1894,10 +1951,49 @@ public nonisolated struct Bridge_V1_Part: Sendable {
     case tool(Bridge_V1_ToolCall)
     /// 思考块（thinking/reasoning，两源透传；05 票）
     case reasoning(Bridge_V1_Reasoning)
+    /// 图片引用（message-model 08，只在新路的整串里出现）：按引用经 ImageProjected 取图
+    case image(Bridge_V1_ImageRef)
 
   }
 
   public init() {}
+}
+
+/// 图片引用（message-model 08）：整串里不带图片数据，只说它在会话文件的哪一行、第几块，以及格式与大小。
+/// 两种位置（01 实测）：你粘贴的图在用户行正文的顶层块（inner 缺省）；工具看的图在工具结果块里面一层
+/// （block = 工具结果块的下标，inner = 它 content 里的下标）。读文件与 Mods 实时两条路给出的引用相同。
+public nonisolated struct Bridge_V1_ImageRef: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// 图片所在那一行的 uuid
+  public var rowID: String = String()
+
+  /// 那一行 message.content 里的第几块（0 起）
+  public var block: Int32 = 0
+
+  /// 工具结果块 content 里的第几块（0 起）；缺省 = 顶层图片块
+  public var inner: Int32 {
+    get {_inner ?? 0}
+    set {_inner = newValue}
+  }
+  /// Returns true if `inner` has been explicitly set.
+  public var hasInner: Bool {self._inner != nil}
+  /// Clears the value of `inner`. Subsequent reads from it will return its default value.
+  public mutating func clearInner() {self._inner = nil}
+
+  /// 如 image/png
+  public var mediaType: String = String()
+
+  /// 图片大约多少字节（按 base64 长度 × 3 / 4 估算，占位框上显示用）
+  public var bytes: Int64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _inner: Int32? = nil
 }
 
 public nonisolated struct Bridge_V1_Reasoning: Sendable {
@@ -2231,6 +2327,80 @@ nonisolated extension Bridge_V1_ProjectedHistoryReply: SwiftProtobuf.Message, Sw
   public static func ==(lhs: Bridge_V1_ProjectedHistoryReply, rhs: Bridge_V1_ProjectedHistoryReply) -> Bool {
     if lhs.entries != rhs.entries {return false}
     if lhs.more != rhs.more {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_ProjectedImageRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ProjectedImageRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}ref\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.terminal) }()
+      case 2: try { try decoder.decodeSingularMessageField(value: &self._ref) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.terminal.isEmpty {
+      try visitor.visitSingularStringField(value: self.terminal, fieldNumber: 1)
+    }
+    try { if let v = self._ref {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_ProjectedImageRequest, rhs: Bridge_V1_ProjectedImageRequest) -> Bool {
+    if lhs.terminal != rhs.terminal {return false}
+    if lhs._ref != rhs._ref {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_ProjectedImageReply: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ProjectedImageReply"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}data\0\u{3}media_type\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBytesField(value: &self.data) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.mediaType) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.data.isEmpty {
+      try visitor.visitSingularBytesField(value: self.data, fieldNumber: 1)
+    }
+    if !self.mediaType.isEmpty {
+      try visitor.visitSingularStringField(value: self.mediaType, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_ProjectedImageReply, rhs: Bridge_V1_ProjectedImageReply) -> Bool {
+    if lhs.data != rhs.data {return false}
+    if lhs.mediaType != rhs.mediaType {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -4276,7 +4446,7 @@ nonisolated extension Bridge_V1_ProjectedNotice: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Bridge_V1_ProjectedUser: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ProjectedUser"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}text\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}text\0\u{1}images\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -4285,6 +4455,7 @@ nonisolated extension Bridge_V1_ProjectedUser: SwiftProtobuf.Message, SwiftProto
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.text) }()
+      case 2: try { try decoder.decodeRepeatedMessageField(value: &self.images) }()
       default: break
       }
     }
@@ -4294,11 +4465,15 @@ nonisolated extension Bridge_V1_ProjectedUser: SwiftProtobuf.Message, SwiftProto
     if !self.text.isEmpty {
       try visitor.visitSingularStringField(value: self.text, fieldNumber: 1)
     }
+    if !self.images.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.images, fieldNumber: 2)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Bridge_V1_ProjectedUser, rhs: Bridge_V1_ProjectedUser) -> Bool {
     if lhs.text != rhs.text {return false}
+    if lhs.images != rhs.images {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -4902,7 +5077,7 @@ nonisolated extension Bridge_V1_ChatMessage: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Bridge_V1_Part: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Part"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}text\0\u{1}tool\0\u{1}reasoning\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}text\0\u{1}tool\0\u{1}reasoning\0\u{1}image\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -4944,6 +5119,19 @@ nonisolated extension Bridge_V1_Part: SwiftProtobuf.Message, SwiftProtobuf._Mess
           self.kind = .reasoning(v)
         }
       }()
+      case 4: try {
+        var v: Bridge_V1_ImageRef?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .image(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .image(v)
+        }
+      }()
       default: break
       }
     }
@@ -4967,6 +5155,10 @@ nonisolated extension Bridge_V1_Part: SwiftProtobuf.Message, SwiftProtobuf._Mess
       guard case .reasoning(let v)? = self.kind else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
     }()
+    case .image?: try {
+      guard case .image(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    }()
     case nil: break
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -4974,6 +5166,60 @@ nonisolated extension Bridge_V1_Part: SwiftProtobuf.Message, SwiftProtobuf._Mess
 
   public static func ==(lhs: Bridge_V1_Part, rhs: Bridge_V1_Part) -> Bool {
     if lhs.kind != rhs.kind {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_ImageRef: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ImageRef"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}row_id\0\u{1}block\0\u{1}inner\0\u{3}media_type\0\u{1}bytes\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.rowID) }()
+      case 2: try { try decoder.decodeSingularInt32Field(value: &self.block) }()
+      case 3: try { try decoder.decodeSingularInt32Field(value: &self._inner) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.mediaType) }()
+      case 5: try { try decoder.decodeSingularInt64Field(value: &self.bytes) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.rowID.isEmpty {
+      try visitor.visitSingularStringField(value: self.rowID, fieldNumber: 1)
+    }
+    if self.block != 0 {
+      try visitor.visitSingularInt32Field(value: self.block, fieldNumber: 2)
+    }
+    try { if let v = self._inner {
+      try visitor.visitSingularInt32Field(value: v, fieldNumber: 3)
+    } }()
+    if !self.mediaType.isEmpty {
+      try visitor.visitSingularStringField(value: self.mediaType, fieldNumber: 4)
+    }
+    if self.bytes != 0 {
+      try visitor.visitSingularInt64Field(value: self.bytes, fieldNumber: 5)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_ImageRef, rhs: Bridge_V1_ImageRef) -> Bool {
+    if lhs.rowID != rhs.rowID {return false}
+    if lhs.block != rhs.block {return false}
+    if lhs._inner != rhs._inner {return false}
+    if lhs.mediaType != rhs.mediaType {return false}
+    if lhs.bytes != rhs.bytes {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

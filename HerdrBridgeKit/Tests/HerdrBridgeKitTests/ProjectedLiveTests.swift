@@ -278,7 +278,7 @@ struct ProjectedLiveTests {
     }
   }
 
-  /// 粘贴了图片的那句：Mods 把图片的 data 省略了（只留格式与原长度），文字照常成用户气泡。
+  /// 粘贴了图片的那句：Mods 把图片的 data 省略了（只留格式与原长度），文字照常成用户气泡，图片给引用（08，大小按原长度估）。
   @Test func pastedImageWithOmittedDataShowsItsText() async throws {
     try await mods.withWorld(lines: []) { world in
       let stream = Self.open(world)
@@ -289,7 +289,7 @@ struct ProjectedLiveTests {
           ["type": "image", "source": ["type": "base64", "media_type": "image/png", "omitted": true, "length": 571_576]],
         ]),
       ])
-      #expect(await stream.shapes(2) == ["list[]", "+user u1 [Image #1] 看这张"])
+      #expect(await stream.shapes(2) == ["list[]", "+user u1 [Image #1] 看这张 [img u1 1.- image/png 428682]"])
       stream.close()
     }
   }

@@ -99,7 +99,8 @@ public actor HcChatSource: ChatSource {
         seed: { feed.seed(recentRows: $0, live: $1) },
         receive: { feed.receive($0) },
         switched: { failure.fail(RPCError(code: .unavailable, message: "session_switched: \(terminal)")) },
-        page: { feed.page(before: $0, limit: $1) }))
+        page: { feed.page(before: $0, limit: $1) },
+        images: { feed.imageSource() }))
     }
     let read: ProjectionRead
     do {
@@ -112,7 +113,10 @@ public actor HcChatSource: ChatSource {
     let tail = session?.transcriptPath.map {
       CompactionTailReader(path: $0.path, offset: read.endOffset, waits: options.compactionTailWaits)
     }
-    let list = feed.start(with: read.projection, limit: limit, tail: tail)
+    let images = session?.transcriptPath.map {
+      ProjectedImageSource(path: $0.path, offsets: read.imageRows, endOffset: read.endOffset)
+    }
+    let list = feed.start(with: read.projection, limit: limit, tail: tail, images: images)
     let dropPrompts = await approvals.subscribe(terminal: terminal) { event in
       switch event {
       case .prompt(let prompt): continuation.yield(.prompt(prompt))
@@ -254,6 +258,36 @@ public actor HcChatSource: ChatSource {
       throw RPCError(code: .failedPrecondition, message: "cursor_expired: 编号不在当前会话里（会话已换号或流已关），请重新打开会话")
     }
     return page
+  }
+
+  /// 按引用取图·新消息模型（message-model 08）：从这个终端上开着的 OpenProjected 流打开时读的那份会话文件里取，读文件挪出
+  /// 这个 actor。没有开着的新路流（会话已换号、流已关）、那一行 / 那一块不在或不是图片 → FAILED_PRECONDITION（`image_unavailable`）；
+  /// 文件读不了 → UNAVAILABLE（`read_transcript_failed`）。
+  public func imageProjected(terminal: String, ref: Bridge_V1_ImageRef) async throws -> Bridge_V1_ProjectedImageReply? {
+    guard let row = await hc.get(terminal) else { return nil }
+    guard row.isAgent else { throw ChatSourceError.notAnAgent(terminal) }
+    guard let source = await live.projectedImageSource(terminal: terminal) else {
+      throw RPCError(code: .failedPrecondition, message: "image_unavailable: 这个终端上没有开着的会话（会话已换号或流已关），请重新打开会话")
+    }
+    let image: (data: Data, mediaType: String)?
+    do {
+      image = try await Self.readImage(source, ref)
+    } catch {
+      throw RPCError(code: .unavailable, message: "read_transcript_failed: \(error)")
+    }
+    guard let image else {
+      throw RPCError(code: .failedPrecondition, message: "image_unavailable: 会话文件里找不到这张图（\(ref.rowID)）")
+    }
+    return .with {
+      $0.data = image.data
+      $0.mediaType = image.mediaType
+    }
+  }
+
+  nonisolated private static func readImage(
+    _ source: ProjectedImageSource, _ ref: Bridge_V1_ImageRef
+  ) async throws -> (data: Data, mediaType: String)? {
+    try source.image(ref)
   }
 
   /// 发送前先把这句记成「待落盘的发送」（message-model 05：新路出「发送中」占位，多设备一致）——记在送进终端之前，

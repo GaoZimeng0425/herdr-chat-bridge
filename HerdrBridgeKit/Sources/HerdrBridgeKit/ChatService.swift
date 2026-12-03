@@ -102,6 +102,19 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
     return reply
   }
 
+  func imageProjected(
+    request: Bridge_V1_ProjectedImageRequest,
+    context: ServerContext
+  ) async throws -> Bridge_V1_ProjectedImageReply {
+    let reply = try await mapError {
+      try await source.imageProjected(terminal: request.terminal, ref: request.ref)
+    }
+    guard let reply else {
+      throw RPCError(code: .notFound, message: "no_such_terminal: \(request.terminal)")
+    }
+    return reply
+  }
+
   func send(
     request: Bridge_V1_SendRequest,
     context: ServerContext

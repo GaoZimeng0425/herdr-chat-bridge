@@ -122,6 +122,8 @@ object S {
     val codeFrame = RoundedCornerShape(8.dp) // rounded.md-code-frame：代码块 / 表格外框
     val toolRowPress = RoundedCornerShape(5.25.dp) // rounded.md-tool-row：工具行 / 「展开」行按下底（rounded-md）
     val userBubble = RoundedCornerShape(20.dp) // rounded.user-bubble（四角同圆）
+    val chatImageWidth = 280.dp // spacing.chat-image：会话里图片框的宽（message-model 08；父级更窄时随父级收窄）
+    val chatImageHeight = 200.dp // spacing.chat-image：图片框的高（固定：取到前后一样大，列表不跳）
 
     // 以下几行换算自 T3 的 Tailwind 类名：T3 配置的 rem = 14（metro.config.js），不是网页默认的 16
     val toolIconSlot = 21.dp // md.tool-icon-slot：工具行图标格（h-6；图标本身 14dp）

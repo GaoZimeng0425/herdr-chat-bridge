@@ -64,6 +64,8 @@ internal fun UserBubble(message: UiMessage, showQueued: Boolean, onRetry: () -> 
                         }
                         is Segment.Reasoning -> ThinkingBlock(text = segment.text, streaming = false)
                         is Segment.Tools -> ToolLogGroup(tools = segment.tools, working = false)
+                        // 你粘贴的图（message-model 08）：画在文字之后
+                        is Segment.Images -> ChatImageColumn(segment.refs, Modifier.padding(top = 6.dp))
                     }
                 }
                 if (showQueued) {

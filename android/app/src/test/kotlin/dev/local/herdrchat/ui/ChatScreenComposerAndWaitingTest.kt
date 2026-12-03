@@ -148,6 +148,7 @@ class ChatScreenComposerAndWaitingTest {
                     onAnswerQuestion = { _, _ -> harness.answers += 1 },
                     onLoadEarlier = {},
                     loadSessionInfo = null,
+                    loadImage = null,
                     onRetryCommands = { harness.commandRetries += 1 },
                 )
             }
@@ -180,6 +181,7 @@ class ChatScreenComposerAndWaitingTest {
                     onAnswerQuestion = { _, _ -> harness.answers += 1 },
                     onLoadEarlier = {},
                     loadSessionInfo = null,
+                    loadImage = null,
                     onRetryCommands = { harness.commandRetries += 1 },
                 )
             }

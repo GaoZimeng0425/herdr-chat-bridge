@@ -90,7 +90,16 @@ sealed interface Part {
 
     /** 思考块（Claude thinking；服务端已截 2000 字。05 票）。 */
     data class Reasoning(val text: String) : Part
+
+    /** 图片引用（message-model 08，只在新消息模型里出现）：滑到时按引用向 bridge 取图。 */
+    data class Image(val ref: ImageRef) : Part
 }
+
+/**
+ * 图片引用（message-model 08）：图在会话文件的哪一行（[rowId]）、第几块（[block]；工具结果里面一层时 [inner] 是内层下标，
+ * 粘贴的图为 null），格式（如 image/png）与约略字节数——占位框上显示用。原样带回 bridge 取图。
+ */
+data class ImageRef(val rowId: String, val block: Int, val inner: Int?, val mediaType: String, val bytes: Long)
 
 /**
  * 任务变更（parity-1-discover 00）：TaskCreate / TaskUpdate 两个工具调用的结构化形态，

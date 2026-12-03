@@ -45,6 +45,10 @@ enum ProjectionFixture {
   /// 手动压缩（边界带 preservedSegment、摘要行、命令两行与 Compacted 回显）与自动压缩（这一轮的用户行在边界之前）（06）。
   static let compaction: [String] = load("session-compaction")
 
+  /// 图片（message-model 08）：Code Mode 下工具看的图在 Poll 的工具结果里面一层（Read 的合成结果是空串）、你粘贴的图在用户行
+  /// 顶层块（另有一条 isMeta 的 [Image: source] 行）、普通 Read 的工具结果里直接是图片块。图片数据是极小的真图。
+  static let images: [String] = load("session-images")
+
   static func load(_ name: String) -> [String] {
     let path = URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

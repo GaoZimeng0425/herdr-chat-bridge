@@ -18,6 +18,18 @@ class SegmentsTest {
     )
 
     @Test
+    fun `只有图的 AI 消息成一块图片 把前后的工具组断开`() {
+        val image = Part.Image(dev.local.herdrchat.net.ImageRef("r1", 0, 1, "image/png", 72))
+        fun ai(id: String, vararg parts: Part) = UiMessage(id = id, role = "assistant", ts = "", parts = parts.toList())
+        val blocks = displayBlocks(listOf(ai("a1", tool("t1")), ai("r1", image), ai("a2", tool("t2"))))
+        assertEquals(
+            listOf("tools:t1", "r1:0", "tools:t2"),
+            blocks.map { it.key },
+        )
+        assertEquals(listOf(image.ref), (blocks[1] as DisplayBlock.Images).refs)
+    }
+
+    @Test
     fun `text 独立段 连续工具聚簇`() {
         val parts = listOf(
             text("我来看下。"),

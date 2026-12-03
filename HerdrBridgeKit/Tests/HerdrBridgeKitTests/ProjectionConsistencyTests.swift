@@ -26,6 +26,7 @@ struct ProjectionConsistencyTests {
     ("session-live-doors", ProjectionFixture.liveDoors),
     ("session-notices", ProjectionFixture.notices),
     ("session-compaction", ProjectionFixture.compaction),
+    ("session-images", ProjectionFixture.images),
   ]
 
   /// 已知例外（spec Testing Decisions 2）：自动压缩的「已压缩上下文」行 Mods 看不到、实时一侧不出，比对时从读文件那一侧去掉。

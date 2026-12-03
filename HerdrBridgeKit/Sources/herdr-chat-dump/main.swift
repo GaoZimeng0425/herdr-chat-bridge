@@ -56,6 +56,7 @@ Task {
       case .text(let t): parts.append(t)
       case .tool(let c): parts.append("[\(c.name) \(c.summary)]\(c.result.map { " → \($0.preview.prefix(80))" } ?? "")")
       case .reasoning(let th): parts.append("[thinking] \(th.text.prefix(80))")
+      case .image: parts.append("[image]")
       }
     }
     print("\(head) | \(parts.joined(separator: " "))")

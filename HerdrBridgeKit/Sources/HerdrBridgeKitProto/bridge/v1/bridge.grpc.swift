@@ -84,6 +84,19 @@ public enum Bridge_V1_ChatService: Sendable {
                 type: .unary
             )
         }
+        /// Namespace for "ImageProjected" metadata.
+        public enum ImageProjected: Sendable {
+            /// Request type for "ImageProjected".
+            public typealias Input = Bridge_V1_ProjectedImageRequest
+            /// Response type for "ImageProjected".
+            public typealias Output = Bridge_V1_ProjectedImageReply
+            /// Descriptor for "ImageProjected".
+            public static let descriptor = GRPCCore.MethodDescriptor(
+                service: GRPCCore.ServiceDescriptor(fullyQualifiedService: "bridge.v1.ChatService"),
+                method: "ImageProjected",
+                type: .unary
+            )
+        }
         /// Namespace for "History" metadata.
         public enum History: Sendable {
             /// Request type for "History".
@@ -167,6 +180,7 @@ public enum Bridge_V1_ChatService: Sendable {
             Open.descriptor,
             OpenProjected.descriptor,
             HistoryProjected.descriptor,
+            ImageProjected.descriptor,
             History.descriptor,
             Send.descriptor,
             Interrupt.descriptor,
@@ -269,6 +283,28 @@ extension Bridge_V1_ChatService {
             request: GRPCCore.StreamingServerRequest<Bridge_V1_ProjectedHistoryRequest>,
             context: GRPCCore.ServerContext
         ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ProjectedHistoryReply>
+
+        /// Handle the "ImageProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 按引用取图·新消息模型（message-model 08）：整串里只有图片引用（ImageRef：哪一行、第几块、格式、大小），
+        /// > 手机滑到那张图时才来取；bridge 从这个终端上开着的 OpenProjected 流所读的会话文件里找到那一行、解出图片原始字节。
+        /// > 引用失效（会话已换号：/clear、/resume；这个终端上没有开着的新路流；那一行 / 那一块不在或不是图片）→
+        /// > FAILED_PRECONDITION（message 前缀 image_unavailable）；会话文件读不了 → UNAVAILABLE（read_transcript_failed）。
+        /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+        ///
+        /// - Parameters:
+        ///   - request: A streaming request of `Bridge_V1_ProjectedImageRequest` messages.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A streaming response of `Bridge_V1_ProjectedImageReply` messages.
+        func imageProjected(
+            request: GRPCCore.StreamingServerRequest<Bridge_V1_ProjectedImageRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ProjectedImageReply>
 
         /// Handle the "History" method.
         ///
@@ -467,6 +503,28 @@ extension Bridge_V1_ChatService {
             context: GRPCCore.ServerContext
         ) async throws -> GRPCCore.ServerResponse<Bridge_V1_ProjectedHistoryReply>
 
+        /// Handle the "ImageProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 按引用取图·新消息模型（message-model 08）：整串里只有图片引用（ImageRef：哪一行、第几块、格式、大小），
+        /// > 手机滑到那张图时才来取；bridge 从这个终端上开着的 OpenProjected 流所读的会话文件里找到那一行、解出图片原始字节。
+        /// > 引用失效（会话已换号：/clear、/resume；这个终端上没有开着的新路流；那一行 / 那一块不在或不是图片）→
+        /// > FAILED_PRECONDITION（message 前缀 image_unavailable）；会话文件读不了 → UNAVAILABLE（read_transcript_failed）。
+        /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_ProjectedImageRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A response containing a single `Bridge_V1_ProjectedImageReply` message.
+        func imageProjected(
+            request: GRPCCore.ServerRequest<Bridge_V1_ProjectedImageRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.ServerResponse<Bridge_V1_ProjectedImageReply>
+
         /// Handle the "History" method.
         ///
         /// > Source IDL Documentation:
@@ -664,6 +722,28 @@ extension Bridge_V1_ChatService {
             context: GRPCCore.ServerContext
         ) async throws -> Bridge_V1_ProjectedHistoryReply
 
+        /// Handle the "ImageProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 按引用取图·新消息模型（message-model 08）：整串里只有图片引用（ImageRef：哪一行、第几块、格式、大小），
+        /// > 手机滑到那张图时才来取；bridge 从这个终端上开着的 OpenProjected 流所读的会话文件里找到那一行、解出图片原始字节。
+        /// > 引用失效（会话已换号：/clear、/resume；这个终端上没有开着的新路流；那一行 / 那一块不在或不是图片）→
+        /// > FAILED_PRECONDITION（message 前缀 image_unavailable）；会话文件读不了 → UNAVAILABLE（read_transcript_failed）。
+        /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+        ///
+        /// - Parameters:
+        ///   - request: A `Bridge_V1_ProjectedImageRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A `Bridge_V1_ProjectedImageReply` to respond with.
+        func imageProjected(
+            request: Bridge_V1_ProjectedImageRequest,
+            context: GRPCCore.ServerContext
+        ) async throws -> Bridge_V1_ProjectedImageReply
+
         /// Handle the "History" method.
         ///
         /// > Source IDL Documentation:
@@ -821,6 +901,17 @@ extension Bridge_V1_ChatService.StreamingServiceProtocol {
             }
         )
         router.registerHandler(
+            forMethod: Bridge_V1_ChatService.Method.ImageProjected.descriptor,
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_ProjectedImageRequest>(),
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_ProjectedImageReply>(),
+            handler: { request, context in
+                try await self.imageProjected(
+                    request: request,
+                    context: context
+                )
+            }
+        )
+        router.registerHandler(
             forMethod: Bridge_V1_ChatService.Method.History.descriptor,
             deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_HistoryRequest>(),
             serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_HistoryReply>(),
@@ -919,6 +1010,17 @@ extension Bridge_V1_ChatService.ServiceProtocol {
         context: GRPCCore.ServerContext
     ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ProjectedHistoryReply> {
         let response = try await self.historyProjected(
+            request: GRPCCore.ServerRequest(stream: request),
+            context: context
+        )
+        return GRPCCore.StreamingServerResponse(single: response)
+    }
+
+    public func imageProjected(
+        request: GRPCCore.StreamingServerRequest<Bridge_V1_ProjectedImageRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ProjectedImageReply> {
+        let response = try await self.imageProjected(
             request: GRPCCore.ServerRequest(stream: request),
             context: context
         )
@@ -1035,6 +1137,19 @@ extension Bridge_V1_ChatService.SimpleServiceProtocol {
     ) async throws -> GRPCCore.ServerResponse<Bridge_V1_ProjectedHistoryReply> {
         return GRPCCore.ServerResponse<Bridge_V1_ProjectedHistoryReply>(
             message: try await self.historyProjected(
+                request: request.message,
+                context: context
+            ),
+            metadata: [:]
+        )
+    }
+
+    public func imageProjected(
+        request: GRPCCore.ServerRequest<Bridge_V1_ProjectedImageRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.ServerResponse<Bridge_V1_ProjectedImageReply> {
+        return GRPCCore.ServerResponse<Bridge_V1_ProjectedImageReply>(
+            message: try await self.imageProjected(
                 request: request.message,
                 context: context
             ),
@@ -1214,6 +1329,33 @@ extension Bridge_V1_ChatService {
             deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_ProjectedHistoryReply>,
             options: GRPCCore.CallOptions,
             onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_ProjectedHistoryReply>) async throws -> Result
+        ) async throws -> Result where Result: Sendable
+
+        /// Call the "ImageProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 按引用取图·新消息模型（message-model 08）：整串里只有图片引用（ImageRef：哪一行、第几块、格式、大小），
+        /// > 手机滑到那张图时才来取；bridge 从这个终端上开着的 OpenProjected 流所读的会话文件里找到那一行、解出图片原始字节。
+        /// > 引用失效（会话已换号：/clear、/resume；这个终端上没有开着的新路流；那一行 / 那一块不在或不是图片）→
+        /// > FAILED_PRECONDITION（message 前缀 image_unavailable）；会话文件读不了 → UNAVAILABLE（read_transcript_failed）。
+        /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_ProjectedImageRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_ProjectedImageRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_ProjectedImageReply` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        func imageProjected<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_ProjectedImageRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_ProjectedImageRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_ProjectedImageReply>,
+            options: GRPCCore.CallOptions,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_ProjectedImageReply>) async throws -> Result
         ) async throws -> Result where Result: Sendable
 
         /// Call the "History" method.
@@ -1488,6 +1630,44 @@ extension Bridge_V1_ChatService {
             try await self.client.unary(
                 request: request,
                 descriptor: Bridge_V1_ChatService.Method.HistoryProjected.descriptor,
+                serializer: serializer,
+                deserializer: deserializer,
+                options: options,
+                onResponse: handleResponse
+            )
+        }
+
+        /// Call the "ImageProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 按引用取图·新消息模型（message-model 08）：整串里只有图片引用（ImageRef：哪一行、第几块、格式、大小），
+        /// > 手机滑到那张图时才来取；bridge 从这个终端上开着的 OpenProjected 流所读的会话文件里找到那一行、解出图片原始字节。
+        /// > 引用失效（会话已换号：/clear、/resume；这个终端上没有开着的新路流；那一行 / 那一块不在或不是图片）→
+        /// > FAILED_PRECONDITION（message 前缀 image_unavailable）；会话文件读不了 → UNAVAILABLE（read_transcript_failed）。
+        /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_ProjectedImageRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_ProjectedImageRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_ProjectedImageReply` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        public func imageProjected<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_ProjectedImageRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_ProjectedImageRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_ProjectedImageReply>,
+            options: GRPCCore.CallOptions = .defaults,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_ProjectedImageReply>) async throws -> Result = { response in
+                try response.message
+            }
+        ) async throws -> Result where Result: Sendable {
+            try await self.client.unary(
+                request: request,
+                descriptor: Bridge_V1_ChatService.Method.ImageProjected.descriptor,
                 serializer: serializer,
                 deserializer: deserializer,
                 options: options,
@@ -1809,6 +1989,39 @@ extension Bridge_V1_ChatService.ClientProtocol {
         )
     }
 
+    /// Call the "ImageProjected" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 按引用取图·新消息模型（message-model 08）：整串里只有图片引用（ImageRef：哪一行、第几块、格式、大小），
+    /// > 手机滑到那张图时才来取；bridge 从这个终端上开着的 OpenProjected 流所读的会话文件里找到那一行、解出图片原始字节。
+    /// > 引用失效（会话已换号：/clear、/resume；这个终端上没有开着的新路流；那一行 / 那一块不在或不是图片）→
+    /// > FAILED_PRECONDITION（message 前缀 image_unavailable）；会话文件读不了 → UNAVAILABLE（read_transcript_failed）。
+    /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+    ///
+    /// - Parameters:
+    ///   - request: A request containing a single `Bridge_V1_ProjectedImageRequest` message.
+    ///   - options: Options to apply to this RPC.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func imageProjected<Result>(
+        request: GRPCCore.ClientRequest<Bridge_V1_ProjectedImageRequest>,
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_ProjectedImageReply>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        try await self.imageProjected(
+            request: request,
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_ProjectedImageRequest>(),
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_ProjectedImageReply>(),
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
     /// Call the "History" method.
     ///
     /// > Source IDL Documentation:
@@ -2098,6 +2311,43 @@ extension Bridge_V1_ChatService.ClientProtocol {
             metadata: metadata
         )
         return try await self.historyProjected(
+            request: request,
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "ImageProjected" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 按引用取图·新消息模型（message-model 08）：整串里只有图片引用（ImageRef：哪一行、第几块、格式、大小），
+    /// > 手机滑到那张图时才来取；bridge 从这个终端上开着的 OpenProjected 流所读的会话文件里找到那一行、解出图片原始字节。
+    /// > 引用失效（会话已换号：/clear、/resume；这个终端上没有开着的新路流；那一行 / 那一块不在或不是图片）→
+    /// > FAILED_PRECONDITION（message 前缀 image_unavailable）；会话文件读不了 → UNAVAILABLE（read_transcript_failed）。
+    /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+    ///
+    /// - Parameters:
+    ///   - message: request message to send.
+    ///   - metadata: Additional metadata to send, defaults to empty.
+    ///   - options: Options to apply to this RPC, defaults to `.defaults`.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func imageProjected<Result>(
+        _ message: Bridge_V1_ProjectedImageRequest,
+        metadata: GRPCCore.Metadata = [:],
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_ProjectedImageReply>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        let request = GRPCCore.ClientRequest<Bridge_V1_ProjectedImageRequest>(
+            message: message,
+            metadata: metadata
+        )
+        return try await self.imageProjected(
             request: request,
             options: options,
             onResponse: handleResponse

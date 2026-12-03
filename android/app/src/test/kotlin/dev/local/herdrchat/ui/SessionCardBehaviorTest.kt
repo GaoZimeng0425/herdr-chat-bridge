@@ -140,6 +140,7 @@ class SessionCardBehaviorTest {
                         onAnswerQuestion = { _, _ -> },
                         onLoadEarlier = {},
                         loadSessionInfo = null,
+                        loadImage = null,
                     )
                     is TerminalScreen -> TerminalScreenView(
                         title = agents.first { it.terminal == r.terminal }.title,

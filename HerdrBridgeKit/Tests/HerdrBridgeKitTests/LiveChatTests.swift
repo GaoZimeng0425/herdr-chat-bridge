@@ -90,7 +90,7 @@ struct LiveChatTests {
       case .text(let t): parts.append("text(\(t.prefix(60)))")
       case .tool(let c): parts.append("tool(\(c.name) summary=\(c.summary.prefix(30)) result=\(c.hasResult ? "y" : "n"))")
       case .reasoning(let r): parts.append("thinking(\(r.text.prefix(40)))")
-      case nil: break
+      case .image, nil: break
       }
     }
     return "\(head)[\(m.id.suffix(6))] \(parts.joined(separator: " "))"

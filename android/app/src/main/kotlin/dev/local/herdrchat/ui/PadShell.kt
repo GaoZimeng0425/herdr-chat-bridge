@@ -238,6 +238,7 @@ private fun padDetailStub(): @Composable (String?, Boolean) -> Unit = { sel, set
             onAnswerQuestion = { _, _ -> },
             onLoadEarlier = {},
             loadSessionInfo = null,
+            loadImage = null,
             showBack = false,
         )
     }

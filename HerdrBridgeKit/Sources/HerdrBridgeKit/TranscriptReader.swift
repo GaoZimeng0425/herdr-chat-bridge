@@ -49,13 +49,16 @@ func readProjectionState(path: String) throws -> TranscriptProjection {
 struct ProjectionRead: Sendable {
   var projection: TranscriptProjection
   var endOffset: Int
+  /// 带图片的行在文件里的位置（uuid → 字节偏移；message-model 08 按引用取图用）
+  var imageRows: [String: Int] = [:]
 }
 
 func readProjectionRead(path: String) throws -> ProjectionRead {
   var projection = TranscriptProjection()
   var branch = TranscriptBranch()
   var fed: [String] = []
-  let end = try forEachTranscriptLine(path: path) { bytes, _ in
+  var imageRows: [String: Int] = [:]
+  let end = try forEachTranscriptLine(path: path) { bytes, offset in
     autoreleasepool {
       guard mayBeProjectionRow(bytes) else {
         let fields = topLevelStringFields(["uuid", "parentUuid"], in: bytes)
@@ -65,11 +68,12 @@ func readProjectionRead(path: String) throws -> ProjectionRead {
       guard let row = HcJSON.parse(Data(bytes))?.object else { return }
       branch.record(row)
       if row["isSidechain"]?.bool != true, let uuid = row["uuid"]?.string { fed.append(uuid) }
+      if ImageRefValue.rowHasImages(row), let uuid = row["uuid"]?.string { imageRows[uuid] = offset }
       projection.apply(row)
     }
   }
   guard let kept = branch.currentBranch(), !fed.allSatisfy(kept.contains) else {
-    return ProjectionRead(projection: projection, endOffset: end)
+    return ProjectionRead(projection: projection, endOffset: end, imageRows: imageRows)
   }
   var current = TranscriptProjection()
   try forEachTranscriptLine(path: path) { bytes, _ in
@@ -80,7 +84,29 @@ func readProjectionRead(path: String) throws -> ProjectionRead {
       current.apply(row)
     }
   }
-  return ProjectionRead(projection: current, endOffset: end)
+  return ProjectionRead(projection: current, endOffset: end, imageRows: imageRows)
+}
+
+/// 读文件里从 `offset` 起的那一行（到换行或文件末尾为止，不含换行）；偏移越界 → nil。
+func readTranscriptLine(path: String, at offset: Int) throws -> Data? {
+  guard let handle = FileHandle(forReadingAtPath: path) else {
+    throw TranscriptReadError(path: path, reason: "打不开（没有读权限，或者刚被删掉）")
+  }
+  defer { try? handle.close() }
+  do {
+    try handle.seek(toOffset: UInt64(offset))
+    var line = Data()
+    while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+      if let newline = chunk.firstIndex(of: UInt8(ascii: "\n")) {
+        line.append(chunk[chunk.startIndex..<newline])
+        return line
+      }
+      line.append(chunk)
+    }
+    return line.isEmpty ? nil : line
+  } catch {
+    throw TranscriptReadError(path: path, reason: String(describing: error))
+  }
 }
 
 /// 手动压缩后补读会话文件尾部（message-model 06）：从上次读到的位置往后读，读到要等的那一行（`/compact`
@@ -130,7 +156,7 @@ public actor CompactionTailReader {
 /// 文件末尾没有换行的半行（Claude 正在写）不算。打不开、读到一半读不下去 → `TranscriptReadError`。
 /// 返回读到的位置：最后一个换行之后的字节偏移（末尾没写完的半行不算）。
 @discardableResult
-private func forEachTranscriptLine(path: String, from start: Int = 0, _ body: (Data, Int) -> Void) throws -> Int {
+func forEachTranscriptLine(path: String, from start: Int = 0, _ body: (Data, Int) -> Void) throws -> Int {
   // 整次读取一个池：文件句柄、最后那截半行这些自动释放对象在返回前排空，不挂在调用线程上。
   // 里面每一块再各自一池——read 返回的 Data 就是自动释放对象，不等函数返回就放掉
   // （200MB 的会话读完，这些块全堆到最后是归一化结果的 40 倍）

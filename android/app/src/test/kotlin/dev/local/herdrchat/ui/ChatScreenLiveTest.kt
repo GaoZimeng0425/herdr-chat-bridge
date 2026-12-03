@@ -92,6 +92,7 @@ class ChatScreenLiveTest {
                     onAnswerQuestion = { _, _ -> },
                     onLoadEarlier = {},
                     loadSessionInfo = null,
+                    loadImage = null,
                 )
             }
         }

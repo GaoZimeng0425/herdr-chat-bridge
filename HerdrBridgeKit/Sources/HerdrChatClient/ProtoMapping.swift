@@ -163,7 +163,8 @@ public enum ProtoMapping {
       )
     case .reasoning(let reasoning):
       return .reasoning(Thinking(text: reasoning.text))
-    case nil:
+    case .image, nil:
+      // 图片引用只在新消息模型的整串里出现（message-model 08）；iOS 不跟新功能
       return nil
     }
   }

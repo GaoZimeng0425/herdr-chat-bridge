@@ -117,6 +117,7 @@ internal fun MainShell(
                             showBack = false,
                             onRetryCommands = vm::retryCommands,
                             loadSessionInfo = vm::sessionInfo,
+                            loadImage = vm::projectedImage,
                         )
                         // 右栏显示这个会话时才算「在眼前」（切到设置就不算）：写已读只认真可见
                         ChatVisibility(sel, onVisibleChange = vm::setChatVisible)

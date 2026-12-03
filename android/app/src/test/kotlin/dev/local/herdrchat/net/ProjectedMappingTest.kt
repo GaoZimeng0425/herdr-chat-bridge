@@ -54,6 +54,27 @@ class ProjectedMappingTest {
     }
 
     @Test
+    fun `图片引用 粘贴的图挂在用户消息文字之后 工具看的图是 AI 消息里的图片块`() {
+        fun ref(row: String, block: Int, inner: Int?) = Bridge.ImageRef.newBuilder()
+            .setRowId(row).setBlock(block).setMediaType("image/png").setBytes(72)
+            .apply { if (inner != null) setInner(inner) }
+        val ev = Bridge.ProjectedEvent.newBuilder().setList(
+            Bridge.ProjectedList.newBuilder()
+                .addEntries(entry("u1") { setUser(Bridge.ProjectedUser.newBuilder().setText("[Image #1] 看这张").addImages(ref("u1", 1, null))) })
+                .addEntries(entry("r1") { setAssistant(Bridge.ProjectedAssistant.newBuilder().addParts(Bridge.Part.newBuilder().setImage(ref("r1", 0, 1)))) }),
+        ).build()
+
+        val mapped = ProtoMapping.projectedEvent(ev, "tA") as BridgeEvent.ProjectedList
+        assertEquals(
+            listOf(
+                listOf(Part.Text("[Image #1] 看这张"), Part.Image(ImageRef("u1", 1, null, "image/png", 72))),
+                listOf(Part.Image(ImageRef("r1", 0, 1, "image/png", 72))),
+            ),
+            mapped.entries.map { it.parts },
+        )
+    }
+
+    @Test
     fun `确认卡事件同旧流 不认识的事件归 null`() {
         val shown = Bridge.ProjectedEvent.newBuilder().setPrompt(
             Bridge.ChatPrompt.newBuilder().setRequestId("r1")

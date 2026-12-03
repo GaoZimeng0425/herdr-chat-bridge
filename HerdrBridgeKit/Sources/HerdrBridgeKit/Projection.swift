@@ -90,14 +90,21 @@ struct TranscriptProjection: Sendable {
     if let text = Self.slashCommand(row) ?? Self.spoken(userInputText(row)) ?? Self.pastedImageText(row) {
       openAssistant = nil
       guard spokenIds.insert(uuid).inserted else { return }
-      entries.append(ProjectedEntry(id: uuid, ts: row["timestamp"]?.string ?? "", kind: .user(text)))
+      // 你粘贴的图（08）：挂在这句话上，只给引用
+      let images = row["isMeta"]?.bool == true ? [] : ImageRefValue.topLevel(row["message"]?["content"]?.array ?? [], rowId: uuid)
+      entries.append(ProjectedEntry(id: uuid, ts: row["timestamp"]?.string ?? "", kind: .user(text, images: images)))
       return
     }
     guard case .array(let blocks)? = row["message"]?["content"] else { return }
     let results = blocks.filter { $0["type"]?.string == "tool_result" }
-    guard results.contains(where: { toolCalls.contains($0["tool_use_id"]?.string ?? "") }) else { return }
+    let images = ImageRefValue.inToolResults(blocks, rowId: uuid)
+    guard results.contains(where: { toolCalls.contains($0["tool_use_id"]?.string ?? "") }) || !images.isEmpty else { return }
     openAssistant = nil
     for block in results { fillToolCard(block) }
+    // 工具看的图（08）：接在那次工具调用之后，单独一条只有图的 AI 条目（Code Mode 下在 Poll 的结果里，那张外壳卡不出）
+    if !images.isEmpty {
+      entries.append(ProjectedEntry(id: uuid, ts: row["timestamp"]?.string ?? "", kind: .assistant(images.map(ChatPart.image))))
+    }
   }
 
   /// 你粘贴了图片的那句（message-model 08 之前只出文字）：正文是块数组、顶层带图片块（工具看过的图在 tool_result
@@ -414,7 +421,8 @@ extension TranscriptProjection {
       switch parts.last {
       case .text: return ProjectedCursorValue(replying: true, anchor: .entry(last.id))
       case .reasoning, .tool: return ProjectedCursorValue(replying: true, anchor: nil)
-      case nil: return ProjectedCursorValue(replying: true, anchor: .standalone)
+      // 末项是工具看的图（08）：图后面没有字可贴，单独一行
+      case .image, nil: return ProjectedCursorValue(replying: true, anchor: .standalone)
       }
     }
   }
@@ -513,7 +521,11 @@ func toProto(_ entry: ProjectedEntry) -> Bridge_V1_ProjectedEntry {
     $0.id = entry.id
     $0.ts = entry.ts
     switch entry.kind {
-    case .user(let text): $0.user = .with { $0.text = text }
+    case .user(let text, let images):
+      $0.user = .with {
+        $0.text = text
+        $0.images = images.map(toProto)
+      }
     case .assistant(let parts): $0.assistant = .with { $0.parts = parts.map(toProto) }
     case .notice(let notice):
       $0.notice = .with {
@@ -805,8 +817,8 @@ enum ProjectedNoticeValue: Equatable, Sendable {
 /// 整串里的一条：稳定编号 + 怎么画。
 struct ProjectedEntry: Equatable, Sendable {
   enum Kind: Equatable, Sendable {
-    /// 用户气泡：你说的原文
-    case user(String)
+    /// 用户气泡：你说的原文，与你粘贴的图片的引用（08）
+    case user(String, images: [ImageRefValue] = [])
     /// AI 块：正文 / 思考 / 工具卡，按在文件里的先后
     case assistant([ChatPart])
     /// 提示行（06）：已压缩上下文、打断、API 出错
