@@ -19,13 +19,21 @@ data class WidgetRow(
     val stateSince: Long = 0,
 )
 
-/** 落盘快照：最后已知 agents 状态 + 拍摄时刻。 */
+/** 落盘快照：在线时的 agents 快照 + 拍摄时刻。离线 = online=false 且 rows 恒空、snapshotAt 停在上次成功的时刻——
+ *  连不上就清空报错、不留旧数据（2026-12-03 用户拍板：Tailscale 被杀时小部件应该为空、应该报错）。 */
 @Serializable
 data class WidgetState(
     val online: Boolean = false,
     val snapshotAt: Long = 0,
     val rows: List<WidgetRow> = emptyList(),
 )
+
+/** 连不上的小部件状态：清空行；[lastSuccessAt] = 上次成功的时刻（从没成功过给 0）。 */
+fun offlineWidgetState(lastSuccessAt: Long): WidgetState =
+    WidgetState(online = false, snapshotAt = lastSuccessAt, rows = emptyList())
+
+/** 小部件要显示的行：只有在线快照才算数（旧版本存过「离线 + 旧行」，也不能拿出来显示）。 */
+fun WidgetState?.displayedRows(): List<WidgetRow> = this?.takeIf { it.online }?.rows.orEmpty()
 
 /** 投影 + 排序：复用 Inbox 分组序（需要你置顶，blocked 在 error 前）；跳过非 agent 子终端。 */
 fun widgetRows(agents: List<Agent>): List<WidgetRow> =

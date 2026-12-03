@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 小部件文字键（顶栏「刷新」）的按压反馈：透明底 + 全圆裁形的涟漪（总规矩 7：反馈裁形）。
+     不用 ?selectableItemBackground——remote views 由 launcher 按宿主主题 inflate，管不到色。 -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#26FFFFFF">
+    <item android:id="@android:id/mask">
+        <shape android:shape="rectangle">
+            <solid android:color="#FFFFFFFF" />
+            <corners android:radius="11dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#00000000" />
+            <corners android:radius="11dp" />
+        </shape>
+    </item>
+</ripple>

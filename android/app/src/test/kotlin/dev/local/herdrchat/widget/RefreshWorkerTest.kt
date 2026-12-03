@@ -9,6 +9,7 @@ import androidx.work.ListenableWorker
 import androidx.work.testing.TestListenableWorkerBuilder
 import dev.local.herdrchat.awaitUntil
 import dev.local.herdrchat.bridgePrefs
+import dev.local.herdrchat.bridgeTokenKey
 import dev.local.herdrchat.bridgeUrlKey
 import dev.local.herdrchat.ui.AppViewModel
 import kotlinx.coroutines.cancel
@@ -48,6 +49,33 @@ class RefreshWorkerTest {
             assertEquals(ListenableWorker.Result.success(), worker.doWork()) // token 为空 = 未配对：早退成功，不该抛
         } finally {
             vm.viewModelScope.cancel()
+            context.bridgePrefs.edit { it.clear() }
+        }
+    }
+
+    @Test
+    fun `拉取失败时清空快照并标离线 上次成功的时刻保留`() = runBlocking {
+        // 2026-12-03 用户拍板：连不上（比如 Tailscale 被杀）小部件就该为空、该报错——不留上一份数据
+        context.bridgePrefs.edit { it.clear() } // bridge 配置的 DataStore 是进程级单例
+        context.bridgePrefs.edit {
+            it[bridgeUrlKey] = "http://127.0.0.1:1" // 本机必拒的端口：失败得快
+            it[bridgeTokenKey] = "token"
+        }
+        val lastGood = 1_796_300_000_000L
+        context.writeWidgetState(
+            WidgetState(online = true, snapshotAt = lastGood, rows = listOf(WidgetRow("t1", "标题", "M / 1", "idle"))),
+        )
+        try {
+            val worker = TestListenableWorkerBuilder<RefreshWorker>(context).build()
+
+            assertEquals(ListenableWorker.Result.success(), worker.doWork())
+
+            val after = context.readWidgetState()
+            assertEquals(false, after?.online)
+            assertEquals(emptyList<WidgetRow>(), after?.rows)
+            assertEquals(lastGood, after?.snapshotAt) // 顶栏靠它报「上次 HH:mm」
+        } finally {
+            context.widgetStore.edit { it.clear() }
             context.bridgePrefs.edit { it.clear() }
         }
     }

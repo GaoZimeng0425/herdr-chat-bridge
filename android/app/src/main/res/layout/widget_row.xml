@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 小部件行列表的单行（ListView item）：独立小卡（row_card 16dp 圆角），点行直达会话。
+     行距由 widget_status.xml 里 ListView 的 dividerHeight 给（ListView 不认 item 的 layout_margin）。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/row"
+    style="@style/WidgetRow">
+
+    <ImageView
+        android:id="@+id/row_dot"
+        style="@style/WidgetRowDot" />
+
+    <LinearLayout style="@style/WidgetRowText">
+        <TextView
+            android:id="@+id/row_title"
+            style="@style/WidgetRowTitle" />
+        <TextView
+            android:id="@+id/row_where"
+            style="@style/WidgetRowSub" />
+    </LinearLayout>
+</LinearLayout>
