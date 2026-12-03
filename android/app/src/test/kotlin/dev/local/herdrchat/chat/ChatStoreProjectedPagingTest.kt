@@ -18,7 +18,7 @@ class ChatStoreProjectedPagingTest {
     private fun entry(i: Int) = if (i % 2 == 0) {
         ChatMessage(id = "e$i", terminal = "tA", role = "user", ts = "", parts = listOf(Part.Text("第${i}句")))
     } else {
-        ChatMessage(id = "e$i", terminal = "tA", role = "assistant", ts = "", parts = listOf(Part.Text("答${i}")))
+        ChatMessage(id = "e$i", terminal = "tA", role = "assistant", ts = "", parts = listOf(Part.Text("答$i")))
     }
 
     private val whole = (0 until 137).map(::entry)
@@ -84,6 +84,15 @@ class ChatStoreProjectedPagingTest {
         val changed = entry(1).copy(parts = listOf(Part.Text("答1改")))
         store.onEvent(BridgeEvent.ProjectedUpdated("tA", changed))
         assertEquals(listOf("第0句", "答1改", "第2句", "答3"), store.messages.map { (it.parts.single() as Part.Text).text })
+    }
+
+    @Test
+    fun `翻回空页 不再接着翻同一页`() {
+        val store = opened(listOf(entry(2), entry(3)), more = true)
+        store.beginLoadEarlier()
+        store.onEvent(page(emptyList(), more = true))
+        assertFalse(store.moreHistory)
+        assertNull(store.beginLoadEarlier())
     }
 
     @Test

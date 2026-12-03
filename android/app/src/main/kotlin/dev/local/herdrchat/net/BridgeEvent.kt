@@ -57,7 +57,7 @@ sealed interface BridgeEvent {
     data class ProjectedPage(
         val terminal: String,
         val entries: List<ChatMessage>,
-        val more: Boolean = false,
+        val more: Boolean,
     ) : BridgeEvent
 
     /** 新消息模型（message-model 03）：历史追加一条——接在整串末尾（已有同编号的按改处理）。 */
