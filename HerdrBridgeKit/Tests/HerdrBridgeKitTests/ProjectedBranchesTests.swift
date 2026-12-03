@@ -181,6 +181,36 @@ struct ProjectedBranchesTests {
     }
   }
 
+  /// 补读只接最后一道压缩边界起的行：打开之后、边界之前 Mods 没送来的行不在这一刻补（接在末尾位置就错了，
+  /// 例如打开后发生过的自动压缩边界），重开时照文件出现。
+  @Test func compactionTailStartsAtTheLastBoundary() async throws {
+    let lines = ProjectionFixture.compaction
+    let mods = ModsLiveChannelTests()
+    try await mods.withWorld(lines: Array(lines.prefix(4))) { world in
+      let stream = ProjectedLiveTests.open(world)
+      _ = await stream.events(1)
+      try world.appendFile(Array(lines[4..<13]))
+      await world.ingest(ModsDoorSimulator.reports(for: Array(lines[6..<14]), world: world))
+      let got = await stream.shapes(3)
+      #expect(got == [
+        "list[user c001 先做 A / ai c002 A 做完了。 / user c004 再做 B]",
+        "+notice c007 compacted",
+        "+user c013 接着做 C",
+      ])
+      stream.close()
+    }
+  }
+
+  /// command 门的 `/compact` 行没带 uuid（认不出文件里是哪一行）：不去补读——等也等不到，只会白白攒住之后的输入。
+  @Test func compactCommandWithoutUuidDoesNotAskForTheTail() {
+    let content = HcJSON.string("<command-name>/compact</command-name>\n            <command-message>compact</command-message>")
+    var projection = TranscriptProjection()
+    projection.apply(mods: ModsRow(door: "command", uuid: nil, message: ["type": "user", "role": "user", "content": content]))
+    #expect(projection.tailWanted == nil)
+    projection.apply(mods: ModsRow(door: "command", uuid: "c010", message: ["type": "user", "role": "user", "content": content]))
+    #expect(projection.tailWanted?.uuid == "c010")
+  }
+
   /// 压缩：边界经 logicalParentUuid 接上压缩前的内容，边界处出一行「已压缩上下文」；摘要、命令两行与 Compacted 回显不出。
   /// 自动压缩时这一轮的用户行在边界之前，照样接得上。
   @Test func compactionBoundariesShowOneNoticeAndKeepEarlierHistory() async throws {

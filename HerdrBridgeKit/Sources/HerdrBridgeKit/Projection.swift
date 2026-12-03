@@ -268,7 +268,7 @@ extension TranscriptProjection {
     case "response":
       // 合成行（REPL 层的工具调用、API 出错）认 model：Mods 放在 origin 里，文件放在 message 里
       apply(Self.fileRow(type: "assistant", uuid: row.uuid, ts: ts, content: row.message["content"], model: row.origin["model"]))
-    case "command" where Self.isCompactCommand(row) && !seenRows.contains(row.uuid ?? ""):
+    case "command" where Self.isCompactCommand(row) && row.uuid.map { !seenRows.contains($0) } == true:
       // 压缩已完成（01 实测：与文件里边界行的时刻相差约 20 毫秒，文件可能晚写）：这一行等补读时按文件先后接
       tailWanted = row
       return
@@ -292,11 +292,18 @@ extension TranscriptProjection {
     liveArea.apply(.row(row), landedTools: toolCalls)
   }
 
-  /// 补读到的会话文件尾部（到 `/compact` 那一行为止，按文件先后）：Mods 看不到的边界出提示行，看得到的按 uuid 只认一次。
+  /// 补读到的会话文件尾部（到 `/compact` 那一行为止，按文件先后）：只接最后一道压缩边界起的行——Mods 看不到的边界出提示行，
+  /// 看得到的按 uuid 只认一次；边界之前 Mods 没送来的行（例如打开后的自动压缩边界）此刻接在末尾位置就错了，留给重开会话。
   /// 补读不到（nil：文件迟迟没写出）就算了——那一行本来就不出条目，提示行等重开会话时出现。
   mutating func applyTail(_ rows: [[String: HcJSON]]?) {
     tailWanted = nil
-    for row in rows ?? [] { apply(row) }
+    let rows = rows ?? []
+    guard let boundary = rows.lastIndex(where: Self.isCompactBoundary) else { return }
+    for row in rows[boundary...] { apply(row) }
+  }
+
+  private static func isCompactBoundary(_ row: [String: HcJSON]) -> Bool {
+    row["type"]?.string == "system" && row["subtype"]?.string == "compact_boundary"
   }
 
   /// command 门的 `<command-name>/compact</command-name>` 那一行。
