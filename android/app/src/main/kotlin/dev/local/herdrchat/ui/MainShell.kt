@@ -205,10 +205,11 @@ private fun PhoneTabs(
             },
             selected = tab,
             onSelect = onSelectTab,
+            hazeState = hazeState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 14.dp) // glass.tab-bottom
-                .then(floatingTabGlass(hazeState)),
+                // glass.tab-bottom
+                .padding(bottom = 14.dp),
         )
     }
 }
