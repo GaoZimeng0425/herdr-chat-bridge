@@ -67,6 +67,7 @@ import dev.local.herdrchat.chat.paletteQueryFor
 import dev.local.herdrchat.chat.projectedCursorAt
 import dev.local.herdrchat.chat.showWaitingReply
 import dev.local.herdrchat.chat.shownLiveBlocks
+import dev.local.herdrchat.chat.splitPlaceholders
 import dev.local.herdrchat.chat.streamingBlocks
 import dev.local.herdrchat.chat.turnLabels
 import dev.local.herdrchat.chat.visibleBlocks
@@ -74,6 +75,7 @@ import dev.local.herdrchat.chat.workingElapsed
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.LiveEvent.BlockKind
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.ProjectedCursor
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.PromptContent
 import dev.local.herdrchat.net.QuestionResponse
@@ -143,6 +145,8 @@ fun ChatScreen(
     val live = remember(snapshot.liveBlocks, snapshot.messages) {
         shownLiveBlocks(snapshot.liveBlocks, snapshot.messages)
     }
+    // 新消息模型（message-model 05）：你说的话的占位画在最后（光标单独一行之后），旧路不拆
+    val liveSplit = remember(live, snapshot.projectedCursor) { splitPlaceholders(live, snapshot.projectedCursor != null) }
     // 打字光标：新消息模型（message-model 04）照投影层给出的锚定画，不再自行推断；旧路走 cursorPlacement
     val cursorAt = remember(snapshot.projectedCursor, snapshot.replying, blocks, live) {
         snapshot.projectedCursor?.let { projectedCursorAt(it, blocks, live) }
@@ -310,7 +314,7 @@ fun ChatScreen(
                         }
                         // 进行中的块：各自和落盘后的正式消息同一个组件（正文两段式、思考折叠卡、你的话用户气泡），
                         // 落盘后换成正式消息时同一个下标、一样高（只是换了 key），列表不动
-                        items(live, key = { liveBlockKey(it.id) }) { block ->
+                        items(liveSplit.reply, key = { liveBlockKey(it.id) }) { block ->
                             Column(Modifier.testTag(blockTestTag(liveBlockKey(block.id)))) {
                                 LiveBlockItem(block, cursor = cursorAt == CursorAt.LiveText(block.id), replying = snapshot.replying)
                             }
@@ -318,6 +322,12 @@ fun ChatScreen(
                         // Claude 还没出字：光标在 AI 的位置单独一行
                         if (cursorAt == CursorAt.Alone) {
                             item(key = "cursor") { StreamingCursorLine() }
+                        }
+                        // 你说的话的占位（新消息模型 05：发送中 / 等待中）挂在最末尾
+                        items(liveSplit.placeholders, key = { liveBlockKey(it.id) }) { block ->
+                            Column(Modifier.testTag(blockTestTag(liveBlockKey(block.id)))) {
+                                LiveBlockItem(block, cursor = false, replying = snapshot.replying)
+                            }
                         }
                         // 没装 Mods 的会话没有光标：处理空档由这一行微光兜底（光标在画时 waitingReply 必为 false）
                         if (waitingReply) {
@@ -458,6 +468,7 @@ private fun LiveBlockItem(block: LiveBlock, cursor: Boolean, replying: Boolean) 
             showQueued = false,
             // 没有发送状态，不会出「重试」
             onRetry = {},
+            waiting = block.waiting,
         )
         BlockKind.TEXT, BlockKind.TOOL -> AiStreaming(block.text, cursor = cursor)
     }
@@ -699,6 +710,7 @@ private fun chatScreenPreview(
     vararg messages: UiMessage,
     liveBlocks: List<LiveBlock> = emptyList(),
     replying: Boolean = false,
+    projectedCursor: ProjectedCursor? = null,
 ) {
     HerdrTheme {
         ChatScreen(
@@ -708,6 +720,7 @@ private fun chatScreenPreview(
                 messages = messages.toList(),
                 liveBlocks = liveBlocks,
                 replying = replying,
+                projectedCursor = projectedCursor,
             ),
             draft = "",
             onDraftChange = {},
@@ -769,6 +782,25 @@ internal fun ChatLiveThinkingAndInputPreview() {
             LiveBlock("b3", BlockKind.TEXT, "好，思考块沿用现有的折叠样式"),
         ),
         replying = true,
+    )
+}
+
+/**
+ * 你说的话的占位（message-model 05，新消息模型）：回复中途说的那句以灰色「等待中」挂在最末尾——Claude 正在写的正文
+ * （光标贴着它）之后；被 Claude 接收后才出现在它被插入的位置。
+ */
+@Preview(widthDp = 360, heightDp = 640)
+@Composable
+internal fun ChatProjectedWaitingPreview() {
+    chatScreenPreview(
+        previewAgent("working"),
+        previewUser("跑一下测试"),
+        liveBlocks = listOf(
+            LiveBlock("b1", BlockKind.TEXT, "好，先跑单元测试，再看覆盖率"),
+            LiveBlock("b2", BlockKind.USER_INPUT, "跑完告诉我结果", waiting = true),
+        ),
+        replying = true,
+        projectedCursor = ProjectedCursor(replying = true, anchor = ProjectedCursor.Anchor.LiveBlock("b1")),
     )
 }
 

@@ -63,6 +63,7 @@ struct ProjectedInProgressTests {
     case .text(let s): return "\(block.id):text(\(s))"
     case .thinking(let s): return "\(block.id):thinking(\(s))"
     case .tool(let t): return "\(block.id):tool(\(t.name),\(t.summary))"
+    case .user(let u): return "\(block.id):user(\(u.text),\(u.waiting ? "waiting" : "sending"))"
     case .none: return "\(block.id):none"
     }
   }

@@ -81,13 +81,18 @@ sealed interface BridgeEvent {
     data class ChatLive(val terminal: String, val live: LiveEvent) : BridgeEvent
 }
 
-/** 新消息模型（message-model 04）的一块进行中内容：协议映射后的形态，与旧 [LiveEvent] 解耦。 */
+/**
+ * 新消息模型（message-model 04）的一块进行中内容：协议映射后的形态，与旧 [LiveEvent] 解耦。
+ * 你说的话还没落盘的占位（05）是 [LiveEvent.BlockKind.USER_INPUT]：[waiting] = 等待中（回复中途说的、在等 Claude 接收），
+ * 否则发送中。
+ */
 data class ProjectedLiveBlock(
     val id: String,
     val kind: LiveEvent.BlockKind,
     val text: String = "",
     val toolName: String = "",
     val summary: String = "",
+    val waiting: Boolean = false,
 )
 
 /**

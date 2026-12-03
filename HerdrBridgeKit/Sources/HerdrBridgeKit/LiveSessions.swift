@@ -367,7 +367,9 @@ public actor LiveSessions {
         start(&entry, key: key, kind: kind, text: text, terminal: terminal)
       }
       forwardProjected(.delta(step: step, block: blockIndex, kind: kind, text: text), to: &entry)
-    case .prompt(let id, let text):
+    case .prompt(let id, let text, let queued):
+      // 新路（message-model 05）：你说的话的占位由投影层出；命令与任务通知不是你说的话
+      if spokenText(text) != nil { forwardProjected(.prompt(text: text, queued: queued), to: &entry) }
       beginTurn(&entry, terminal: terminal)
       // 与历史同一口径（spokenText）：剥掉系统标签后是空的、或是后台任务通知，就不是你说的话
       let key = ModsBlockKey.prompt(id)
@@ -728,6 +730,15 @@ public actor LiveSessions {
     pruneIfIdle(key)
   }
 
+  /// 手机发了一句（message-model 05）：记下「待落盘的发送」，投影层出「发送中」占位，开着这条会话的每条新路流都看到。
+  /// Mods 没为这条会话报到时不记——没有 Mods 就等不到它落盘，占位会一直挂着。`sent: false` = 没送到终端，撤回。
+  func recordSend(sessionId: String, terminal: String, text: String, sent: Bool = true) {
+    let key = Key(sessionId: sessionId, terminal: terminal)
+    guard var entry = sessions[key], entry.connected else { return }
+    forwardProjected(sent ? .sent(text) : .sendFailed(text), to: &entry)
+    sessions[key] = entry
+  }
+
   /// 这个终端最近一次换会话的序号（0 = 没记录）：订阅时用来判断读文件期间有没有又换过。
   func lastSwitch(terminal: String) -> Int {
     terminalSessions[terminal]?.lastSwitch ?? 0
@@ -747,7 +758,7 @@ public actor LiveSessions {
     guard let entry = sessions[key] else { return }
     if entry.subscribers.isEmpty && !entry.connected && entry.blocks.isEmpty && entry.recent.isEmpty
       && entry.normalizer.messages.isEmpty && entry.projectedSubscribers.isEmpty && entry.recentRows.isEmpty
-      && entry.projectedLive.blocks.isEmpty
+      && entry.projectedLive.isEmpty
     {
       sessions[key] = nil
     }

@@ -106,5 +106,14 @@ assert.equal(rows().find((r) => r.uuid === 'st2').step, undefined, '合成行不
 assert.equal(rows().find((r) => r.uuid === 'st3').step, undefined, '子代理行不带 step');
 assert.equal(rows().find((r) => r.uuid === 'st4').step, undefined, '非 response 门不带 step');
 
+// 6) prompt.submit（message-model 05）：带 turnId 的是回复进行中说的（queued: true），空闲时说的 queued: false
+const submit = handlers.find((h) => h.name === 'prompt.submit').fn;
+await submit($, { text: '回复中途说的', turnId: 'turn-9' }, next);
+await submit($, { text: '空闲时说的' }, next);
+await settle();
+const prompts = posted.filter((p) => p.ev === 'prompt');
+assert.equal(prompts.find((p) => p.text === '回复中途说的').queued, true, '带 turnId 的标 queued');
+assert.equal(prompts.find((p) => p.text === '空闲时说的').queued, false, '不带 turnId 的 queued 为 false');
+
 console.log(rows().map((r) => r.door + ' ' + JSON.stringify(r).length).join('\n'));
 console.log('OK');

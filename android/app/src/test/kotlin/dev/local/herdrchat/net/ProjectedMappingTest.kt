@@ -133,4 +133,32 @@ class ProjectedMappingTest {
             ProtoMapping.projectedEvent(resetStandalone, "tA"),
         )
     }
+
+    @Test
+    fun `你说的话的占位 发送中与等待中 映射成用户输入块`() {
+        val ev = Bridge.ProjectedEvent.newBuilder().setLiveReset(
+            Bridge.ProjectedLiveState.newBuilder()
+                .addBlocks(Bridge.ProjectedLiveBlock.newBuilder().setId("b1").setText("在跑"))
+                .addBlocks(
+                    Bridge.ProjectedLiveBlock.newBuilder().setId("b2")
+                        .setUser(Bridge.ProjectedLiveUser.newBuilder().setText("跑完告诉我").setWaiting(true)),
+                )
+                .addBlocks(
+                    Bridge.ProjectedLiveBlock.newBuilder().setId("b3")
+                        .setUser(Bridge.ProjectedLiveUser.newBuilder().setText("帮我看看")),
+                ),
+        ).build()
+        assertEquals(
+            BridgeEvent.ProjectedLiveReset(
+                "tA",
+                listOf(
+                    ProjectedLiveBlock("b1", LiveEvent.BlockKind.TEXT, text = "在跑"),
+                    ProjectedLiveBlock("b2", LiveEvent.BlockKind.USER_INPUT, text = "跑完告诉我", waiting = true),
+                    ProjectedLiveBlock("b3", LiveEvent.BlockKind.USER_INPUT, text = "帮我看看"),
+                ),
+                ProjectedCursor(),
+            ),
+            ProtoMapping.projectedEvent(ev, "tA"),
+        )
+    }
 }

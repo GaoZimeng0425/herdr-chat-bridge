@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
@@ -43,11 +44,17 @@ import dev.local.herdrchat.ui.theme.Ty
 /**
  * 用户消息：靠右的气泡（md-user-bubble 底、四角 20 圆角），最大宽 = 可用宽的 85%，
  * 文字按 markdown 渲染（正文刻度）。过长的消息默认折叠，见 [FoldableBody]。
+ * [waiting]（新消息模型 05）：回复中途说的、Claude 还没接收的那句——整只气泡调灰（[C.WaitingAlpha]）、末尾一行「等待中」
+ * （DESIGN.md `user-bubble-waiting`）。
  */
 @Composable
-internal fun UserBubble(message: UiMessage, showQueued: Boolean, onRetry: () -> Unit) {
+internal fun UserBubble(message: UiMessage, showQueued: Boolean, onRetry: () -> Unit, waiting: Boolean = false) {
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        Surface(color = C.Bubble, shape = S.userBubble, modifier = Modifier.widthIn(max = maxWidth * USER_BUBBLE_MAX_WIDTH)) {
+        Surface(
+            color = C.Bubble,
+            shape = S.userBubble,
+            modifier = Modifier.widthIn(max = maxWidth * USER_BUBBLE_MAX_WIDTH).alpha(if (waiting) C.WaitingAlpha else 1f),
+        ) {
             Column(Modifier.padding(horizontal = S.userBubblePaddingH, vertical = S.userBubblePaddingV)) {
                 for (segment in segmentParts(message.parts)) {
                     when (segment) {
@@ -62,6 +69,9 @@ internal fun UserBubble(message: UiMessage, showQueued: Boolean, onRetry: () -> 
                 if (showQueued) {
                     Tag("排队中 · 本轮结束后处理", modifier = Modifier.padding(top = 5.dp))
                 }
+                if (waiting) {
+                    Text(WAITING_LABEL, fontSize = Ty.microSize, color = C.T2, modifier = Modifier.padding(top = 3.dp))
+                }
                 // 发送在途的等待由列表末尾统一的 WaitingReplyRow 承接；气泡只在失败时标红提示重试
                 if (message.sendState == SendState.Failed) {
                     Text(
@@ -75,6 +85,9 @@ internal fun UserBubble(message: UiMessage, showQueued: Boolean, onRetry: () -> 
         }
     }
 }
+
+/** 等待中占位气泡末尾的那一行（DESIGN.md `user-bubble-waiting`）。 */
+internal const val WAITING_LABEL = "等待中"
 
 /** T3：用户气泡最大宽 = 可用宽的 85%。 */
 private const val USER_BUBBLE_MAX_WIDTH = 0.85f

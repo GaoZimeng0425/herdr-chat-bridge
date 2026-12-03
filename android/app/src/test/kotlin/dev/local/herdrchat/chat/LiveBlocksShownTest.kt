@@ -198,4 +198,19 @@ class LiveBlocksShownTest {
         assertTrue(waiting(working = false, replying = false, cursorShown = false, modsConnected = true, messages = listOf(uiUser("local:1", "你好", SendState.Sending))))
         assertTrue(waiting(working = false, replying = false, cursorShown = false, modsConnected = true, messages = listOf(uiUser("local:1", "你好", SendState.Sent))))
     }
+
+    @Test
+    fun `新消息模型下你说的话的占位排在最后 旧路照开始的先后`() {
+        val live = listOf(
+            LiveBlock("b1", BlockKind.USER_INPUT, "跑完告诉我", waiting = true),
+            LiveBlock("b2", BlockKind.THINKING, ""),
+            LiveBlock("b3", BlockKind.TEXT, "在跑"),
+        )
+        val projected = splitPlaceholders(live, projected = true)
+        assertEquals(listOf("b2", "b3"), projected.reply.map { it.id })
+        assertEquals(listOf("b1"), projected.placeholders.map { it.id })
+        val legacy = splitPlaceholders(live, projected = false)
+        assertEquals(listOf("b1", "b2", "b3"), legacy.reply.map { it.id })
+        assertEquals(emptyList<LiveBlock>(), legacy.placeholders)
+    }
 }

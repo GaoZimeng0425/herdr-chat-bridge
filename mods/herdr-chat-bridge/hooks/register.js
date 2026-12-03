@@ -29,7 +29,7 @@
 //     开着的会话靠它在一个间隔内重新被认出。
 
 const REPORT_VERSION = 1;
-const PLUGIN_VERSION = '0.6.0';
+const PLUGIN_VERSION = '0.7.0';
 const TOKEN_HEADER = 'X-Herdr-Mods-Token';
 // bridge 的地址与口令：Mac app 写在 Mods 目录里的生成文件
 const CONFIG_FILE = 'endpoint.json';
@@ -551,7 +551,8 @@ export function register(on) {
         await syncSession($, false);
         // queuedIn：回复进行中发的（事件带着那一轮的 turnId）——排队，留到落盘
         liveBlocks.set(promptKey(id), { prompt: id, kind: 'user_input', text: text, queuedIn: e.turnId || null });
-        if (config) await report($, 'prompt', { prompt: id, text: text }, false);
+        // queued（0.7.0，message-model 05）：事件带着 turnId = 回复进行中说的，新路据此出「等待中」占位
+        if (config) await report($, 'prompt', { prompt: id, text: text, queued: !!e.turnId }, false);
       }
     } catch (err) {
       // 不挡你的输入

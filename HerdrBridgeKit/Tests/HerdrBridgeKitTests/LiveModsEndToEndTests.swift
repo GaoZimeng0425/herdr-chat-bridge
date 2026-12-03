@@ -177,7 +177,7 @@ struct LiveModsEndToEndTests {
   func reportBytes(_ report: ModsReport) -> Int {
     switch report.event {
     case .append(_, _, let message), .userAppend(_, _, let message): return HcJSON.object(message).encoded().count
-    case .delta(_, _, _, let text), .prompt(_, let text): return text.utf8.count
+    case .delta(_, _, _, let text), .prompt(_, let text, _): return text.utf8.count
     case .tool(_, let name, let summary): return name.utf8.count + summary.utf8.count
     case .hello(_, let blocks): return blocks.reduce(0) { $0 + $1.text.utf8.count }
     case .turnDone: return 0

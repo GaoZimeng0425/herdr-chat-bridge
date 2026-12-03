@@ -210,15 +210,11 @@ extension TranscriptProjection {
     switch row.door {
     case "response":
       apply(Self.fileRow(type: "assistant", uuid: row.uuid, ts: ts, content: row.message["content"]))
-      liveArea.apply(.row(row), landedTools: toolCalls)
     case "prompt", "command":
       let content = Self.promptContent(row.message["content"])
       if case .string(let text)? = content, let i = queued.firstIndex(of: text) {
         // 回复中途说的那句没赶上插入、这一轮结束后成了下一轮的开头（01 实测：没有 queue 门事件）
         queued.remove(at: i)
-      }
-      if row.door == "prompt", Self.isSpokenPromptRow(row) {
-        liveArea.clearLeftovers()
       }
       apply(Self.fileRow(type: "user", uuid: row.uuid, ts: ts, content: content))
     case "tool-result":
@@ -230,6 +226,8 @@ extension TranscriptProjection {
     default:
       break
     }
+    // 进行中区域（04 / 05）看同一行：落盘行撤掉它取代的进行中块、上一轮的半截，你说的话的占位按门配对
+    liveArea.apply(.row(row), landedTools: toolCalls)
   }
 
   /// 这条 prompt 门的行是不是「你说的话」（用来在用户发下一句时撤掉上一轮留下的半截，与 `applyUser` 同一口径）。
@@ -302,10 +300,11 @@ extension TranscriptProjection {
   /// 末项是思考块或工具卡时它们自带微光，不画打字光标（anchor = nil）；末项是用户消息或空列表时单独一行。
   private func computeCursor(visible: [ProjectedLiveBlockValue]) -> ProjectedCursorValue {
     guard liveArea.turnActive else { return ProjectedCursorValue(replying: false, anchor: nil) }
-    if let lastLive = visible.last {
+    // 你说的话的占位（05）排在最后、不是 Claude 在写的地方：光标只看 AI 的进行中块
+    if let lastLive = visible.last(where: { if case .user = $0.kind { false } else { true } }) {
       switch lastLive.kind {
       case .text: return ProjectedCursorValue(replying: true, anchor: .liveBlock(lastLive.id))
-      case .thinking, .tool: return ProjectedCursorValue(replying: true, anchor: nil)
+      case .thinking, .tool, .user: return ProjectedCursorValue(replying: true, anchor: nil)
       }
     }
     guard let last = entries.last else {
@@ -376,7 +375,7 @@ extension TranscriptProjection {
   }
 
   /// 字符串正文，或块数组里文字块拼起来的文本。
-  private static func plainText(_ content: HcJSON?) -> String {
+  static func plainText(_ content: HcJSON?) -> String {
     switch content {
     case .string(let s): s
     case .array(let blocks):
@@ -426,6 +425,8 @@ func toProto(_ block: ProjectedLiveBlockValue) -> Bridge_V1_ProjectedLiveBlock {
     case .thinking(let s): $0.thinking = s
     case .tool(let name, let summary):
       $0.tool = .with { $0.name = name; $0.summary = summary }
+    case .user(let text, let waiting):
+      $0.user = .with { $0.text = text; $0.waiting = waiting }
     }
   }
 }
@@ -452,6 +453,11 @@ public enum ProjectedInput: Sendable, Equatable {
   case hello(blocks: [ModsLiveBlock])
   case turnDone(aborted: Bool)
   case terminalGone
+  /// 手机发了一句（message-model 05）：bridge 记下的待落盘的发送；发送没送到终端时撤回它。
+  case sent(String)
+  case sendFailed(String)
+  /// prompt.submit 的原文（05）；`queued` = 事件带着 turnId（回复进行中说的，排队）。
+  case prompt(text: String, queued: Bool)
 }
 
 struct ProjectedLiveBlockValue: Equatable, Sendable {
@@ -459,6 +465,8 @@ struct ProjectedLiveBlockValue: Equatable, Sendable {
     case text(String)
     case thinking(String)
     case tool(name: String, summary: String)
+    /// 你说的话还没落盘的占位（05）：`waiting` = 等待中，否则发送中
+    case user(text: String, waiting: Bool)
   }
 
   let id: String
@@ -509,10 +517,15 @@ struct ProjectedLiveArea: Equatable, Sendable {
   var blocks: [Block] = []
   var nextBlock = 1
   var turnActive = false
+  /// 你说的话还没落盘的占位（message-model 05）：永远排在 AI 的进行中块之后。
+  var pending = PendingUserMessages()
 
-  /// 对外可见的块：正文出了字才上屏（空正文不占位），思考与工具一开始就上屏。
+  /// 什么都没有（实时会话台据此判断这份状态能不能清掉）。
+  var isEmpty: Bool { blocks.isEmpty && pending.isEmpty }
+
+  /// 对外可见的块：正文出了字才上屏（空正文不占位），思考与工具一开始就上屏；你说的话的占位排在最后。
   var visibleBlocks: [ProjectedLiveBlockValue] {
-    blocks.compactMap { block in
+    let reply = blocks.compactMap { block -> ProjectedLiveBlockValue? in
       switch block.kind {
       case .text: return block.text.isEmpty ? nil : ProjectedLiveBlockValue(id: block.id, kind: .text(block.text))
       case .thinking: return ProjectedLiveBlockValue(id: block.id, kind: .thinking(block.shown))
@@ -520,6 +533,7 @@ struct ProjectedLiveArea: Equatable, Sendable {
       case .userInput: return nil
       }
     }
+    return reply + pending.items.map { ProjectedLiveBlockValue(id: $0.id, kind: .user(text: $0.text, waiting: $0.waiting)) }
   }
 
   mutating func clearLeftovers() {
@@ -565,8 +579,16 @@ struct ProjectedLiveArea: Equatable, Sendable {
         }
         append(key: block.key, kind: block.kind, text: block.text, toolName: block.toolName, summary: block.summary)
       }
+    case .sent(let text):
+      pending.sent(text, id: takeId(), replying: turnActive)
+    case .sendFailed(let text):
+      pending.sendFailed(text)
+    case .prompt(let text, let queued):
+      let id = takeId()
+      pending.submitted(text, queued: queued, id: id)
     case .turnDone:
       turnActive = false
+      pending.turnEnded()
       blocks = blocks.compactMap { block in
         guard Self.lingers(block) else { return nil }
         var left = block
@@ -576,6 +598,7 @@ struct ProjectedLiveArea: Equatable, Sendable {
     case .terminalGone:
       turnActive = false
       blocks = []
+      pending.clear()
     case .row(let row):
       guard row.agentId == nil else { return }
       if row.door == "response" {
@@ -587,20 +610,33 @@ struct ProjectedLiveArea: Equatable, Sendable {
         }
       } else if row.door == "prompt", TranscriptProjection.isSpokenPromptRow(row) {
         clearLeftovers()
+        pending.landed(TranscriptProjection.plainText(row.message["content"]))
+      } else if row.door == "queue" {
+        pending.queueReported(TranscriptProjection.plainText(row.message["content"]))
+      } else if row.door == "delivery", row.message["name"]?.string == "queued_command",
+        row.origin["kind"]?.string == "composer"
+      {
+        pending.delivered(rendered: TranscriptProjection.plainText(row.message["content"]))
       }
     }
   }
 
   private mutating func beginTurn() {
+    // 新的一轮开始：上一轮结束前就挂着、到现在还没配上的占位去掉（兜底，05）
+    if !turnActive { pending.turnStarted() }
     turnActive = true
     clearLeftovers()
+  }
+
+  private mutating func takeId() -> String {
+    defer { nextBlock += 1 }
+    return "b\(nextBlock)"
   }
 
   private mutating func append(
     key: ModsBlockKey, kind: ModsBlockKind, text: String, toolName: String = "", summary: String = ""
   ) {
-    blocks.append(Block(id: "b\(nextBlock)", key: key, kind: kind, text: text, toolName: toolName, summary: summary))
-    nextBlock += 1
+    blocks.append(Block(id: takeId(), key: key, kind: kind, text: text, toolName: toolName, summary: summary))
   }
 
   private static func lingers(_ block: Block) -> Bool {

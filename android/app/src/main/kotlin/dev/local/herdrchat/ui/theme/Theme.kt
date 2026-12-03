@@ -56,6 +56,7 @@ object C {
     val Card = Color(0xFF111111) // md.card：代码块底 / 表头底 / 行按下底
     val Border = Color(0xFF191919) // md.border：边框、引用竖线、分隔线
     val Bubble = Color(0xFF161616) // md.user-bubble：用户气泡底
+    val WaitingAlpha = 0.5f // user-bubble-waiting：等待中占位（message-model 05）整只气泡的不透明度
     val FgMuted = Color(0xFF838383) // md.foreground-muted：工具行标签、思考预览
     val FgSecondary = Color(0xFFC6C6C6) // md.foreground-secondary：AI 消息里的行内代码（T3 取 foreground-secondary；弱化灰真机偏暗，按反馈提亮）
     val Link = Color(0xFF3B70F1) // md.link
