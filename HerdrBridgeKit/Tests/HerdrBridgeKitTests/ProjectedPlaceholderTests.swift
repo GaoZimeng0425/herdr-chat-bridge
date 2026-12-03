@@ -31,9 +31,12 @@ struct ProjectedPlaceholderTests {
   }
 
   /// Mods 的 prompt 上报（prompt.submit 的原文）；`queued` = 事件带着 turnId（回复进行中说的）。
-  static func prompt(_ world: ModsLiveChannelTests.World, _ text: String, queued: Bool) -> ModsReport {
+  /// `agentId`（Mods 0.11.0 起）：子代理的输入带它。
+  static func prompt(
+    _ world: ModsLiveChannelTests.World, _ text: String, queued: Bool, agentId: String? = nil
+  ) -> ModsReport {
     world.report([
-      "v": 1, "ev": "prompt", "sid": .string(world.sessionId), "term": "t1", "t": 1,
+      "v": 1, "ev": "prompt", "sid": .string(world.sessionId), "term": "t1", "t": 1, "agentId": world.str(agentId),
       "prompt": .string(UUID().uuidString), "text": .string(text), "queued": .bool(queued),
     ])
   }
@@ -116,7 +119,9 @@ struct ProjectedPlaceholderTests {
       let stream = ProjectedLiveTests.open(world)
       _ = await stream.events(1)
       await #expect(throws: RPCError.self) { try await Self.send(world, "发不出去") }
-      let events = await stream.events(1)
+      // 整串、占位出现、送不到撤回——等三条都到了再看（只等一条会赶上「出现」那一拍）
+      let events = await stream.events(3)
+      #expect(events.count == 3)
       #expect(Self.placeholders(View.apply(events)).isEmpty)
       stream.close()
     }

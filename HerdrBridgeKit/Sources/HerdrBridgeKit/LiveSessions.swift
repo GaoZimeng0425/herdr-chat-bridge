@@ -65,8 +65,6 @@ public actor LiveSessions {
     var recentRowBytes = 0
     /// 进行中区域的当前快照（与投影层同一套值类型）：后来打开会话时据此补发正在说的那段全文与光标。
     var live = ProjectedLiveArea()
-    /// 本轮已通过 `row` 落盘的工具调用号（用于挡住先落盘后到的 `tool.call` 与 `hello` 重开工具卡）；一轮结束清空。
-    var landedTools: Set<String> = []
     /// Mods `$.command.list()` 上报的当前会话命令清单（保留 Claude 原生顺序）。
     var commands: [CatalogCommand] = []
 
@@ -129,9 +127,12 @@ public actor LiveSessions {
   /// 一份上报进来：上报入口解析之后交进来（HTTP 收到的对象原样），测试也从解析之后那个口直接喂。
   /// 只入队、马上返回——处理按到达顺序排在后面做（中间要查终端，会让出 actor）。
   public func ingest(_ report: ModsReport) {
-    // 子代理的上报带着主会话号和 agentId（票 00 实测）：Mods 侧丢，这里再挡一道。原样转发的行不在这里挑：
-    // 子代理的行进不进主列表归投影层
-    if case .row = report.event {} else { guard report.agentId == nil else { return } }
+    // 子代理的片段、工具、输入、原样转发的行带着 agentId 原样转交（Mods 0.11.0 起照报），显不显示归投影层。
+    // 报到、一轮结束、命令清单、用量只有主会话发：信封带 agentId 的不合线上格式，不收
+    switch report.event {
+    case .hello, .turnDone, .commands, .usage: guard report.agentId == nil else { return }
+    case .row, .delta, .tool, .prompt: break
+    }
     queue.append(.report(ParkedItem(report: report, at: options.now(), bytes: report.sizeEstimate)))
     kick()
   }
@@ -289,9 +290,6 @@ public actor LiveSessions {
         entry.recentRows.removeFirst()
         entry.recentRowBytes -= HcJSON.object(oldest.message).encoded().count
       }
-      if row.agentId == nil, row.door == "response" {
-        entry.landedTools.formUnion(ProjectedLiveArea.toolUseIds(in: row.message))
-      }
       forward(.row(row), to: &entry)
     case .hello(let plugin, let carried):
       // Mods 报到（会话启动、心跳、失败后的补报），并交代它手上进行中的各块：投影层把进行中区域对齐成那一份
@@ -302,14 +300,13 @@ public actor LiveSessions {
       }
       forward(.hello(blocks: carried), to: &entry)
     case .tool(let id, let name, let summary):
-      forward(.tool(id: id, name: name, summary: summary), to: &entry)
+      forward(.tool(id: id, name: name, summary: summary, agentId: report.agentId), to: &entry)
     case .delta(let step, let blockIndex, let kind, let text):
-      forward(.delta(step: step, block: blockIndex, kind: kind, text: text), to: &entry)
+      forward(.delta(step: step, block: blockIndex, kind: kind, text: text, agentId: report.agentId), to: &entry)
     case .prompt(let text, let queued):
-      // 你说的话的占位由投影层出（message-model 05）；命令与任务通知不是你说的话
-      if spokenText(text) != nil { forward(.promptSubmitted(text: text, queued: queued), to: &entry) }
+      // 你说的话的占位由投影层出（message-model 05）；是不是你说的话（命令、任务通知、子代理的输入）也归它判断
+      forward(.promptSubmitted(text: text, queued: queued, agentId: report.agentId), to: &entry)
     case .turnDone(let aborted):
-      entry.landedTools = []
       forward(.turnDone(aborted: aborted), to: &entry)
     case .commands(let list):
       entry.commands = list
@@ -321,7 +318,7 @@ public actor LiveSessions {
 
   /// 更新进行中快照（给后来打开的流补发用），并原样转交给当前开着的所有 OpenProjected 流。
   private func forward(_ input: ProjectedInput, to entry: inout Entry) {
-    entry.live.apply(input, landedTools: entry.landedTools)
+    entry.live.apply(input)
     for subscriber in entry.subscribers.values { subscriber.receive(input) }
   }
 
@@ -380,10 +377,9 @@ public actor LiveSessions {
   }
 
   /// 手机发了一句（message-model 05）：记下「待落盘的发送」，投影层出「发送中」占位，开着这条会话的每条流都看到。
-  /// 只记在这个终端上开着流的那份状态上；不记的：Mods 没为它报到（没有 Mods 就等不到落盘，占位会一直挂着）、
-  /// 以 `/` 开头的命令（不落成一句话，Mods 也不报它的 prompt.submit）。`sent: false` = 没送到终端，撤回。
+  /// 只记在这个终端上开着流的那份状态上；不记的：Mods 没为它报到（没有 Mods 就等不到落盘，占位会一直挂着）。
+  /// 以 `/` 开头的命令不出占位——投影层判断（`ProjectedLiveArea.isSpeech`）。`sent: false` = 没送到终端，撤回。
   func recordSend(terminal: String, text: String, sent: Bool = true) {
-    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/") else { return }
     for (key, value) in sessions where key.terminal == terminal && value.connected && !value.subscribers.isEmpty {
       var entry = value
       forward(sent ? .phoneSent(text) : .phoneSendFailed(text), to: &entry)

@@ -2,7 +2,6 @@ import Foundation
 
 /// 会话记录里几样字段的读法，投影层、Agent 视图、实时会话台共用：tool_use 摘要与 tool_result 预览的生成规则
 /// （移植 summarize.ts，技术方案 §4.2）、「你说的话」的口径、模型 / effort / 上下文用量。
-/// （按行类别转换的旧归一化 `TranscriptNormalizer` 已随 message-model 09 删除，会话的显示全归投影层。）
 let summaryLimit = 80
 let previewLimit = 500
 

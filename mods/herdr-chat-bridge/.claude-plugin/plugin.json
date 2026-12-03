@@ -1,6 +1,6 @@
 {
   "name": "herdr-chat-bridge",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "HerdrChatBridge：把 Claude Code 会话里的内容实时报给 Mac 上的 HerdrChatBridge 菜单栏 app（手机端由此看到逐段出现的回复）。只订阅、只往本机上报，不改任何内容。",
   "author": { "name": "herdr-chat-bridge" }
 }

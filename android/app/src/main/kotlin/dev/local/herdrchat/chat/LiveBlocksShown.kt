@@ -10,12 +10,13 @@ import dev.local.herdrchat.net.Part
  *   是空的，只有那一行「思考中」）；
  * - 你说的话的占位（message-model 05）：显示为用户消息。手机上刚发、发送请求还没返回的那句还有本地占位，
  *   这期间投影层同文的「发送中」占位先到时不出第二条——一个本地占位只挡一句；请求返回即撤本地占位，之后照投影层的画；
+ *   发送失败留着的那句（带重试提示）不挡；
  * - 工具：不在这里画，见 [liveToolMessage]（票 06）。
  */
 fun shownLiveBlocks(liveBlocks: List<LiveBlock>, messages: List<UiMessage>): List<LiveBlock> {
     // 还没被挡掉的占位正文；挡掉一句就从这里划掉一份（按块的先后逐个判，所以 filter 里带这个副作用是有意的）
     val unmatched = messages
-        .filter { it.role == "user" && it.sendState != null }
+        .filter { it.role == "user" && it.sendState == SendState.Sending }
         .map { saidText(it.parts) }
         .toMutableList()
     return liveBlocks.filter { block ->

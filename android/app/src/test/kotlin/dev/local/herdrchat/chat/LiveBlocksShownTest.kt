@@ -79,6 +79,15 @@ class LiveBlocksShownTest {
     }
 
     @Test
+    fun `发送失败留着的那句不挡投影层同文的占位`() {
+        val store = opened()
+        store.send("帮我看看")
+        store.markSendResult("帮我看看", ok = false)
+        store.live(block("b1", LiveBlockKind.USER_INPUT, "帮我看看"))
+        assertEquals(listOf("b1" to LiveBlockKind.USER_INPUT), store.shown())
+    }
+
+    @Test
     fun `一个本地占位只挡一句 别的话照常上屏`() {
         val store = opened()
         store.send("好")

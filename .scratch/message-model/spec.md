@@ -192,6 +192,30 @@ Status: ready-for-agent
 
 ## 实施记录
 
+### 09 切换并删除旧路（2026-12-03）
+
+新路成为唯一的路，详见票 09「实施记录」。要点：
+
+- 协议删掉 `Open` / `History` 与旧事件（ChatEvent 一族、ChatMessage、Role、HistoryRequest / Reply），`OpenProjected` / `HistoryProjected` / `ImageProjected` 名字不变。
+- bridge 删掉旧归一化、倒读翻页器、旧块状态机；`LiveSessions` 只搬运（`landedTools` 与「是不是你说的话」的判断收进 `ProjectedLiveArea`）。
+- Mods 0.11.0 不再挑内容：子代理的片段 / 工具 / 输入与 `/` 开头的输入照报、带 `agentId`，由投影层过滤（用户确认在本票做完）。
+- Android 删开关与旧路分支；本地占位与投影层同文「发送中」块的去重保留但只在发送请求返回前（`Sending`）生效——那一两秒投影层的块可能先到，删了会出两个气泡。
+- 打开时还对不上会话（进程文件没写出来）的流按终端挂着等，对上时以 `session_switched` 结束（旧路有的行为，删旧路时补回）。
+- 05 说的「`queued / absorbed` 与 `PendingUserMessages` 的先后判断可合一」没做：前者是整读时插入条目取原文、后者是实时占位的先后，一致性性质测试钉着两边各自的读法，合一的收益只是少几十行，留着。
+
+**核对：没有定时器、不反复读文件。** 会话路径上读文件只在打开时一次（`readProjectionRead`）与手动压缩后的有限次补读尾部；翻页取常驻投影、取图按偏移读一行。仍在跑的定时器都不在消息链路上：hc 心跳、审批挂起期间看 tool_result 与离开 blocked 的宽限。
+
+**长会话打开耗时与内存（2026-12-03 实测，本机最大的几个会话文件，release 构建，读 + 投影 + 取最后 50 条）**
+
+| 文件 | 行数 | 条目 | 耗时 | 进程常驻内存 |
+|---|---|---|---|---|
+| 208 MB | 32,703 | 4,156 | 5.2–6.7 秒 | 40 → 72–78 MB（峰值 79 MB） |
+| 113 MB | 17,987 | 1,673 | 2.7–3.4 秒 | 峰值内未再涨 |
+| 70 MB | — | 987 | 0.74 秒 | 同上 |
+
+约 30 MB/秒，时间花在逐行解析 JSON（大行是工具输出与图片），不是磁盘。读在 actor 外，发送、打断、别的流不被挡；
+打开超大会话时手机上转圈几秒。要再快，方向是解析前按字节跳过不显示的大行，另开票。
+
 ### 05 你说的话的占位（2026-12-03）
 
 占位在投影层进行中区域里（`ProjectedLiveArea.pending`，值类型 `PendingUserMessages`，`ProjectedPlaceholders.swift`），协议上是 `ProjectedLiveBlock.user`，

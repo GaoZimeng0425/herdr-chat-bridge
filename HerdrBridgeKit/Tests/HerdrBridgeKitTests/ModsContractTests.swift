@@ -60,6 +60,10 @@ struct ModsContractTests {
     for field in ["v", "sid", "term", "agentId", "t", "ev"] {
       #expect(Self.script.contains("\(field):"), "Mods 的信封里找不到字段 \(field)")
     }
+    // 子代理的片段 / 工具 / 输入与 hello 的块各自带 agentId（0.11.0，message-model 09）：信封那一处之外还得有写点
+    #expect(
+      Self.script.components(separatedBy: "agentId:").count - 1 >= 3,
+      "Mods 只在信封里写 agentId：片段、工具、输入、hello 的块都要带上它")
     // 事件里的字段
     for field in [
       "step", "turn", "index", "block", "kind", "text", "uuid", "message", "aborted", "queued",

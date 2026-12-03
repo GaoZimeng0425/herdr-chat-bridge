@@ -195,7 +195,10 @@ struct TranscriptProjection: Sendable {
     }
     guard case .array(let blocks)? = row["message"]?["content"] else { return }
     for block in blocks {
-      if block["type"]?.string == "tool_use", let id = block["id"]?.string { toolCalls.insert(id) }
+      if block["type"]?.string == "tool_use", let id = block["id"]?.string {
+        toolCalls.insert(id)
+        liveArea.toolsLanded([id])
+      }
       guard let part = Self.visiblePart(block) else { continue }
       let index = assistantEntry(id: uuid, ts: row["timestamp"]?.string ?? "")
       guard case .assistant(var parts) = entries[index].kind else { continue }
@@ -312,7 +315,7 @@ extension TranscriptProjection {
       break
     }
     // 进行中区域（04 / 05）看同一行：落盘行撤掉它取代的进行中块、上一轮的半截，你说的话的占位按门配对
-    liveArea.apply(.row(row), landedTools: toolCalls)
+    liveArea.apply(.row(row))
   }
 
   /// 补读到的会话文件尾部（到 `/compact` 那一行为止，按文件先后）：只接最后一道压缩边界起的行——Mods 看不到的边界出提示行，
@@ -347,14 +350,14 @@ extension TranscriptProjection {
     case .row(let row):
       apply(mods: row)
     default:
-      liveArea.apply(input, landedTools: toolCalls)
+      liveArea.apply(input)
     }
   }
 
-  /// 装入订阅那一刻的进行中快照（打开会话补发全文），顺手滤掉历史里已落盘的工具卡。
+  /// 装入订阅那一刻的进行中快照（打开会话补发全文），顺手记下历史里已落盘的工具调用（同号的卡滤掉）。
   mutating func seedLive(_ area: ProjectedLiveArea) {
     var seeded = area
-    seeded.dropLandedTools(toolCalls)
+    seeded.toolsLanded(toolCalls)
     liveArea = seeded
   }
 
@@ -579,16 +582,19 @@ func toProto(_ cursor: ProjectedCursorValue) -> Bridge_V1_ProjectedCursor {
 /// 新路（OpenProjected）的实时输入：实时会话台只原样搬运，所有判断归投影层。
 public enum ProjectedInput: Sendable, Equatable {
   case row(ModsRow)
-  case delta(step: ModsStep, block: Int, kind: ModsBlockKind, text: String)
-  case tool(id: String, name: String, summary: String)
+  /// `agentId`（Mods 0.11.0 起）：子代理的片段 / 工具 / 输入带着它原样搬来（nil = 主会话），显不显示归投影层。
+  case delta(step: ModsStep, block: Int, kind: ModsBlockKind, text: String, agentId: String? = nil)
+  case tool(id: String, name: String, summary: String, agentId: String? = nil)
+  /// Mods 手上进行中的各块的全文（每块自带 `agentId`）。
   case hello(blocks: [ModsLiveBlock])
   case turnDone(aborted: Bool)
   case terminalGone
   /// 手机发了一句（message-model 05）：bridge 记下的待落盘的发送；发送没送到终端时撤回它。
   case phoneSent(String)
   case phoneSendFailed(String)
-  /// prompt.submit 的原文（05）；`queued` = 事件带着 turnId（回复进行中说的，排队）。
-  case promptSubmitted(text: String, queued: Bool)
+  /// prompt.submit 的原文（05）；`queued` = 事件带着 turnId（回复进行中说的，排队）。Mods 0.11.0 起命令、任务通知、
+  /// 子代理的输入也报来——是不是你说的话由投影层判断。
+  case promptSubmitted(text: String, queued: Bool, agentId: String? = nil)
 }
 
 struct ProjectedLiveBlockValue: Equatable, Sendable {
@@ -648,6 +654,9 @@ struct ProjectedLiveArea: Equatable, Sendable {
   var blocks: [Block] = []
   var nextBlock = 1
   var turnActive = false
+  /// 已落盘的工具调用号（主会话 response 门的行里出现过的；投影里还含读文件时的历史）：挡住先落盘后到的
+  /// `tool.call` 与 hello 重开工具卡。调用号全会话唯一，不随一轮结束清。
+  private(set) var landedTools: Set<String> = []
   /// 你说的话还没落盘的占位（message-model 05）：永远排在 AI 的进行中块之后。
   var pending = PendingUserMessages()
 
@@ -670,17 +679,20 @@ struct ProjectedLiveArea: Equatable, Sendable {
     blocks.removeAll(where: \.leftover)
   }
 
-  mutating func dropLandedTools(_ landedTools: Set<String>) {
+  /// 这些工具调用已经落盘：记下来，挂着的同号工具卡撤掉。
+  mutating func toolsLanded(_ ids: Set<String>) {
+    landedTools.formUnion(ids)
     blocks.removeAll { block in
-      if case .tool(let id) = block.key { return landedTools.contains(id) }
+      if case .tool(let id) = block.key { return ids.contains(id) }
       return false
     }
   }
 
-  mutating func apply(_ input: ProjectedInput, landedTools: Set<String>) {
+  /// 进行中区域只放主会话的东西：子代理（带 `agentId`）的片段、工具、输入、hello 里它的块一律不出（Mods 原样报来）。
+  mutating func apply(_ input: ProjectedInput) {
     switch input {
-    case .delta(let step, let blockIndex, let kind, let text):
-      guard kind == .text || kind == .thinking else { return }
+    case .delta(let step, let blockIndex, let kind, let text, let agentId):
+      guard agentId == nil, kind == .text || kind == .thinking else { return }
       beginTurn()
       let key = ModsBlockKey.response(step: step, block: blockIndex)
       if let i = blocks.firstIndex(where: { $0.key == key }) {
@@ -688,12 +700,14 @@ struct ProjectedLiveArea: Equatable, Sendable {
       } else {
         append(key: key, kind: kind, text: text)
       }
-    case .tool(let id, let name, let summary):
+    case .tool(let id, let name, let summary, let agentId):
+      guard agentId == nil else { return }
       beginTurn()
       let key = ModsBlockKey.tool(id)
       guard !blocks.contains(where: { $0.key == key }), !landedTools.contains(id) else { return }
       append(key: key, kind: .tool, text: "", toolName: name, summary: summary)
-    case .hello(let carried):
+    case .hello(let all):
+      let carried = all.filter { $0.agentId == nil }
       if !carried.isEmpty { turnActive = true }
       let kept = Set(carried.map(\.key))
       blocks.removeAll { !$0.leftover && !kept.contains($0.key) }
@@ -709,10 +723,12 @@ struct ProjectedLiveArea: Equatable, Sendable {
         append(key: block.key, kind: block.kind, text: block.text, toolName: block.toolName, summary: block.summary)
       }
     case .phoneSent(let text):
+      guard Self.isSpeech(text) else { return }
       pending.sent(text, id: takeId(), replying: turnActive)
     case .phoneSendFailed(let text):
       pending.sendFailed(text)
-    case .promptSubmitted(let text, let queued):
+    case .promptSubmitted(let text, let queued, let agentId):
+      guard agentId == nil, Self.isSpeech(text) else { return }
       // 编号只在真要新开占位时才用掉
       if pending.submitted(text, queued: queued, id: "b\(nextBlock)") { nextBlock += 1 }
     case .turnDone:
@@ -733,6 +749,7 @@ struct ProjectedLiveArea: Equatable, Sendable {
       if row.door == "response" {
         let frontier = Self.frontier(of: row.message) ?? -1
         let calls = Self.toolUseIds(in: row.message)
+        landedTools.formUnion(calls)
         blocks.removeAll { block in
           if case .tool(let id) = block.key { return calls.contains(id) }
           return row.step != nil && block.key.step == row.step && Self.order(block.kind) <= frontier
@@ -748,6 +765,12 @@ struct ProjectedLiveArea: Equatable, Sendable {
         pending.delivered(rendered: TranscriptProjection.plainText(row.message["content"]))
       }
     }
+  }
+
+  /// 一句输入是不是你说的话（才出占位）：以 `/` 开头的命令不落成一句话、挂上就撤不掉；后台任务通知、剥掉系统标签后
+  /// 只剩空白的，与历史同一口径（`spokenText`）。
+  static func isSpeech(_ text: String) -> Bool {
+    !text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/") && spokenText(text) != nil
   }
 
   private mutating func beginTurn() {

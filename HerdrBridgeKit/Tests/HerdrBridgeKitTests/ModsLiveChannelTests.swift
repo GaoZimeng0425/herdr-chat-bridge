@@ -88,13 +88,17 @@ struct ModsLiveChannelTests {
     }
 
     /// hello 里的一块进行中内容：哪一轮哪次请求的第几块、到目前为止的全文。
+    /// `agentId`（Mods 0.11.0 起）：子代理的块带它；不给就不带这个键（0.10.0 的形状）。
     func liveBlock(
-      _ text: String, step: ModsStep = ModsLiveChannelTests.step, block: Int = 1, kind: ModsBlockKind = .text
+      _ text: String, step: ModsStep = ModsLiveChannelTests.step, block: Int = 1, kind: ModsBlockKind = .text,
+      agentId: String? = nil
     ) -> HcJSON {
-      [
+      var fields: [String: HcJSON] = [
         "step": ["turn": .string(step.turn), "index": .number(Double(step.index))],
         "block": .number(Double(block)), "kind": .string(kind.rawValue), "text": .string(text),
       ]
+      if let agentId { fields["agentId"] = .string(agentId) }
+      return .object(fields)
     }
 
     func delta(

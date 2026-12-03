@@ -40,20 +40,24 @@ public struct ModsLiveBlock: Sendable, Hashable {
   /// 工具块：真正的工具名与一句话说明（与历史同一套规则从入参算出）；别的块为空。
   public var toolName = ""
   public var summary = ""
+  /// 子代理的块带它（Mods 0.11.0 起照报，显不显示归投影层）；主会话与 0.10.0 的 Mods 没有。
+  public var agentId: String?
 
-  public init(step: ModsStep, block: Int, kind: ModsBlockKind, text: String) {
+  public init(step: ModsStep, block: Int, kind: ModsBlockKind, text: String, agentId: String? = nil) {
     self.key = .response(step: step, block: block)
     self.kind = kind
     self.text = text
+    self.agentId = agentId
   }
 
   /// 一次还在跑的工具调用（06 票）。
-  public init(tool id: String, name: String, summary: String) {
+  public init(tool id: String, name: String, summary: String, agentId: String? = nil) {
     self.key = .tool(id)
     self.kind = .tool
     self.text = ""
     self.toolName = name
     self.summary = summary
+    self.agentId = agentId
   }
 }
 
@@ -96,28 +100,32 @@ public struct ModsRow: Sendable, Equatable {
 /// 线上格式（v1）：一个 JSON 对象，信封 + 事件——
 /// ```json
 /// {"v":1,"ev":"hello","sid":"<会话号>","term":"t1mv","t":1764498300000,"agentId":null}
-/// {"v":1,"ev":"hello","sid":"…","term":"t1mv","t":…,"plugin":{"name":"herdr-chat-bridge","version":"0.1.0"},"blocks":[{"step":{"turn":"<turnId>","index":0},"block":1,"kind":"text","text":"到目前为止的全文"}]}
-/// {"v":1,"ev":"delta","sid":"…","term":"t1mv","t":…,"step":{"turn":"<turnId>","index":0},"block":1,"kind":"text","text":"你"}
-/// {"v":1,"ev":"prompt","sid":"…","term":"t1mv","t":…,"text":"你发的原文","queued":false}
+/// {"v":1,"ev":"hello","sid":"…","term":"t1mv","t":…,"plugin":{"name":"herdr-chat-bridge","version":"0.11.0"},"blocks":[{"step":{"turn":"<turnId>","index":0},"block":1,"kind":"text","agentId":null,"text":"到目前为止的全文"}]}
+/// {"v":1,"ev":"delta","sid":"…","term":"t1mv","t":…,"agentId":null,"step":{"turn":"<turnId>","index":0},"block":1,"kind":"text","text":"你"}
+/// {"v":1,"ev":"prompt","sid":"…","term":"t1mv","t":…,"agentId":null,"text":"输入的原文","queued":false}
 /// {"v":1,"ev":"turn_done","sid":"…","term":"t1mv","t":…,"aborted":false}
-/// {"v":1,"ev":"tool","sid":"…","term":"t1mv","t":…,"tool":{"id":"<tool_use_id>","name":"Bash","input":{…截断过…}}}
+/// {"v":1,"ev":"tool","sid":"…","term":"t1mv","t":…,"agentId":null,"tool":{"id":"<tool_use_id>","name":"Bash","input":{…截断过…}}}
 /// ```
 /// - `sid` 必填；`term` 是 Mods 所在 hc 终端的 `HC_TERMINAL_ID`（读不到不带）；`t` 是 Mods 的钟（毫秒）；
-///   `agentId` 有值 = 子代理的上报（带着主会话号），bridge 丢掉。
+///   `agentId` 有值 = 子代理的上报（带着主会话号）。Mods 0.11.0 起不做语义过滤（message-model 09）：子代理的
+///   `delta` / `tool` / `prompt` / `row` 照报、带它，实时会话台原样转交，显不显示归投影层；缺省或 null = 主会话
+///   （0.10.0 的 Mods 只给主会话报这几种，不带 `agentId` 也照旧当主会话）。`hello` / `turn_done` / `commands` / `usage`
+///   只有主会话发，信封带 `agentId` 的实时会话台不收。
 /// - `hello`：Mods 为这条会话报到。会话启动时报一次，之后定期报（心跳），任何一次上报失败之后的第一次成功
 ///   也先报一声（04 票：bridge 重启后靠它重新认出已经开着的会话）。`plugin` = 「名字@版本」，只进日志。
 ///   `blocks`（可省略 = 没有）= Mods 手上进行中的各块的**全文**，bridge 按这个集合对齐自己手上的：有块认不出
-///   就整条认不出。
+///   就整条认不出。每块带 `agentId`（0.11.0 起；子代理的块有值，缺省或 null = 主会话）。
 /// - `delta`：一段正文（`kind = text`）或思考（`thinking`），接在 `step` 这一请求第 `block` 块的后面。
 ///   `block` 是响应里内容块的下标（有思考块时正文是 1）。思考片段可以是空串（Opus 5.5 / Sonnet 5.5 实测，05 票）。
 /// - `prompt`（05 票）：你发的一句话（`prompt.submit` 的原文；手机上发的经 hc 敲进终端，与 Mac 上敲的同一条路）。
 ///   `queued`（Mods 0.7.0 起，可省略 = false）= 事件带着那一轮的 turnId——回复进行中说的（投影层出「等待中」占位，
-///   message-model 05）。以 `/` 开头的命令 Mods 不报。0.9.0 及更早的 Mods 还带 `prompt`（输入编号），不再读。
-/// - `tool`（06 票）：一次工具调用开始执行（Mods 的 `tool.call`）。`name` 是真正的工具名——用户环境里模型调的是
+///   message-model 05）。0.11.0 起以 `/` 开头的命令、任务通知、子代理的输入也照报（只有空白输入不报）——是不是你说的话
+///   归投影层判断；0.10.0 及更早的 Mods 不报命令与子代理的输入。0.9.0 及更早的 Mods 还带 `prompt`（输入编号），不再读。
+/// - `tool`（06 票）：一次工具调用开始执行（Mods 的 `tool.call`；0.11.0 起含子代理的）。`name` 是真正的工具名——用户环境里模型调的是
 ///   REPL 外壳，里面的每次调用各报一条；同一个调用号可能报好几次（REPL 读超长输出时连着十几次 Read，实测），
 ///   只算一次。`input` 是 Mods 截断过的入参（每个字符串字段至多 1000 字；往下至多 3 层，更深的值成 null；数组与对象
 ///   各至多 20 项，多出的丢掉），bridge 拿它按历史同一套规则算一句话说明。
-///   hello 的 `blocks` 里它是 `{"kind":"tool","tool":{…同上…}}`。
+///   hello 的 `blocks` 里它是 `{"kind":"tool","agentId":null,"tool":{…同上…}}`。
 /// - `turn_done`：这一轮结束（含被打断，`aborted = true`）。
 /// - 旧路的 `append`（逐类行落盘）与 hello 里的 `user_input` 块随 message-model 09 删除：0.9.0 及更早的 Mods 还会报，
 ///   `append` 认不出（422），`user_input` 块跳过——已开着的会话 `/reload-plugins` 换上新版 Mods 即止。
@@ -329,9 +337,10 @@ extension ModsReport {
   }
 
   private static func liveBlock(_ json: HcJSON) -> ModsLiveBlock? {
+    let agentId = json["agentId"]?.string.flatMap { $0.isEmpty ? nil : $0 }
     if json["kind"]?.string == ModsBlockKind.tool.rawValue {
       guard let call = json["tool"].flatMap(toolCall) else { return nil }
-      return ModsLiveBlock(tool: call.id, name: call.name, summary: call.summary)
+      return ModsLiveBlock(tool: call.id, name: call.name, summary: call.summary, agentId: agentId)
     }
     guard
       let step = json["step"].flatMap(step),
@@ -339,7 +348,7 @@ extension ModsReport {
       let kind = json["kind"]?.string.flatMap(ModsBlockKind.init(rawValue:)),
       let text = json["text"]?.string
     else { return nil }
-    return ModsLiveBlock(step: step, block: block, kind: kind, text: text)
+    return ModsLiveBlock(step: step, block: block, kind: kind, text: text, agentId: agentId)
   }
 
   /// 一份 JSON 的大致形状：键名与类型、字符串只给长度——认不出的上报记进日志时用，

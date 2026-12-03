@@ -141,7 +141,7 @@ struct ModsInstallerTests {
     let outcome = try await s.installer().ensureInstalled()
     expectEqual(outcome, .installed)
     // Claude Code 的三处登记
-    expectEqual(s.json(s.installed)?["plugins"]?[Self.id]?["version"]?.string, "0.10.0")
+    expectEqual(s.json(s.installed)?["plugins"]?[Self.id]?["version"]?.string, "0.11.0")
     expectEqual(s.json(s.known)?[Self.market]?["source"]?.string, s.location.root.path)
     expectEqual(s.json(s.settings)?["enabledPlugins"]?[Self.id]?.bool, true)
     expectEqual(s.json(s.settings)?["extraKnownMarketplaces"]?[Self.market]?.bool, true)
@@ -489,11 +489,11 @@ struct ModsInstallerTests {
   @Test func statusTellsWhetherInstalledAndWhichVersion() throws {
     let s = try Sandbox()
     let installer = s.installer()
-    expectEqual(installer.status(), ModsInstaller.Status(installed: false, version: nil, filesStale: false, bundledVersion: "0.10.0"))
+    expectEqual(installer.status(), ModsInstaller.Status(installed: false, version: nil, filesStale: false, bundledVersion: "0.11.0"))
     // 登记里有、文件却落后了（上一次启动没更新完）
     try FileManager.default.createDirectory(at: s.installed.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data("{\"plugins\":{\"\(Self.id)\":{\"version\":\"0.1.0\"}}}".utf8).write(to: s.installed)
-    expectEqual(installer.status(), ModsInstaller.Status(installed: true, version: nil, filesStale: true, bundledVersion: "0.10.0"))
+    expectEqual(installer.status(), ModsInstaller.Status(installed: true, version: nil, filesStale: true, bundledVersion: "0.11.0"))
   }
 
   /// 生成出来的 marketplace 目录过得了官方的 `claude plugin validate`（本机没装 Claude Code 就跳过）。
