@@ -59,7 +59,6 @@ rounded:
   child-row: 6dp                 # 子会话行点击裁形（session-card-v2）
   input-field: 24dp              # 输入坞容器（glass-pill 材质）：Composer 一体化容器，命令面板打开时与它合成同一个胶囊（上半截）
   pill: "全圆（CircleShape）——单行按钮 / 断开连接 / 次按钮的裁形，glass-pill 的默认形状"
-  chip: 18dp
 spacing:
   row-outer: "16dp 水平 / 3dp 垂直"
   row-inner: "12dp 水平 / 10dp 垂直"
@@ -97,7 +96,7 @@ fade:
 glass:
   veil: "#E6000000（悬浮件底 ≈90% 黑，用户拍板「透明度 10%=遮蔽 90%，微见背后」；Haze 1.6.10 接入——API 31+ 真背景模糊 20dp+tint，API 30 回退仅圆角内 veil（Haze 回退 tint 会涂成方块底，实锤截图后改）。顶部高光线刻意省略：veil+描边已足够，黑底上加高光近不可见）"
   stroke: "1dp 白 8%"
-  pill-fill: "#14FFFFFF"         # 玻璃胶囊控件底（白 8%）：作答键 / 选项行 / chips / 输入栏 / 次按钮——都落在平黑底或 Sheet 底上，背后没有内容可模糊，所以是「提亮」配方而不是 veil 的「遮蔽」配方；不加颗粒（用户 2026-12-02 嫌过按压雪花纹）
+  pill-fill: "#14FFFFFF"         # 玻璃胶囊控件底（白 8%）：作答键 / 选项行 / 输入栏 / 次按钮——都落在平黑底或 Sheet 底上，背后没有内容可模糊，所以是「提亮」配方而不是 veil 的「遮蔽」配方；不加颗粒（用户 2026-12-02 嫌过按压雪花纹）
   pill-stroke: "#29FFFFFF"       # 玻璃胶囊控件描边（1dp 白 16%）：比底亮一档，描边才看得见
   tab-height: 60dp               # 悬浮 Tab 胶囊最小高度（全圆；内容自适应但不低于此）
   tab-bottom: 14dp               # 胶囊距屏幕底
@@ -121,7 +120,7 @@ components:
   floating-tab-bar: "悬浮玻璃胶囊 Tab 栏（android-pad 05 票，用户拍板 liquid glass 悬浮形态）：底部居中不贴底不贴左右、列表穿行其下、选中项=chip 语言浅底黑字小胶囊；pad 双栏左栏底部胶囊行同款复用（02 票）。角标槽（parity-1-discover 05）：tab 文字右侧 6dp 一枚 `tab-badge`，Inbox 格 = 「需要你」组条数，为 0 不出；选中态与无障碍语义（Role.Tab + 选中/未选中）不变，角标另报「N 个需要你」"
   tab-badge: "胶囊 tab 角标（parity-1-discover 05）：状态红底（`C.Err` #F87171）+ 黑字（on-button-primary）10.5sp semibold、全圆、最小 tab-badge-min、左右内距 4dp；>99 显「99+」。红色 = 「需要你」的状态色，见总规矩 5 的例外"
   top-banner: "顶部横幅（parity-1-discover 05）：挂在根布局顶部全局插槽（`TopSlotHost`，内容来自应用状态；演示条之后同挂这里），悬浮于整屏之上不挤压内容、pad 横跨两栏；外距 banner-outer。卡形 = row-card 16dp 圆角 + glass.veil 底 + glass.stroke 描边（与胶囊同材质，背后有内容但不走 Haze）；内容 = 36dp 空间头像（与会话卡同一件 SpaceAvatar）+ 标题（row-title 单行省略）/ 事件文案（row-sub：「需要你」「出错了，需要你」「完成了」）+ 右侧 8dp 状态点（需要你 / 出错 红、完成 绿）。整卡可点 = 打开该会话并消失，按压裁进圆角；5 秒自动消失；同一时刻只一条，新来的替换旧的；无动画（瞬现瞬隐）"
-  glass-pill: "玻璃胶囊控件材质（Common.kt `Modifier.pillGlass`；2026-12-02 用户拍板「button 和 tab 都改成玻璃胶囊」的第一步——只换皮不动结构）：clip → 半透明提亮底（glass.pill-fill）→ 1dp 发丝描边（glass.pill-stroke），按压反馈裁进胶囊（总规矩 7）。单行的用全圆 `pill`（确认卡作答键与读屏选项、设置「断开连接」、引导页「连接」、扫码页「手动输入」），chips 用 `chip`、输入坞用 `input-field`（命令面板打开时合成同一个胶囊的上半截，中间的发丝线也用 `glass.pill-stroke`）、多行的选择题选项行与文本框用 `confirm-choice`。不走 Haze——这些控件背后没有内容。主按钮（发送键 / 选中 tab / 引导页「扫码配对」/ 终端页「重试」）仍浅底黑字；Tab 栏外层已是玻璃胶囊，里面的 tab 不单独套玻璃（套了只是多盖一层黑）。第二步（输入栏浮到消息列表之上、真模糊）另立票"
+  glass-pill: "玻璃胶囊控件材质（Common.kt `Modifier.pillGlass`；2026-12-02 用户拍板「button 和 tab 都改成玻璃胶囊」的第一步——只换皮不动结构）：clip → 半透明提亮底（glass.pill-fill）→ 1dp 发丝描边（glass.pill-stroke），按压反馈裁进胶囊（总规矩 7）。单行的用全圆 `pill`（确认卡作答键与读屏选项、设置「断开连接」、引导页「连接」、扫码页「手动输入」），输入坞用 `input-field`（命令面板打开时合成同一个胶囊的上半截，中间的发丝线也用 `glass.pill-stroke`）、多行的选择题选项行与文本框用 `confirm-choice`。不走 Haze——这些控件背后没有内容。主按钮（发送键 / 选中 tab / 引导页「扫码配对」/ 终端页「重试」）仍浅底黑字；Tab 栏外层已是玻璃胶囊，里面的 tab 不单独套玻璃（套了只是多盖一层黑）。第二步（输入栏浮到消息列表之上、真模糊）另立票"
   empty-state: "空态占位"
   search-box: "搜索框（parity-1-discover 04）：surface-row 底 + input-field 24dp 圆角整条裁形，左 16dp 放大镜（text-tertiary）+ 14sp 文字；两种形态同一外形——Inbox 标题下常驻的入口（只读，占位「搜索会话、空间、目录」，整条可点进搜索页）与搜索页顶部的输入框（返回钮 + 输入框，进页自动聚焦弹键盘，回车只收起键盘，有词时右端圆形清除钮，按压裁进圆角）"
   space-row: "空间行（RowCard 消费者，Spaces 页与搜索页空间组共用）：空间头像 + 名 + 「N 个会话 · M 个终端 · 最热状态」/ 空空间置灰「M 个终端 · 没有在跑的会话」+ 最热状态点 + ›"
@@ -330,7 +329,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 - ✅ 空间/终端数等弱信息用 secondary 小字；❌ 不给它们彩色
 - ✅ 未知/无值安静留空；❌ 不写「未知 / —」占位
 - ✅ 主按钮浅底黑字；❌ 蓝底大按钮（tint 沉淀给系统层）
-- ✅ 次级按钮 / 选项 / chips 用玻璃胶囊 `glass-pill`；❌ 再新开 Surf2 实心按钮（2026-12-02）
+- ✅ 次级按钮 / 选项用玻璃胶囊 `glass-pill`；❌ 再新开 Surf2 实心按钮（2026-12-02）
 - ❌ 不加分割线、不给强调组换底色（2026-11-20 两次拍板否决）
 - ✅ 按压/涟漪被圆角裁住（clip 先于 clickable / 用标准件）；❌ 直角反馈盖圆角卡（2026-11-21）
 
@@ -338,7 +337,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 
 - BridgeClient.State→色 的 when 映射在 InboxScreen 与 SettingsScreen 各一份（2026-11-21 review 发现，重构时收 Common.kt）
 - Tag 边框 `0xFF303036` 未走 token 表（2026-11-21 review 发现，收编时机：下次动到时；RowCard 头像白字已于 parity-1-discover 01 收编为 `C.T1`）
-- rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、avatar 12dp、child-row 6dp、chip 18dp、confirm-panel-top 26dp（ConfirmPanel / 选择题卡；命令面板 2026-12-02 起并入输入坞，改走 input-field）、confirm-choice 14dp 与 tag 7dp（stateless-bridge 11）；CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
+- rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、avatar 12dp、child-row 6dp、confirm-panel-top 26dp（ConfirmPanel / 选择题卡；命令面板 2026-12-02 起并入输入坞，改走 input-field）、confirm-choice 14dp 与 tag 7dp（stateless-bridge 11）；CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
 - `EmptyState` 内多余的一层 Column（无害，顺手清）
 - ConnState 可改为 DotLabel 变体（颜色映射不同，暂保留）
 - 自写 markdown 渲染器（`ui/markdown`）的已知缺口：不支持任务列表勾选框与数学公式；

@@ -47,7 +47,7 @@ object C {
     val GlassStroke = Color(0x14FFFFFF) // 1dp 描边 白 8%
     val PressOverlay = Color(0x14FFFFFF) // press-overlay：按压态均匀纯色叠层（白 8%，替代 Android 12+ 系统噪点波纹）
 
-    // 玻璃胶囊控件（DESIGN.md glass.pill；作答键 / 选项行 / chips / 输入栏 / 次按钮）：都落在平黑底或
+    // 玻璃胶囊控件（DESIGN.md glass.pill；作答键 / 选项行 / 输入栏 / 次按钮）：都落在平黑底或
     // Sheet 底上，背后没有内容可模糊——所以是「提亮」配方（半透明底 + 发丝描边），不是悬浮 Tab 栏的「遮蔽」配方
     val PillFill = Color(0x14FFFFFF) // glass.pill-fill：白 8%
     val PillStroke = Color(0x29FFFFFF) // glass.pill-stroke：白 16%（比底亮一档，描边才看得见）
@@ -78,7 +78,6 @@ object S {
     val avatar = RoundedCornerShape(12.dp) // rounded.avatar（36dp 方圆角头像）
     val childRow = RoundedCornerShape(6.dp) // rounded.child-row（子会话行点击裁形；session-card-v2）
     val inputField = RoundedCornerShape(24.dp) // rounded.input-field（输入坞：Composer 一体化容器，命令面板打开时合成同一个胶囊 / 搜索框；parity-1-discover 04 起收编）
-    val chip = RoundedCornerShape(18.dp) // rounded.chip（chips 18dp——cmdpal 02 起从内联迁入第一处）
     val confirmPanelTop = RoundedCornerShape(26.dp, 26.dp, 0.dp, 0.dp) // rounded.confirm-panel-top（底部停靠卡：确认卡 / 选择题卡；cmdpal 02 起收编，命令面板 2026-12-02 起并入输入坞不再用）
     val confirmChoice = RoundedCornerShape(14.dp) // rounded.confirm-choice（多行的选择题选项行与文本框；单行作答键走 pill）
     val pill = CircleShape // rounded.pill：全圆胶囊（单行作答键 / 断开连接 / 次按钮；glass-pill 材质默认裁形）

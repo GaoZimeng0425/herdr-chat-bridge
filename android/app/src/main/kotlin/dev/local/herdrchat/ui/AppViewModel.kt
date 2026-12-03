@@ -435,9 +435,12 @@ class AppViewModel(private val context: Context) : ViewModel() {
             try {
                 val entries = client.listCommands(terminal)
                 if (commandsSeq == seq && store.openTerminal == terminal) {
-                    commandsUi = CommandCatalogUi.Ready(
-                        entries.map { PaletteCommand(it.name, it.description, if (it.hasScope()) it.scope else null) },
-                    )
+                    // 静默刷新拿到空清单（Mods 还没为换过的会话报到）时不拿它盖掉已有的列表
+                    if (!keepExisting || entries.isNotEmpty()) {
+                        commandsUi = CommandCatalogUi.Ready(
+                            entries.map { PaletteCommand(it.name, it.description, if (it.hasScope()) it.scope else null) },
+                        )
+                    }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
