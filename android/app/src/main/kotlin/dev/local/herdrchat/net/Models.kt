@@ -48,7 +48,14 @@ data class ChatMessage(
     val parts: List<Part> = emptyList(),
     // 排队输入（chatv2 00 票 proto optional queued；「queued && working」→ 气泡排队小标）
     val queued: Boolean = false,
+    // 提示行（message-model 06，role = "notice"）：已压缩上下文 / 打断 / API 出错；别的消息为 null
+    val notice: Notice? = null,
 )
+
+/** 提示行（message-model 06）：会话里发生过的事，画成一行居中小字，不是谁说的话。API 出错带原文。 */
+data class Notice(val kind: Kind, val text: String = "") {
+    enum class Kind { Compacted, Interrupted, ApiError }
+}
 
 sealed interface Part {
     data class Text(val text: String) : Part

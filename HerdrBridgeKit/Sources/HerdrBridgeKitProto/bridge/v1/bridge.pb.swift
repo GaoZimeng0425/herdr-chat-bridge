@@ -152,6 +152,54 @@ public nonisolated enum Bridge_V1_LiveBlockKind: SwiftProtobuf.Enum, Swift.CaseI
 
 }
 
+public nonisolated enum Bridge_V1_NoticeKind: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+
+  /// 已压缩上下文（压缩边界）
+  case compacted // = 1
+
+  /// 被打断（在 Mac 上按了 Esc，含打断工具调用）
+  case interrupted // = 2
+
+  /// API 出错（重试用尽、额度用完、未登录等，Claude Code 合成的那一行）
+  case apiError // = 3
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .compacted
+    case 2: self = .interrupted
+    case 3: self = .apiError
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .compacted: return 1
+    case .interrupted: return 2
+    case .apiError: return 3
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Bridge_V1_NoticeKind] = [
+    .unspecified,
+    .compacted,
+    .interrupted,
+    .apiError,
+  ]
+
+}
+
 public nonisolated enum Bridge_V1_AgentState: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case unspecified // = 0
@@ -1328,6 +1376,15 @@ public nonisolated struct Bridge_V1_ProjectedEntry: Sendable {
     set {kind = .assistant(newValue)}
   }
 
+  /// 提示行（message-model 06）：已压缩上下文、打断、API 出错
+  public var notice: Bridge_V1_ProjectedNotice {
+    get {
+      if case .notice(let v)? = kind {return v}
+      return Bridge_V1_ProjectedNotice()
+    }
+    set {kind = .notice(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Kind: Equatable, Sendable {
@@ -1335,8 +1392,27 @@ public nonisolated struct Bridge_V1_ProjectedEntry: Sendable {
     case user(Bridge_V1_ProjectedUser)
     /// AI 块：正文 / 思考 / 工具卡，照旧的样式画
     case assistant(Bridge_V1_ProjectedAssistant)
+    /// 提示行（message-model 06）：已压缩上下文、打断、API 出错
+    case notice(Bridge_V1_ProjectedNotice)
 
   }
+
+  public init() {}
+}
+
+/// 提示行（message-model 06）：对话里的一行说明，不是谁说的话。编号取它那一行的 uuid（压缩边界行、打断标记行、
+/// API 出错行）。自动压缩的提示行只在重新打开会话时出现（Mods 侧没有自动压缩的信号）。
+public nonisolated struct Bridge_V1_ProjectedNotice: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var kind: Bridge_V1_NoticeKind = .unspecified
+
+  /// API 出错时为 Claude Code 给的原文（如「API Error: …」「You've hit your limit…」）；其余为空
+  public var text: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 }
@@ -1826,6 +1902,10 @@ nonisolated extension Bridge_V1_PromptOutcome: SwiftProtobuf._ProtoNameProviding
 
 nonisolated extension Bridge_V1_LiveBlockKind: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0LIVE_BLOCK_KIND_UNSPECIFIED\0\u{1}LIVE_BLOCK_KIND_TEXT\0\u{1}LIVE_BLOCK_KIND_THINKING\0\u{1}LIVE_BLOCK_KIND_TOOL\0\u{1}LIVE_BLOCK_KIND_USER_INPUT\0")
+}
+
+nonisolated extension Bridge_V1_NoticeKind: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0NOTICE_KIND_UNSPECIFIED\0\u{1}NOTICE_KIND_COMPACTED\0\u{1}NOTICE_KIND_INTERRUPTED\0\u{1}NOTICE_KIND_API_ERROR\0")
 }
 
 nonisolated extension Bridge_V1_AgentState: SwiftProtobuf._ProtoNameProviding {
@@ -3782,7 +3862,7 @@ nonisolated extension Bridge_V1_ProjectedCursor: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Bridge_V1_ProjectedEntry: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ProjectedEntry"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}ts\0\u{1}user\0\u{1}assistant\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}ts\0\u{1}user\0\u{1}assistant\0\u{1}notice\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3818,6 +3898,19 @@ nonisolated extension Bridge_V1_ProjectedEntry: SwiftProtobuf.Message, SwiftProt
           self.kind = .assistant(v)
         }
       }()
+      case 5: try {
+        var v: Bridge_V1_ProjectedNotice?
+        var hadOneofValue = false
+        if let current = self.kind {
+          hadOneofValue = true
+          if case .notice(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.kind = .notice(v)
+        }
+      }()
       default: break
       }
     }
@@ -3843,6 +3936,10 @@ nonisolated extension Bridge_V1_ProjectedEntry: SwiftProtobuf.Message, SwiftProt
       guard case .assistant(let v)? = self.kind else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
     }()
+    case .notice?: try {
+      guard case .notice(let v)? = self.kind else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+    }()
     case nil: break
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -3852,6 +3949,41 @@ nonisolated extension Bridge_V1_ProjectedEntry: SwiftProtobuf.Message, SwiftProt
     if lhs.id != rhs.id {return false}
     if lhs.ts != rhs.ts {return false}
     if lhs.kind != rhs.kind {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_ProjectedNotice: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ProjectedNotice"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}text\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularEnumField(value: &self.kind) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.text) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.kind != .unspecified {
+      try visitor.visitSingularEnumField(value: self.kind, fieldNumber: 1)
+    }
+    if !self.text.isEmpty {
+      try visitor.visitSingularStringField(value: self.text, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_ProjectedNotice, rhs: Bridge_V1_ProjectedNotice) -> Bool {
+    if lhs.kind != rhs.kind {return false}
+    if lhs.text != rhs.text {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

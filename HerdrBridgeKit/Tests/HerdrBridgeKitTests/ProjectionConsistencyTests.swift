@@ -20,10 +20,23 @@ struct ProjectionConsistencyTests {
   let open = ProjectedOpenTests()
 
   /// 参与比对的夹具（真实形状、虚构内容）。新夹具加进来即受同一性质约束。
+  /// 改写分支的夹具（`session-rewind`）不在这里：实时一侧按到达顺序接行、不做分支切换，被放弃的那支要重开才消失（spec）。
   static let fixtures: [(name: String, lines: [String])] = [
     ("session-projection", ProjectionFixture.lines),
     ("session-live-doors", ProjectionFixture.liveDoors),
+    ("session-notices", ProjectionFixture.notices),
+    ("session-compaction", ProjectionFixture.compaction),
   ]
+
+  /// 已知例外（spec Testing Decisions 2）：自动压缩的「已压缩上下文」行 Mods 看不到、实时一侧不出，比对时从读文件那一侧去掉。
+  static func autoCompactionNotices(in lines: [String]) -> Set<String> {
+    Set(lines.compactMap { line in
+      guard let row = HcJSON.parse(Data(line.utf8))?.object, row["subtype"]?.string == "compact_boundary",
+        row["compactMetadata"]?["trigger"]?.string == "auto"
+      else { return nil }
+      return row["uuid"]?.string
+    })
+  }
 
   let mods = ModsLiveChannelTests()
 
@@ -56,7 +69,9 @@ struct ProjectionConsistencyTests {
 
       try (lines.joined(separator: "\n") + "\n").write(to: world.jsonl, atomically: true, encoding: .utf8)
       let reopened = ProjectedLiveTests.open(world)
+      let autoNotices = Self.autoCompactionNotices(in: lines)
       let file = ProjectedLiveTests.applied(await reopened.events(1)).map(Self.withoutTimestamp)
+        .filter { !autoNotices.contains($0.id) }
       reopened.close()
       #expect(!file.isEmpty, "夹具应投影出条目")
 
@@ -77,7 +92,8 @@ struct ProjectionConsistencyTests {
 
 /// 照 01 实测的「门与文件行的对应」，把会话文件的行变成 Mods 那一侧看得到的事件（只含 Mods 看得到的行，按它们到达的先后）：
 /// - 普通用户行 → prompt 门（正文成文字块数组；粘贴的图片块 data 省略、标原长度）；工具结果行 → tool-result 门；
-///   `<command-name>` 行与命令的 caveat（文件里 isMeta）→ command 门；其余 isMeta 用户行、`<local-command-stdout>` 回显 → 看不到
+///   `<command-name>` 行与命令的 caveat（文件里 isMeta）→ command 门；其余 isMeta 用户行、`<local-command-stdout>` 回显、
+///   压缩摘要（isCompactSummary）→ 看不到；压缩边界（系统行）也看不到
 /// - 助手行 → response 门（`origin.model`）
 /// - 排队附件 → delivery 门，只带包给模型的渲染文本：来源是人的 origin 为 composer，任务通知为 unclassified；
 ///   poll_events 里 Code Mode 的脚本结果 → tool-result 门（调用号 `script_…`，文件里没有这次调用）；其它附件看不到
@@ -105,7 +121,7 @@ enum ModsDoorSimulator {
           let message: HcJSON = ["type": "user", "role": "user", "content": blocks]
           if text.hasPrefix("<local-command-caveat>") || text.hasPrefix("<command-name>") {
             emit("command", message, origin: ["kind": "unclassified"])
-          } else if !isMeta && !text.hasPrefix("<local-command-stdout>") {
+          } else if !isMeta && !text.hasPrefix("<local-command-stdout>") && row["isCompactSummary"]?.bool != true {
             emit("prompt", message, origin: ["kind": "human"])
           }
         case .array(let blocks)?:

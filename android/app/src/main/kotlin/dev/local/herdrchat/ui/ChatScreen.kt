@@ -84,6 +84,7 @@ import dev.local.herdrchat.ui.chat.AutoLoadEarlier
 import dev.local.herdrchat.ui.chat.ChatHeader
 import dev.local.herdrchat.ui.chat.EarlierLoadingBadge
 import dev.local.herdrchat.ui.chat.FollowListTail
+import dev.local.herdrchat.ui.chat.NoticeRow
 import dev.local.herdrchat.ui.chat.StreamingCursorLine
 import dev.local.herdrchat.ui.chat.TextWithCursor
 import dev.local.herdrchat.ui.chat.ThinkingBlock
@@ -290,6 +291,7 @@ fun ChatScreen(
                                         tools = block.tools,
                                         working = working || (snapshot.replying && block.tools.any(::isLiveTool)),
                                     )
+                                    is DisplayBlock.Notice -> NoticeRow(block.notice)
                                 }
                                 // working 抑制锚「正在流式的 turn」（尾块消息=最后一条 assistant）而非
                                 // 位置末块——working 中排队发消息（新 user 块垫后）不会让半程值露出
@@ -298,6 +300,7 @@ fun ChatScreen(
                                     is DisplayBlock.Reasoning -> block.lastMessageId.ifBlank { block.messageId }
                                     is DisplayBlock.Tools -> block.lastMessageId
                                     is DisplayBlock.User -> block.message.id
+                                    is DisplayBlock.Notice -> block.key
                                 }
                                 val streamingTurn = working && blockMsgId == lastAssistantId
                                 turnLabelsMap[block.key]?.takeIf { !streamingTurn }?.let {

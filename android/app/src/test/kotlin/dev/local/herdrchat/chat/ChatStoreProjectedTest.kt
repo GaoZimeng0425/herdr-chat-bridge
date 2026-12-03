@@ -3,6 +3,7 @@ package dev.local.herdrchat.chat
 import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.ChatMessage
 import dev.local.herdrchat.net.LiveEvent
+import dev.local.herdrchat.net.Notice
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.ProjectedCursor
 import dev.local.herdrchat.net.ProjectedLiveBlock
@@ -213,5 +214,19 @@ class ChatStoreProjectedTest {
         assertEquals(listOf("user u1 一", "user q1 帮我看看"), store.shape())
         store.onEvent(BridgeEvent.ProjectedLiveReset("tA", emptyList(), ProjectedCursor(replying = true)))
         assertEquals(emptyList<LiveBlock>(), store.liveBlocks)
+    }
+
+    @Test
+    fun `提示行照条目画 带着提示种类与原文`() {
+        val store = ChatStore()
+        store.open("tA", projected = true)
+        val apiError = Notice(Notice.Kind.ApiError, "API Error: Connection lost")
+        store.onEvent(
+            list(
+                user("u1", "继续"),
+                ChatMessage(id = "n1", terminal = "tA", role = "notice", ts = "2026-12-02T09:00:02Z", notice = apiError),
+            ),
+        )
+        assertEquals(listOf(null, apiError), store.messages.map { it.notice })
     }
 }

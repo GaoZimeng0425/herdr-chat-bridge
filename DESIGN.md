@@ -46,7 +46,7 @@ typography:
   md-caption: "12sp / 行高 16sp 等宽 foreground-muted（工具输出）"
   md-label: "13sp medium 78% 白（「展开全文 / 收起」行）"
   md-micro: "11sp medium（「已复制」md-success 色）；代码块语言名 = 正文 ×0.9 ×0.85 medium，primary 色 60%"
-  micro-label: "11sp tertiary（微标注：排队/发送中/展开收起/turn 耗时签/会话页末尾「没装 Mods」提示行）"
+  micro-label: "11sp tertiary（微标注：排队/发送中/展开收起/turn 耗时签/会话页末尾「没装 Mods」提示行/提示行 notice-row）"
   thinking: "md-row 刻度（思考块：行头「思考中 / 已思考」；进行中先露至多 4 行思路 + 带微光的「思考中」行；展开后限高 336 内滚）"
 rounded:
   row-card: 16dp
@@ -135,6 +135,7 @@ components:
   tool-log: "工具调用的工作日志（T3 Code 三层）：单次调用 = 一行；多次调用默认收成一行组头——进行中显示当前在跑的那件事、「图标 + 标签」整体带微光（一道 72dp 宽的亮带从图标扫到文字末尾，扫 1.35s 停 1.45s），结束后是整组汇总（按种类计数，按优先级取前两类的描述，其余并成「另有 N 个操作」，最多三段）；组头图标 = 全组同一种工具时用该种图标，混合组用统一的锤子图标，组头不带失败标记。点开是逐行列表（限高 256 内滚，只在溢出的那一侧有 12 的边缘渐隐），再点某行看输出（md-caption，限高 210）。行 = 21dp 图标格（图标 14，种类：命令=终端 / 读取=眼睛 / 修改=铅笔 / 搜索=放大镜 / 联网=地球 / 子任务=机器人 / 计划=对勾 / 提问=对话 / 技能=闪电 / 其它=扳手）+ 单行标签（服务端给的调用摘要，空白折叠、上限 200 字）+ 右侧「已复制」（1.2 秒后消失）/ 失败 ✕ / 展开箭头（均 11dp，占 14dp 格）；最小高 28、行距 1、按下裁 6dp；长按复制"
   streaming-cursor: "打字光标（mods-live-channel 07，2026-12-02 用户定「贴正文末尾」）：tint 色竖条（与输入框光标同色）、宽 streaming-cursor-width、高 1em，1 秒一闪（亮 500ms / 灭 500ms 硬切）。只在回复进行中画——亮 = 进行中的块开始，灭 = turn_done（Mods 的「说完了」，不看会话状态）。落点看列表末项：AI 正文（进行中的、或这一轮刚落盘的）→ 贴在最后一个字后面（行内占位 0.5em）；你的话（Claude 还没出字）→ 在 AI 的位置单独一行（行高同正文）；末块是代码块（未闭合、或刚闭合的围栏）→ 另起一行；工具卡、思考块 → 不画（它们自带微光）。光标在画时列表末尾不叠「等待回复…」微光行（优先光标，见交互模式「等待状态统一」）；只有没装 Mods 的会话（光标永远不亮）才靠那一行表达处理空档"
   thinking-block: "思考块（T3 的 thought 行与 reasoning 组）：进行中且还没展开时，行头直接显示至多 4 行思路（大脑图标顶对齐、弱化色），下面跟一行带微光的「思考中」，点一下展开；展开后思考全文按 markdown 渲染（正文刻度），限高 336 内滚；结束后默认收起，行头是「已思考」。与 T3 的结构差：T3 把思考和紧随的工具调用放进同一组、思路预览挂在工具组头上；这里思考与工具是两种独立的块"
+  notice-row: "提示行（message-model 06）：会话里发生过的事，不是谁说的话——列表里独占一块、居中 micro-label，不带头像、不带按压态。三种：已压缩上下文 = 两侧各一道 1dp tag-border 发丝线夹住「已压缩上下文」（一道分界：之前的内容 Claude 只记得摘要），上下各 4；打断 = 「已打断」tertiary 小字；API 出错 = 照原文、md-danger 色、行高 16、至多 3 行省略。打断前后的工具不跨它合并；「仅最终回答」也留着它；它是末块且 Claude 又在回复时光标单独一行"
   confirm-panel: "挂起确认时的底部确认卡（盖住 Composer，会话页私有；chatv2 04 票起，stateless-bridge 11 改盖住）。工具权限（stateless-bridge 10）= ⚠ 标题「Claude 想执行 <工具>」+ 说明（text-primary，可空）+ 入参摘要（等宽 text-secondary）+ 作答失败提示（warn 行）+ 等宽两键「拒绝 | 批准」（玻璃胶囊 `glass-pill` 全圆，批准字色 tint）；选择题见 `question-panel` 行；认不出的内容只显「去 Mac 处理」（读屏兜底已于 2026-12-02 移除；zcode 只通知变体已随 zcode 支持移除 2026-11-23）"
   question-panel: "选择题卡（stateless-bridge 11，AskUserQuestion）：确认卡同停靠位同外形（Sheet 底 + confirm-panel-top），⚠ 标题「Claude 在问你」；每题 = header 用 Tag 小签（多选加 11sp tertiary「可多选」）+ 问题（13sp text-primary）+ 选项行（`glass-pill` 材质、`confirm-choice` 圆角全宽，单选 ○/● 多选 ☐/☑，label 13.5sp semibold + 说明 11.5sp secondary；选中 = 记号与 label 转 tint）+ 自由文本框（`glass-pill` 材质、`confirm-choice` 圆角，占位「或者直接输入…」）；选项与文字互斥；分页一次一题（2026-11-24 真机验收用户拍板），多题时标题行右端「‹ 1/2 ›」翻页（12sp secondary 页码，箭头两端置灰，按压裁进 `confirm-choice`）；单题超 `question-scroll-max` 内滚；底部全宽键（`glass-pill` 全圆胶囊）非末题 =「下一题」（本题答了 tint 才可点），末题 =「提交」（每题都答了 tint 才可点，否则 tertiary）；作答失败提示同 confirm-panel"
   scan-frame: "扫码取景框（扫码页私有）：居中 260dp 方形区域 + text-primary 色四角描边（臂长 14%·3dp），框下 C.Err 行内提示；相机权限被拒 = 空态文案 + `glass-pill` 手动输入次按钮"
@@ -201,7 +202,7 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   MarkdownContent + MdCodeFrame（见 frontmatter `markdown` / `md-code-frame`）、
   ToolLogGroup / ToolLogRow（`tool-log`；跨消息合并逻辑 = `chat/displayBlocks`，呈现规则
   与可见性过滤 = `chat/ToolPresentation.kt`，均为纯函数带测试）、ThinkingBlock
-  （`thinking-block`）、UserBubble（见「会话页」）、ComposerBar（一体化输入容器，chatv2
+  （`thinking-block`）、NoticeRow（`notice-row`，`ui/chat/NoticeRow.kt`）、UserBubble（见「会话页」）、ComposerBar（一体化输入容器，chatv2
   01 行为 + 容器形）、ConfirmPanel（blocked 时盖住 Composer，chatv2 04 票）、ConnState。
 
 ## 组件组织（对照 Now in Android 官方范式，2026-11-21 引入）

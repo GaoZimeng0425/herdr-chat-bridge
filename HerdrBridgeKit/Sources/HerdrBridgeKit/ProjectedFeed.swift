@@ -8,6 +8,9 @@ import HerdrBridgeKitProto
 /// 订阅先于读文件登记（读的那一两秒里到的事件不丢）：订阅那一拍收到实时会话台手上的最近行与进行中快照作为种子，
 /// 读文件期间新到的事件攒在 `pending` 里；`start` 时依次接上最近行 → 进行中快照 → 读期间攒下的事件，算进首条整串
 /// （重叠的行投影层按 uuid 只认一次）。事件由实时会话台在它的 actor 上同步交进来，这里用锁而不是 actor，保证次序。
+///
+/// 手动压缩（message-model 06）：投影层接到 `/compact` 那一行时要会话文件尾部（`tailWanted`）——这里去补读
+/// （`CompactionTailReader`），补读期间到的输入同样攒在 `pending`，补读的行接上之后再依次接。
 final class ProjectedFeed: @unchecked Sendable {
 
   private let lock = NSLock()
@@ -17,6 +20,10 @@ final class ProjectedFeed: @unchecked Sendable {
   private var seedRows: [ModsRow] = []
   private var seedLive: ProjectedLiveArea?
   private var pending: [ProjectedInput] = []
+  /// 手动压缩后补读会话文件尾部（message-model 06）；没有会话文件时为 nil。
+  private var tail: CompactionTailReader?
+  /// 正在补读：这期间到的输入先攒着，补读的行接上之后再按到达先后接（与文件先后一致）。
+  private var catchingUp = false
 
   init(continuation: AsyncStream<Bridge_V1_ProjectedEvent.OneOf_Kind>.Continuation) {
     self.continuation = continuation
@@ -31,21 +38,23 @@ final class ProjectedFeed: @unchecked Sendable {
   }
 
   /// 文件读完：依次接上最近行、订阅时的进行中快照、读文件期间攒下的事件，交出首条整串（含进行中全文与光标）。
-  func start(with read: TranscriptProjection, limit: Int) -> Bridge_V1_ProjectedList {
+  func start(with read: TranscriptProjection, limit: Int, tail: CompactionTailReader? = nil) -> Bridge_V1_ProjectedList {
     lock.lock()
     defer { lock.unlock() }
+    self.tail = tail
     var projection = read
-    for row in seedRows { projection.apply(mods: row) }
+    var rest = feed(&projection, seedRows.map(ProjectedInput.row))
     seedRows = []
     if let seedLive {
       projection.seedLive(seedLive)
       self.seedLive = nil
     }
-    for input in pending { projection.apply(input) }
-    pending = []
+    rest += pending
+    if !catchingUp { rest = feed(&projection, rest) }
     _ = projection.takeChanges()
     projection.syncReportedLive()
     self.projection = projection
+    pending = rest
     return projectedList(projection.entries, limit: limit, live: projection.liveSnapshot)
   }
 
@@ -53,14 +62,53 @@ final class ProjectedFeed: @unchecked Sendable {
   func receive(_ input: ProjectedInput) {
     lock.lock()
     defer { lock.unlock() }
-    guard var projection else {
+    guard var projection, !catchingUp else {
       pending.append(input)
       return
     }
-    projection.apply(input)
+    pending = feed(&projection, [input])
+    publish(&projection)
+    self.projection = projection
+  }
+
+  /// 依次接上；接到一条要补读文件尾部的（手动压缩）就停下、开始补读，交回还没接的那些。
+  private func feed(_ projection: inout TranscriptProjection, _ inputs: [ProjectedInput]) -> [ProjectedInput] {
+    for (index, input) in inputs.enumerated() {
+      projection.apply(input)
+      if let wanted = projection.tailWanted {
+        catchUp(through: wanted.uuid ?? "")
+        return Array(inputs[(index + 1)...])
+      }
+    }
+    return []
+  }
+
+  private func catchUp(through uuid: String) {
+    catchingUp = true
+    let tail = self.tail
+    Task { [weak self] in
+      let rows = await tail?.rows(through: uuid)
+      self?.tailArrived(rows)
+    }
+  }
+
+  /// 补读完成（或等不到）：接上尾部的行，再接攒着的输入。
+  private func tailArrived(_ rows: [[String: HcJSON]]?) {
+    lock.lock()
+    defer { lock.unlock() }
+    guard var projection else { return }
+    projection.applyTail(rows)
+    catchingUp = false
+    let held = pending
+    pending = feed(&projection, held)
+    publish(&projection)
+    self.projection = projection
+  }
+
+  /// 把上次以来的变化排进这条流。
+  private func publish(_ projection: inout TranscriptProjection) {
     let changes = projection.takeChanges()
     let liveChange = projection.takeLiveChange()
-    self.projection = projection
     for entry in changes.updated { continuation.yield(.updated(toProto(entry))) }
     for entry in changes.appended { continuation.yield(.appended(toProto(entry))) }
     switch liveChange {

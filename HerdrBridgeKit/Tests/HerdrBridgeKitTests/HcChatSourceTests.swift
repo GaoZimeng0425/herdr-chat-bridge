@@ -207,6 +207,7 @@ struct HcChatSourceTests {
     hcEnv: [String: String] = [:],
     makeLive: ((HcClient, URL) -> LiveSessions)? = nil,
     followLive: Bool = false,
+    compactionTailWaits: [Duration] = CompactionTailReader.defaultWaits,
     _ body: (BridgeServer, URL, String, HcChatSource, HcAgentSource) async throws -> R
   ) async throws -> R {
     let (claudeDir, sessionId) = try makeWorld(lines: lines)
@@ -220,7 +221,8 @@ struct HcChatSourceTests {
       requestTimeout: .seconds(2)
     ))
     let source = HcChatSource(
-      hc: hcClient, options: .init(claudeDir: claudeDir), live: makeLive?(hcClient, claudeDir))
+      hc: hcClient, options: .init(claudeDir: claudeDir, compactionTailWaits: compactionTailWaits),
+      live: makeLive?(hcClient, claudeDir))
     let agents = HcAgentSource(hc: hcClient)
     await agents.start()
     var dropLiveFollow: (@Sendable () async -> Void)?

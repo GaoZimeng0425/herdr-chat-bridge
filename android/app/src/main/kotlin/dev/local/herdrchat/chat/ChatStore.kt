@@ -4,6 +4,7 @@ import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.ChatMessage
 import dev.local.herdrchat.net.LiveEvent
+import dev.local.herdrchat.net.Notice
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.ProjectedCursor
 import dev.local.herdrchat.net.ProjectedLiveBlock
@@ -21,6 +22,8 @@ data class UiMessage(
     val sendState: SendState? = null,
     // 排队输入（服务端消息才有意义；「queued && working」→ 气泡排队小标，idle 自然消失）
     val queued: Boolean = false,
+    // 提示行（message-model 06）：role = "notice" 的消息才有
+    val notice: Notice? = null,
 )
 
 /** 进行中的块：还没落盘的内容，挂在列表末尾，不参与按编号的合并（落盘后被正式消息取代）。 */
@@ -366,7 +369,7 @@ class ChatStore {
     private fun textOf(parts: List<Part>): String =
         parts.filterIsInstance<Part.Text>().joinToString("\n") { it.text }
 
-    private fun ChatMessage.toUi() = UiMessage(id = id, role = role, ts = ts, parts = parts, queued = queued)
+    private fun ChatMessage.toUi() = UiMessage(id = id, role = role, ts = ts, parts = parts, queued = queued, notice = notice)
 
     private fun ProjectedLiveBlock.toLiveBlock() =
         LiveBlock(id = id, kind = kind, text = text, toolName = toolName, summary = summary, waiting = waiting)

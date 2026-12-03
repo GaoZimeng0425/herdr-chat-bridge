@@ -18,17 +18,26 @@ func topLevelStringField(
   return String(decoding: value, as: UTF8.self)
 }
 
+/// 一次扫完顶层，取出几个字符串字段（message-model 06：当前分支只需要投影不认的行的 uuid / parentUuid）。
+/// 值不是字符串（null 等）的键当没有；拿不准的行（转义、坏结构）给空表。
+func topLevelStringFields(_ keys: Set<String>, in bytes: some Collection<UInt8>) -> [String: String] {
+  var scanner = TopLevelFieldScanner(bytes)
+  return scanner.collect(Dictionary(uniqueKeysWithValues: keys.map { (Array($0.utf8), $0) })) ?? [:]
+}
+
 /// 一行是不是归一化可能关心的记录（`type` 为 user / assistant）。拿不准按「可能相关」处理。
 func mayBeChatRecord(_ bytes: some Collection<UInt8>) -> Bool {
   guard let type = topLevelStringField("type", in: bytes, earlyExit: isChatRecordType) else { return true }
   return isChatRecordType(type)
 }
 
-/// 一行是不是投影层可能关心的记录（message-model 02）：user / assistant，以及排队附件（`queued_command`）。
-/// 其余附件、系统行、元数据行投影层一律不出条目、也不断开成组，筛掉它们结果不变。拿不准按「可能相关」处理。
+/// 一行是不是投影层可能关心的记录（message-model 02）：user / assistant，排队附件（`queued_command`），
+/// 压缩边界（`compact_boundary` 系统行，06）。其余附件、系统行、元数据行投影层一律不出条目、也不断开成组，
+/// 筛掉它们结果不变。拿不准按「可能相关」处理。
 func mayBeProjectionRow(_ bytes: some Collection<UInt8>) -> Bool {
   guard let type = topLevelStringField("type", in: bytes, earlyExit: isChatRecordType) else { return true }
   if isChatRecordType(type) { return true }
+  if type == "system" { return topLevelStringField("subtype", in: bytes) == "compact_boundary" }
   return type == "attachment" && contains(bytes, Array("queued_command".utf8))
 }
 
@@ -93,6 +102,48 @@ private struct TopLevelFieldScanner<Bytes: Collection<UInt8>> {
       guard byte == JsonByte.comma else { continue }  // 不是逗号：下一轮只接受对象闭合，否则 nil
       byte = next.next()
     }
+  }
+
+  /// 扫完一个顶层对象，收集 keys 里各键的字符串值；值不是字符串的跳过。拿不准 → nil。
+  mutating func collect(_ keys: [[UInt8]: String]) -> [String: String]? {
+    skipSpace()
+    guard byte == JsonByte.openCurly else { return nil }
+    byte = next.next()
+    var found: [String: String] = [:]
+    while true {
+      skipSpace()
+      if byte == JsonByte.closeCurly { return found }
+      guard byte == JsonByte.quote, let key = readRawKey() else { return nil }
+      skipSpace()
+      guard byte == JsonByte.colon else { return nil }
+      byte = next.next()
+      skipSpace()
+      if let name = keys[key], byte == JsonByte.quote {
+        guard let value = readStringValue() else { return nil }
+        found[name] = String(decoding: value, as: UTF8.self)
+      } else {
+        guard skipValue() else { return nil }
+      }
+      skipSpace()
+      guard byte == JsonByte.comma else { continue }
+      byte = next.next()
+    }
+  }
+
+  /// 读一个键的原始字节。键含转义或没闭合 → nil。
+  private mutating func readRawKey() -> [UInt8]? {
+    byte = next.next()
+    var key: [UInt8] = []
+    while let b = byte {
+      if b == JsonByte.backslash { return nil }
+      if b == JsonByte.quote {
+        byte = next.next()
+        return key
+      }
+      key.append(b)
+      byte = next.next()
+    }
+    return nil
   }
 
   private mutating func skipSpace() {

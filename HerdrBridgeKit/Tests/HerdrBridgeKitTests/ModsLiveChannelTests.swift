@@ -206,6 +206,7 @@ struct ModsLiveChannelTests {
     lines: [String],
     extraTerminals: [HcJSON] = [],
     hcEnv: [String: String] = [:],
+    compactionTailWaits: [Duration] = CompactionTailReader.defaultWaits,
     _ body: (World) async throws -> R
   ) async throws -> R {
     let clock = Clock()
@@ -221,7 +222,8 @@ struct ModsLiveChannelTests {
         ref.hc = hc
         return live
       },
-      followLive: true
+      followLive: true,
+      compactionTailWaits: compactionTailWaits
     ) { server, claudeDir, sessionId, _, _ in
       try await withGRPCClient(
         transport: .http2NIOPosix(

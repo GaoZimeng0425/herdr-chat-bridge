@@ -40,6 +40,7 @@ private fun messageIdOf(block: DisplayBlock): String? = when (block) {
     is DisplayBlock.Reasoning -> block.lastMessageId.ifBlank { block.messageId }
     is DisplayBlock.Tools -> block.lastMessageId.ifBlank { null }
     is DisplayBlock.User -> block.message.id
+    is DisplayBlock.Notice -> null
 }
 
 private fun parseTs(ts: String): Instant? = try {

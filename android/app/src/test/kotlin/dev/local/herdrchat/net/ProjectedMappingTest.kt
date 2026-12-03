@@ -161,4 +161,28 @@ class ProjectedMappingTest {
             ProtoMapping.projectedEvent(ev, "tA"),
         )
     }
+
+    @Test
+    fun `提示行条目 三种映射成提示消息`() {
+        fun notice(kind: Bridge.NoticeKind, text: String = "") =
+            entry("n1") { setNotice(Bridge.ProjectedNotice.newBuilder().setKind(kind).setText(text)) }
+        fun mapped(e: Bridge.ProjectedEntry) =
+            (ProtoMapping.projectedEvent(Bridge.ProjectedEvent.newBuilder().setAppended(e).build(), "tA") as BridgeEvent.ProjectedAppended).entry
+        assertEquals(
+            ChatMessage("n1", "tA", "notice", "2026-12-02T09:00:00Z", notice = Notice(Notice.Kind.Compacted)),
+            mapped(notice(Bridge.NoticeKind.NOTICE_KIND_COMPACTED)),
+        )
+        assertEquals(Notice(Notice.Kind.Interrupted), mapped(notice(Bridge.NoticeKind.NOTICE_KIND_INTERRUPTED)).notice)
+        assertEquals(
+            Notice(Notice.Kind.ApiError, "API Error: Connection lost"),
+            mapped(notice(Bridge.NoticeKind.NOTICE_KIND_API_ERROR, "API Error: Connection lost")).notice,
+        )
+        // 对端以后新增的提示种类：整条跳过
+        assertNull(
+            ProtoMapping.projectedEvent(
+                Bridge.ProjectedEvent.newBuilder().setAppended(notice(Bridge.NoticeKind.NOTICE_KIND_UNSPECIFIED)).build(),
+                "tA",
+            ),
+        )
+    }
 }

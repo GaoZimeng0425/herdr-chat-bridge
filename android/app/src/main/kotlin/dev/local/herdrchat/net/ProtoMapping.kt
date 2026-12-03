@@ -127,6 +127,16 @@ object ProtoMapping {
             ChatMessage(id = e.id, terminal = terminal, role = "user", ts = e.ts, parts = listOf(Part.Text(e.user.text)))
         Bridge.ProjectedEntry.KindCase.ASSISTANT ->
             ChatMessage(id = e.id, terminal = terminal, role = "assistant", ts = e.ts, parts = e.assistant.partsList.mapNotNull(::part))
+        Bridge.ProjectedEntry.KindCase.NOTICE -> notice(e.notice)?.let {
+            ChatMessage(id = e.id, terminal = terminal, role = "notice", ts = e.ts, notice = it)
+        }
+        else -> null
+    }
+
+    private fun notice(n: Bridge.ProjectedNotice): Notice? = when (n.kind) {
+        Bridge.NoticeKind.NOTICE_KIND_COMPACTED -> Notice(Notice.Kind.Compacted)
+        Bridge.NoticeKind.NOTICE_KIND_INTERRUPTED -> Notice(Notice.Kind.Interrupted)
+        Bridge.NoticeKind.NOTICE_KIND_API_ERROR -> Notice(Notice.Kind.ApiError, n.text)
         else -> null
     }
 

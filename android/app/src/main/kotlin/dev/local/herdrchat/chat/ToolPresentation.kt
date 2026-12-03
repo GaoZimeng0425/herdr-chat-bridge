@@ -137,7 +137,7 @@ fun visibleBlocks(blocks: List<DisplayBlock>, visibility: ToolVisibility): List<
                 end++
             }
             for (k in i until end) {
-                if (blocks[k] is DisplayBlock.Rich && k > lastTool) kept += blocks[k]
+                if ((blocks[k] is DisplayBlock.Rich && k > lastTool) || blocks[k] is DisplayBlock.Notice) kept += blocks[k]
             }
             i = end
         }

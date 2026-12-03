@@ -33,7 +33,7 @@ fun cursorPlacement(replying: Boolean, blocks: List<DisplayBlock>, live: List<Li
         }
     }
     return when (val last = blocks.lastOrNull()) {
-        null, is DisplayBlock.User -> CursorAt.Alone
+        null, is DisplayBlock.User, is DisplayBlock.Notice -> CursorAt.Alone
         is DisplayBlock.Rich -> CursorAt.Message(last.key)
         is DisplayBlock.Reasoning, is DisplayBlock.Tools -> CursorAt.None
     }

@@ -36,6 +36,15 @@ enum ProjectionFixture {
   /// 实时一侧的门都走一遍的夹具（message-model 03）：Code Mode 的 script 结果、撤回的插话、转成下一轮的插话、命令行。
   static let liveDoors: [String] = load("session-live-doors")
 
+  /// 改写过的会话（message-model 06）：同一个父节点下两次提问，旧的那支（带回复与工具）被放弃；另有一句发出后马上改写的。
+  static let rewind: [String] = load("session-rewind")
+
+  /// 并行工具结果、打断（正文中途 / 工具调用中途）、API 出错（06）。
+  static let notices: [String] = load("session-notices")
+
+  /// 手动压缩（边界带 preservedSegment、摘要行、命令两行与 Compacted 回显）与自动压缩（这一轮的用户行在边界之前）（06）。
+  static let compaction: [String] = load("session-compaction")
+
   static func load(_ name: String) -> [String] {
     let path = URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

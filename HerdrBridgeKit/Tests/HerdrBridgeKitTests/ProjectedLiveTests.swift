@@ -258,14 +258,15 @@ struct ProjectedLiveTests {
     }
   }
 
-  /// 子代理的行、打断标记、命令的 caveat 说明都不出条目；Code Mode 的 script_ 结果（调用不在主列表里）不把回复断开。
+  /// 子代理的行、命令的 caveat 说明与斜杠命令那一行都不出条目；Code Mode 的 script_ 结果（调用不在主列表里）不把回复断开。
+  /// （打断标记 06 起出提示行，见 `ProjectedBranchesTests`。）
   @Test func rowsThatAreNotShown() async throws {
     try await mods.withWorld(lines: []) { world in
       let stream = Self.open(world)
       _ = await stream.events(1)
       await world.ingest([
         Self.response(world, "s1", [Self.text("子代理说的")], agentId: "agent-1"),
-        Self.userRow(world, "i1", [Self.text("[Request interrupted by user]")]),
+        Self.userRow(world, door: "command", "m1", [Self.text("<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args></command-args>")]),
         Self.userRow(world, door: "command", "c1", [Self.text("<local-command-caveat>Caveat: …</local-command-caveat>")]),
         Self.response(world, "a1", [Self.text("一")]),
         Self.toolResult(world, "r1", id: "script_1", "{}"),

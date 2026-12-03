@@ -402,7 +402,22 @@ message ProjectedEntry {
   oneof kind {
     ProjectedUser user = 3;            // 用户气泡
     ProjectedAssistant assistant = 4;  // AI 块：正文 / 思考 / 工具卡，照旧的样式画
+    ProjectedNotice notice = 5;        // 提示行（message-model 06）：已压缩上下文、打断、API 出错
   }
+}
+
+// 提示行（message-model 06）：对话里的一行说明，不是谁说的话。编号取它那一行的 uuid（压缩边界行、打断标记行、
+// API 出错行）。自动压缩的提示行只在重新打开会话时出现（Mods 侧没有自动压缩的信号）。
+message ProjectedNotice {
+  NoticeKind kind = 1;
+  string text = 2;  // API 出错时为 Claude Code 给的原文（如「API Error: …」「You've hit your limit…」）；其余为空
+}
+
+enum NoticeKind {
+  NOTICE_KIND_UNSPECIFIED = 0;
+  NOTICE_KIND_COMPACTED = 1;    // 已压缩上下文（压缩边界）
+  NOTICE_KIND_INTERRUPTED = 2;  // 被打断（在 Mac 上按了 Esc，含打断工具调用）
+  NOTICE_KIND_API_ERROR = 3;    // API 出错（重试用尽、额度用完、未登录等，Claude Code 合成的那一行）
 }
 
 message ProjectedUser {

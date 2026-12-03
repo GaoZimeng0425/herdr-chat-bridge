@@ -37,30 +37,115 @@ func readProjection(path: String) throws -> [ProjectedEntry] {
 }
 
 /// 同 `readProjection`，交出投影值本身：打开会话后它跟着流留在内存，实时一侧（message-model 03）接着 apply。
+///
+/// 只取当前分支（message-model 06，`TranscriptBranch`）：边读边按文件先后喂投影，同时记下每一行在树上的位置
+/// （投影不认的行只扫顶层的 uuid / parentUuid，不整行解析）。读完若喂过的行全在当前分支上（绝大多数会话：没改写过），
+/// 结果就是它；有行落在被放弃的分支上，再读一遍、只喂当前分支上的行。
 func readProjectionState(path: String) throws -> TranscriptProjection {
+  try readProjectionRead(path: path).projection
+}
+
+/// 读出的整份投影，连同读到的位置（文件里最后一个完整行之后的字节偏移；压缩后补读尾部从这里起，06）。
+struct ProjectionRead: Sendable {
+  var projection: TranscriptProjection
+  var endOffset: Int
+}
+
+func readProjectionRead(path: String) throws -> ProjectionRead {
   var projection = TranscriptProjection()
-  try forEachTranscriptLine(path: path) { bytes, _ in
+  var branch = TranscriptBranch()
+  var fed: [String] = []
+  let end = try forEachTranscriptLine(path: path) { bytes, _ in
     autoreleasepool {
-      guard mayBeProjectionRow(bytes), let row = HcJSON.parse(Data(bytes))?.object else { return }
+      guard mayBeProjectionRow(bytes) else {
+        let fields = topLevelStringFields(["uuid", "parentUuid"], in: bytes)
+        if let uuid = fields["uuid"] { branch.record(uuid: uuid, parent: fields["parentUuid"], logicalParent: nil) }
+        return
+      }
+      guard let row = HcJSON.parse(Data(bytes))?.object else { return }
+      branch.record(row)
+      if row["isSidechain"]?.bool != true, let uuid = row["uuid"]?.string { fed.append(uuid) }
       projection.apply(row)
     }
   }
-  return projection
+  guard let kept = branch.currentBranch(), !fed.allSatisfy(kept.contains) else {
+    return ProjectionRead(projection: projection, endOffset: end)
+  }
+  var current = TranscriptProjection()
+  try forEachTranscriptLine(path: path) { bytes, _ in
+    autoreleasepool {
+      guard mayBeProjectionRow(bytes), let row = HcJSON.parse(Data(bytes))?.object,
+        let uuid = row["uuid"]?.string, kept.contains(uuid)
+      else { return }
+      current.apply(row)
+    }
+  }
+  return ProjectionRead(projection: current, endOffset: end)
+}
+
+/// 手动压缩后补读会话文件尾部（message-model 06）：从上次读到的位置往后读，读到要等的那一行（`/compact`
+/// 命令行，排在边界与摘要之后）为止，交出这一段里投影可能关心的行（按文件先后）。文件可能晚写：没读到就按 `waits`
+/// 一次次等了再读（只在压缩那一刻、有限几次，不是定时轮询），全等完还没有 → nil。
+public actor CompactionTailReader {
+  /// 默认的等法：立即读一次，之后间隔翻倍，合计约 10 秒（Claude 写盘比 Mods 上报晚 0.1–8.7 秒，mods-live-channel 实测）。
+  public static let defaultWaits: [Duration] = [0, 50, 100, 200, 400, 800, 1600, 3200, 3200].map { .milliseconds($0) }
+
+  private let path: String
+  private var offset: Int
+  private let waits: [Duration]
+
+  init(path: String, offset: Int, waits: [Duration] = CompactionTailReader.defaultWaits) {
+    self.path = path
+    self.offset = offset
+    self.waits = waits
+  }
+
+  func rows(through uuid: String) async -> [[String: HcJSON]]? {
+    for wait in waits {
+      if wait > .zero { try? await Task.sleep(for: wait) }
+      if let found = try? readThrough(uuid) { return found }
+    }
+    return nil
+  }
+
+  /// 读一遍：读到了就把位置挪到那一行之后、交出这一段；没读到位置不动。
+  private func readThrough(_ uuid: String) throws -> [[String: HcJSON]]? {
+    var rows: [[String: HcJSON]] = []
+    var hit: Int?
+    try forEachTranscriptLine(path: path, from: offset) { bytes, lineOffset in
+      guard hit == nil else { return }
+      autoreleasepool {
+        guard mayBeProjectionRow(bytes), let row = HcJSON.parse(Data(bytes))?.object else { return }
+        rows.append(row)
+        if row["uuid"]?.string == uuid { hit = lineOffset + bytes.count + 1 }
+      }
+    }
+    guard let hit else { return nil }
+    offset = hit
+    return rows
+  }
 }
 
 /// 按 1MB 分块逐行读完整份文件：每个完整行（去掉行尾 \r）连同它在文件里的字节偏移交给 `body`；跨块的半行拼起来，
 /// 文件末尾没有换行的半行（Claude 正在写）不算。打不开、读到一半读不下去 → `TranscriptReadError`。
-private func forEachTranscriptLine(path: String, _ body: (Data, Int) -> Void) throws {
+/// 返回读到的位置：最后一个换行之后的字节偏移（末尾没写完的半行不算）。
+@discardableResult
+private func forEachTranscriptLine(path: String, from start: Int = 0, _ body: (Data, Int) -> Void) throws -> Int {
   // 整次读取一个池：文件句柄、最后那截半行这些自动释放对象在返回前排空，不挂在调用线程上。
   // 里面每一块再各自一池——read 返回的 Data 就是自动释放对象，不等函数返回就放掉
   // （200MB 的会话读完，这些块全堆到最后是归一化结果的 40 倍）
-  try autoreleasepool {
+  return try autoreleasepool {
     guard let handle = FileHandle(forReadingAtPath: path) else {
       throw TranscriptReadError(path: path, reason: "打不开（没有读权限，或者刚被删掉）")
     }
     defer { try? handle.close() }
     var partial = Data()  // 上一块末尾的不完整行
-    var position = 0  // 下一块 whole 在文件里的起点
+    var position = start  // 下一块 whole 在文件里的起点
+    if start > 0 {
+      do { try handle.seek(toOffset: UInt64(start)) } catch {
+        throw TranscriptReadError(path: path, reason: String(describing: error))
+      }
+    }
     while true {
       // nil = 读到头了；读失败从 do 里抛出去
       let next: (rest: Data, consumed: Int)?
@@ -82,7 +167,7 @@ private func forEachTranscriptLine(path: String, _ body: (Data, Int) -> Void) th
       } catch {
         throw TranscriptReadError(path: path, reason: String(describing: error))
       }
-      guard let next else { return }
+      guard let next else { return position }
       partial = next.rest
       position += next.consumed
     }

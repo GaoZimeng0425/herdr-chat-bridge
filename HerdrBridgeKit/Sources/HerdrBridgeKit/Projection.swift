@@ -39,6 +39,9 @@ struct TranscriptProjection: Sendable {
   private var liveArea = ProjectedLiveArea()
   /// 上次发给客户端的进行中快照（与 `liveSnapshot` 做差，决定发 `live_delta` 还是 `live_reset`）。
   private var reportedLive = ProjectedLiveSnapshot()
+  /// 手动压缩（message-model 06）：command 门送来的 `/compact` 那一行先不接，等 bridge 从会话文件尾部补读到它
+  /// （连同它前面 Mods 看不到的边界、摘要），按文件先后接上（`applyTail`）。
+  private(set) var tailWanted: ModsRow?
   /// 入队原文最多记几句（转成下一轮却没对上的、引擎自己的排队，不让它无限长）。
   private static let queuedLimit = 32
 
@@ -60,11 +63,30 @@ struct TranscriptProjection: Sendable {
     case "user": applyUser(row, uuid: uuid)
     case "assistant": applyAssistant(row, uuid: uuid)
     case "attachment": applyAttachment(row, uuid: uuid)
+    case "system": applySystem(row, uuid: uuid)
     default: break
     }
   }
 
+  /// 系统行里只有压缩边界出条目：一行「已压缩上下文」（编号取边界行的 uuid）。
+  private mutating func applySystem(_ row: [String: HcJSON], uuid: String) {
+    guard row["subtype"]?.string == "compact_boundary" else { return }
+    appendNotice(.compacted, id: uuid, row: row)
+  }
+
+  /// 提示行：断开正在接的 AI 块，接在末尾。
+  private mutating func appendNotice(_ notice: ProjectedNoticeValue, id: String, row: [String: HcJSON]) {
+    openAssistant = nil
+    entries.append(ProjectedEntry(id: id, ts: row["timestamp"]?.string ?? "", kind: .notice(notice)))
+  }
+
   private mutating func applyUser(_ row: [String: HcJSON], uuid: String) {
+    // 压缩摘要（给模型看的那段总结，终端里也折叠着）不是你说的话；压缩的提示行出在边界那一行
+    if row["isCompactSummary"]?.bool == true { return }
+    if Self.isInterruptMarker(row) {
+      appendNotice(.interrupted, id: uuid, row: row)
+      return
+    }
     if let text = Self.spoken(userInputText(row)) ?? Self.pastedImageText(row) {
       openAssistant = nil
       guard spokenIds.insert(uuid).inserted else { return }
@@ -89,13 +111,44 @@ struct TranscriptProjection: Sendable {
     return spokenText(blocks.compactMap { $0["type"]?.string == "text" ? $0["text"]?.string : nil }.joined(separator: "\n"))
   }
 
-  /// 剥过系统标签的用户原文里，还不是「你说的话」的两种：打断标记（06 起变提示行）、命令的 caveat 说明
-  /// （文件里它是 isMeta；Mods 的 command 门看得到它，却不带 isMeta——按正文认，两条路同一口径）。
+  /// 剥过系统标签的用户原文里，还不是「你说的话」的：打断标记（另出提示行）、命令的 caveat 说明
+  /// （文件里它是 isMeta；Mods 的 command 门看得到它，却不带 isMeta——按正文认，两条路同一口径）、
+  /// 斜杠命令那一行（剥掉命令名后只剩 `<command-args>`；06 起不出气泡，`/compact` 的结果是边界处的提示行）。
   private static func spoken(_ text: String?) -> String? {
     guard let text else { return nil }
     if text.hasPrefix("<local-command-caveat>") { return nil }
-    if text.hasPrefix("[Request interrupted by user"), text.hasSuffix("]") { return nil }
+    if isInterruptText(text) { return nil }
+    if text.hasPrefix("<command-args>"), text.hasSuffix("</command-args>") { return nil }
     return text
+  }
+
+  /// 打断标记：`[Request interrupted by user]` 或 `[Request interrupted by user for tool use]`。
+  private static func isInterruptText(_ text: String) -> Bool {
+    text.hasPrefix("[Request interrupted by user") && text.hasSuffix("]")
+  }
+
+  /// 打断标记那一行：用户行、不是 isMeta、正文（字符串，或只有文字块）就是打断标记。打断工具调用时工具结果里也是这句，
+  /// 那是工具卡的出错结果，不算。
+  private static func isInterruptMarker(_ row: [String: HcJSON]) -> Bool {
+    guard row["isMeta"]?.bool != true else { return false }
+    let content = row["message"]?["content"]
+    if let blocks = content?.array, !blocks.allSatisfy({ $0["type"]?.string == "text" }) { return false }
+    return isInterruptText(plainText(content).trimmingCharacters(in: .whitespacesAndNewlines))
+  }
+
+  /// API 出错那一行：Claude Code 合成的助手行（`<synthetic>`）、只有文字。文件里带 `isApiErrorMessage` 就以它为准；
+  /// Mods 转发的行不带这个字段（请求形态），合成的纯文字行只有出错与「No response requested.」两种（本机 1,729 个会话实测），
+  /// 后者照常是 AI 正文。
+  private static func apiErrorText(_ row: [String: HcJSON]) -> String? {
+    guard row["message"]?["model"]?.string == "<synthetic>", let blocks = row["message"]?["content"]?.array,
+      !blocks.isEmpty, blocks.allSatisfy({ $0["type"]?.string == "text" })
+    else { return nil }
+    let text = plainText(.array(blocks))
+    switch row["isApiErrorMessage"]?.bool {
+    case true?: return text
+    case false?: return nil
+    case nil: return text == "No response requested." ? nil : text
+    }
   }
 
   private mutating func applyAttachment(_ row: [String: HcJSON], uuid: String) {
@@ -113,6 +166,10 @@ struct TranscriptProjection: Sendable {
   }
 
   private mutating func applyAssistant(_ row: [String: HcJSON], uuid: String) {
+    if let text = Self.apiErrorText(row) {
+      appendNotice(.apiError(text), id: uuid, row: row)
+      return
+    }
     guard case .array(let blocks)? = row["message"]?["content"] else { return }
     for block in blocks {
       if block["type"]?.string == "tool_use", let id = block["id"]?.string { toolCalls.insert(id) }
@@ -209,7 +266,12 @@ extension TranscriptProjection {
     let ts = row.time.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true))
     switch row.door {
     case "response":
-      apply(Self.fileRow(type: "assistant", uuid: row.uuid, ts: ts, content: row.message["content"]))
+      // 合成行（REPL 层的工具调用、API 出错）认 model：Mods 放在 origin 里，文件放在 message 里
+      apply(Self.fileRow(type: "assistant", uuid: row.uuid, ts: ts, content: row.message["content"], model: row.origin["model"]))
+    case "command" where Self.isCompactCommand(row) && !seenRows.contains(row.uuid ?? ""):
+      // 压缩已完成（01 实测：与文件里边界行的时刻相差约 20 毫秒，文件可能晚写）：这一行等补读时按文件先后接
+      tailWanted = row
+      return
     case "prompt", "command":
       let content = Self.promptContent(row.message["content"])
       if case .string(let text)? = content, let i = queued.firstIndex(of: text) {
@@ -228,6 +290,18 @@ extension TranscriptProjection {
     }
     // 进行中区域（04 / 05）看同一行：落盘行撤掉它取代的进行中块、上一轮的半截，你说的话的占位按门配对
     liveArea.apply(.row(row), landedTools: toolCalls)
+  }
+
+  /// 补读到的会话文件尾部（到 `/compact` 那一行为止，按文件先后）：Mods 看不到的边界出提示行，看得到的按 uuid 只认一次。
+  /// 补读不到（nil：文件迟迟没写出）就算了——那一行本来就不出条目，提示行等重开会话时出现。
+  mutating func applyTail(_ rows: [[String: HcJSON]]?) {
+    tailWanted = nil
+    for row in rows ?? [] { apply(row) }
+  }
+
+  /// command 门的 `<command-name>/compact</command-name>` 那一行。
+  private static func isCompactCommand(_ row: ModsRow) -> Bool {
+    plainText(row.message["content"]).contains("<command-name>/compact</command-name>")
   }
 
   /// 这条 prompt 门的行是不是「你说的话」（用来在用户发下一句时撤掉上一轮留下的半截，与 `applyUser` 同一口径）。
@@ -297,7 +371,7 @@ extension TranscriptProjection {
   }
 
   /// 光标位置（message-model 04）：不在回复 → 不画；在回复时先看进行中末块，没有就看历史末条。
-  /// 末项是思考块或工具卡时它们自带微光，不画打字光标（anchor = nil）；末项是用户消息或空列表时单独一行。
+  /// 末项是思考块或工具卡时它们自带微光，不画打字光标（anchor = nil）；末项是用户消息、提示行或空列表时单独一行。
   private func computeCursor(visible: [ProjectedLiveBlockValue]) -> ProjectedCursorValue {
     guard liveArea.turnActive else { return ProjectedCursorValue(replying: false, anchor: nil) }
     // 你说的话的占位（05）排在最后、不是 Claude 在写的地方：光标只看 AI 的进行中块
@@ -311,7 +385,7 @@ extension TranscriptProjection {
       return ProjectedCursorValue(replying: true, anchor: .standalone)
     }
     switch last.kind {
-    case .user:
+    case .user, .notice:
       return ProjectedCursorValue(replying: true, anchor: .standalone)
     case .assistant(let parts):
       switch parts.last {
@@ -356,11 +430,12 @@ extension TranscriptProjection {
     ])
   }
 
-  private static func fileRow(type: String, uuid: String?, ts: String, content: HcJSON?) -> [String: HcJSON] {
-    var row: [String: HcJSON] = [
-      "type": .string(type), "timestamp": .string(ts),
-      "message": ["role": .string(type), "content": content ?? .null],
-    ]
+  private static func fileRow(
+    type: String, uuid: String?, ts: String, content: HcJSON?, model: HcJSON? = nil
+  ) -> [String: HcJSON] {
+    var message: [String: HcJSON] = ["role": .string(type), "content": content ?? .null]
+    if let model { message["model"] = model }
+    var row: [String: HcJSON] = ["type": .string(type), "timestamp": .string(ts), "message": .object(message)]
     if let uuid { row["uuid"] = .string(uuid) }
     return row
   }
@@ -406,6 +481,16 @@ func toProto(_ entry: ProjectedEntry) -> Bridge_V1_ProjectedEntry {
     switch entry.kind {
     case .user(let text): $0.user = .with { $0.text = text }
     case .assistant(let parts): $0.assistant = .with { $0.parts = parts.map(toProto) }
+    case .notice(let notice):
+      $0.notice = .with {
+        switch notice {
+        case .compacted: $0.kind = .compacted
+        case .interrupted: $0.kind = .interrupted
+        case .apiError(let text):
+          $0.kind = .apiError
+          $0.text = text
+        }
+      }
     }
   }
 }
@@ -673,6 +758,16 @@ struct ProjectedLiveArea: Equatable, Sendable {
   }
 }
 
+/// 提示行的种类（message-model 06）。
+enum ProjectedNoticeValue: Equatable, Sendable {
+  /// 压缩边界：一行「已压缩上下文」
+  case compacted
+  /// 打断标记：一行「已打断」
+  case interrupted
+  /// Claude Code 合成的出错行，带原文
+  case apiError(String)
+}
+
 /// 整串里的一条：稳定编号 + 怎么画。
 struct ProjectedEntry: Equatable, Sendable {
   enum Kind: Equatable, Sendable {
@@ -680,6 +775,8 @@ struct ProjectedEntry: Equatable, Sendable {
     case user(String)
     /// AI 块：正文 / 思考 / 工具卡，按在文件里的先后
     case assistant([ChatPart])
+    /// 提示行（06）：已压缩上下文、打断、API 出错
+    case notice(ProjectedNoticeValue)
   }
 
   /// 这一条第一行的 uuid（排队附件取附件行自己的）

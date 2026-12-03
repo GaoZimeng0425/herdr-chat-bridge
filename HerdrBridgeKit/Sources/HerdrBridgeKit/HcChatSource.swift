@@ -6,9 +6,12 @@ import HerdrBridgeKitProto
 public struct TranscriptOptions: Sendable {
   /// Claude 的配置目录（默认 `~/.claude`）；测试用临时目录。
   public var claudeDir: URL?
+  /// 手动压缩后补读会话文件尾部的等法（message-model 06，`CompactionTailReader`）；测试可调短。
+  public var compactionTailWaits: [Duration]
 
-  public init(claudeDir: URL? = nil) {
+  public init(claudeDir: URL? = nil, compactionTailWaits: [Duration] = CompactionTailReader.defaultWaits) {
     self.claudeDir = claudeDir
+    self.compactionTailWaits = compactionTailWaits
   }
 }
 
@@ -95,14 +98,18 @@ public actor HcChatSource: ChatSource {
         receive: { feed.receive($0) },
         switched: { failure.fail(RPCError(code: .unavailable, message: "session_switched: \(terminal)")) }))
     }
-    let read: TranscriptProjection
+    let read: ProjectionRead
     do {
       read = try await Self.readProjected(session: session)
     } catch {
       await live.unsubscribeProjected(terminal: terminal, id: rowsId)
       throw RPCError(code: .unavailable, message: "read_transcript_failed: \(error)")
     }
-    let list = feed.start(with: read, limit: limit)
+    // 手动压缩后补读尾部从这次读到的位置起（06）
+    let tail = session?.transcriptPath.map {
+      CompactionTailReader(path: $0.path, offset: read.endOffset, waits: options.compactionTailWaits)
+    }
+    let list = feed.start(with: read.projection, limit: limit, tail: tail)
     let dropPrompts = await approvals.subscribe(terminal: terminal) { event in
       switch event {
       case .prompt(let prompt): continuation.yield(.prompt(prompt))
@@ -122,8 +129,9 @@ public actor HcChatSource: ChatSource {
   }
 
   /// 同 `readSnapshot`：挪出这个 actor 读。会话还没落盘 = 空整串。
-  nonisolated private static func readProjected(session: ResolvedSession?) async throws -> TranscriptProjection {
-    try session?.transcriptPath.map { try readProjectionState(path: $0.path) } ?? TranscriptProjection()
+  nonisolated private static func readProjected(session: ResolvedSession?) async throws -> ProjectionRead {
+    try session?.transcriptPath.map { try readProjectionRead(path: $0.path) }
+      ?? ProjectionRead(projection: TranscriptProjection(), endOffset: 0)
   }
 
   /// 一条开着的 Open 流：会话切换后重开（票 10）要用的全部东西。
