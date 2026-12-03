@@ -86,6 +86,7 @@ class ChatScreenLoadEarlierTest {
                     onAnswer = { _, _ -> },
                     onAnswerQuestion = { _, _ -> },
                     onLoadEarlier = { onLoadEarlier() },
+                    loadSessionInfo = null,
                 )
             }
         }

@@ -294,8 +294,9 @@ public actor HcChatSource: ChatSource {
     guard let path = session?.transcriptPath else { return Bridge_V1_SessionInfoReply() }
     let scan = await Self.scanFacts(path: path, resuming: factsScans[path.path])
     factsScans[path.path] = scan
-    if factsScans.count > Self.factsScansLimit, let stale = factsScans.keys.first(where: { $0 != path.path }) {
-      factsScans[stale] = nil
+    // 超过上限时丢掉另一个文件的进度：字典无序，丢的是哪个不确定——丢了只是下次那个文件从头整读，结果不变
+    if factsScans.count > Self.factsScansLimit, let other = factsScans.keys.first(where: { $0 != path.path }) {
+      factsScans[other] = nil
     }
     let facts = scan.facts
     return .with {
@@ -312,7 +313,7 @@ public actor HcChatSource: ChatSource {
     scanSessionFacts(path: path, resuming: previous)
   }
 
-  /// 会话信息的增量进度最多留几个会话文件（超了随手丢一个别的）。
+  /// 会话信息的增量进度最多留几个会话文件（超了丢掉另一个文件的，见 sessionInfo）。
   private static let factsScansLimit = 16
 
   public func readScreen(terminal: String, lines: Int) async throws -> String {

@@ -67,6 +67,7 @@ class ChatScreenNoModsHintTest {
                     onAnswer = { _, _ -> },
                     onAnswerQuestion = { _, _ -> },
                     onLoadEarlier = {},
+                    loadSessionInfo = null,
                 )
             }
         }

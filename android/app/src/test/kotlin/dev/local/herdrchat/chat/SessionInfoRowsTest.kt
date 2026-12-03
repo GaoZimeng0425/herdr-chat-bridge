@@ -39,7 +39,7 @@ class SessionInfoRowsTest {
                 InfoRow("缓存命中", "98.5%"),
                 InfoRow("权限模式", "跳过所有确认", danger = true),
                 InfoRow("后台", "1 个在跑"),
-                InfoRow("用过的技能", "tdd · diagnosing-bugs · grilling"),
+                InfoRow("用过的技能", "tdd · diagnosing-bugs · grilling", maxLines = 3),
             ),
             sessionInfoRows(full, info, now),
         )

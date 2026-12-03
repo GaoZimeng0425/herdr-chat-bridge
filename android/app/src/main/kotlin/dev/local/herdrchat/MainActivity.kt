@@ -302,6 +302,7 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
                         onAnswer = vm::answerPermission,
                         onAnswerQuestion = vm::answerQuestion,
                         onLoadEarlier = { report -> vm.loadEarlier(onExpired = report) },
+                        loadSessionInfo = vm::sessionInfo,
                         showBack = !twoPane,
                         onRetryCommands = vm::retryCommands,
                     )

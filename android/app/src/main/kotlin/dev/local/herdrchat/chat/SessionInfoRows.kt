@@ -4,8 +4,11 @@ import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.SessionInfo
 import java.util.Locale
 
-/** 会话信息抽屉的一行：左标签右值；[danger] = 值用 err 色（只有「跳过所有确认」）。 */
-data class InfoRow(val label: String, val value: String, val danger: Boolean = false)
+/**
+ * 会话信息抽屉的一行：左标签右值；[danger] = 值用 err 色（只有「跳过所有确认」）；[maxLines] = 值最多占几行
+ * （只有「用过的技能」可折到 3 行，其余单行省略）。
+ */
+data class InfoRow(val label: String, val value: String, val danger: Boolean = false, val maxLines: Int = 1)
 
 /**
  * 会话信息抽屉的行（session-info 02，DESIGN.md session-info-sheet）：模型 / 分支 / 上下文 / 后台取自 [agent]
@@ -21,7 +24,7 @@ fun sessionInfoRows(agent: Agent, info: SessionInfo?, nowMs: Long): List<InfoRow
     info?.permissionMode?.trim()?.takeIf { it.isNotEmpty() }?.let { permissionRow(it) },
     agent.tools.takeIf { it > 0 }?.let { InfoRow("后台", "$it 个在跑") },
     info?.skills?.map { it.trim() }?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }
-        ?.let { InfoRow("用过的技能", it.joinToString(" · ")) },
+        ?.let { InfoRow("用过的技能", it.joinToString(" · "), maxLines = SKILLS_MAX_LINES) },
 )
 
 /** 「73%（730k / 1M）」；窗口未知只给「45k 已用」；已用为 0 → null。 */
@@ -50,6 +53,8 @@ fun sessionDuration(ms: Long): String {
 
 private fun percentOneDecimal(part: Long, whole: Long): String =
     String.format(Locale.ROOT, "%.1f%%", part * 100.0 / whole)
+
+private const val SKILLS_MAX_LINES = 3
 
 private const val BYPASS = "bypassPermissions"
 

@@ -292,10 +292,17 @@ class AppViewModel(private val context: Context) : ViewModel() {
         publish()
     }
 
-    /** 加载失败后的「重试」：重新打开当前会话。 */
-    /** 会话信息抽屉取数（session-info 02）：失败以异常冒出，抽屉保持已有显示。 */
-    suspend fun sessionInfo(terminal: String): SessionInfo = client.sessionInfo(terminal)
+    /** 会话信息抽屉取数（session-info 02）：失败记日志后照样抛出，抽屉保持已有显示。 */
+    suspend fun sessionInfo(terminal: String): SessionInfo = try {
+        client.sessionInfo(terminal)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "sessionInfo 失败: ${e.message}")
+        throw e
+    }
 
+    /** 加载失败后的「重试」：重新打开当前会话。 */
     fun reopenChat() {
         store.openTerminal?.let(::openChat)
     }

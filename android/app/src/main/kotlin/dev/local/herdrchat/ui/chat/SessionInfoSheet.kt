@@ -14,6 +14,11 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -24,9 +29,43 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.chat.InfoRow
+import dev.local.herdrchat.chat.sessionInfoRows
+import dev.local.herdrchat.net.Agent
+import dev.local.herdrchat.net.SessionInfo
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
+import kotlinx.coroutines.CancellationException
+
+/**
+ * 会话信息抽屉连同它的取数（session-info 02）：[open] 时弹出；打开那一刻取一次 bridge 那几项，开着时这条会话的
+ * turn / 状态变了（Watch 推来的 [agent] 变化）再取一次，关着不取、无定时器。取失败保持已有显示（只有 Agent
+ * 那几行或上一次的结果），不出错误态。[load] 为 null = 只显示 Agent 那几行。
+ */
+@Composable
+fun SessionInfoDrawer(
+    open: Boolean,
+    agent: Agent?,
+    load: (suspend (terminal: String) -> SessionInfo)?,
+    onDismiss: () -> Unit,
+) {
+    var info by remember(agent?.terminal) { mutableStateOf<SessionInfo?>(null) }
+    LaunchedEffect(open, agent?.terminal, agent?.turn, agent?.state) {
+        val terminal = agent?.terminal
+        if (open && terminal != null && load != null) {
+            try {
+                info = load(terminal)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 保持已有显示；失败原因由取数方记日志
+            }
+        }
+    }
+    if (open && agent != null) {
+        SessionInfoSheet(rows = sessionInfoRows(agent, info, System.currentTimeMillis()), onDismiss = onDismiss)
+    }
+}
 
 /**
  * 会话信息抽屉（session-info 02，DESIGN.md session-info-sheet）：点会话页头部弹出；下滑 / 点遮罩 / 返回键关。
@@ -75,8 +114,6 @@ fun SessionInfoContent(rows: List<InfoRow>, modifier: Modifier = Modifier) {
 
 @Composable
 private fun InfoLine(row: InfoRow) {
-    // 只有技能一行可折到 3 行（技能多时整列看得全）；其余单行省略
-    val maxLines = if (row.label == SKILLS_LABEL) 3 else 1
     Row(
         Modifier.fillMaxWidth().padding(vertical = S.infoRowV),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -88,7 +125,7 @@ private fun InfoLine(row: InfoRow) {
             fontSize = 13.sp,
             color = if (row.danger) C.Err else C.T1,
             textAlign = TextAlign.End,
-            maxLines = maxLines,
+            maxLines = row.maxLines,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
@@ -96,7 +133,6 @@ private fun InfoLine(row: InfoRow) {
 }
 
 const val SESSION_INFO_TAG = "session-info-sheet"
-private const val SKILLS_LABEL = "用过的技能"
 
 // —— Roborazzi 基线：全项（含跳过确认标红、技能折行）与只有 Agent 那几项 ——
 
@@ -118,7 +154,11 @@ internal fun SessionInfoFull() = sessionInfoPreview(
         InfoRow("缓存命中", "98.5%"),
         InfoRow("权限模式", "跳过所有确认", danger = true),
         InfoRow("后台", "1 个在跑"),
-        InfoRow("用过的技能", "tdd · diagnosing-bugs · grilling · code-review · writing-for-agents · to-spec · domain-modeling"),
+        InfoRow(
+            "用过的技能",
+            "tdd · diagnosing-bugs · grilling · code-review · writing-for-agents · to-spec · domain-modeling",
+            maxLines = 3,
+        ),
     ),
 )
 
