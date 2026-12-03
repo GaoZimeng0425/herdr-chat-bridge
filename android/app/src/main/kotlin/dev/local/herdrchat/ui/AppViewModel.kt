@@ -87,6 +87,8 @@ data class Snapshot(
     val loadingEarlier: Boolean = false,
     /** 服务端给的下一页历史游标（供顶部自动翻页按游标防失败死循环）。 */
     val historyCursor: String = "",
+    /** 本地配对偏好是否已完成首次读取：未就绪前不决定引导/主界面路由，避免冷启动首帧闪过引导页。 */
+    val prefsLoaded: Boolean = false,
     val url: String = "",
     val token: String = "",
     /** 当前会话草稿（chatv2 01 票：per-terminal，DataStore 持久化）。 */
@@ -132,6 +134,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private var currentDraft = ""
     private var draftWriteJob: Job? = null
 
+    private var prefsLoaded = false
     private var toolVisibility: ToolVisibility = ToolVisibility.ShowAll
     private var newMessageModel = false
 
@@ -192,6 +195,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 if (url.isNotBlank() && token.isNotBlank()) client.connect(url, token)
                 toolVisibility = ToolVisibility.fromRaw(prefs[stringPreferencesKey("toolCallVisibility")])
                 newMessageModel = prefs[newMessageModelKey] ?: false
+                prefsLoaded = true
                 // 未配置 = 引导页：不弹横幅（已挂着的也撤下）
                 val onboarding = url.isBlank() || token.isBlank()
                 bannerGate.setOnboarding(onboarding)
@@ -569,6 +573,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             moreHistory = store.moreHistory,
             loadingEarlier = store.loadingEarlier,
             historyCursor = store.historyCursor().orEmpty(),
+            prefsLoaded = prefsLoaded,
             url = url ?: _snapshot.value.url,
             token = token ?: _snapshot.value.token,
             draft = currentDraft,

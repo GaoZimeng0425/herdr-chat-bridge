@@ -34,6 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -133,6 +136,8 @@ fun ChatScreen(
     val context = LocalContext.current
     // `+` 开的面板（与手打 `/` 互不干扰）；换会话时关掉
     var paletteOpenedByButton by remember(snapshot.openTerminal) { mutableStateOf(false) }
+    // 输入框此刻是否聚焦：面板只在聚焦时开（失焦即关，用户 2026-12-03 定）
+    var composerFocused by remember { mutableStateOf(false) }
     // 进行中的工具卡（mods-live-channel 06）接在正式消息后面一起分组：与同一次回复里已落盘的工具并成一组
     val blocks = remember(snapshot.messages, snapshot.liveBlocks, snapshot.toolVisibility) {
         val withLiveTools = snapshot.messages + listOfNotNull(liveToolMessage(snapshot.liveBlocks))
@@ -350,8 +355,9 @@ fun ChatScreen(
             }
             // `+` 只切面板开关，草稿一个字都不动（用户 2026-12-02 定：别往输入框里塞 `/`）
             val toggleSkillPalette = { paletteOpenedByButton = !paletteOpenedByButton }
-            // 面板触发：手打 `/` 开头（草稿即过滤词），或点过 `+`（列全量）
-            val paletteQueryText = paletteQueryFor(draft, paletteOpenedByButton)
+            // 面板只在输入框聚焦时开（用户 2026-12-03 定：composer blur，这个浮动窗口也关闭）：
+            // 手打 `/` 的草稿还在，重新聚焦就再出现；`+` 开的那次随失焦关掉，不自己回来
+            val paletteQueryText = if (composerFocused) paletteQueryFor(draft, paletteOpenedByButton) else null
             // 每次打开面板向 bridge 拉一次最新清单（服务端纯内存读；已有列表时静默刷新不闪，空/失败时显加载）
             val paletteOpen = paletteQueryText != null
             LaunchedEffect(paletteOpen, snapshot.openTerminal) {
@@ -394,6 +400,11 @@ fun ChatScreen(
                 onInterrupt = onInterrupt,
                 onRetry = onRetry,
                 onTogglePalette = toggleSkillPalette,
+                // 输入框失焦 = 面板关（`+` 开的那次一并收掉）；聚焦状态回来时手打 `/` 的面板自己再出现
+                onInputFocusChanged = { focused ->
+                    if (composerFocused != focused) composerFocused = focused
+                    if (!focused && paletteOpenedByButton) paletteOpenedByButton = false
+                },
                 panel = if (paletteQueryText != null) {
                     {
                         CommandPalettePanel(
@@ -526,7 +537,11 @@ private fun AiStreaming(text: String, cursor: Boolean = false) {
  *
  * 命令面板开着时经 [panel] 槽画在**同一个胶囊的上半截**（面板在上、1dp 发丝线、输入行在下——
  * 用户 2026-12-02 定：面板与输入栏等宽同材质，是同一个组件；此前面板是贴屏幕边的 Sheet，
- * 和输入栏毫无关系）；面板关着时就是单行胶囊。[panel] 非空即「面板开着」，`+` 的高亮跟着它走。
+ * 和输入栏毫无关系）；面板关着时就是单行胶囊。[panel] 非空即「面板开着」，`+` 的高亮跟着它走
+ * （开着转 primary 色——用户 2026-12-03 定「`+` 不要蓝色」）。
+ *
+ * 点 `+` = 输入框进入聚焦态（键盘弹出）再开 / 关面板（用户 2026-12-03 定）；输入框的聚焦变化经
+ * [onInputFocusChanged] 报给调用方——面板只在聚焦时开，失焦即关由调用方收尾。
  */
 @Composable
 internal fun ComposerBar(
@@ -539,12 +554,14 @@ internal fun ComposerBar(
     onInterrupt: (reportError: (String) -> Unit) -> Unit,
     onRetry: () -> Unit,
     onTogglePalette: () -> Unit = {},
+    onInputFocusChanged: (Boolean) -> Unit = {},
     panel: (@Composable () -> Unit)? = null,
 ) {
     val button = composerButton(working, draftBlank = draft.isBlank())
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val inputFocus = remember { FocusRequester() }
     // 用 TextFieldValue 托管选区：外部写入（点 `+` 填 `/`、点选 skill 补全、切换会话恢复草稿）时
     // 将光标置到末尾，避免聚焦态点 `+` 后继续打字插到 `/` 前面；普通键入与手动移动光标完全保留。
     // 草稿经 VM 异步回流：键入时先写 fieldValue、draft 下一帧才追上——所以只在 draft 相对
@@ -582,13 +599,18 @@ internal fun ComposerBar(
                 Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onTogglePalette),
+                    .clickable {
+                        // 点 `+` 是输入栏里的操作：输入框先进入聚焦态（键盘弹出），再开 / 关面板
+                        inputFocus.requestFocus()
+                        keyboardController?.show()
+                        onTogglePalette()
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     HerdrIcons.Add,
                     contentDescription = if (panel != null) "关闭命令面板" else "命令面板",
-                    tint = if (panel != null) C.Tint else C.T2,
+                    tint = if (panel != null) C.T1 else C.T2,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -601,7 +623,11 @@ internal fun ComposerBar(
                     fieldValue = next
                     if (textChanged) onDraftChange(next.text)
                 },
-                modifier = Modifier.weight(1f).testTag(COMPOSER_INPUT_TAG),
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(inputFocus)
+                    .onFocusChanged { onInputFocusChanged(it.isFocused) }
+                    .testTag(COMPOSER_INPUT_TAG),
                 cursorBrush = SolidColor(C.Tint),
                 textStyle = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, color = C.T1),
                 maxLines = 4,
