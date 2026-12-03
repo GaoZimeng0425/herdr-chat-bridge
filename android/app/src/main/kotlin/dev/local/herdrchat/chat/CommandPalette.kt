@@ -34,7 +34,8 @@ fun paletteQuery(draft: String): String? {
  * - 手打 `/`：草稿自己就是过滤词（[paletteQuery]）；
  * - 点 `+`（[openedByButton]）：只切一个开关，草稿一个字都不动——面板列全量，不拿草稿当过滤词
  *   （草稿里是用户写给 Claude 的话，拿它去过滤命令没有道理）。
- * 手打 `/` 闭合（出现空格）时 [paletteQuery] 回 null，但只要开关还开着面板就还开着，由 `+` 负责关。
+ * 手打 `/` 闭合（出现空格）时 [paletteQuery] 回 null，但只要开关还开着面板就还开着，由 `+` 或输入框失焦关
+ * （面板只在输入框聚焦时开，2026-12-03 用户定——聚焦与否由调用方判定，这里不管）。
  */
 fun paletteQueryFor(draft: String, openedByButton: Boolean): String? =
     if (openedByButton) "" else paletteQuery(draft)
