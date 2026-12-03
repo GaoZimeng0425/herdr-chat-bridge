@@ -104,13 +104,18 @@ struct LiveClientTests {
     let agents = await rec.agents
     for agent in agents {
       print(
-        "LIVE-CLIENT \(agent.terminal) model='\(agent.model)' parent='\(agent.parent)' "
+        "LIVE-CLIENT \(agent.terminal) model='\(agent.model)' branch='\(agent.branch)' cwd='\(agent.cwd)' "
+          + "parent='\(agent.parent)' "
           + "state=\(agent.state?.label ?? "无") turn=\(agent.turn) seen=\(agent.seen)"
       )
     }
     #expect(
       agents.contains { !$0.model.isEmpty },
       "部署的 bridge 应带出模型名：\(agents.map { "\($0.terminal)='\($0.model)'" })")
+    // session-info 01：会话开在 git 仓库里时带出当前分支
+    #expect(
+      agents.contains { !$0.branch.isEmpty },
+      "部署的 bridge 应带出分支：\(agents.map { "\($0.terminal)='\($0.branch)'" })")
   }
 
   @Test func wrongTokenStaysUnauthenticated() async throws {
