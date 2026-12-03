@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.local.herdrchat.bridgePrefs
@@ -180,6 +181,10 @@ class AppViewModel(private val context: Context) : ViewModel() {
     val snapshot: StateFlow<Snapshot> = _snapshot
 
     init {
+        // 命令收藏已删（2026-12-03）：清掉旧版本留在偏好里的收藏键，没有代码再读它
+        viewModelScope.launch {
+            context.bridgePrefs.edit { it.remove(stringSetPreferencesKey("cmdpal.favorites")) }
+        }
         viewModelScope.launch {
             context.bridgePrefs.data.collect { prefs ->
                 val url = prefs[bridgeUrlKey].orEmpty()
