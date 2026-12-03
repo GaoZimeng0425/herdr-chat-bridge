@@ -49,6 +49,7 @@ public enum ProtoMapping {
       parent: a.parent,
       model: a.model,
       effort: a.effort,
+      branch: a.branch,
       contextUsedTokens: a.contextUsedTokens,
       contextWindowTokens: a.contextWindowTokens,
       isAgent: a.isAgent

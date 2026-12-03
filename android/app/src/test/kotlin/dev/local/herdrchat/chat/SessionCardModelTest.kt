@@ -195,15 +195,21 @@ class SessionCardModelTest {
         assertEquals("", formatWhere(""))
     }
 
-    // —— 5. 模型 · effort ——
+    // —— 5. 分支 · 模型 · effort（session-info 01）——
 
     @Test
-    fun `第三行模型与 effort：只取到一个时只显示一个 都没有为空串`() {
-        assertEquals("opus-5-5 · high", formatModelEffort("opus-5-5", "high"))
-        assertEquals("opus-5-5", formatModelEffort("opus-5-5", ""))
-        assertEquals("medium", formatModelEffort("", "medium"))
-        assertEquals("", formatModelEffort("", ""))
-        assertEquals("", formatModelEffort("  ", " "))
+    fun `第三行分支 模型 effort 依次拼接`() {
+        assertEquals("main · opus-5-5 · high", formatCardMeta("main", "opus-5-5", "high"))
+    }
+
+    @Test
+    fun `第三行缺哪项不显示哪项 不留孤立分隔点`() {
+        assertEquals("opus-5-5 · high", formatCardMeta("", "opus-5-5", "high"))
+        assertEquals("feature/x · high", formatCardMeta("feature/x", "", "high"))
+        assertEquals("0123456 · opus-5-5", formatCardMeta("0123456", "opus-5-5", ""))
+        assertEquals("main", formatCardMeta("main", " ", ""))
+        assertEquals("medium", formatCardMeta("", "", "medium"))
+        assertEquals("", formatCardMeta(" ", "  ", " "))
     }
 
     // —— 6. tools 角标 ——

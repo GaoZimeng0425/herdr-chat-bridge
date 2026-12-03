@@ -30,6 +30,8 @@ public struct Agent: Identifiable, Equatable, Hashable, Sendable {
   public let model: String
   /// 推理强度（low / medium / high）；空串 = 取不到
   public let effort: String
+  /// 会话目录所在 git 仓库的当前分支（分离 HEAD 为短提交号）；空串 = 不在仓库 / 取不到（session-info 01）
+  public let branch: String
   /// 上下文已用 token 数；0 = 取不到
   public let contextUsedTokens: Int64
   /// 上下文窗口 token 数；0 = 查不到
@@ -54,6 +56,7 @@ public struct Agent: Identifiable, Equatable, Hashable, Sendable {
     parent: String = "",
     model: String = "",
     effort: String = "",
+    branch: String = "",
     contextUsedTokens: Int64 = 0,
     contextWindowTokens: Int64 = 0,
     isAgent: Bool = true
@@ -74,6 +77,7 @@ public struct Agent: Identifiable, Equatable, Hashable, Sendable {
     self.parent = parent
     self.model = model
     self.effort = effort
+    self.branch = branch
     self.contextUsedTokens = contextUsedTokens
     self.contextWindowTokens = contextWindowTokens
     self.isAgent = isAgent

@@ -192,17 +192,8 @@ fun formatWhere(where: String): String {
     }
 }
 
-/** 第三行「模型 · effort」：只取到一个时只显示那个，都没有返回空串。 */
-fun formatModelEffort(model: String, effort: String): String {
-    val m = model.trim()
-    val e = effort.trim()
-    return when {
-        m.isNotEmpty() && e.isNotEmpty() -> "$m · $e"
-        m.isNotEmpty() -> m
-        e.isNotEmpty() -> e
-        else -> ""
-    }
-}
+/** 第三行「分支 · 模型 · effort」（session-info 01）：缺哪项不显示哪项、不留孤立分隔点，都没有返回空串。 */
+fun formatCardMeta(branch: String, model: String, effort: String): String = joinDotted(branch, model, effort)
 
 /** tools 角标数字：<= 0 返回 null（不显示），超过 99 返回 "99+"。 */
 fun formatToolsCount(tools: Long): String? = when {

@@ -12,15 +12,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Grok 风深色主题（prototype/hifi-grok.html 定稿落地）：
@@ -102,6 +108,12 @@ object S {
     val childConnectorRadius = 7.dp // spacing.child-connector：子会话竖折底左圆角
     val childConnectorStroke = 1.5.dp // spacing.child-connector：子会话竖折线宽
     val childRowIndent = 20.dp // spacing.child-connector：子会话行左侧竖折缩进
+
+    val segmentMin = 52.dp // spacing.segment-min：分段钮每段最小宽（Common.SegmentedChoice；长标签各段自行撑宽）
+    val segmentOuter = 4.dp // spacing.segment-outer：分段钮玻璃胶囊容器内距
+    val segmentGap = 2.dp // spacing.segment-gap：分段钮段间距
+    val segmentPaddingH = 12.dp // spacing.segment-padding：分段钮段内距，横向
+    val segmentPaddingV = 8.dp // spacing.segment-padding：分段钮段内距，纵向
 
     // 会话页消息样式尺寸（DESIGN.md md 尺寸表；数值取自 T3 Code 手机端）
     val codeFrame = RoundedCornerShape(8.dp) // rounded.md-code-frame：代码块 / 表格外框
@@ -200,27 +212,71 @@ private class FlatPressNode(
     }
 }
 
+/**
+ * 字体大小档位（设置页「字体大小」）：在 app 内再缩放一档，与系统字体大小叠乘。口径同系统的
+ * 「字体大小」：只缩文字（sp），间距与图标（dp）不动。
+ */
+enum class FontScale(val label: String, val scale: Float) {
+    Small("小", 0.875f),
+    Standard("标准", 1.0f),
+    Large("大", 1.15f),
+    ExtraLarge("特大", 1.35f),
+    ;
+
+    companion object {
+        fun fromRaw(raw: String?): FontScale = entries.firstOrNull { it.name == raw } ?: Standard
+    }
+
+    /**
+     * 把本档倍率叠到 [density] 的 sp ↔ dp **换算结果**上；标准档原样返回，不触发多余重组。
+     * 不能按 fontScale 线性重算：Android 14+ 系统字体放大后 sp→dp 是非线性的（大字号放大得少），
+     * 各档只在系统给的换算上乘倍率，缩放比例才不随字号漂移、四档才严格单调。
+     */
+    fun applyTo(density: Density): Density =
+        if (this == Standard) density else ScaledDensity(density, scale)
+}
+
+/** 在原 [Density] 的文字换算结果上乘 [scale]；dp 的换算与 dp 密度原样交给原对象。 */
+private class ScaledDensity(
+    private val base: Density,
+    private val scale: Float,
+) : Density {
+    override val density: Float get() = base.density
+    override val fontScale: Float get() = base.fontScale * scale
+
+    override fun TextUnit.toDp(): Dp = with(base) { this@toDp.toDp() } * scale
+    override fun TextUnit.toPx(): Float = with(base) { this@toPx.toPx() } * scale
+    override fun TextUnit.roundToPx(): Int = (with(base) { this@roundToPx.toPx() } * scale).roundToInt()
+    override fun Dp.toSp(): TextUnit = with(base) { (this@toSp / scale).toSp() }
+    override fun Dp.toPx(): Float = with(base) { this@toPx.toPx() }
+    override fun Dp.roundToPx(): Int = with(base) { this@roundToPx.roundToPx() }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HerdrTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            background = C.Bg,
-            surface = C.Bg,
-            surfaceVariant = C.Surf,
-            secondaryContainer = C.Surf2,
-            primary = C.Tint,
-            onPrimary = C.OnLight,
-            error = C.Err,
-            onBackground = C.T1,
-            onSurface = C.T1,
-        ),
-    ) {
-        // 必须在 MaterialTheme 内部覆写：MaterialTheme 自己会提供默认 M3 ripple（Android 12+ 带雪花噪点与波纹动画）
-        CompositionLocalProvider(
-            LocalIndication provides FlatPressIndication,
-            LocalRippleConfiguration provides null,
-            content = content,
-        )
+fun HerdrTheme(fontScale: FontScale = FontScale.Standard, content: @Composable () -> Unit) {
+    val base = LocalDensity.current
+    val scaled = remember(fontScale, base) { fontScale.applyTo(base) }
+    CompositionLocalProvider(LocalDensity provides scaled) {
+        MaterialTheme(
+            colorScheme = darkColorScheme(
+                background = C.Bg,
+                surface = C.Bg,
+                surfaceVariant = C.Surf,
+                secondaryContainer = C.Surf2,
+                primary = C.Tint,
+                onPrimary = C.OnLight,
+                error = C.Err,
+                onBackground = C.T1,
+                onSurface = C.T1,
+            ),
+        ) {
+            // 必须在 MaterialTheme 内部覆写：MaterialTheme 自己会提供默认 M3 ripple（Android 12+ 带雪花噪点与波纹动画）
+            CompositionLocalProvider(
+                LocalIndication provides FlatPressIndication,
+                LocalRippleConfiguration provides null,
+                content = content,
+            )
+        }
     }
 }

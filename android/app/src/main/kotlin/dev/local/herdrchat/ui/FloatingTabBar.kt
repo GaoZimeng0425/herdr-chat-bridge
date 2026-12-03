@@ -46,11 +46,13 @@ fun FloatingTabBar(
     selected: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    hazeState: HazeState? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier
-            .clip(CircleShape) // 总规矩 7：clip 先于 background/clickable
+            .clip(CircleShape) // 总规矩 7：clip 先于 hazeChild/background/clickable，防止 haze 露出矩形底
+            .then(floatingTabGlass(hazeState))
             .background(C.GlassVeil, CircleShape)
             .border(1.dp, C.GlassStroke, CircleShape)
             .heightIn(min = 60.dp) // glass.tab-height：内容自适应但不低于 60
@@ -95,13 +97,12 @@ fun FloatingTabBar(
 }
 
 /**
- * 悬浮胶囊的 blur 层（MainTabs 与 pad 双栏左栏共用，02 票收编）：API 31+ 走
- * hazeChild 真背景模糊（veil tint 遮蔽 90% + 20dp blur）；API 30 只靠圆角内
- * GlassVeil——Haze 的回退会把 tint 涂成方块底（实锤截图后改）。
- * hazeState 传 null 跳过 blur 通道（Robolectric 预览基线走 veil 形保确定性，
+ * 悬浮胶囊的 blur 层（收在 FloatingTabBar 的 clip(CircleShape) 之后，避免外部误挂到 clip 外露出矩形底）：
+ * API 31+ 走 hazeChild 真背景模糊（veil tint 遮蔽 90% + 20dp blur）；API 30 只靠圆角内
+ * GlassVeil。hazeState 传 null 跳过 blur 通道（Robolectric 预览基线走 veil 形保确定性，
  * 真机 blur 效果眼验）。
  */
-fun floatingTabGlass(hazeState: HazeState?): Modifier =
+private fun floatingTabGlass(hazeState: HazeState?): Modifier =
     if (hazeState != null && Build.VERSION.SDK_INT >= 31) {
         Modifier.hazeChild(
             hazeState,

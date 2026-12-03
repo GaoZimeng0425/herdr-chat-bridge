@@ -19,6 +19,7 @@ import dev.local.herdrchat.chat.ToolVisibility
 import dev.local.herdrchat.chat.needsYouCount
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.ui.theme.C
+import dev.local.herdrchat.ui.theme.FontScale
 import dev.local.herdrchat.ui.theme.HerdrTheme
 
 /** 主 Tab（页序即 pager 下标）。手机三 Tab；pad 双栏只有 Inbox/Spaces 两 tab + ⚙。 */
@@ -93,6 +94,8 @@ internal fun MainShell(
                         onScanPair = onScanPair,
                         toolVisibility = snapshot.toolVisibility,
                         onToolVisibilityChange = vm::setToolVisibility,
+                        fontScale = snapshot.fontScale,
+                        onFontScaleChange = vm::setFontScale,
                         newMessageModel = snapshot.newMessageModel,
                         onNewMessageModelChange = vm::setNewMessageModel,
                     )
@@ -135,6 +138,7 @@ internal fun MainShell(
             },
             onOpen = onOpen,
             onToolVisibilityChange = vm::setToolVisibility,
+            onFontScaleChange = vm::setFontScale,
             onNewMessageModelChange = vm::setNewMessageModel,
             onOpenSpace = onOpenSpace,
             onOpenSearch = onOpenSearch,
@@ -170,6 +174,7 @@ private fun PhoneTabs(
     onDisconnect: () -> Unit,
     onOpenUsage: () -> Unit = {},
     onToolVisibilityChange: (ToolVisibility) -> Unit = {},
+    onFontScaleChange: (FontScale) -> Unit = {},
     onNewMessageModelChange: (Boolean) -> Unit = {},
 ) {
     val pagerState = rememberPagerState { MainTab.entries.size }
@@ -191,6 +196,8 @@ private fun PhoneTabs(
                     onScanPair = onScanPair,
                     toolVisibility = snapshot.toolVisibility,
                     onToolVisibilityChange = onToolVisibilityChange,
+                    fontScale = snapshot.fontScale,
+                    onFontScaleChange = onFontScaleChange,
                     newMessageModel = snapshot.newMessageModel,
                     onNewMessageModelChange = onNewMessageModelChange,
                 )
@@ -202,10 +209,11 @@ private fun PhoneTabs(
             },
             selected = tab,
             onSelect = onSelectTab,
+            hazeState = hazeState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 14.dp) // glass.tab-bottom
-                .then(floatingTabGlass(hazeState)),
+                // glass.tab-bottom
+                .padding(bottom = 14.dp),
         )
     }
 }

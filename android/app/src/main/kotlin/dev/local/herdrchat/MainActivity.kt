@@ -18,6 +18,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,6 +50,8 @@ import dev.local.herdrchat.ui.UsageScreen
 import dev.local.herdrchat.ui.padLayoutMode
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 class MainActivity : ComponentActivity() {
     /**
@@ -73,26 +76,30 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            HerdrTheme {
-                val vm: AppViewModel = viewModel(
-                    factory = object : ViewModelProvider.Factory {
-                        @Suppress("UNCHECKED_CAST")
-                        override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                            AppViewModel(applicationContext) as T
-                    },
-                )
-                // adb 配置直通：am start --es url … --es token …（免手机手输；冷启动语义）
-                intent.getStringExtra("url")?.let { url ->
-                    intent.getStringExtra("token")?.let { token ->
-                        vm.connect(url, token)
-                        intent.removeExtra("url")
-                        intent.removeExtra("token")
-                    }
+            val vm: AppViewModel = viewModel(
+                factory = object : ViewModelProvider.Factory {
+                    @Suppress("UNCHECKED_CAST")
+                    override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                        AppViewModel(applicationContext) as T
+                },
+            )
+            // adb 配置直通：am start --es url … --es token …（免手机手输；冷启动语义）
+            intent.getStringExtra("url")?.let { url ->
+                intent.getStringExtra("token")?.let { token ->
+                    vm.connect(url, token)
+                    intent.removeExtra("url")
+                    intent.removeExtra("token")
                 }
-                // widget 直达首帧（冷启动）：SideEffect 落地后消费（不在组合期写状态），
-                // removeExtra 保证重组幂等；后续新 intent 走 onNewIntent。
-                // 未配置时 extra 留在状态里待配置，配置就绪即直达（RootNav gate）
-                SideEffect { consumeTerminal(intent) }
+            }
+            // widget 直达首帧（冷启动）：SideEffect 落地后消费（不在组合期写状态），
+            // removeExtra 保证重组幂等；后续新 intent 走 onNewIntent。
+            // 未配置时 extra 留在状态里待配置，配置就绪即直达（RootNav gate）
+            SideEffect { consumeTerminal(intent) }
+            // 字体档位取自 app 状态，改设置立刻全 app 生效。初值同步取快照里的当前值：转屏重建 Activity 时
+            // ViewModel 还活着，非标准档位不会先闪一帧标准字号
+            val fontScaleFlow = remember(vm) { vm.snapshot.map { it.fontScale }.distinctUntilChanged() }
+            val fontScale by fontScaleFlow.collectAsStateWithLifecycle(initialValue = vm.snapshot.value.fontScale)
+            HerdrTheme(fontScale = fontScale) {
                 RootNav(vm, pendingTerminal.value, onTerminalOpened = { pendingTerminal.value = null })
             }
         }

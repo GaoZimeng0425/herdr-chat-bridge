@@ -25,6 +25,7 @@ import dev.local.herdrchat.chat.bannerFor
 import dev.local.herdrchat.chat.clearBanner
 import dev.local.herdrchat.chat.dismiss
 import dev.local.herdrchat.chat.show
+import dev.local.herdrchat.fontScaleKey
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.BridgeState
@@ -36,6 +37,7 @@ import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.isCursorExpired
 import dev.local.herdrchat.net.isPromptResolved
 import dev.local.herdrchat.newMessageModelKey
+import dev.local.herdrchat.ui.theme.FontScale
 import dev.local.herdrchat.usageReminderKey
 import dev.local.herdrchat.widget.WidgetRenderer
 import dev.local.herdrchat.widget.WidgetState
@@ -98,6 +100,8 @@ data class Snapshot(
     val commands: CommandCatalogUi = CommandCatalogUi.Idle,
     /** 聊天里显示多少工具调用（对齐 T3 Code 的 ToolCallVisibility；审批/提问不受它影响）。 */
     val toolVisibility: ToolVisibility = ToolVisibility.ShowAll,
+    /** 全局字体缩放档位（设置页「字体大小」；与系统字体大小叠乘）。 */
+    val fontScale: FontScale = FontScale.Standard,
     /** 设置里的「新消息模型（试验）」（message-model 02，默认关）：开着时打开会话走 OpenProjected、按整串画。 */
     val newMessageModel: Boolean = false,
     /** 账户用量（session-info 03）：bridge 转来的最新一份读数；null = 还没有（Inbox 不显示小条）。 */
@@ -141,6 +145,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
     private var prefsLoaded = false
     private var toolVisibility: ToolVisibility = ToolVisibility.ShowAll
+    private var fontScale: FontScale = FontScale.Standard
     private var newMessageModel = false
     private var usageReminder = false
 
@@ -200,6 +205,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 val token = prefs[bridgeTokenKey].orEmpty()
                 if (url.isNotBlank() && token.isNotBlank()) client.connect(url, token)
                 toolVisibility = ToolVisibility.fromRaw(prefs[stringPreferencesKey("toolCallVisibility")])
+                fontScale = FontScale.fromRaw(prefs[fontScaleKey])
                 newMessageModel = prefs[newMessageModelKey] ?: false
                 usageReminder = prefs[usageReminderKey] ?: false
                 prefsLoaded = true
@@ -527,6 +533,13 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     }
 
+    /** 字体大小档位：只落盘，由偏好收集器汇入快照并驱动顶层 HerdrTheme。 */
+    fun setFontScale(scale: FontScale) {
+        viewModelScope.launch {
+            context.bridgePrefs.edit { it[fontScaleKey] = scale.name }
+        }
+    }
+
     /** unary 调用：快败（deadline 已在客户端配好），失败记日志 + 可选回执处理，不打断 UI。 */
     private fun launchUnary(
         what: String,
@@ -591,6 +604,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             draft = currentDraft,
             commands = commandsUi,
             toolVisibility = toolVisibility,
+            fontScale = fontScale,
             newMessageModel = newMessageModel,
             accountUsage = store.accountUsage,
             usageReminder = usageReminder,

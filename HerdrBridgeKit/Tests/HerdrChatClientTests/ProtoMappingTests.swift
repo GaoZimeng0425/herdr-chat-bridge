@@ -70,6 +70,7 @@ import Testing
           $0.tools = 1
           $0.seen = 3
           $0.effort = "high"
+          $0.branch = "feature/si-01"
           $0.contextUsedTokens = 123_000
           $0.contextWindowTokens = 1_000_000
           $0.isAgent = true
@@ -99,6 +100,7 @@ import Testing
     #expect(agents[0].where_ == "MEETING / 1")
     #expect(agents[0].tools == 1)
     #expect(agents[0].effort == "high")
+    #expect(agents[0].branch == "feature/si-01")
     #expect(agents[0].contextUsedTokens == 123_000)
     #expect(agents[0].contextWindowTokens == 1_000_000)
     #expect(agents[0].isAgent)

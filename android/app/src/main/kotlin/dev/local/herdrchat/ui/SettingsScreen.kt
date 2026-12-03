@@ -21,13 +21,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.chat.ToolVisibility
 import dev.local.herdrchat.ui.theme.C
+import dev.local.herdrchat.ui.theme.FontScale
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
+import dev.local.herdrchat.ui.theme.Ty
+
+internal const val FONT_SCALE_PREVIEW_TAG = "font-scale-preview"
 
 /** 设置（定稿 B ⑧）：无线分组、开放行；断开 = 玻璃胶囊红字行。 */
 @Composable
@@ -40,6 +48,8 @@ fun SettingsScreen(
     onToolVisibilityChange: (ToolVisibility) -> Unit = {},
     newMessageModel: Boolean = false,
     onNewMessageModelChange: (Boolean) -> Unit = {},
+    fontScale: FontScale = FontScale.Standard,
+    onFontScaleChange: (FontScale) -> Unit = {},
 ) {
     // 分组变多后小屏装不下：整页可滚
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -92,6 +102,37 @@ fun SettingsScreen(
             Text("断开连接", fontSize = 14.5.sp, color = C.Err)
         }
 
+        // 字体大小：label 在左、分段钮在右（用户 2026-12-02 定「选择应该是 toggle button」，不逐行打勾）；
+        // 下面一段会话正文实时预览。与系统字体大小叠乘，即刻全局生效
+        LabelControlRow(
+            label = { SetLabel("字体大小") },
+            control = {
+                SegmentedChoice(
+                    options = FontScale.entries,
+                    selected = fontScale,
+                    onSelect = onFontScaleChange,
+                    label = { it.label },
+                )
+            },
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .clip(S.rowCard)
+                .background(C.Surf)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            Text(
+                "这是一段会话正文预览，切换档位后立刻生效。",
+                fontSize = Ty.bodySize,
+                lineHeight = Ty.bodyLine,
+                color = C.T1,
+                modifier = Modifier.testTag(FONT_SCALE_PREVIEW_TAG),
+            )
+        }
+        SetHint("全局缩放文字，与系统字体大小叠乘。")
+
         // 聊天里的工具调用（对齐 T3 Code）：四档单选；审批、提问、错误始终显示
         SectionHeader("聊天里的工具调用")
         ToolVisibility.entries.forEach { visibility ->
@@ -104,9 +145,7 @@ fun SettingsScreen(
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().padding(horizontal = 30.dp)) {
-            Text("隐藏 agent 执行的命令、修改与搜索；审批、提问与失败提示始终显示。", fontSize = 12.5.sp, color = C.T3)
-        }
+        SetHint("隐藏 agent 执行的命令、修改与搜索；审批、提问与失败提示始终显示。")
 
         // 新消息模型（message-model 02）：默认关；开着时打开会话按 bridge 投影层的整串画（本阶段没有实时，新回复重开才看得到）
         SectionHeader("试验")
@@ -118,9 +157,7 @@ fun SettingsScreen(
                 Icon(HerdrIcons.Check, contentDescription = "已开启", tint = C.Tint, modifier = Modifier.size(18.dp))
             }
         }
-        Box(Modifier.fillMaxWidth().padding(horizontal = 30.dp)) {
-            Text("打开会话时按新的消息顺序显示最近 300 条历史（暂不能往上翻）；新回复要重新打开会话才看得到。", fontSize = 12.5.sp, color = C.T3)
-        }
+        SetHint("打开会话时按新的消息顺序显示最近 300 条历史（暂不能往上翻）；新回复要重新打开会话才看得到。")
 
         SectionHeader("关于")
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -143,6 +180,65 @@ internal fun SetRow(onClick: (() -> Unit)? = null, content: @Composable androidx
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
+}
+
+/** 设置行的 label（14.5sp primary，单行）。 */
+@Composable
+private fun SetLabel(text: String) {
+    Text(text, fontSize = 14.5.sp, color = C.T1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** 一组设置下方的灰字说明（tertiary 12.5sp，左右缩进 30）。 */
+@Composable
+private fun SetHint(text: String) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 30.dp)) {
+        Text(text, fontSize = 12.5.sp, color = C.T3)
+    }
+}
+
+/**
+ * 「label 在左、控件在右」的设置行，内外距同 [SetRow]。并排放不下时（窄屏 + 大字号）改成上下排：
+ * label 整行在上、控件靠右在下——宁可多占一行，也不挤坏控件。
+ */
+@Composable
+private fun LabelControlRow(label: @Composable () -> Unit, control: @Composable () -> Unit) {
+    Layout(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 2.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        content = {
+            label()
+            control()
+        },
+    ) { measurables, constraints ->
+        val gap = 12.dp.roundToPx()
+        val labelMeasurable = measurables[0]
+        val controlMeasurable = measurables[1]
+        // 先用 intrinsic 宽度判断并排放不放得下：同一个 Measurable 在一趟布局里只能 measure 一次
+        val fitsInline =
+            labelMeasurable.maxIntrinsicWidth(Constraints.Infinity) + gap + controlMeasurable.maxIntrinsicWidth(Constraints.Infinity) <=
+                constraints.maxWidth
+        if (fitsInline) {
+            val wrapContent = Constraints(maxWidth = constraints.maxWidth)
+            val label = labelMeasurable.measure(wrapContent)
+            val control = controlMeasurable.measure(wrapContent)
+            val height = maxOf(label.height, control.height)
+            layout(constraints.maxWidth, height) {
+                label.placeRelative(0, (height - label.height) / 2)
+                control.placeRelative(constraints.maxWidth - control.width, (height - control.height) / 2)
+            }
+        } else {
+            val fullWidth = Constraints(maxWidth = constraints.maxWidth)
+            val label = labelMeasurable.measure(fullWidth.copy(minWidth = constraints.maxWidth))
+            val control = controlMeasurable.measure(fullWidth)
+            val height = label.height + gap + control.height
+            layout(constraints.maxWidth, height) {
+                label.placeRelative(0, 0)
+                control.placeRelative(constraints.maxWidth - control.width, label.height + gap)
+            }
+        }
+    }
 }
 
 @Preview(widthDp = 360, heightDp = 900)
