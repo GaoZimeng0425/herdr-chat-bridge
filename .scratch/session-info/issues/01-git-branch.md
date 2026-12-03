@@ -8,7 +8,7 @@
 
 **Touches:** 协议（`Agent` 新增分支字段）；bridge 的会话列表（按会话 `cwd` 读分支）；Android 会话页头部副标题、会话卡片第三行；iOS 跟着改到能编译；DESIGN.md（副标题与卡片第三行的拼法）
 
-**Status:** 已合并、已从 main 部署（2026-12-03），待真机验收
+**Status:** done（2026-12-03 用户 Pad 真机验收通过）
 
 - [x] bridge 不跑 git 命令：从会话 `cwd` 往上找 `.git`；是目录就读其中的 `HEAD`，是文件（worktree / 子模块，内容为 `gitdir: …`）就跟到那个目录读 `HEAD`；`ref: refs/heads/<名>` → 分支名，裸提交号 → 前 7 位；找不到 / 读不了 → 空
 - [x] 更新时机同现有的模型 / effort 字段（hc 事件到来时重算），不加定时器；同一目录的结果可以缓存到下一次事件
@@ -16,7 +16,7 @@
 - [x] Android：会话页副标题「项目目录 · 分支 · 模型」、会话卡片第三行「分支 · 模型 · effort」，缺哪项就不显示哪项、不留孤立的分隔点；单行省略
 - [x] DESIGN.md 先改 `chat-header` 与 `session-card` 条目再实现；截图基线随之重录（逐张确认只是新增分支文字）
 - [x] 测试：bridge 主缝（假 hc + 临时目录里造 `.git` 目录 / worktree 的 `.git` 文件 / 分离 HEAD / 非仓库 → 真实 gRPC 客户端收到的分支）；Android 拼法纯函数单测；全量全绿；iOS 编译通过
-- [ ] 真机眼验留用户：worktree 里的会话显示 feature 分支名，主仓库的显示 main；Mac 上切分支后，下一次会话有动静时手机上跟着变
+- [x] 真机眼验留用户：worktree 里的会话显示 feature 分支名，主仓库的显示 main；Mac 上切分支后，下一次会话有动静时手机上跟着变
 
 **Out of scope**
 
@@ -44,7 +44,7 @@
 - 部署后对已部署 bridge 核验（`APP_LIVE=1 swift test --filter LiveClientTests/snapshotCarriesModelAndParent`）：主仓库目录的会话 `main`，`herdr-mm-07-paging` / `herdr-si-01-branch` / `herdr-si-03-usage` 三个 worktree 的会话各为自己的 feature 分支。
 - APK（main `ac8dd43` 之前的 `e11e3c4` 出包，差异只是一条测试）已装 Pad `0782B800499C3540`。部署租约归 main。
 
-### 真机验收清单（留用户）
+### 真机验收清单（2026-12-03 用户验收通过）
 
 1. Inbox 会话卡片第三行是「分支 · 模型 · effort」：开在 worktree 里的会话（如 si-03、mm-07）显示各自的 `feature/…`，主仓库目录的显示 `main`；不在 git 仓库里的会话只有「模型 · effort」，前面没有孤立的「·」。
 2. 点开会话，标题下副标题是「项目目录 · 分支 · 模型」。

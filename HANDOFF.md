@@ -73,6 +73,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **session-info 01 会话显示 git 分支已收官（2026-12-03，ff 到 `ac8dd43`，已部署，Pad 真机验收通过，租约已释放）**：卡片第三行「分支 · 模型 · effort」、会话页副标题「项目目录 · 分支 · 模型」；bridge 只读 `.git`/`HEAD` 不跑 git（`GitBranch.swift`），proto `Agent.branch = 22`。记录在 `.scratch/session-info/issues/01-git-branch.md`。下一张 = 02 会话信息抽屉（已不被阻塞）。
 - **命令面板切 Mods 清单、收藏胶囊已删（2026-12-03，ff `bfe3497`，已从 main 部署 12:19 的包，Mods 0.8.0）**：用户报两件「为什么」——
   ① composer 上方常驻 `aidlc-bugfix` 胶囊 = 命令收藏行（全局持久化、当前会话的清单里没有这条就永远取消不了）→ **整排收藏功能删除**
   （`CommandChipsRow` / `FavoriteStore` / 长按收藏 / `chip` token / chips 截图基线；启动时顺手清掉旧的 `cmdpal.favorites` 键）；
