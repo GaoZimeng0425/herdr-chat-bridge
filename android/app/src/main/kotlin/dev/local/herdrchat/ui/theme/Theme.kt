@@ -135,7 +135,7 @@ object S {
     val toolMarkGap = 1.dp // md.tool-mark-gap：行尾「✕」与箭头之间的间距（gap-px 是字面 1px）
     val toolGap = 1.dp // md.tool-gap：工具行间距
     val toolGroupMax = 256.dp // md.tool-group-max：展开后的工具列表限高（超出内滚）
-    val toolDetailSectionGap = 14.dp // spacing.tool-detail-section：工具详情页段与段之间的距离（tool-detail）
+    val toolDetailSectionGap = 14.dp // spacing.tool-detail-section-gap：工具详情页段与段之间的距离（tool-detail）
     val toolDetailTitleGap = 4.dp // spacing.tool-detail-title-gap：工具详情页段标题到正文的距离（tool-detail）
     val thinkingMax = 336.dp // md.thinking-max：思考文本限高（max-h-96）
     val edgeFade = 12.dp // md.edge-fade：内滚区域上下缘渐隐（只在内容溢出时出现）

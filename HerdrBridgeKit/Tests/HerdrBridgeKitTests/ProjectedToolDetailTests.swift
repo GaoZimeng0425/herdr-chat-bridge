@@ -242,8 +242,8 @@ struct ProjectedToolDetailTests {
     }
   }
 
-  /// 形状不全时安静降级，不拿占位符凑：Read 的 PDF 只说明类型与大小（不说「图片在对话里」）；另存了文件但没给大小的说明不带字数；
-  /// 改动块缺行号就不出 `@@` 行头；规格没点的工具（NotebookEdit）入参逐字段出、不只出文件名。
+  /// 形状不全时安静降级，不拿占位符凑：Read 的非文本（这里假设是 PDF——本机没采到真实形状）只说类型、不说「图片在对话里」；
+  /// 另存了文件但没给大小的说明不带字数；改动块缺行号就不出 `@@` 行头；规格没点的工具（NotebookEdit）入参逐字段出、不只出文件名。
   @Test func oddShapesDegradeQuietly() async throws {
     func call(_ n: Int, _ name: String, _ id: String, _ input: [String: HcJSON]) -> String {
       toolRow("t0\(n)-0000-4000-8000-000000000000", [
@@ -264,7 +264,7 @@ struct ProjectedToolDetailTests {
     }
     let lines = ProjectionFixture.tools + [
       call(40, "Read", "repl_fx_pdf_1", ["file_path": "/tmp/doc.pdf"]),
-      result(41, "repl_fx_pdf_1", ["type": "pdf", "file": ["filePath": "/tmp/doc.pdf", "fileSize": 12_345, "pageCount": 3]]),
+      result(41, "repl_fx_pdf_1", ["type": "pdf", "file": ["filePath": "/tmp/doc.pdf", "pageCount": 3]]),
       call(42, "Bash", "repl_fx_nosize_1", ["command": "cat huge.log", "description": "看大日志"]),
       result(43, "repl_fx_nosize_1", [
         "stdout": "开头", "stderr": "", "interrupted": false, "isImage": false, "noOutputExpected": false,
@@ -279,7 +279,7 @@ struct ProjectedToolDetailTests {
       _ = await stream.events(1)
       #expect(Self.shown(try await fetch(world, "repl_fx_pdf_1")) == [
         Self.text("文件", "/tmp/doc.pdf"),
-        Self.note("文件类型 pdf，12,345 字节"),
+        Self.note("文件类型 pdf"),
       ])
       #expect(Self.shown(try await fetch(world, "repl_fx_nosize_1")).last == Self.note("输出太大，完整内容存在 Mac 上：/tmp/huge.txt"))
       #expect(Self.shown(try await fetch(world, "repl_fx_nolines_1")).last == Self.diff("-a\n+b"))

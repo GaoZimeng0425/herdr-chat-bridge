@@ -40,25 +40,25 @@ private val editDetail = ToolDetail(
 )
 
 @Composable
-private fun toolDetailPreview(detail: ToolDetail) {
+private fun toolDetailPreview(title: String, detail: ToolDetail) {
     HerdrTheme {
-        ToolDetailContent(title = "WorkRows.kt".takeIf { detail.name == "Edit" } ?: "跑一遍单测", state = ToolDetailState.Loaded(detail), onBack = {}, onRetry = {})
+        ToolDetailContent(title = title, state = ToolDetailState.Loaded(detail), onBack = {}, onRetry = {})
     }
 }
 
 /** 工具调用详情（tool-detail，DESIGN.md `tool-detail`）两态：Bash 的命令 / 输出 / 错误输出，Edit 的文件 / 改动；手机 600 / pad 840。 */
 @Preview(widthDp = 600, heightDp = 800)
 @Composable
-internal fun ToolDetailBashPreview600() = toolDetailPreview(bashDetail)
+internal fun ToolDetailBashPreview600() = toolDetailPreview("跑一遍单测", bashDetail)
 
 @Preview(widthDp = 840, heightDp = 800)
 @Composable
-internal fun ToolDetailBashPreview840() = toolDetailPreview(bashDetail)
+internal fun ToolDetailBashPreview840() = toolDetailPreview("跑一遍单测", bashDetail)
 
 @Preview(widthDp = 600, heightDp = 800)
 @Composable
-internal fun ToolDetailDiffPreview600() = toolDetailPreview(editDetail)
+internal fun ToolDetailDiffPreview600() = toolDetailPreview("WorkRows.kt", editDetail)
 
 @Preview(widthDp = 840, heightDp = 800)
 @Composable
-internal fun ToolDetailDiffPreview840() = toolDetailPreview(editDetail)
+internal fun ToolDetailDiffPreview840() = toolDetailPreview("WorkRows.kt", editDetail)

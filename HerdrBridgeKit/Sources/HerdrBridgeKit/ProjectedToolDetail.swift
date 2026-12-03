@@ -75,7 +75,7 @@ struct ToolResultRow {
 ///   带 `structuredPatch` 的 → 「改动」（带 `@@` 行头的统一差异）；Read 的文本 → 「内容」，图片等非文本 → 一段「说明」；
 ///   其余 → 「结果」：字符串照给、文字块数组拼文字、对象 / 数组逐字段。
 /// - 没有 `toolUseResult` 而 `content` 非空（Skill 的「Launching skill」、别的形状）→ 「结果」= content 全文。
-/// - 形状不全时安静降级：缺的字段不出、不拿占位符凑。
+/// - 形状不全时安静降级：结果里缺的字段不出、不拿占位符凑（工具名跟卡片同一个规则，见 `toolDetail(id:ref:)`）。
 func makeToolDetail(name: String, input: HcJSON?, result: ToolResultRow?) -> ToolDetailValue {
   var sections = whatItDid(name: name, input: input)
   var ok: Bool?
@@ -94,7 +94,7 @@ private func whatItDid(name: String, input: HcJSON?) -> [ToolDetailSection] {
   let input = input ?? .object([:])
   if name == "Bash" { return section(.text, "命令", input["command"]?.string) }
   if fileTools.contains(name) {
-    return section(.text, "文件", input["file_path"]?.string ?? input["path"]?.string ?? input["notebook_path"]?.string)
+    return section(.text, "文件", input["file_path"]?.string ?? input["path"]?.string)
   }
   return section(.text, "参数", readableText(input))
 }
@@ -148,7 +148,8 @@ private func unifiedDiff(_ hunks: [HcJSON]) -> String {
   }.joined(separator: "\n")
 }
 
-/// Read 到的不是文本：类型、尺寸、大小，base64 不出。图片本身在对话里（message-model 08）；别的（PDF 等）只有类型与大小。
+/// Read 到的不是文本：图片说格式、尺寸、大小（base64 不出；图片本身在对话里，message-model 08）；别的非文本只有类型
+/// （真实形状没有采到，缺的字段不出）。
 private func fileNote(_ file: [String: HcJSON], kind: String?) -> String {
   // 图片的 file.type 是格式（image/png）；别的（PDF 等）只有外层的类型；都没有就说「非文本文件」
   var note = (file["type"]?.string ?? kind).map { "文件类型 \($0)" } ?? "非文本文件"
@@ -157,7 +158,7 @@ private func fileNote(_ file: [String: HcJSON], kind: String?) -> String {
   {
     note += "，\(Int(width))×\(Int(height))"
   }
-  if let bytes = file["originalSize"]?.double ?? file["fileSize"]?.double { note += "，\(grouped(Int(bytes))) 字节" }
+  if let bytes = file["originalSize"]?.double { note += "，\(grouped(Int(bytes))) 字节" }
   if kind == "image" { note += "（图片在对话里）" }
   return note
 }
@@ -254,6 +255,7 @@ extension ProjectedFileSource {
       result = ToolResultRow(
         isError: block["is_error"]?.bool == true, content: block["content"], toolUseResult: resultRow["toolUseResult"])
     }
+    // 工具名跟卡片同一个规则（`TranscriptProjection.visiblePart`）：没有名字的块记作「?」
     return makeToolDetail(name: call["name"]?.string ?? "?", input: call["input"], result: result)
   }
 
