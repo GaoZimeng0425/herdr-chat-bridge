@@ -91,6 +91,9 @@ object S {
     val chatListBottom = fadeListBottom + 6.dp // spacing.chat-list-bottom：聊天列表底部预留（渐隐高度 + 余量 6，滚到底时末块完整露出渐隐之上）
     val cursorWidth = 2.dp // spacing.streaming-cursor-width：打字光标竖条宽（mods-live-channel 07）
     val followSlack = 32.dp // spacing.follow-slack：会话页跟随列表末尾——一次滚动停下来时末项底下藏着不超过这么多就继续跟（TailFollow）
+    val usageChipBarWidth = 46.dp // spacing.usage-chip-bar：Inbox 标题行用量小条里的进度条宽（session-info 03）
+    val usageChipBarHeight = 5.dp // spacing.usage-chip-bar：同上，条高（全圆）
+    val usageBarHeight = 6.dp // spacing.usage-bar-height：用量页每个窗口的进度条高（全圆；session-info 03）
     val contextBarHeight = 3.dp // spacing.context-bar-height：会话卡底部贴边用量进度条高度（session-card-v2）
     val statusIndicatorBox = 12.dp // spacing.status-indicator：会话卡右侧状态标记占位格
     val toolsBadgeMin = 18.dp // spacing.tools-badge-min：tools 圆形角标最小宽高

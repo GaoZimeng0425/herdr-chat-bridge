@@ -45,6 +45,7 @@ import dev.local.herdrchat.ui.SpaceInnerScreen
 import dev.local.herdrchat.ui.TerminalScreenUi
 import dev.local.herdrchat.ui.TerminalScreenView
 import dev.local.herdrchat.ui.TopSlotHost
+import dev.local.herdrchat.ui.UsageScreen
 import dev.local.herdrchat.ui.padLayoutMode
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
@@ -230,6 +231,15 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
                         searchOpen = searchOpen,
                         onSetSearch = { searchOpen = it },
                         onOpenSearch = { nav.navigate(Search) },
+                        onOpenUsage = { nav.navigate(Usage) },
+                    )
+                }
+                composable<Usage> {
+                    UsageScreen(
+                        usage = snapshot.accountUsage,
+                        reminder = snapshot.usageReminder,
+                        onReminderChange = vm::setUsageReminder,
+                        onBack = { nav.popBackStack() },
                     )
                 }
                 composable<Search> {

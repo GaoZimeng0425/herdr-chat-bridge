@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -307,11 +308,7 @@ fun ToolsBadge(text: String) {
 /** 卡片底部贴边 3dp 上下文用量进度条：按用量上色（绿/黄/红），由外层卡片 clip 裁进底圆角。 */
 @Composable
 private fun ContextUsageBar(usage: ContextUsage) {
-    val fill = when (usage.tone) {
-        ContextTone.Low -> C.Ok
-        ContextTone.Medium -> C.Warn
-        ContextTone.High -> C.Err
-    }
+    val fill = usage.tone.color()
     // 读屏念出用量（「上下文已用 N%」）；没有窗口（usage 为 null）时整条不出现
     val percent = (usage.ratio * 100).roundToInt()
     Box(
@@ -330,4 +327,11 @@ private fun ContextUsageBar(usage: ContextUsage) {
             )
         }
     }
+}
+
+/** 用量分档的颜色（上下文进度条与账户用量小条 / 用量页共用）：绿 / 黄 / 红。 */
+internal fun ContextTone.color(): Color = when (this) {
+    ContextTone.Low -> C.Ok
+    ContextTone.Medium -> C.Warn
+    ContextTone.High -> C.Err
 }

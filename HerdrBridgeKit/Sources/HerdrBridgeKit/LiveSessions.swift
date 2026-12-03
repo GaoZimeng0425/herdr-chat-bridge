@@ -411,6 +411,9 @@ public actor LiveSessions {
       forwardProjected(.turnDone(aborted: aborted), to: &entry)
     case .commands(let list):
       entry.commands = list
+    case .usage:
+      // 账户级读数由 ModsRouting 分流进用量板，不会走到这里；万一直接喂进来也不属于哪条会话
+      break
     }
   }
 

@@ -139,3 +139,12 @@ data class BridgeStatus(
     val bridgeVersion: String,
     val hcVersion: String,
 )
+
+/**
+ * 账户的一个限额窗口（session-info 03）：bridge 转来的 Claude Code 状态栏同一份数。
+ * [kind] = five_hour / seven_day / spend_limit（原样，只显示认得的）；[resetsAtMs] = 0 表示未知。
+ */
+data class UsageWindow(val kind: String, val percentUsed: Double, val resetsAtMs: Long)
+
+/** 账户用量的最新一份读数（Watch 流 usage 事件，整份替换）；[measuredAtMs] = Mods 测得它的时刻。 */
+data class AccountUsage(val windows: List<UsageWindow>, val measuredAtMs: Long)

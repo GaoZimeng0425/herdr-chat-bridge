@@ -58,6 +58,7 @@ internal fun MainShell(
     searchOpen: Boolean,
     onSetSearch: (Boolean) -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenUsage: () -> Unit = {},
 ) {
     val info = currentWindowAdaptiveInfo()
     if (padLayoutMode(info.windowSizeClass.minWidthDp) == PadLayoutMode.TwoPane) {
@@ -81,6 +82,7 @@ internal fun MainShell(
             onDrill = onDrill,
             searchOpen = searchOpen,
             onSetSearch = onSetSearch,
+            onOpenUsage = onOpenUsage,
             hazeState = hazeState,
             detail = { sel, settingsShown ->
                 when {
@@ -136,6 +138,7 @@ internal fun MainShell(
             onNewMessageModelChange = vm::setNewMessageModel,
             onOpenSpace = onOpenSpace,
             onOpenSearch = onOpenSearch,
+            onOpenUsage = onOpenUsage,
             onScanPair = onScanPair,
             onConnect = vm::connect,
             onDisconnect = vm::disconnect,
@@ -165,6 +168,7 @@ private fun PhoneTabs(
     onConnect: (String, String) -> Unit,
     onOpenSearch: () -> Unit,
     onDisconnect: () -> Unit,
+    onOpenUsage: () -> Unit = {},
     onToolVisibilityChange: (ToolVisibility) -> Unit = {},
     onNewMessageModelChange: (Boolean) -> Unit = {},
 ) {
@@ -178,7 +182,7 @@ private fun PhoneTabs(
             modifier = Modifier.fillMaxSize().hazeSource(hazeState),
         ) { page ->
             when (MainTab.entries[page]) {
-                MainTab.Inbox -> InboxScreen(snapshot, onOpen = onOpen, onOpenSearch = onOpenSearch)
+                MainTab.Inbox -> InboxScreen(snapshot, onOpen = onOpen, onOpenSearch = onOpenSearch, onOpenUsage = onOpenUsage)
                 MainTab.Spaces -> SpacesScreen(snapshot, onOpenSpace = onOpenSpace)
                 MainTab.Settings -> SettingsScreen(
                     snapshot,

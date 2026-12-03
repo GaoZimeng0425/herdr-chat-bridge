@@ -90,6 +90,7 @@ struct AgentLivenessTests {
     case .gone(let t): "gone:\(t)"
     case .snapshot(let s): "snapshot[\(s.agents.map(\.terminal).joined(separator: ","))]"
     case .status, nil: "status"
+    case .usage: "usage"
     }
   }
 

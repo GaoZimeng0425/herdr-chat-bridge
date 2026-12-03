@@ -169,12 +169,14 @@ fun statusMarkFor(agent: Agent): StatusMark = when {
 fun contextUsageFor(used: Long, window: Long): ContextUsage? {
     if (used <= 0 || window <= 0) return null
     val ratio = (used.toDouble() / window.toDouble()).coerceIn(0.0, 1.0).toFloat()
-    val tone = when {
-        ratio < 0.5f -> ContextTone.Low
-        ratio < 0.8f -> ContextTone.Medium
-        else -> ContextTone.High
-    }
-    return ContextUsage(ratio = ratio, tone = tone)
+    return ContextUsage(ratio = ratio, tone = usageToneFor(ratio))
+}
+
+/** 用量颜色分档（上下文进度条与账户用量小条共用一套）：<50% 绿 / 50–80% 黄 / ≥80% 红。 */
+fun usageToneFor(ratio: Float): ContextTone = when {
+    ratio < 0.5f -> ContextTone.Low
+    ratio < 0.8f -> ContextTone.Medium
+    else -> ContextTone.High
 }
 
 /** 第二行「空间 / tab」：tab 名是纯数字时显示「#数字」，其余原样保留。 */

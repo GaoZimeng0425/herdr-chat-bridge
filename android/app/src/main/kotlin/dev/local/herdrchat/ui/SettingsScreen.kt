@@ -132,7 +132,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SetRow(onClick: (() -> Unit)? = null, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+internal fun SetRow(onClick: (() -> Unit)? = null, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()

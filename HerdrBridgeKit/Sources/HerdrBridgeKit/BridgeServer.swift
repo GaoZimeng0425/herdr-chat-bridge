@@ -70,6 +70,7 @@ public struct BridgeServer: Sendable {
   /// 起服务端并等监听地址就绪（port=0 时由内核分配）。
   /// commands：命令面板清单源（command-palette 01）；nil = 不挂 CommandsService
   /// （客户端 List 得 UNIMPLEMENTED），测试不关心清单时省事。
+  /// usage：账户用量板（session-info 03），Watch 流据此推 usage；nil = 不推。
   /// 09 票：两段满载竞态都收进这里——①serve 是分离 Task，其启动可晚于地址查询
   /// （曾 1/20 抛 serverIsStopped）；②同端口重启时旧 listener 的释放滞后于
   /// graceful shutdown（bind 一次 EADDRINUSE 即 serve 死掉，对着空转重试无效）。
@@ -79,6 +80,7 @@ public struct BridgeServer: Sendable {
     agents: any AgentSource,
     chat: any ChatSource,
     commands: (any CommandSource)? = nil,
+    usage: AccountUsageBoard? = nil,
     config: Config = Config()
   ) async throws -> BridgeServer {
     for attempt in 0..<5 {
@@ -100,7 +102,7 @@ public struct BridgeServer: Sendable {
       )
       var services: [any RegistrableRPCService] = [
         ChatService(source: chat),
-        AgentsService(source: agents),
+        AgentsService(source: agents, usage: usage),
       ]
       if let commands {
         services.append(CommandsService(agents: agents, commands: commands))

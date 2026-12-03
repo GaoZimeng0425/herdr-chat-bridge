@@ -67,9 +67,16 @@ struct ModsContractTests {
       "tool", "id", "name", "input", "synthetic",  // 工具卡片（06 票）
       "door", "origin", "clipped",  // 原样转发的行（message-model 03）
       "commands", "description", "source",  // 斜杠命令清单（$.command.list()）
+      "limits", "percentUsed", "resetsAt",  // 账户用量（session-info 03，session.measure 的 rateLimits）
     ] {
       #expect(Self.script.contains("\(field):"), "Mods 的上报里找不到字段 \(field)")
     }
+  }
+
+  /// 账户用量靠 Mods 订 session.measure（引擎在限额窗口挪动整 1 个点时推送），不另起定时器。
+  @Test func usageIsPushedBySessionMeasure() {
+    #expect(Self.script.contains("on('session.measure'"), "Mods 没订 session.measure：账户用量不会更新")
+    #expect(Self.script.contains("$.session.usage()"), "Mods 补报（bridge 重启后）要读 $.session.usage()")
   }
 
   /// 心跳间隔（毫秒）：bridge 重启后开着的会话最迟一个间隔重新被认出，票面「一分钟内」按它算。
@@ -83,7 +90,7 @@ struct ModsContractTests {
 
   /// 脚本里发出去的事件名，bridge 的解析都认得。
   @Test func everyEventTheModsSendsIsParsed() {
-    let names = ["hello", "delta", "append", "prompt", "tool", "turn_done", "row", "commands"]
+    let names = ["hello", "delta", "append", "prompt", "tool", "turn_done", "row", "commands", "usage"]
     for name in names {
       let sent = Self.script.contains("envelope('\(name)'") || Self.script.contains("report($, '\(name)'")
       #expect(sent, "Mods 不再发 \(name) 了？bridge 这边的解析和实时会话台要跟着改")

@@ -122,6 +122,8 @@ final class BridgeRuntime: ObservableObject {
       // 实时会话台（mods-live-channel 02）：Mods 的上报按会话号存在这里，Open 流从它取重放与增量
       let live = LiveSessions(hc: hc, options: .init(log: { LogSink.shared.write($0) }))
       let chat = HcChatSource(hc: hc, approvals: approvals, live: live)
+      // 账户用量板（session-info 03）：Mods 报的 usage 分流到这里，Watch 流推给手机
+      let usage = AccountUsageBoard()
 
       // 状态回流：hc up/down + 终端计数（回调在 HcClient 的执行上下文，跳回主演员）
       dropHcState = await hc.onHcState { [weak self] state in
@@ -148,6 +150,7 @@ final class BridgeRuntime: ObservableObject {
         agents: agents,
         chat: chat,
         commands: live,
+        usage: usage,
         config: .init(host: host, port: config.listenPort, auth: auth)
       )
       server = started
@@ -165,7 +168,7 @@ final class BridgeRuntime: ObservableObject {
       await startHookEndpoint(hc: hc, approvals: approvals)
       // 暂存的上报重试、终端没了的条目清理都靠跟着 hc 的变化
       dropLiveFollow = await live.follow()
-      await startModsEndpoint(live: live)
+      await startModsEndpoint(live: live, usage: usage)
     } catch {
       startupError = "启动失败：\(error)"
       log.write(startupError!)
@@ -249,12 +252,13 @@ final class BridgeRuntime: ObservableObject {
 
   /// 回环端口上收 Mods 的上报，并把端口与口令写进 Mods 目录里的生成文件（Mods 启动时读它）。
   /// 起不来只影响实时内容：会话照旧有历史，发消息、确认卡都不受影响。
-  private func startModsEndpoint(live: LiveSessions) async {
+  private func startModsEndpoint(live: LiveSessions, usage: AccountUsageBoard) async {
     let location = ModsLocation.standard()
     do {
       let token = try ModsToken.ensure(at: location.tokenURL)
       let endpoint = try await ModsIngestEndpoint.start(
-        token: { token }, log: { LogSink.shared.write($0) }, sink: { await live.ingest($0) })
+        token: { token }, log: { LogSink.shared.write($0) },
+        sink: ModsRouting.sink(usage: usage) { await live.ingest($0) })
       modsEndpoint = endpoint
       try ModsEndpointConfig(port: endpoint.port, token: token).write(to: location.endpointConfigURL)
       log.write("mods 上报入口：\(endpoint.host):\(endpoint.port)（配置 \(location.endpointConfigURL.path)）")

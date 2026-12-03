@@ -54,6 +54,11 @@ class ChatStore {
     /** bridge/hc 连接状态；null = Watch 还没回（未知，不提示 hc 未连接）。 */
     var bridgeStatus: dev.local.herdrchat.net.BridgeStatus? = null
         private set
+
+    /** 账户用量（session-info 03）；null = bridge 还没给过读数（不显示小条）。断线重连后沿用最后一份，页面上写着测得时刻。 */
+    var accountUsage: dev.local.herdrchat.net.AccountUsage? = null
+        private set
+
     var openTerminal: String? = null
         private set
     var messages: List<UiMessage> = emptyList()
@@ -217,6 +222,7 @@ class ChatStore {
             }
             is BridgeEvent.AgentGone -> agents = agents.filterNot { it.terminal == event.terminal }
             is BridgeEvent.BridgeStatusChanged -> bridgeStatus = event.status
+            is BridgeEvent.AccountUsageChanged -> accountUsage = event.usage
             is BridgeEvent.ChatSnapshot -> if (event.terminal == openTerminal) {
                 messages = event.messages.map { it.toUi() }
                 // 在途内容随整体替换一起清：服务端在快照后面紧跟重放（落盘消息 + 每个进行中的块）
