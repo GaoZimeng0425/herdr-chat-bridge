@@ -119,7 +119,7 @@ func scanBack(path: URL, until visit: (HcJSON, Int) -> Bool) {
   }
 }
 
-private func parseIsoMs(_ text: String) -> Int64? {
+func parseIsoMs(_ text: String) -> Int64? {
   let withFraction = ISO8601DateFormatter()
   withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
   let plain = ISO8601DateFormatter()

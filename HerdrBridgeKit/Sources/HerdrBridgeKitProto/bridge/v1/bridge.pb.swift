@@ -484,6 +484,45 @@ public nonisolated struct Bridge_V1_ReadScreenReply: Sendable {
   public init() {}
 }
 
+public nonisolated struct Bridge_V1_SessionInfoRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var terminal: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// 各项取不到时为零值，客户端不显示那一行。口径（session-info 02 票面）：
+public nonisolated struct Bridge_V1_SessionInfoReply: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// 会话起点（epoch 毫秒）= 会话文件里第一条带 timestamp 的记录；0 = 取不到。会话时长由客户端拿「现在」减它
+  public var startedAtMs: Int64 = 0
+
+  /// 缓存命中 = cache_read_tokens / input_tokens（客户端算比例）。两者都是整个会话主线（非 sidechain）助手回复
+  /// usage 的累计，同一 message.id 的多行只算一次（逐字段取最大）；input_tokens = input + cache_creation + cache_read
+  public var inputTokens: Int64 = 0
+
+  public var cacheReadTokens: Int64 = 0
+
+  /// 最近一条 permission-mode 记录的 permissionMode 原值（如 "default" / "acceptEdits" / "plan" / "bypassPermissions"）；
+  /// 空串 = 取不到。中文名与是否标红由客户端定
+  public var permissionMode: String = String()
+
+  /// 用过的技能：Skill 工具调用的 input.skill，去重，按首次出现排序
+  public var skills: [String] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 public nonisolated struct Bridge_V1_WatchRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -2389,6 +2428,86 @@ nonisolated extension Bridge_V1_ReadScreenReply: SwiftProtobuf.Message, SwiftPro
 
   public static func ==(lhs: Bridge_V1_ReadScreenReply, rhs: Bridge_V1_ReadScreenReply) -> Bool {
     if lhs.screen != rhs.screen {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_SessionInfoRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SessionInfoRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.terminal) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.terminal.isEmpty {
+      try visitor.visitSingularStringField(value: self.terminal, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_SessionInfoRequest, rhs: Bridge_V1_SessionInfoRequest) -> Bool {
+    if lhs.terminal != rhs.terminal {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_SessionInfoReply: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SessionInfoReply"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}started_at_ms\0\u{3}input_tokens\0\u{3}cache_read_tokens\0\u{3}permission_mode\0\u{1}skills\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularInt64Field(value: &self.startedAtMs) }()
+      case 2: try { try decoder.decodeSingularInt64Field(value: &self.inputTokens) }()
+      case 3: try { try decoder.decodeSingularInt64Field(value: &self.cacheReadTokens) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.permissionMode) }()
+      case 5: try { try decoder.decodeRepeatedStringField(value: &self.skills) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.startedAtMs != 0 {
+      try visitor.visitSingularInt64Field(value: self.startedAtMs, fieldNumber: 1)
+    }
+    if self.inputTokens != 0 {
+      try visitor.visitSingularInt64Field(value: self.inputTokens, fieldNumber: 2)
+    }
+    if self.cacheReadTokens != 0 {
+      try visitor.visitSingularInt64Field(value: self.cacheReadTokens, fieldNumber: 3)
+    }
+    if !self.permissionMode.isEmpty {
+      try visitor.visitSingularStringField(value: self.permissionMode, fieldNumber: 4)
+    }
+    if !self.skills.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.skills, fieldNumber: 5)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_SessionInfoReply, rhs: Bridge_V1_SessionInfoReply) -> Bool {
+    if lhs.startedAtMs != rhs.startedAtMs {return false}
+    if lhs.inputTokens != rhs.inputTokens {return false}
+    if lhs.cacheReadTokens != rhs.cacheReadTokens {return false}
+    if lhs.permissionMode != rhs.permissionMode {return false}
+    if lhs.skills != rhs.skills {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

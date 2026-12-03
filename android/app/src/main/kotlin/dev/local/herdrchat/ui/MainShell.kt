@@ -116,6 +116,7 @@ internal fun MainShell(
                             // 双栏：左列列表常显，返回箭头无意义
                             showBack = false,
                             onRetryCommands = vm::retryCommands,
+                            loadSessionInfo = vm::sessionInfo,
                         )
                         // 右栏显示这个会话时才算「在眼前」（切到设置就不算）：写已读只认真可见
                         ChatVisibility(sel, onVisibleChange = vm::setChatVisible)

@@ -68,6 +68,7 @@ import dev.local.herdrchat.chat.isLiveTool
 import dev.local.herdrchat.chat.liveToolMessage
 import dev.local.herdrchat.chat.paletteQueryFor
 import dev.local.herdrchat.chat.projectedCursorAt
+import dev.local.herdrchat.chat.sessionInfoRows
 import dev.local.herdrchat.chat.showWaitingReply
 import dev.local.herdrchat.chat.shownLiveBlocks
 import dev.local.herdrchat.chat.splitPlaceholders
@@ -82,12 +83,14 @@ import dev.local.herdrchat.net.ProjectedCursor
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.PromptContent
 import dev.local.herdrchat.net.QuestionResponse
+import dev.local.herdrchat.net.SessionInfo
 import dev.local.herdrchat.net.ToolResult
 import dev.local.herdrchat.ui.chat.AutoLoadEarlier
 import dev.local.herdrchat.ui.chat.ChatHeader
 import dev.local.herdrchat.ui.chat.EarlierLoadingBadge
 import dev.local.herdrchat.ui.chat.FollowListTail
 import dev.local.herdrchat.ui.chat.NoticeRow
+import dev.local.herdrchat.ui.chat.SessionInfoSheet
 import dev.local.herdrchat.ui.chat.StreamingCursorLine
 import dev.local.herdrchat.ui.chat.TextWithCursor
 import dev.local.herdrchat.ui.chat.ThinkingBlock
@@ -102,6 +105,7 @@ import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
 import dev.local.herdrchat.ui.theme.Ty
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /**
@@ -131,8 +135,28 @@ fun ChatScreen(
     onLoadEarlier: (onExpired: (String) -> Unit) -> Unit,
     showBack: Boolean = true,
     onRetryCommands: () -> Unit = {},
+    /** 会话信息抽屉取 bridge 那几项（session-info 02）；null = 只显示 Agent 已有的几行。失败以异常冒出。 */
+    loadSessionInfo: (suspend (terminal: String) -> SessionInfo)? = null,
 ) {
     val agent = snapshot.agents.firstOrNull { it.terminal == snapshot.openTerminal }
+    // 会话信息抽屉（session-info 02）：点头部开；开着时会话有动静（turn / 状态变化）再取一次，不轮询
+    var infoOpen by remember(snapshot.openTerminal) { mutableStateOf(false) }
+    var info by remember(snapshot.openTerminal) { mutableStateOf<SessionInfo?>(null) }
+    LaunchedEffect(infoOpen, snapshot.openTerminal, agent?.turn, agent?.state) {
+        val terminal = snapshot.openTerminal
+        if (infoOpen && terminal != null && loadSessionInfo != null) {
+            try {
+                info = loadSessionInfo(terminal)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 取失败：保持已有显示（只有 Agent 那几行或上一次的结果），不出错误态
+            }
+        }
+    }
+    if (infoOpen && agent != null) {
+        SessionInfoSheet(rows = sessionInfoRows(agent, info, System.currentTimeMillis()), onDismiss = { infoOpen = false })
+    }
     val context = LocalContext.current
     // `+` 开的面板（与手打 `/` 互不干扰）；换会话时关掉
     var paletteOpenedByButton by remember(snapshot.openTerminal) { mutableStateOf(false) }
@@ -194,6 +218,7 @@ fun ChatScreen(
             showBack = showBack,
             onBack = onBack,
             modifier = Modifier.blurOnPress(),
+            onOpenInfo = if (agent != null) ({ infoOpen = true }) else null,
         )
 
         // 消息区三态：失败重试 > 加载中 > 空会话 > 消息列表（快照黑洞/断流时不再无声空白）。

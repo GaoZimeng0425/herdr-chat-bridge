@@ -136,6 +136,19 @@ public enum Bridge_V1_ChatService: Sendable {
                 type: .unary
             )
         }
+        /// Namespace for "SessionInfo" metadata.
+        public enum SessionInfo: Sendable {
+            /// Request type for "SessionInfo".
+            public typealias Input = Bridge_V1_SessionInfoRequest
+            /// Response type for "SessionInfo".
+            public typealias Output = Bridge_V1_SessionInfoReply
+            /// Descriptor for "SessionInfo".
+            public static let descriptor = GRPCCore.MethodDescriptor(
+                service: GRPCCore.ServiceDescriptor(fullyQualifiedService: "bridge.v1.ChatService"),
+                method: "SessionInfo",
+                type: .unary
+            )
+        }
         /// Descriptors for all methods in the "bridge.v1.ChatService" service.
         public static let descriptors: [GRPCCore.MethodDescriptor] = [
             Open.descriptor,
@@ -144,7 +157,8 @@ public enum Bridge_V1_ChatService: Sendable {
             Send.descriptor,
             Interrupt.descriptor,
             AnswerPrompt.descriptor,
-            ReadScreen.descriptor
+            ReadScreen.descriptor,
+            SessionInfo.descriptor
         ]
     }
 }
@@ -314,6 +328,27 @@ extension Bridge_V1_ChatService {
             request: GRPCCore.StreamingServerRequest<Bridge_V1_ReadScreenRequest>,
             context: GRPCCore.ServerContext
         ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ReadScreenReply>
+
+        /// Handle the "SessionInfo" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 会话信息（session-info 02）：会话页头部抽屉里只有会话文件算得出的几项（起点、缓存命中、权限模式、
+        /// > 用过的技能）。模型 / effort / 分支 / 上下文 / 后台数不在这里——Agent 上已有、随 Watch 实时更新。
+        /// > 客户端在抽屉打开时取一次、抽屉开着时该会话的 Agent 有变化（turn / state）再取，服务端无定时器。
+        /// > 无此终端 NOT_FOUND；非 agent FAILED_PRECONDITION；会话未落盘回全空的 SessionInfoReply。
+        ///
+        /// - Parameters:
+        ///   - request: A streaming request of `Bridge_V1_SessionInfoRequest` messages.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A streaming response of `Bridge_V1_SessionInfoReply` messages.
+        func sessionInfo(
+            request: GRPCCore.StreamingServerRequest<Bridge_V1_SessionInfoRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_SessionInfoReply>
     }
 
     /// Service protocol for the "bridge.v1.ChatService" service.
@@ -467,6 +502,27 @@ extension Bridge_V1_ChatService {
             request: GRPCCore.ServerRequest<Bridge_V1_ReadScreenRequest>,
             context: GRPCCore.ServerContext
         ) async throws -> GRPCCore.ServerResponse<Bridge_V1_ReadScreenReply>
+
+        /// Handle the "SessionInfo" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 会话信息（session-info 02）：会话页头部抽屉里只有会话文件算得出的几项（起点、缓存命中、权限模式、
+        /// > 用过的技能）。模型 / effort / 分支 / 上下文 / 后台数不在这里——Agent 上已有、随 Watch 实时更新。
+        /// > 客户端在抽屉打开时取一次、抽屉开着时该会话的 Agent 有变化（turn / state）再取，服务端无定时器。
+        /// > 无此终端 NOT_FOUND；非 agent FAILED_PRECONDITION；会话未落盘回全空的 SessionInfoReply。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_SessionInfoRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A response containing a single `Bridge_V1_SessionInfoReply` message.
+        func sessionInfo(
+            request: GRPCCore.ServerRequest<Bridge_V1_SessionInfoRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.ServerResponse<Bridge_V1_SessionInfoReply>
     }
 
     /// Simple service protocol for the "bridge.v1.ChatService" service.
@@ -620,6 +676,27 @@ extension Bridge_V1_ChatService {
             request: Bridge_V1_ReadScreenRequest,
             context: GRPCCore.ServerContext
         ) async throws -> Bridge_V1_ReadScreenReply
+
+        /// Handle the "SessionInfo" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 会话信息（session-info 02）：会话页头部抽屉里只有会话文件算得出的几项（起点、缓存命中、权限模式、
+        /// > 用过的技能）。模型 / effort / 分支 / 上下文 / 后台数不在这里——Agent 上已有、随 Watch 实时更新。
+        /// > 客户端在抽屉打开时取一次、抽屉开着时该会话的 Agent 有变化（turn / state）再取，服务端无定时器。
+        /// > 无此终端 NOT_FOUND；非 agent FAILED_PRECONDITION；会话未落盘回全空的 SessionInfoReply。
+        ///
+        /// - Parameters:
+        ///   - request: A `Bridge_V1_SessionInfoRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A `Bridge_V1_SessionInfoReply` to respond with.
+        func sessionInfo(
+            request: Bridge_V1_SessionInfoRequest,
+            context: GRPCCore.ServerContext
+        ) async throws -> Bridge_V1_SessionInfoReply
     }
 }
 
@@ -704,6 +781,17 @@ extension Bridge_V1_ChatService.StreamingServiceProtocol {
                 )
             }
         )
+        router.registerHandler(
+            forMethod: Bridge_V1_ChatService.Method.SessionInfo.descriptor,
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_SessionInfoRequest>(),
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_SessionInfoReply>(),
+            handler: { request, context in
+                try await self.sessionInfo(
+                    request: request,
+                    context: context
+                )
+            }
+        )
     }
 }
 
@@ -781,6 +869,17 @@ extension Bridge_V1_ChatService.ServiceProtocol {
         context: GRPCCore.ServerContext
     ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ReadScreenReply> {
         let response = try await self.readScreen(
+            request: GRPCCore.ServerRequest(stream: request),
+            context: context
+        )
+        return GRPCCore.StreamingServerResponse(single: response)
+    }
+
+    public func sessionInfo(
+        request: GRPCCore.StreamingServerRequest<Bridge_V1_SessionInfoRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_SessionInfoReply> {
+        let response = try await self.sessionInfo(
             request: GRPCCore.ServerRequest(stream: request),
             context: context
         )
@@ -883,6 +982,19 @@ extension Bridge_V1_ChatService.SimpleServiceProtocol {
     ) async throws -> GRPCCore.ServerResponse<Bridge_V1_ReadScreenReply> {
         return GRPCCore.ServerResponse<Bridge_V1_ReadScreenReply>(
             message: try await self.readScreen(
+                request: request.message,
+                context: context
+            ),
+            metadata: [:]
+        )
+    }
+
+    public func sessionInfo(
+        request: GRPCCore.ServerRequest<Bridge_V1_SessionInfoRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.ServerResponse<Bridge_V1_SessionInfoReply> {
+        return GRPCCore.ServerResponse<Bridge_V1_SessionInfoReply>(
+            message: try await self.sessionInfo(
                 request: request.message,
                 context: context
             ),
@@ -1077,6 +1189,32 @@ extension Bridge_V1_ChatService {
             deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_ReadScreenReply>,
             options: GRPCCore.CallOptions,
             onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_ReadScreenReply>) async throws -> Result
+        ) async throws -> Result where Result: Sendable
+
+        /// Call the "SessionInfo" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 会话信息（session-info 02）：会话页头部抽屉里只有会话文件算得出的几项（起点、缓存命中、权限模式、
+        /// > 用过的技能）。模型 / effort / 分支 / 上下文 / 后台数不在这里——Agent 上已有、随 Watch 实时更新。
+        /// > 客户端在抽屉打开时取一次、抽屉开着时该会话的 Agent 有变化（turn / state）再取，服务端无定时器。
+        /// > 无此终端 NOT_FOUND；非 agent FAILED_PRECONDITION；会话未落盘回全空的 SessionInfoReply。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_SessionInfoRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_SessionInfoRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_SessionInfoReply` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        func sessionInfo<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_SessionInfoRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_SessionInfoRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_SessionInfoReply>,
+            options: GRPCCore.CallOptions,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_SessionInfoReply>) async throws -> Result
         ) async throws -> Result where Result: Sendable
     }
 
@@ -1347,6 +1485,43 @@ extension Bridge_V1_ChatService {
                 onResponse: handleResponse
             )
         }
+
+        /// Call the "SessionInfo" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 会话信息（session-info 02）：会话页头部抽屉里只有会话文件算得出的几项（起点、缓存命中、权限模式、
+        /// > 用过的技能）。模型 / effort / 分支 / 上下文 / 后台数不在这里——Agent 上已有、随 Watch 实时更新。
+        /// > 客户端在抽屉打开时取一次、抽屉开着时该会话的 Agent 有变化（turn / state）再取，服务端无定时器。
+        /// > 无此终端 NOT_FOUND；非 agent FAILED_PRECONDITION；会话未落盘回全空的 SessionInfoReply。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_SessionInfoRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_SessionInfoRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_SessionInfoReply` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        public func sessionInfo<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_SessionInfoRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_SessionInfoRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_SessionInfoReply>,
+            options: GRPCCore.CallOptions = .defaults,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_SessionInfoReply>) async throws -> Result = { response in
+                try response.message
+            }
+        ) async throws -> Result where Result: Sendable {
+            try await self.client.unary(
+                request: request,
+                descriptor: Bridge_V1_ChatService.Method.SessionInfo.descriptor,
+                serializer: serializer,
+                deserializer: deserializer,
+                options: options,
+                onResponse: handleResponse
+            )
+        }
     }
 }
 
@@ -1561,6 +1736,38 @@ extension Bridge_V1_ChatService.ClientProtocol {
             request: request,
             serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_ReadScreenRequest>(),
             deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_ReadScreenReply>(),
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "SessionInfo" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 会话信息（session-info 02）：会话页头部抽屉里只有会话文件算得出的几项（起点、缓存命中、权限模式、
+    /// > 用过的技能）。模型 / effort / 分支 / 上下文 / 后台数不在这里——Agent 上已有、随 Watch 实时更新。
+    /// > 客户端在抽屉打开时取一次、抽屉开着时该会话的 Agent 有变化（turn / state）再取，服务端无定时器。
+    /// > 无此终端 NOT_FOUND；非 agent FAILED_PRECONDITION；会话未落盘回全空的 SessionInfoReply。
+    ///
+    /// - Parameters:
+    ///   - request: A request containing a single `Bridge_V1_SessionInfoRequest` message.
+    ///   - options: Options to apply to this RPC.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func sessionInfo<Result>(
+        request: GRPCCore.ClientRequest<Bridge_V1_SessionInfoRequest>,
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_SessionInfoReply>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        try await self.sessionInfo(
+            request: request,
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_SessionInfoRequest>(),
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_SessionInfoReply>(),
             options: options,
             onResponse: handleResponse
         )
@@ -1805,6 +2012,42 @@ extension Bridge_V1_ChatService.ClientProtocol {
             metadata: metadata
         )
         return try await self.readScreen(
+            request: request,
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "SessionInfo" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 会话信息（session-info 02）：会话页头部抽屉里只有会话文件算得出的几项（起点、缓存命中、权限模式、
+    /// > 用过的技能）。模型 / effort / 分支 / 上下文 / 后台数不在这里——Agent 上已有、随 Watch 实时更新。
+    /// > 客户端在抽屉打开时取一次、抽屉开着时该会话的 Agent 有变化（turn / state）再取，服务端无定时器。
+    /// > 无此终端 NOT_FOUND；非 agent FAILED_PRECONDITION；会话未落盘回全空的 SessionInfoReply。
+    ///
+    /// - Parameters:
+    ///   - message: request message to send.
+    ///   - metadata: Additional metadata to send, defaults to empty.
+    ///   - options: Options to apply to this RPC, defaults to `.defaults`.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func sessionInfo<Result>(
+        _ message: Bridge_V1_SessionInfoRequest,
+        metadata: GRPCCore.Metadata = [:],
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_SessionInfoReply>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        let request = GRPCCore.ClientRequest<Bridge_V1_SessionInfoRequest>(
+            message: message,
+            metadata: metadata
+        )
+        return try await self.sessionInfo(
             request: request,
             options: options,
             onResponse: handleResponse

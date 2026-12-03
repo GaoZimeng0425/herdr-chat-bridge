@@ -274,4 +274,25 @@ class ProtoMappingTest {
         assertFalse(isCursorExpired(io.grpc.StatusException(io.grpc.Status.UNAVAILABLE)))
         assertFalse(isCursorExpired(IllegalStateException("x")))
     }
+
+    @Test
+    fun sessionInfoMapsEveryField() {
+        val proto = Bridge.SessionInfoReply.newBuilder()
+            .setStartedAtMs(1_763_643_601_000)
+            .setInputTokens(1036)
+            .setCacheReadTokens(900)
+            .setPermissionMode("bypassPermissions")
+            .addAllSkills(listOf("tdd", "grilling"))
+            .build()
+        assertEquals(
+            SessionInfo(
+                startedAtMs = 1_763_643_601_000,
+                inputTokens = 1036,
+                cacheReadTokens = 900,
+                permissionMode = "bypassPermissions",
+                skills = listOf("tdd", "grilling"),
+            ),
+            ProtoMapping.sessionInfo(proto),
+        )
+    }
 }

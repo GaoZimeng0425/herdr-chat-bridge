@@ -36,6 +36,10 @@ public protocol ChatSource: Sendable {
   /// 读终端屏幕原文（stateless-bridge 12：真实现透传 hc terminal.read）。
   /// 错误同 send：无此终端 / 非 agent / hc 失败（UNAVAILABLE）。
   func readScreen(terminal: String, lines: Int) async throws -> String
+
+  /// 会话信息（session-info 02）：会话文件里算得出的几项。nil = 无此终端；非 agent 抛
+  /// ``ChatSourceError/notAnAgent``；会话未落盘回全空。默认实现回 UNIMPLEMENTED（内存假源不提供）。
+  func sessionInfo(terminal: String) async throws -> Bridge_V1_SessionInfoReply?
 }
 
 /// open() 的原子产物：先落快照、后消费事件流。
@@ -66,6 +70,10 @@ public struct ProjectedSubscription: Sendable {
 extension ChatSource {
   public func openProjected(terminal: String, limit: Int) async throws -> ProjectedSubscription? {
     throw RPCError(code: .unimplemented, message: "openProjected: 这个会话源不提供新消息模型")
+  }
+
+  public func sessionInfo(terminal: String) async throws -> Bridge_V1_SessionInfoReply? {
+    throw RPCError(code: .unimplemented, message: "sessionInfo: 这个会话源不提供会话信息")
   }
 }
 

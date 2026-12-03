@@ -123,6 +123,15 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
     return .with { $0.screen = screen }
   }
 
+  func sessionInfo(
+    request: Bridge_V1_SessionInfoRequest,
+    context: ServerContext
+  ) async throws -> Bridge_V1_SessionInfoReply {
+    let reply = try await mapError { try await source.sessionInfo(terminal: request.terminal) }
+    guard let reply else { throw RPCError(code: .notFound, message: "no_such_terminal: \(request.terminal)") }
+    return reply
+  }
+
   private func mapError(_ body: () async throws -> Void) async throws -> Google_Protobuf_Empty {
     try await mapError { () async throws -> Google_Protobuf_Empty in
       try await body()

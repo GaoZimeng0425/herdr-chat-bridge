@@ -42,6 +42,15 @@ object ProtoMapping {
         isAgent = a.isAgent,
     )
 
+    /** 会话信息（session-info 02）：零值原样带过，取不到的项由抽屉行规则丢掉。 */
+    fun sessionInfo(r: Bridge.SessionInfoReply): SessionInfo = SessionInfo(
+        startedAtMs = r.startedAtMs,
+        inputTokens = r.inputTokens,
+        cacheReadTokens = r.cacheReadTokens,
+        permissionMode = r.permissionMode,
+        skills = r.skillsList.toList(),
+    )
+
     fun space(s: Bridge.Space): Space = Space(
         name = s.name,
         terminals = s.terminals.toLong(),

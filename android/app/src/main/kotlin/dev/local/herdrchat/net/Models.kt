@@ -42,6 +42,23 @@ data class Agent(
     val isAgent: Boolean = true,
 )
 
+/**
+ * 会话信息（session-info 02，proto SessionInfoReply）：只有会话文件算得出的几项，抽屉打开时取。
+ * 零值 = 取不到，抽屉不显示那一行。
+ */
+data class SessionInfo(
+    // 会话起点（epoch 毫秒，第一条带 timestamp 的记录）；0 = 取不到
+    val startedAtMs: Long = 0,
+    // 主线助手回复累计的 input + cache_creation + cache_read（同一回复只算一次）
+    val inputTokens: Long = 0,
+    // 同上口径里的 cache_read 累计；缓存命中 = cacheReadTokens / inputTokens
+    val cacheReadTokens: Long = 0,
+    // 最近一条权限模式记录原值（default / acceptEdits / plan / bypassPermissions …）；空串 = 取不到
+    val permissionMode: String = "",
+    // 用过的技能，去重按首次出现
+    val skills: List<String> = emptyList(),
+)
+
 data class ChatMessage(
     val id: String,
     val terminal: String = "",

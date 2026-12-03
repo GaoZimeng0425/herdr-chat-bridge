@@ -34,6 +34,7 @@ import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.ProjectedCursor
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.QuestionResponse
+import dev.local.herdrchat.net.SessionInfo
 import dev.local.herdrchat.net.isCursorExpired
 import dev.local.herdrchat.net.isPromptResolved
 import dev.local.herdrchat.newMessageModelKey
@@ -292,6 +293,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
     }
 
     /** 加载失败后的「重试」：重新打开当前会话。 */
+    /** 会话信息抽屉取数（session-info 02）：失败以异常冒出，抽屉保持已有显示。 */
+    suspend fun sessionInfo(terminal: String): SessionInfo = client.sessionInfo(terminal)
+
     fun reopenChat() {
         store.openTerminal?.let(::openChat)
     }

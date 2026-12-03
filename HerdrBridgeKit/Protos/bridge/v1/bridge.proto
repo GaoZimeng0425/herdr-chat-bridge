@@ -63,6 +63,12 @@ service ChatService {
 
   // 读原始终端屏幕（透传 hc terminal.read；12 票，session-card-v2 起对非 agent 终端放开）。
   rpc ReadScreen(ReadScreenRequest) returns (ReadScreenReply);
+
+  // 会话信息（session-info 02）：会话页头部抽屉里只有会话文件算得出的几项（起点、缓存命中、权限模式、
+  // 用过的技能）。模型 / effort / 分支 / 上下文 / 后台数不在这里——Agent 上已有、随 Watch 实时更新。
+  // 客户端在抽屉打开时取一次、抽屉开着时该会话的 Agent 有变化（turn / state）再取，服务端无定时器。
+  // 无此终端 NOT_FOUND；非 agent FAILED_PRECONDITION；会话未落盘回全空的 SessionInfoReply。
+  rpc SessionInfo(SessionInfoRequest) returns (SessionInfoReply);
 }
 
 // Agent 视图流。
@@ -152,6 +158,25 @@ message ReadScreenRequest {
 
 message ReadScreenReply {
   string screen = 1;  // 原始屏幕文本
+}
+
+message SessionInfoRequest {
+  string terminal = 1;
+}
+
+// 各项取不到时为零值，客户端不显示那一行。口径（session-info 02 票面）：
+message SessionInfoReply {
+  // 会话起点（epoch 毫秒）= 会话文件里第一条带 timestamp 的记录；0 = 取不到。会话时长由客户端拿「现在」减它
+  int64 started_at_ms = 1;
+  // 缓存命中 = cache_read_tokens / input_tokens（客户端算比例）。两者都是整个会话主线（非 sidechain）助手回复
+  // usage 的累计，同一 message.id 的多行只算一次（逐字段取最大）；input_tokens = input + cache_creation + cache_read
+  int64 input_tokens = 2;
+  int64 cache_read_tokens = 3;
+  // 最近一条 permission-mode 记录的 permissionMode 原值（如 "default" / "acceptEdits" / "plan" / "bypassPermissions"）；
+  // 空串 = 取不到。中文名与是否标红由客户端定
+  string permission_mode = 4;
+  // 用过的技能：Skill 工具调用的 input.skill，去重，按首次出现排序
+  repeated string skills = 5;
 }
 
 message WatchRequest {}

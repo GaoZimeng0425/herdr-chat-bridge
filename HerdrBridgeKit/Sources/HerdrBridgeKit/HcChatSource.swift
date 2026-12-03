@@ -29,6 +29,8 @@ public actor HcChatSource: ChatSource {
   private let hc: HcClient
   private let options: TranscriptOptions
   private let approvals: PendingApprovals
+  /// 会话信息的增量进度，按会话文件路径（session-info 02）。并发两次取同一文件时后写的覆盖，两份都对
+  private var factsScans: [String: SessionFactsScan] = [:]
   /// 实时会话台：Mods 的上报在这里按会话号存着，Open 流从它订阅。宿主（mac app）自己建一台、同时交给
   /// 上报入口；不传就用默认的一台（没东西往里喂，会话就只有历史）。
   let live: LiveSessions
@@ -268,6 +270,36 @@ public actor HcChatSource: ChatSource {
     // 不先查终端表：终端结束时它的确认也已结束，作答该得「已被处理」（ABORTED）而不是 NOT_FOUND
     try await approvals.answer(terminal: terminal, requestId: requestId, answer: answer)
   }
+
+  /// 会话信息（session-info 02）：抽屉打开 / 开着时会话有动静才来。按会话文件记住读到哪儿，下次只续读新追加的行
+  /// （218MB 的会话整读一遍要几秒）；不盯文件、无定时器。
+  public func sessionInfo(terminal: String) async throws -> Bridge_V1_SessionInfoReply? {
+    guard let row = await hc.get(terminal) else { return nil }
+    guard row.isAgent else { throw ChatSourceError.notAnAgent(terminal) }
+    let session = resolveSession(pid: row.foreground?.pid ?? 0, claudeDir: options.claudeDir)
+    guard let path = session?.transcriptPath else { return Bridge_V1_SessionInfoReply() }
+    let scan = await Self.scanFacts(path: path, resuming: factsScans[path.path])
+    factsScans[path.path] = scan
+    if factsScans.count > Self.factsScansLimit, let stale = factsScans.keys.first(where: { $0 != path.path }) {
+      factsScans[stale] = nil
+    }
+    let facts = scan.facts
+    return .with {
+      $0.startedAtMs = facts.startedAtMs
+      $0.inputTokens = facts.inputTokens
+      $0.cacheReadTokens = facts.cacheReadTokens
+      $0.permissionMode = facts.permissionMode
+      $0.skills = facts.skills
+    }
+  }
+
+  /// nonisolated async：整读大文件时不占着这个 actor（同 readSnapshot）。
+  nonisolated private static func scanFacts(path: URL, resuming previous: SessionFactsScan?) async -> SessionFactsScan {
+    scanSessionFacts(path: path, resuming: previous)
+  }
+
+  /// 会话信息的增量进度最多留几个会话文件（超了随手丢一个别的）。
+  private static let factsScansLimit = 16
 
   public func readScreen(terminal: String, lines: Int) async throws -> String {
     // session-card-v2：读屏对非 agent 子终端放开（只要求终端存在）；Open 仍只对 agent

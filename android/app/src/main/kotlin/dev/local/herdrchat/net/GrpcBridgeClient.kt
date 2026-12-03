@@ -257,6 +257,17 @@ class GrpcBridgeClient(
         return stub.list(request, authMetadata()).commandsList
     }
 
+    /** 会话信息（unary 15s，session-info 02）：抽屉打开 / 开着时会话有变化才取。以异常冒出，调用方保持已有显示。 */
+    suspend fun sessionInfo(terminal: String): SessionInfo {
+        val ch = requireChannel()
+        val request = Bridge.SessionInfoRequest.newBuilder().setTerminal(terminal).build()
+        val stub = ChatServiceGrpcKt.ChatServiceCoroutineStub(
+            ch,
+            CallOptions.DEFAULT.withDeadlineAfter(HISTORY_DEADLINE_SECONDS, TimeUnit.SECONDS),
+        )
+        return ProtoMapping.sessionInfo(stub.sessionInfo(request, authMetadata()))
+    }
+
     // —— 内部 ——
 
     private fun requireChannel(): Channel =
