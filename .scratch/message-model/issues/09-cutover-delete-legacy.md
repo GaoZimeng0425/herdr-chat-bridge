@@ -28,7 +28,7 @@
 - **已知退步（iOS，按「iOS 暂缓」不修）**：发送成功即撤本地那句，iOS 不画进行中区域，那句话要等落盘才重新出现。
 - 核对与实测见规格「实施记录 · 09」：会话路径没有定时器、打开时读一次；208 MB 会话 release 构建打开 5.2–6.7 秒、进程常驻峰值约 79 MB。
 - 测试：只测旧路的删掉（`HistoryCursorTests`、`ModsThinkingAndPromptTests`、`ModsTurnDoneTests` 与各文件里的旧用例），共享行为的迁到新路；新增 `ProjectedSubagentTests`、等会话的两条、发送失败不挡占位（Android）；修了一条会抢拍的旧测试（`failedSendLeavesNoPlaceholder` 只等一条事件）。swift test 75 + 374、Android `testDebugUnitTest` 全绿；iOS 编译过；两个 Mods 检查脚本 OK。
-- 评审（两轴）：Standards 无硬违规，返修了 `forEachLineBackward` 挪进 `BackwardLines.swift`、删墓碑注释；Spec 指出 Mods / 实时会话台残留的判断与 04 留下的 `landedTools` 外挂，已在本票收掉；`ProjectedLiveBlockValue` 沿用 `…Value` 惯例不改名。
+- 评审（两轴）：Standards 无硬违规，返修了 `forEachLineBackward` 挪进 `BackwardLines.swift`、删墓碑注释；Spec 指出 Mods / 实时会话台残留的判断与 04 留下的 `landedTools` 外挂，已在本票收掉；`ProjectedLiveBlockValue` 沿用 `…Value` 惯例不改名。复评两轴 PASS；留着不改的判断题（都是既有写法、本票没新增）：AppViewModel 里清旧偏好键用裸字符串（同旁边的 `cmdpal.favorites`，删掉的键不值得再立常量）、iOS ChatStore 原地改数组（iOS 暂缓）、`InMemoryChatSource` 的重复 guard（测试假实现）、按 `LiveBlockKind` 分支的几处 `when`、`queued`（Mods / 投影输入）与 `waiting`（协议 / 手机）两个名字（05 定的协议字段）、主会话用 `agentId == nil` 表示。
 
 **真机眼验清单（留用户）**
 
