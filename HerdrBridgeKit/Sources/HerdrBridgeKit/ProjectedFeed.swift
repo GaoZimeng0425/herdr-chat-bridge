@@ -71,6 +71,14 @@ final class ProjectedFeed: @unchecked Sendable {
     self.projection = projection
   }
 
+  /// 往上翻页（message-model 07）：从这条流常驻的整投影里取编号 `id` 之前的至多 `limit` 条；文件还没读完或编号不在
+  /// 整串里 → nil。
+  func page(before id: String, limit: Int) -> Bridge_V1_ProjectedHistoryReply? {
+    lock.lock()
+    defer { lock.unlock() }
+    return projection.flatMap { projectedPage($0.entries, before: id, limit: limit) }
+  }
+
   /// 依次接上；接到一条要补读文件尾部的（手动压缩）就停下、开始补读，交回还没接的那些。
   private func feed(_ projection: inout TranscriptProjection, _ inputs: [ProjectedInput]) -> [ProjectedInput] {
     for (index, input) in inputs.enumerated() {

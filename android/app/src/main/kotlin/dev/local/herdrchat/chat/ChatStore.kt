@@ -116,7 +116,7 @@ class ChatStore {
     var loadingEarlier: Boolean = false
         private set
 
-    /** 服务端给的更早一页游标（不透明，原样带回）；空 = 没有更早。 */
+    /** 服务端给的更早一页游标（不透明，原样带回）；新消息模型（07）是手机上最上面那条的编号。空 = 没有更早。 */
     private var cursor: String = ""
 
     private var localSeq = 0L
@@ -125,7 +125,8 @@ class ChatStore {
      * 这条会话走新消息模型（message-model 02，设置里的试验开关）：列表只由整串（[BridgeEvent.ProjectedList]）整体替换、
      * 之后照「历史追加一条 / 按编号改一条」（03）改，手机不合并、不去重、不判断语义；本地只在发送请求返回前显示自己刚发的那句。
      */
-    private var projected = false
+    var projected = false
+        private set
 
     /** 打开会话：清屏转圈；快照事件（ChatSnapshot，新模型是整串）落地即解除。 */
     fun open(terminal: String, projected: Boolean = false) {
@@ -230,7 +231,7 @@ class ChatStore {
                 loadingEarlier = false
                 cursor = event.before
             }
-            // 新消息模型：整串整体替换、照画（04 起同时带进行中块全文与光标）。翻页 07 票做；新流不带 Mods 状态
+            // 新消息模型：整串整体替换、照画（04 起同时带进行中块全文与光标；07 起前面还有就能往上翻）。新流不带 Mods 状态
             is BridgeEvent.ProjectedList -> if (event.terminal == openTerminal) {
                 messages = event.entries.map { it.toUi() }
                 liveBlocks = event.liveBlocks.map { it.toLiveBlock() }
@@ -239,9 +240,9 @@ class ChatStore {
                 modsConnected = null
                 loading = false
                 openFailed = false
-                moreHistory = false
+                moreHistory = event.more
                 loadingEarlier = false
-                cursor = ""
+                cursor = projectedCursorOf(event.more)
             }
             // 新消息模型：历史追加一条（接在末尾，自己刚发还没回执的那句仍留在最底下；同编号已在 = 按改处理）
             is BridgeEvent.ProjectedAppended -> if (event.terminal == openTerminal) {
@@ -270,6 +271,13 @@ class ChatStore {
                 liveBlocks = event.blocks.map { it.toLiveBlock() }
                 replying = event.cursor.replying
                 projectedCursor = event.cursor
+            }
+            // 新消息模型（07）：翻回来的一页原样接在最前面（同一份投影切出来的，翻页处不重不错，手机不去重）
+            is BridgeEvent.ProjectedPage -> if (event.terminal == openTerminal) {
+                messages = event.entries.map { it.toUi() } + messages
+                moreHistory = event.more
+                loadingEarlier = false
+                cursor = projectedCursorOf(event.more)
             }
             is BridgeEvent.HistoryPage -> if (event.terminal == openTerminal) {
                 val older = event.messages.map { it.toUi() }
@@ -365,6 +373,9 @@ class ChatStore {
             promptError = "作答没送达，请重试"
         }
     }
+
+    /** 新消息模型（07）往前翻的编号 = 手机上最上面那条（前面没有了为空）。本地占位只在最底下，不会是最上面那条。 */
+    private fun projectedCursorOf(more: Boolean): String = if (more) messages.firstOrNull()?.id.orEmpty() else ""
 
     private fun textOf(parts: List<Part>): String =
         parts.filterIsInstance<Part.Text>().joinToString("\n") { it.text }

@@ -50,6 +50,16 @@ sealed interface BridgeEvent {
         val cursor: ProjectedCursor = ProjectedCursor(),
     ) : BridgeEvent
 
+    /**
+     * 新消息模型（message-model 07）翻页结果：整串里紧挨在手机最上面那条之前的几条（旧 → 新），原样接在最前面。
+     * [more] = 再往前还有。
+     */
+    data class ProjectedPage(
+        val terminal: String,
+        val entries: List<ChatMessage>,
+        val more: Boolean = false,
+    ) : BridgeEvent
+
     /** 新消息模型（message-model 03）：历史追加一条——接在整串末尾（已有同编号的按改处理）。 */
     data class ProjectedAppended(val terminal: String, val entry: ChatMessage) : BridgeEvent
 

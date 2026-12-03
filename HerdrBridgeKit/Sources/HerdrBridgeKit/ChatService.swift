@@ -10,8 +10,12 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
   /// 打开会话时 OpenRequest.limit 没给（<= 0）取的条数：防长会话全量首推（对齐 bun historyLimit=50，spec Further Notes 的 4MB 风险）。
   static let defaultOpenLimit = 50
 
-  /// OpenProjected 的 limit 没给时取的条数：翻页（message-model 07）之前的临时口径——一次多给些，长会话里稍早的插话也看得到。
-  static let defaultProjectedLimit = 300
+  /// OpenProjected 的 limit 没给时取的条数（message-model 07）：打开给最后一屏够用的条数，更早的滑到顶自动翻。
+  /// 一条至少占一行（AI 条目常是好几块），50 条盖得住 Pad 横竖屏一整屏还有余量，滑到顶的触发不会在打开时就点着。
+  static let defaultProjectedLimit = 50
+
+  /// HistoryProjected 的 limit 没给时一页取的条数（spec：翻页取之前 50 条）。
+  static let defaultProjectedPageLimit = 50
 
   init(source: any ChatSource) {
     self.source = source
@@ -79,6 +83,20 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
         limit: limit
       )
     else {
+      throw RPCError(code: .notFound, message: "no_such_terminal: \(request.terminal)")
+    }
+    return reply
+  }
+
+  func historyProjected(
+    request: Bridge_V1_ProjectedHistoryRequest,
+    context: ServerContext
+  ) async throws -> Bridge_V1_ProjectedHistoryReply {
+    let limit = request.limit > 0 ? Int(request.limit) : Self.defaultProjectedPageLimit
+    let reply = try await mapError {
+      try await source.historyProjected(terminal: request.terminal, before: request.beforeID, limit: limit)
+    }
+    guard let reply else {
       throw RPCError(code: .notFound, message: "no_such_terminal: \(request.terminal)")
     }
     return reply

@@ -122,6 +122,8 @@ public actor LiveSessions {
     let seed: @Sendable ([ModsRow], ProjectedLiveArea) -> Void
     let receive: @Sendable (ProjectedInput) -> Void
     let switched: @Sendable () -> Void
+    /// 往上翻页（message-model 07）：从这条流常驻的整投影取编号之前的几条；编号不在它的整串里 → nil。
+    let page: @Sendable (_ before: String, _ limit: Int) -> Bridge_V1_ProjectedHistoryReply?
   }
 
   /// 每份状态留多少行最近原样转发的行：盖住「Mods 报了、文件还没写出来」的窗口（实测 0.1–8.7 秒）。
@@ -722,6 +724,17 @@ public actor LiveSessions {
     subscriber.seed(entry.recentRows, entry.projectedLive)
     entry.projectedSubscribers[id] = subscriber
     sessions[key] = entry
+  }
+
+  /// 往上翻页（message-model 07）：问这个终端上开着的新路流（会话换号时旧会话的流已整条清掉），谁的整串里有这个编号
+  /// 就由谁切。同一会话的每条流整串相同，取第一个答得上的。没有开着的流、或都不认这个编号 → nil。
+  func projectedPage(terminal: String, before id: String, limit: Int) -> Bridge_V1_ProjectedHistoryReply? {
+    for (key, entry) in sessions where key.terminal == terminal {
+      for subscriber in entry.projectedSubscribers.values {
+        if let page = subscriber.page(id, limit) { return page }
+      }
+    }
+    return nil
   }
 
   func unsubscribeProjected(terminal: String, id: UUID) {

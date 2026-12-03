@@ -21,6 +21,11 @@ public protocol ChatSource: Sendable {
   /// 会话未落盘等其他错误同样以 RPCError 抛出。
   func history(terminal: String, before: String, limit: Int) async throws -> Bridge_V1_HistoryReply?
 
+  /// 往上翻页·新消息模型（message-model 07）：整串里编号 `before` 那条之前的至多 `limit` 条，取自开着的 OpenProjected 流
+  /// 常驻内存的整投影。nil = 无此终端；非 agent 抛 `notAnAgent`；编号对不上（会话已换号、没有开着的新路流）抛
+  /// FAILED_PRECONDITION（`cursor_expired`，客户端重开 = 重发整串）。默认实现回 UNIMPLEMENTED（内存假源不提供）。
+  func historyProjected(terminal: String, before: String, limit: Int) async throws -> Bridge_V1_ProjectedHistoryReply?
+
   /// 发一句话（04 票起真实现透传 hc terminal.send；假源只记账）。
   func send(terminal: String, text: String) async throws
 
@@ -66,6 +71,12 @@ public struct ProjectedSubscription: Sendable {
 extension ChatSource {
   public func openProjected(terminal: String, limit: Int) async throws -> ProjectedSubscription? {
     throw RPCError(code: .unimplemented, message: "openProjected: 这个会话源不提供新消息模型")
+  }
+
+  public func historyProjected(
+    terminal: String, before: String, limit: Int
+  ) async throws -> Bridge_V1_ProjectedHistoryReply? {
+    throw RPCError(code: .unimplemented, message: "historyProjected: 这个会话源不提供新消息模型")
   }
 }
 

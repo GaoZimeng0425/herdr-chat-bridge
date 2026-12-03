@@ -54,6 +54,9 @@ class GrpcBridgeClient(
         const val OPEN_FIRST_EVENT_TIMEOUT_MS = 15_000L
         const val UNARY_DEADLINE_SECONDS = 10L
         const val HISTORY_DEADLINE_SECONDS = 15L
+
+        /** 新消息模型一页取几条（spec：翻页取之前 50 条）。 */
+        const val PROJECTED_PAGE_LIMIT = 50
     }
 
     @Volatile private var url: String = ""
@@ -168,6 +171,21 @@ class GrpcBridgeClient(
             authMetadata(),
         )
         return ProtoMapping.historyPage(reply, terminal)
+    }
+
+    /**
+     * 新消息模型往上翻页（message-model 07，unary，deadline 同 [history]）：给最上面那条的编号，取整串里它之前的 [limit] 条。
+     * 编号对不上（会话已换号）抛 FAILED_PRECONDITION（[isCursorExpired]），调用方重开会话 = 重发整串。
+     */
+    suspend fun historyProjected(terminal: String, beforeId: String, limit: Int = PROJECTED_PAGE_LIMIT): BridgeEvent.ProjectedPage {
+        val ch = requireChannel()
+        val reply = unaryStub(ch, HISTORY_DEADLINE_SECONDS).historyProjected(
+            Bridge.ProjectedHistoryRequest.newBuilder()
+                .setTerminal(terminal).setBeforeId(beforeId).setLimit(limit)
+                .build(),
+            authMetadata(),
+        )
+        return ProtoMapping.projectedPage(reply, terminal)
     }
 
     suspend fun interrupt(terminal: String) {

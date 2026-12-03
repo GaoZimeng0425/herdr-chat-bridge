@@ -369,8 +369,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
     }
 
     /**
-     * 往更早翻一页（History unary，带服务端给的游标，同会话同一时刻至多一笔在途）。
-     * 游标失效（会话已切换）→ 提示并重新打开会话回到最新一页；其他失败静默复位，下次滚动再翻。
+     * 往更早翻一页（History unary，带服务端给的游标，同会话同一时刻至多一笔在途；新消息模型走 HistoryProjected，
+     * 带最上面那条的编号）。游标失效（会话已切换）→ 提示并重新打开会话回到最新一页（新消息模型 = 重发整串）；
+     * 其他失败静默复位，下次滚动再翻。
      */
     fun loadEarlier(onExpired: (String) -> Unit = {}) {
         val terminal = store.openTerminal ?: return
@@ -379,7 +380,8 @@ class AppViewModel(private val context: Context) : ViewModel() {
         publish()
         historyJob = viewModelScope.launch {
             try {
-                val page = client.history(terminal, before)
+                // 新消息模型（07）：给最上面那条的编号，从 bridge 常驻的整投影里取之前 50 条
+                val page = if (store.projected) client.historyProjected(terminal, before) else client.history(terminal, before)
                 if (historySeq == seq && store.openTerminal == terminal) {
                     store.onEvent(page)
                 }

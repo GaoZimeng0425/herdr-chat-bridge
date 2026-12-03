@@ -182,6 +182,13 @@ object ProtoMapping {
         else -> null
     }
 
+    /** 新消息模型（message-model 07）HistoryProjected 回复 → 前插页；种类不认识的条目跳过（同整串）。 */
+    fun projectedPage(reply: Bridge.ProjectedHistoryReply, terminal: String) = BridgeEvent.ProjectedPage(
+        terminal = terminal,
+        entries = reply.entriesList.mapNotNull { projectedEntry(it, terminal) },
+        more = reply.more,
+    )
+
     /** History 回复 → 前插页（带更早一页的不透明游标）。 */
     fun historyPage(reply: Bridge.HistoryReply, terminal: String) = BridgeEvent.HistoryPage(
         terminal = terminal,
