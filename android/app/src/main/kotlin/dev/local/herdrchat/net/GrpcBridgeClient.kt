@@ -170,6 +170,22 @@ class GrpcBridgeClient(
         return ProtoMapping.historyPage(reply, terminal)
     }
 
+    /**
+     * 新消息模型往上翻页（message-model 07，unary，deadline 同 [history]）：给最上面那条的编号，取整串里它之前的一页
+     * （条数由服务端定，默认 50）。
+     * 编号对不上（会话已换号）抛 FAILED_PRECONDITION（[isCursorExpired]），调用方重开会话 = 重发整串。
+     */
+    suspend fun historyProjected(terminal: String, beforeId: String): BridgeEvent.ProjectedPage {
+        val ch = requireChannel()
+        val reply = unaryStub(ch, HISTORY_DEADLINE_SECONDS).historyProjected(
+            Bridge.ProjectedHistoryRequest.newBuilder()
+                .setTerminal(terminal).setBeforeId(beforeId)
+                .build(),
+            authMetadata(),
+        )
+        return ProtoMapping.projectedPage(reply, terminal)
+    }
+
     suspend fun interrupt(terminal: String) {
         val ch = requireChannel()
         unaryStub(ch).interrupt(

@@ -121,8 +121,8 @@ class ChatStore {
     var loadingEarlier: Boolean = false
         private set
 
-    /** 服务端给的更早一页游标（不透明，原样带回）；空 = 没有更早。 */
-    private var cursor: String = ""
+    /** 服务端给的更早一页游标（不透明，原样带回）；新消息模型（07）是手机上最上面那条的编号。空 = 没有更早。 */
+    private var earlierAnchor: String = ""
 
     private var localSeq = 0L
 
@@ -130,7 +130,8 @@ class ChatStore {
      * 这条会话走新消息模型（message-model 02，设置里的试验开关）：列表只由整串（[BridgeEvent.ProjectedList]）整体替换、
      * 之后照「历史追加一条 / 按编号改一条」（03）改，手机不合并、不去重、不判断语义；本地只在发送请求返回前显示自己刚发的那句。
      */
-    private var projected = false
+    var projected = false
+        private set
 
     /** 打开会话：清屏转圈；快照事件（ChatSnapshot，新模型是整串）落地即解除。 */
     fun open(terminal: String, projected: Boolean = false) {
@@ -148,7 +149,7 @@ class ChatStore {
         openFailed = false
         moreHistory = false
         loadingEarlier = false
-        cursor = ""
+        earlierAnchor = ""
     }
 
     /** 快照没回来（超时/流错误）：停转圈，UI 出错误 + 重试。 */
@@ -193,16 +194,16 @@ class ChatStore {
      * 往更早翻页的游标（服务端给的，原样带回 History）；没有更早时 null。
      * 服务端回游标失效（[dev.local.herdrchat.net.isCursorExpired]）时应重新打开会话。
      */
-    fun historyCursor(): String? = cursor.ifEmpty { null }
+    fun historyCursor(): String? = earlierAnchor.ifEmpty { null }
 
     /**
      * 发起一轮「加载更早」的闸门：在途或没有游标时返回 null，否则置 [loadingEarlier] 并返回游标。
      * 结束由 [BridgeEvent.HistoryPage] / [endLoadEarlier] 复位。
      */
     fun beginLoadEarlier(): String? {
-        if (loadingEarlier || cursor.isEmpty()) return null
+        if (loadingEarlier || earlierAnchor.isEmpty()) return null
         loadingEarlier = true
-        return cursor
+        return earlierAnchor
     }
 
     /** 加载更早请求失败或被中止时复位在途状态（游标不变，允许再次尝试）。 */
@@ -235,9 +236,9 @@ class ChatStore {
                 openFailed = false
                 moreHistory = event.more
                 loadingEarlier = false
-                cursor = event.before
+                earlierAnchor = event.before
             }
-            // 新消息模型：整串整体替换、照画（04 起同时带进行中块全文与光标）。翻页 07 票做；新流不带 Mods 状态
+            // 新消息模型：整串整体替换、照画（04 起同时带进行中块全文与光标；07 起前面还有就能往上翻）。新流不带 Mods 状态
             is BridgeEvent.ProjectedList -> if (event.terminal == openTerminal) {
                 messages = event.entries.map { it.toUi() }
                 liveBlocks = event.liveBlocks.map { it.toLiveBlock() }
@@ -246,9 +247,9 @@ class ChatStore {
                 modsConnected = null
                 loading = false
                 openFailed = false
-                moreHistory = false
+                moreHistory = event.more
                 loadingEarlier = false
-                cursor = ""
+                earlierAnchor = projectedAnchorOf(event.more)
             }
             // 新消息模型：历史追加一条（接在末尾，自己刚发还没回执的那句仍留在最底下；同编号已在 = 按改处理）
             is BridgeEvent.ProjectedAppended -> if (event.terminal == openTerminal) {
@@ -278,13 +279,21 @@ class ChatStore {
                 replying = event.cursor.replying
                 projectedCursor = event.cursor
             }
+            // 新消息模型（07）：翻回来的一页原样接在最前面（同一份投影切出来的，翻页处不重不错，手机不去重）
+            is BridgeEvent.ProjectedPage -> if (event.terminal == openTerminal) {
+                messages = event.entries.map { it.toUi() } + messages
+                // 空页还说有更早的（不该发生）：停在这里，免得拿同一个编号反复翻同一页
+                moreHistory = event.more && event.entries.isNotEmpty()
+                loadingEarlier = false
+                earlierAnchor = projectedAnchorOf(moreHistory)
+            }
             is BridgeEvent.HistoryPage -> if (event.terminal == openTerminal) {
                 val older = event.messages.map { it.toUi() }
                 val existingIds = messages.map { it.id }.toSet()
                 messages = older.filter { it.id !in existingIds } + messages
                 moreHistory = event.more
                 loadingEarlier = false
-                cursor = event.before
+                earlierAnchor = event.before
             }
             is BridgeEvent.ChatAppended -> {
                 if (event.terminal != openTerminal) return
@@ -313,7 +322,7 @@ class ChatStore {
                 replying = false
                 moreHistory = false
                 loadingEarlier = false
-                cursor = ""
+                earlierAnchor = ""
             }
             is BridgeEvent.PromptShown -> if (event.prompt.terminal == openTerminal) {
                 prompts = prompts.filterNot { it.requestId == event.prompt.requestId } + event.prompt
@@ -372,6 +381,9 @@ class ChatStore {
             promptError = "作答没送达，请重试"
         }
     }
+
+    /** 新消息模型（07）往前翻的编号 = 手机上最上面那条（前面没有了为空）。本地占位只在最底下，不会是最上面那条。 */
+    private fun projectedAnchorOf(more: Boolean): String = if (more) messages.firstOrNull()?.id.orEmpty() else ""
 
     private fun textOf(parts: List<Part>): String =
         parts.filterIsInstance<Part.Text>().joinToString("\n") { it.text }

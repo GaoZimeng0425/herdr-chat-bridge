@@ -497,6 +497,17 @@ func projectedList(
   }
 }
 
+/// 翻页（message-model 07）：整串里编号 `id` 那条之前的至多 `limit` 条（旧 → 新），more = 前面还有。
+/// 编号不在整串里（会话已换号、不是这条会话的编号）→ nil。纯函数：取自内存中的整份投影，不读文件。
+func projectedPage(_ entries: [ProjectedEntry], before id: String, limit: Int) -> Bridge_V1_ProjectedHistoryReply? {
+  guard let end = entries.firstIndex(where: { $0.id == id }) else { return nil }
+  let start = max(0, end - limit)
+  return .with {
+    $0.entries = entries[start..<end].map(toProto)
+    $0.more = start > 0
+  }
+}
+
 func toProto(_ entry: ProjectedEntry) -> Bridge_V1_ProjectedEntry {
   .with {
     $0.id = entry.id

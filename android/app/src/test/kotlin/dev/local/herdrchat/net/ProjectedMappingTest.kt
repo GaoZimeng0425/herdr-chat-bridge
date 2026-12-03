@@ -185,4 +185,17 @@ class ProjectedMappingTest {
             ),
         )
     }
+
+    @Test
+    fun `翻页回复换成前插页 未知条目跳过`() {
+        val reply = Bridge.ProjectedHistoryReply.newBuilder()
+            .addEntries(entry("u1") { setUser(Bridge.ProjectedUser.newBuilder().setText("更早的一句")) })
+            .addEntries(entry("x1") {})
+            .setMore(true)
+            .build()
+        val mapped = ProtoMapping.projectedPage(reply, "tA")
+        assertEquals("tA", mapped.terminal)
+        assertEquals(true, mapped.more)
+        assertEquals(listOf(ChatMessage("u1", "tA", "user", "2026-12-02T09:00:00Z", listOf(Part.Text("更早的一句")))), mapped.entries)
+    }
 }

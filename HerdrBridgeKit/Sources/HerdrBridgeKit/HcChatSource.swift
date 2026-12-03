@@ -98,7 +98,8 @@ public actor HcChatSource: ChatSource {
       await live.subscribeProjected(sessionId: sid, terminal: terminal, id: rowsId, .init(
         seed: { feed.seed(recentRows: $0, live: $1) },
         receive: { feed.receive($0) },
-        switched: { failure.fail(RPCError(code: .unavailable, message: "session_switched: \(terminal)")) }))
+        switched: { failure.fail(RPCError(code: .unavailable, message: "session_switched: \(terminal)")) },
+        page: { feed.page(before: $0, limit: $1) }))
     }
     let read: ProjectionRead
     do {
@@ -240,6 +241,19 @@ public actor HcChatSource: ChatSource {
       $0.more = page.olderOffset != nil
       $0.before = Self.cursor(session: session.sessionId, offset: page.olderOffset)
     }
+  }
+
+  /// 往上翻页·新消息模型（message-model 07）：取自这个终端上开着的 OpenProjected 流常驻的整投影，不读文件。
+  /// 编号对不上（会话已换号、流已关）→ FAILED_PRECONDITION（`cursor_expired`），手机重开 = 重发整串。
+  public func historyProjected(
+    terminal: String, before: String, limit: Int
+  ) async throws -> Bridge_V1_ProjectedHistoryReply? {
+    guard let row = await hc.get(terminal) else { return nil }
+    guard row.isAgent else { throw ChatSourceError.notAnAgent(terminal) }
+    guard let page = await live.projectedPage(terminal: terminal, before: before, limit: limit) else {
+      throw RPCError(code: .failedPrecondition, message: "cursor_expired: 编号不在当前会话里（会话已换号或流已关），请重新打开会话")
+    }
+    return page
   }
 
   /// 发送前先把这句记成「待落盘的发送」（message-model 05：新路出「发送中」占位，多设备一致）——记在送进终端之前，

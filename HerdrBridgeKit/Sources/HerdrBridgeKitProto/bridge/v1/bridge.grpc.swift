@@ -71,6 +71,19 @@ public enum Bridge_V1_ChatService: Sendable {
                 type: .serverStreaming
             )
         }
+        /// Namespace for "HistoryProjected" metadata.
+        public enum HistoryProjected: Sendable {
+            /// Request type for "HistoryProjected".
+            public typealias Input = Bridge_V1_ProjectedHistoryRequest
+            /// Response type for "HistoryProjected".
+            public typealias Output = Bridge_V1_ProjectedHistoryReply
+            /// Descriptor for "HistoryProjected".
+            public static let descriptor = GRPCCore.MethodDescriptor(
+                service: GRPCCore.ServiceDescriptor(fullyQualifiedService: "bridge.v1.ChatService"),
+                method: "HistoryProjected",
+                type: .unary
+            )
+        }
         /// Namespace for "History" metadata.
         public enum History: Sendable {
             /// Request type for "History".
@@ -153,6 +166,7 @@ public enum Bridge_V1_ChatService: Sendable {
         public static let descriptors: [GRPCCore.MethodDescriptor] = [
             Open.descriptor,
             OpenProjected.descriptor,
+            HistoryProjected.descriptor,
             History.descriptor,
             Send.descriptor,
             Interrupt.descriptor,
@@ -219,7 +233,7 @@ extension Bridge_V1_ChatService {
         /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
         /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
         /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt / resolved，语义同 Open）。错误码同 Open。
-        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
+        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50（打开给最后一屏够用的条数，更早的经 HistoryProjected 翻）。
         ///
         /// - Parameters:
         ///   - request: A streaming request of `Bridge_V1_OpenRequest` messages.
@@ -232,6 +246,29 @@ extension Bridge_V1_ChatService {
             request: GRPCCore.StreamingServerRequest<Bridge_V1_OpenRequest>,
             context: GRPCCore.ServerContext
         ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ProjectedEvent>
+
+        /// Handle the "HistoryProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id），返回整串里它之前的
+        /// > 至多 limit 条（旧 → 新；0 = 服务端默认 50）与 more（前面还有没有）。取自这个终端上开着的 OpenProjected 流
+        /// > 常驻内存的那份整投影（打开时整读一次），不再读会话文件；与流上的整串同源，所以翻页处不重复、不错位。
+        /// > 编号对不上（会话已换号：/clear、/resume；或这个终端上没有开着的新路流）→ FAILED_PRECONDITION
+        /// > （message 前缀 cursor_expired，同 History），客户端重开 OpenProjected 流（重开 = 重发整串）。
+        /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+        ///
+        /// - Parameters:
+        ///   - request: A streaming request of `Bridge_V1_ProjectedHistoryRequest` messages.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A streaming response of `Bridge_V1_ProjectedHistoryReply` messages.
+        func historyProjected(
+            request: GRPCCore.StreamingServerRequest<Bridge_V1_ProjectedHistoryRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ProjectedHistoryReply>
 
         /// Handle the "History" method.
         ///
@@ -393,7 +430,7 @@ extension Bridge_V1_ChatService {
         /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
         /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
         /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt / resolved，语义同 Open）。错误码同 Open。
-        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
+        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50（打开给最后一屏够用的条数，更早的经 HistoryProjected 翻）。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_OpenRequest` message.
@@ -406,6 +443,29 @@ extension Bridge_V1_ChatService {
             request: GRPCCore.ServerRequest<Bridge_V1_OpenRequest>,
             context: GRPCCore.ServerContext
         ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ProjectedEvent>
+
+        /// Handle the "HistoryProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id），返回整串里它之前的
+        /// > 至多 limit 条（旧 → 新；0 = 服务端默认 50）与 more（前面还有没有）。取自这个终端上开着的 OpenProjected 流
+        /// > 常驻内存的那份整投影（打开时整读一次），不再读会话文件；与流上的整串同源，所以翻页处不重复、不错位。
+        /// > 编号对不上（会话已换号：/clear、/resume；或这个终端上没有开着的新路流）→ FAILED_PRECONDITION
+        /// > （message 前缀 cursor_expired，同 History），客户端重开 OpenProjected 流（重开 = 重发整串）。
+        /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_ProjectedHistoryRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A response containing a single `Bridge_V1_ProjectedHistoryReply` message.
+        func historyProjected(
+            request: GRPCCore.ServerRequest<Bridge_V1_ProjectedHistoryRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.ServerResponse<Bridge_V1_ProjectedHistoryReply>
 
         /// Handle the "History" method.
         ///
@@ -566,7 +626,7 @@ extension Bridge_V1_ChatService {
         /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
         /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
         /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt / resolved，语义同 Open）。错误码同 Open。
-        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
+        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50（打开给最后一屏够用的条数，更早的经 HistoryProjected 翻）。
         ///
         /// - Parameters:
         ///   - request: A `Bridge_V1_OpenRequest` message.
@@ -580,6 +640,29 @@ extension Bridge_V1_ChatService {
             response: GRPCCore.RPCWriter<Bridge_V1_ProjectedEvent>,
             context: GRPCCore.ServerContext
         ) async throws
+
+        /// Handle the "HistoryProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id），返回整串里它之前的
+        /// > 至多 limit 条（旧 → 新；0 = 服务端默认 50）与 more（前面还有没有）。取自这个终端上开着的 OpenProjected 流
+        /// > 常驻内存的那份整投影（打开时整读一次），不再读会话文件；与流上的整串同源，所以翻页处不重复、不错位。
+        /// > 编号对不上（会话已换号：/clear、/resume；或这个终端上没有开着的新路流）→ FAILED_PRECONDITION
+        /// > （message 前缀 cursor_expired，同 History），客户端重开 OpenProjected 流（重开 = 重发整串）。
+        /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+        ///
+        /// - Parameters:
+        ///   - request: A `Bridge_V1_ProjectedHistoryRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A `Bridge_V1_ProjectedHistoryReply` to respond with.
+        func historyProjected(
+            request: Bridge_V1_ProjectedHistoryRequest,
+            context: GRPCCore.ServerContext
+        ) async throws -> Bridge_V1_ProjectedHistoryReply
 
         /// Handle the "History" method.
         ///
@@ -727,6 +810,17 @@ extension Bridge_V1_ChatService.StreamingServiceProtocol {
             }
         )
         router.registerHandler(
+            forMethod: Bridge_V1_ChatService.Method.HistoryProjected.descriptor,
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_ProjectedHistoryRequest>(),
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_ProjectedHistoryReply>(),
+            handler: { request, context in
+                try await self.historyProjected(
+                    request: request,
+                    context: context
+                )
+            }
+        )
+        router.registerHandler(
             forMethod: Bridge_V1_ChatService.Method.History.descriptor,
             deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_HistoryRequest>(),
             serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_HistoryReply>(),
@@ -818,6 +912,17 @@ extension Bridge_V1_ChatService.ServiceProtocol {
             context: context
         )
         return response
+    }
+
+    public func historyProjected(
+        request: GRPCCore.StreamingServerRequest<Bridge_V1_ProjectedHistoryRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ProjectedHistoryReply> {
+        let response = try await self.historyProjected(
+            request: GRPCCore.ServerRequest(stream: request),
+            context: context
+        )
+        return GRPCCore.StreamingServerResponse(single: response)
     }
 
     public func history(
@@ -921,6 +1026,19 @@ extension Bridge_V1_ChatService.SimpleServiceProtocol {
                 )
                 return [:]
             }
+        )
+    }
+
+    public func historyProjected(
+        request: GRPCCore.ServerRequest<Bridge_V1_ProjectedHistoryRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.ServerResponse<Bridge_V1_ProjectedHistoryReply> {
+        return GRPCCore.ServerResponse<Bridge_V1_ProjectedHistoryReply>(
+            message: try await self.historyProjected(
+                request: request.message,
+                context: context
+            ),
+            metadata: [:]
         )
     }
 
@@ -1051,7 +1169,7 @@ extension Bridge_V1_ChatService {
         /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
         /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
         /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt / resolved，语义同 Open）。错误码同 Open。
-        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
+        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50（打开给最后一屏够用的条数，更早的经 HistoryProjected 翻）。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_OpenRequest` message.
@@ -1068,6 +1186,34 @@ extension Bridge_V1_ChatService {
             deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_ProjectedEvent>,
             options: GRPCCore.CallOptions,
             onResponse handleResponse: @Sendable @escaping (GRPCCore.StreamingClientResponse<Bridge_V1_ProjectedEvent>) async throws -> Result
+        ) async throws -> Result where Result: Sendable
+
+        /// Call the "HistoryProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id），返回整串里它之前的
+        /// > 至多 limit 条（旧 → 新；0 = 服务端默认 50）与 more（前面还有没有）。取自这个终端上开着的 OpenProjected 流
+        /// > 常驻内存的那份整投影（打开时整读一次），不再读会话文件；与流上的整串同源，所以翻页处不重复、不错位。
+        /// > 编号对不上（会话已换号：/clear、/resume；或这个终端上没有开着的新路流）→ FAILED_PRECONDITION
+        /// > （message 前缀 cursor_expired，同 History），客户端重开 OpenProjected 流（重开 = 重发整串）。
+        /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_ProjectedHistoryRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_ProjectedHistoryRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_ProjectedHistoryReply` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        func historyProjected<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_ProjectedHistoryRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_ProjectedHistoryRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_ProjectedHistoryReply>,
+            options: GRPCCore.CallOptions,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_ProjectedHistoryReply>) async throws -> Result
         ) async throws -> Result where Result: Sendable
 
         /// Call the "History" method.
@@ -1282,7 +1428,7 @@ extension Bridge_V1_ChatService {
         /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
         /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
         /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt / resolved，语义同 Open）。错误码同 Open。
-        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
+        /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50（打开给最后一屏够用的条数，更早的经 HistoryProjected 翻）。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_OpenRequest` message.
@@ -1303,6 +1449,45 @@ extension Bridge_V1_ChatService {
             try await self.client.serverStreaming(
                 request: request,
                 descriptor: Bridge_V1_ChatService.Method.OpenProjected.descriptor,
+                serializer: serializer,
+                deserializer: deserializer,
+                options: options,
+                onResponse: handleResponse
+            )
+        }
+
+        /// Call the "HistoryProjected" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id），返回整串里它之前的
+        /// > 至多 limit 条（旧 → 新；0 = 服务端默认 50）与 more（前面还有没有）。取自这个终端上开着的 OpenProjected 流
+        /// > 常驻内存的那份整投影（打开时整读一次），不再读会话文件；与流上的整串同源，所以翻页处不重复、不错位。
+        /// > 编号对不上（会话已换号：/clear、/resume；或这个终端上没有开着的新路流）→ FAILED_PRECONDITION
+        /// > （message 前缀 cursor_expired，同 History），客户端重开 OpenProjected 流（重开 = 重发整串）。
+        /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_ProjectedHistoryRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_ProjectedHistoryRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_ProjectedHistoryReply` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        public func historyProjected<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_ProjectedHistoryRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_ProjectedHistoryRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_ProjectedHistoryReply>,
+            options: GRPCCore.CallOptions = .defaults,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_ProjectedHistoryReply>) async throws -> Result = { response in
+                try response.message
+            }
+        ) async throws -> Result where Result: Sendable {
+            try await self.client.unary(
+                request: request,
+                descriptor: Bridge_V1_ChatService.Method.HistoryProjected.descriptor,
                 serializer: serializer,
                 deserializer: deserializer,
                 options: options,
@@ -1567,7 +1752,7 @@ extension Bridge_V1_ChatService.ClientProtocol {
     /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
     /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
     /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt / resolved，语义同 Open）。错误码同 Open。
-    /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
+    /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50（打开给最后一屏够用的条数，更早的经 HistoryProjected 翻）。
     ///
     /// - Parameters:
     ///   - request: A request containing a single `Bridge_V1_OpenRequest` message.
@@ -1585,6 +1770,40 @@ extension Bridge_V1_ChatService.ClientProtocol {
             request: request,
             serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_OpenRequest>(),
             deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_ProjectedEvent>(),
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "HistoryProjected" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id），返回整串里它之前的
+    /// > 至多 limit 条（旧 → 新；0 = 服务端默认 50）与 more（前面还有没有）。取自这个终端上开着的 OpenProjected 流
+    /// > 常驻内存的那份整投影（打开时整读一次），不再读会话文件；与流上的整串同源，所以翻页处不重复、不错位。
+    /// > 编号对不上（会话已换号：/clear、/resume；或这个终端上没有开着的新路流）→ FAILED_PRECONDITION
+    /// > （message 前缀 cursor_expired，同 History），客户端重开 OpenProjected 流（重开 = 重发整串）。
+    /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+    ///
+    /// - Parameters:
+    ///   - request: A request containing a single `Bridge_V1_ProjectedHistoryRequest` message.
+    ///   - options: Options to apply to this RPC.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func historyProjected<Result>(
+        request: GRPCCore.ClientRequest<Bridge_V1_ProjectedHistoryRequest>,
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_ProjectedHistoryReply>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        try await self.historyProjected(
+            request: request,
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_ProjectedHistoryRequest>(),
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_ProjectedHistoryReply>(),
             options: options,
             onResponse: handleResponse
         )
@@ -1820,7 +2039,7 @@ extension Bridge_V1_ChatService.ClientProtocol {
     /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
     /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
     /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt / resolved，语义同 Open）。错误码同 Open。
-    /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
+    /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50（打开给最后一屏够用的条数，更早的经 HistoryProjected 翻）。
     ///
     /// - Parameters:
     ///   - message: request message to send.
@@ -1841,6 +2060,44 @@ extension Bridge_V1_ChatService.ClientProtocol {
             metadata: metadata
         )
         return try await self.openProjected(
+            request: request,
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "HistoryProjected" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id），返回整串里它之前的
+    /// > 至多 limit 条（旧 → 新；0 = 服务端默认 50）与 more（前面还有没有）。取自这个终端上开着的 OpenProjected 流
+    /// > 常驻内存的那份整投影（打开时整读一次），不再读会话文件；与流上的整串同源，所以翻页处不重复、不错位。
+    /// > 编号对不上（会话已换号：/clear、/resume；或这个终端上没有开着的新路流）→ FAILED_PRECONDITION
+    /// > （message 前缀 cursor_expired，同 History），客户端重开 OpenProjected 流（重开 = 重发整串）。
+    /// > 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+    ///
+    /// - Parameters:
+    ///   - message: request message to send.
+    ///   - metadata: Additional metadata to send, defaults to empty.
+    ///   - options: Options to apply to this RPC, defaults to `.defaults`.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func historyProjected<Result>(
+        _ message: Bridge_V1_ProjectedHistoryRequest,
+        metadata: GRPCCore.Metadata = [:],
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_ProjectedHistoryReply>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        let request = GRPCCore.ClientRequest<Bridge_V1_ProjectedHistoryRequest>(
+            message: message,
+            metadata: metadata
+        )
+        return try await self.historyProjected(
             request: request,
             options: options,
             onResponse: handleResponse

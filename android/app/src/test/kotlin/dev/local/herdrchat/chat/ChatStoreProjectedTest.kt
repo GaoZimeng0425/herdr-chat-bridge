@@ -59,9 +59,9 @@ class ChatStoreProjectedTest {
         )
         assertFalse(store.loading)
         assertFalse(store.openFailed)
-        // 本票不翻页（07 票）：有更早的也不进自动加载
-        assertFalse(store.moreHistory)
-        assertNull(store.historyCursor())
+        // 有更早的（07）：滑到顶自动翻，往前翻的编号 = 最上面那条
+        assertTrue(store.moreHistory)
+        assertEquals("u1", store.historyCursor())
         // 新流不带 Mods 状态：不出「没装 Mods」提示
         assertNull(store.modsConnected)
     }

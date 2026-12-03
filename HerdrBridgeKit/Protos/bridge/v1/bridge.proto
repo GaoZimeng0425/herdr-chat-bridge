@@ -40,8 +40,16 @@ service ChatService {
   // 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
   // 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
   // 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt / resolved，语义同 Open）。错误码同 Open。
-  // OpenRequest.limit = 整串取最后几条；0 = 服务端默认 300（翻页 07 票之前的临时口径）。
+  // OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50（打开给最后一屏够用的条数，更早的经 HistoryProjected 翻）。
   rpc OpenProjected(OpenRequest) returns (stream ProjectedEvent);
+
+  // 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id），返回整串里它之前的
+  // 至多 limit 条（旧 → 新；0 = 服务端默认 50）与 more（前面还有没有）。取自这个终端上开着的 OpenProjected 流
+  // 常驻内存的那份整投影（打开时整读一次），不再读会话文件；与流上的整串同源，所以翻页处不重复、不错位。
+  // 编号对不上（会话已换号：/clear、/resume；或这个终端上没有开着的新路流）→ FAILED_PRECONDITION
+  // （message 前缀 cursor_expired，同 History），客户端重开 OpenProjected 流（重开 = 重发整串）。
+  // 未知终端 → NOT_FOUND；非 agent → FAILED_PRECONDITION（not_an_agent）。
+  rpc HistoryProjected(ProjectedHistoryRequest) returns (ProjectedHistoryReply);
 
   // 往上翻页。before = 服务端给的不透明游标（快照或上一页 HistoryReply 的 before，原样带回、
   // 不得解析）；空串 = 取最新一页。游标属于某个会话：会话已切换（/clear、/resume、Claude
@@ -113,6 +121,18 @@ message HistoryReply {
   repeated ChatMessage messages = 1;  // 旧 → 新
   bool more = 2;                  // 还有更早的可翻
   string before = 3;              // 再往前一页的游标（下次 HistoryRequest.before 原样带回）；more=false 时为空
+}
+
+// 新消息模型翻页请求（message-model 07）。
+message ProjectedHistoryRequest {
+  string terminal = 1;
+  string before_id = 2;  // 手机上当前最上面那条的编号（ProjectedEntry.id）
+  int32 limit = 3;       // 至多几条；0 = 服务端默认 50
+}
+
+message ProjectedHistoryReply {
+  repeated ProjectedEntry entries = 1;  // 旧 → 新，紧挨在 before_id 那条之前
+  bool more = 2;                        // 前面还有更早的条目
 }
 
 message SendRequest {
@@ -368,7 +388,7 @@ message ProjectedEvent {
 
 message ProjectedList {
   repeated ProjectedEntry entries = 1;  // 旧 → 新
-  bool more = 2;                        // 还有更早的条目（翻页 07 票做）
+  bool more = 2;                        // 还有更早的条目（经 HistoryProjected 翻，07）
   // 打开这一刻的进行中区域（正在说的那段到目前为止的全文、思考中、正在跑的工具卡）与光标状态（message-model 04）。
   ProjectedLiveState live = 3;
 }
