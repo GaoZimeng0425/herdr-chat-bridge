@@ -2,7 +2,7 @@
 
 > 2026-12-03 用户定。原型：`prototype/statusline-info.html`（选定方案 A，`?variant=A`）；用量页照 `prototype/parity-wireframe.html` 的 C4。
 
-Status: done（2026-12-03 三票收官：01 分支 / 02 会话信息抽屉 / 03 账户用量；01 真机验收过，02、03 用户免验收）
+Status: done（2026-12-03 三票收官：01 分支 / 02 会话信息抽屉 / 03 账户用量；01 真机验收过，02、03 亦已真机验收通过）
 
 ## 决定
 
