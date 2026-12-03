@@ -2,7 +2,7 @@
 
 **What to build:** 手机上能看到每个会话所在目录当前的 git 分支：会话页标题下的副标题变成「项目目录 · 分支 · 模型」，Inbox / 空间详情的会话卡片第三行变成「分支 · 模型 · effort」。不在 git 仓库里的会话不显示分支；分离 HEAD 时显示短提交号。
 
-来源：2026-12-03 用户要求（parity-1-discover 规格曾把「会话头显示 git 分支」列为不做，理由是要 bridge 跑 git；本票改为只读文件、不跑 git，用户拍板加上）。
+来源：`.scratch/session-info/spec.md`（方案 A）。2026-12-03 用户要求（parity-1-discover 规格曾把「会话头显示 git 分支」列为不做，理由是要 bridge 跑 git；本票改为只读文件、不跑 git，用户拍板加上）。
 
 **Blocked by:** None (can start immediately)。与 message-model 08 / 09 只在 proto 文件上有文本冲突（本票改的是会话列表的 Agent，不碰会话消息），谁后合并谁对账。
 
