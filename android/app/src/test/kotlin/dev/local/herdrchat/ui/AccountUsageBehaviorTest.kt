@@ -54,6 +54,20 @@ class AccountUsageBehaviorTest {
     }
 
     @Test
+    fun `小条过了重置时刻自己翻成 0`() {
+        var t = now
+        compose.mainClock.autoAdvance = false
+        val exhausted = AccountUsage(listOf(UsageWindow("five_hour", 100.0, now + 60_000)), measuredAtMs = now)
+        compose.setContent {
+            HerdrTheme { InboxScreen(Snapshot(accountUsage = exhausted), onOpen = {}, usageRefreshMs = 30_000, clock = { t }) }
+        }
+        compose.onNodeWithText("5h 100%").assertExists()
+        t = now + 2 * 60_000
+        compose.mainClock.advanceTimeBy(31_000)
+        compose.onNodeWithText("5h 0%").assertExists()
+    }
+
+    @Test
     fun `没有读数时不出小条`() {
         compose.setContent { HerdrTheme { InboxScreen(Snapshot(), onOpen = {}) } }
         compose.onAllNodesWithText("5h", substring = true).assertCountEquals(0)

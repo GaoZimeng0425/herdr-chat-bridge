@@ -219,6 +219,7 @@ extension ModsReport {
     case .row(let row): return HcJSON.object(row.message).encoded().count
     case .commands(let items):
       return items.reduce(0) { $0 + $1.name.utf8.count + $1.description.utf8.count }
+    // 粗估：每个窗口约 kind 十来字节 + 两个数，按 32 字节计
     case .usage(let windows): return windows.count * 32
     }
   }
@@ -350,10 +351,12 @@ extension ModsReport {
     return UsageWindow(kind: kind, percentUsed: percent, resetsAt: resetsAt)
   }
 
+  private static let isoWithFraction = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+  private static let isoPlain = Date.ISO8601FormatStyle()
+
+  /// 引擎给的 resetsAt 带不带毫秒都收（值类型的 FormatStyle，可静态共用）。
   private static func parseISODate(_ text: String) -> Date? {
-    let withFraction = ISO8601DateFormatter()
-    withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return withFraction.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+    (try? isoWithFraction.parse(text)) ?? (try? isoPlain.parse(text))
   }
 
   private static func step(_ json: HcJSON) -> ModsStep? {

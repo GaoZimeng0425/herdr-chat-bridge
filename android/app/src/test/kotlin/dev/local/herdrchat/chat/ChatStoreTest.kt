@@ -87,6 +87,15 @@ class ChatStoreTest {
     }
 
     @Test
+    fun `新 Watch 流的快照清掉上一条流的用量读数`() {
+        // bridge 重启后内存里没有读数：新流不会补发 usage，手机不能还挂着旧小条
+        val store = ChatStore()
+        store.onEvent(BridgeEvent.AccountUsageChanged(AccountUsage(listOf(UsageWindow("five_hour", 40.0, 0)), measuredAtMs = 1)))
+        store.onEvent(BridgeEvent.AgentsSnapshot(emptyList(), emptyList()))
+        assertNull(store.accountUsage)
+    }
+
+    @Test
     fun `打开后 loading 转圈 快照落地解除 markOpenFailed 后可重开`() {
         val store = ChatStore()
         store.open("tA")

@@ -7,15 +7,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -41,13 +40,16 @@ fun InboxScreen(
     onOpen: (Agent) -> Unit,
     onOpenSearch: () -> Unit = {},
     onOpenUsage: () -> Unit = {},
+    usageRefreshMs: Long = 30_000,
+    clock: () -> Long = System::currentTimeMillis,
 ) {
     val groups = inboxSessionGroups(snapshot.agents)
 
     Column(Modifier.fillMaxSize()) {
         val conn = connIndicator(snapshot.connState, snapshot.bridgeStatus)
-        // 账户用量小条（session-info 03）：bridge 给过读数才出，点开进用量页
-        val usageChip = usageChipFor(snapshot.accountUsage, System.currentTimeMillis())
+        // 账户用量小条（session-info 03）：bridge 给过读数才出，点开进用量页；本地钟走着，过了重置时刻自己翻成 0%
+        val nowMs = rememberTickingNow(usageRefreshMs, clock)
+        val usageChip = usageChipFor(snapshot.accountUsage, nowMs)
         ScreenHeader("Inbox") {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (usageChip != null) UsageChip(usageChip, onClick = onOpenUsage)
@@ -107,15 +109,8 @@ internal fun UsageChip(chip: UsageChipModel, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(
-            Modifier
-                .size(S.usageChipBarWidth, S.usageChipBarHeight)
-                .clip(S.pill)
-                .background(C.ContextBarTrack),
-        ) {
-            if (chip.ratio > 0f) Box(Modifier.fillMaxHeight().fillMaxWidth(chip.ratio).background(chip.tone.color()))
-        }
+        UsageBar(chip.ratio, chip.tone, Modifier.size(S.usageChipBarWidth, S.usageChipBarHeight).clip(S.pill))
         Text(chip.label, fontSize = 11.5.sp, color = C.T2)
-        Text("›", fontSize = 11.5.sp, color = C.T3)
+        Icon(HerdrIcons.Forward, contentDescription = null, tint = C.T3, modifier = Modifier.size(14.dp))
     }
 }

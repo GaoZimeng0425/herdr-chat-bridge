@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -308,25 +307,16 @@ fun ToolsBadge(text: String) {
 /** 卡片底部贴边 3dp 上下文用量进度条：按用量上色（绿/黄/红），由外层卡片 clip 裁进底圆角。 */
 @Composable
 private fun ContextUsageBar(usage: ContextUsage) {
-    val fill = usage.tone.color()
     // 读屏念出用量（「上下文已用 N%」）；没有窗口（usage 为 null）时整条不出现
     val percent = (usage.ratio * 100).roundToInt()
-    Box(
-        modifier = Modifier
+    UsageBar(
+        usage.ratio,
+        usage.tone,
+        Modifier
             .fillMaxWidth()
             .height(S.contextBarHeight)
-            .background(C.ContextBarTrack)
             .semantics { contentDescription = "上下文已用 $percent%" },
-    ) {
-        if (usage.ratio > 0f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(usage.ratio)
-                    .fillMaxHeight()
-                    .background(fill),
-            )
-        }
-    }
+    )
 }
 
 /** 用量分档的颜色（上下文进度条与账户用量小条 / 用量页共用）：绿 / 黄 / 红。 */

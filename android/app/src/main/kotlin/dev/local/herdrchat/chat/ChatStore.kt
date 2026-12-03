@@ -55,7 +55,7 @@ class ChatStore {
     var bridgeStatus: dev.local.herdrchat.net.BridgeStatus? = null
         private set
 
-    /** 账户用量（session-info 03）；null = bridge 还没给过读数（不显示小条）。断线重连后沿用最后一份，页面上写着测得时刻。 */
+    /** 账户用量（session-info 03）；null = 这条 Watch 流还没给过读数（不显示小条）。每条新流的快照先清掉：bridge 有读数会紧跟着补发，重启后没有就不该挂着旧的。 */
     var accountUsage: dev.local.herdrchat.net.AccountUsage? = null
         private set
 
@@ -215,6 +215,7 @@ class ChatStore {
             is BridgeEvent.AgentsSnapshot -> {
                 agents = event.agents
                 spaces = event.spaces
+                accountUsage = null
             }
             is BridgeEvent.AgentUpdated -> {
                 val idx = agents.indexOfFirst { it.terminal == event.agent.terminal }
