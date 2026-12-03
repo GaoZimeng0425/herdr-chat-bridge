@@ -63,7 +63,8 @@ internal fun CommandPalettePanel(
                 if (state.commands.isEmpty()) {
                     PanelHint(
                         "无可用命令 · 点此刷新",
-                        hint = "需装 Mods；已开会话请执行 /reload-plugins",
+                        // 清单按会话上报（命令随会话而异）：别的会话重载过插件不算，必须说清是「这条会话」
+                        hint = "这条会话还没上报命令清单：在它的终端里敲 /reload-plugins，几秒后点这里",
                         onTap = onRetry,
                     )
                 } else {
