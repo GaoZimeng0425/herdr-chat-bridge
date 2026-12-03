@@ -81,8 +81,12 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
     （`ProjectedFileSource`：08 的按引用取图推广成「按引用取行」，图片与详情共用），`ProjectedToolDetail` 按工具形状拼分段（纯函数）。
     Code Mode 下成功结果的 `content` 为空、真结果在行顶层 `toolUseResult`——详情就是从这里来的。
   - 协议只加不改（`ProjectedToolDetailRequest` / `Reply` / `Section` + 段种类枚举）；iOS 编译通过、界面不跟。规格与实施记录在 `.scratch/tool-detail/`。
-  - 验证：Swift 主缝 `ProjectedToolDetailTests` 14 条 + 夹具 `session-tools`，全量 75 + 388；Android 558 全绿 + spotlessCheck；变异 39 个全杀；
+  - 验证：Swift 主缝 `ProjectedToolDetailTests` 14 条 + 夹具 `session-tools`，全量 75 + 388；Android 558 全绿 + spotlessCheck（并入 main 之后 555，差的是小部件线的测试数）；
     两轴评审 Standards 首轮不通过（2 个 P2：加载态没用 `LoadingState`、总规矩 5 没补）/ Spec 2 个 P3 → 返修后复审通过。截图基线新增 4 张（600 / 840）、`ToolLogPreview` 重录。
+  - 部署：`zsh mac/build.sh` 已从 main 部署（合并点 `9d92a79`），**部署租约归 main**。对已部署 bridge 核验过 `ToolDetailProjected`
+    （真实会话 `t1qz` 的 Bash 卡 → 命令 + 输出两段；探针用完已删）。APK（main 23:31 出包）已装 Pad `0782B800499C3540`；手机没连，要装从 main 出的 APK。
+  - 顺带发现（没动）：main 工作树的 `HerdrBridgeKit/Tests/HerdrBridgeKitTests/` 里有三个未入库的旧文件（`BridgeConfigTests` / `LiveAppTests` / `ServerTransportTests`），
+    其中 `ServerTransportTests` 还在用 09 删掉的旧协议（`ChatService.open` / `ChatSnapshot`）→ 在 main 的工作树里 `swift test` 编不过，要在别的 worktree 里跑或先挪走它。
   - **待用户真机走查**（手机 + Pad，装从 main 出的 APK）：Code Mode 会话里点 Bash / Edit / Read 各一行；实时刚发生的调用点开（文件没写到时是「点按重试」）；复制；长按行仍复制。
   - 已知边界：进行中的工具卡没有详情；外壳工具（REPL / Poll）不出卡；另存的完整输出文件在 Mac 上、手机打不开；详情里没有搜索 / 语法高亮 / 分享。
 - **设置页「字体大小」四档已合并（2026-12-03，合并回 main，worktree 已删）**：
