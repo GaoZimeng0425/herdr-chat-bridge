@@ -1,9 +1,13 @@
 package dev.local.herdrchat
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -60,6 +64,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Android 12+ 系统启动页默认退场带 fade / 下沉动画，直接移除以避免和首帧纯黑底之间闪烁
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splashView ->
+                splashView.remove()
+            }
+        }
         setContent {
             HerdrTheme {
                 val vm: AppViewModel = viewModel(
@@ -101,17 +111,26 @@ class MainActivity : ComponentActivity() {
 }
 
 // 用户拍板：不要任何动画——所有转场 None（瞬切）
-private val noEnter: (androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.() -> androidx.compose.animation.EnterTransition?) =
-    { androidx.compose.animation.EnterTransition.None }
-private val noExit: (androidx.compose.animation.AnimatedContentTransitionScope<NavBackStackEntry>.() -> androidx.compose.animation.ExitTransition?) =
-    { androidx.compose.animation.ExitTransition.None }
+private val noEnter: (AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition) =
+    { EnterTransition.None }
+private val noExit: (AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition) =
+    { ExitTransition.None }
+
+/** 冷启动路由闸门：配对偏好首帧未读完前停在 Pending（纯黑底），避免先闪引导页再切主界面。 */
+internal enum class StartGate { Pending, Onboarding, Main }
+
+internal fun startGateFor(snapshot: dev.local.herdrchat.ui.Snapshot): StartGate = when {
+    !snapshot.prefsLoaded -> StartGate.Pending
+    snapshot.url.isNotBlank() && snapshot.token.isNotBlank() -> StartGate.Main
+    else -> StartGate.Onboarding
+}
 
 @Composable
 fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened: () -> Unit = {}) {
     val snapshot by vm.snapshot.collectAsStateWithLifecycle()
     val nav = rememberNavController()
-    val configured = snapshot.url.isNotBlank() && snapshot.token.isNotBlank()
-    val start = if (configured) Main else Onboarding
+    val gate = startGateFor(snapshot)
+    val configured = gate == StartGate.Main
 
     // —— pad 双栏 shell 状态（android-pad 02 票）：根级持有 + saveable——旋转/跨 840
     // 断点不丢；手机 push 的 Chat/Space 路由也回写 selected/drill，展开时双栏无缝接管 ——
@@ -152,128 +171,138 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
         onStopOrDispose { vm.setForeground(false) }
     }
 
-    // 全局黑底：window 主题是 Light（白），Tab 页有 Scaffold 画底但 chat/space 路由没有，
-    // 在 NavHost 外统一画一层，避免未画背景的路由透出白底
+    // 全局纯黑底（与 Theme.HerdrChat 一致）：偏好首帧读盘期间不挂载 NavHost，
+    // 既不闪引导页，也在所有路由下兜住背景色。
     Box(Modifier.fillMaxSize().background(C.Bg)) {
-        NavHost(navController = nav, startDestination = start) {
-            composable<Onboarding> {
-                OnboardingScreen(
-                    snapshot = snapshot,
-                    onConnect = vm::connect,
-                    onScanPair = { nav.navigate(ScanPair) },
-                )
-            }
-            composable<ScanPair>(enterTransition = noEnter, exitTransition = noExit, popEnterTransition = noEnter, popExitTransition = noExit) {
-                ScanPairScreen(onBack = { nav.popBackStack() }, onConnect = vm::connect)
-            }
-            composable<Main>(enterTransition = noEnter, exitTransition = noExit) {
-                // 收窄（跨断点回到手机）时左栏开着搜索：改由 Search 路由接管（同 Space / Chat 的跨断点衔接）
-                LaunchedEffect(twoPane) {
-                    if (!twoPane && searchOpen && leftTab == 0) {
-                        searchOpen = false
-                        nav.navigate(Search)
-                    }
+        if (gate != StartGate.Pending) {
+            val start: Any = if (gate == StartGate.Main) Main else Onboarding
+            NavHost(
+                navController = nav,
+                startDestination = start,
+                enterTransition = noEnter,
+                exitTransition = noExit,
+                popEnterTransition = noEnter,
+                popExitTransition = noExit,
+            ) {
+                composable<Onboarding> {
+                    OnboardingScreen(
+                        snapshot = snapshot,
+                        onConnect = vm::connect,
+                        onScanPair = { nav.navigate(ScanPair) },
+                    )
                 }
-                MainShell(
-                    snapshot = snapshot,
-                    vm = vm,
-                    selected = shellSelected,
-                    onSelect = { agent ->
-                        if (agent.isAgent) {
-                            shellSelected = agent.terminal
-                            settingsOpen = false // ⚙ 让位回聊天（02 票）
-                        } else {
-                            // 普通程序子会话：双栏右栏是聊天 pane，装不了终端画面——整页推只读终端画面
-                            nav.navigate(TerminalScreen(agent.terminal))
+                composable<ScanPair> {
+                    ScanPairScreen(onBack = { nav.popBackStack() }, onConnect = vm::connect)
+                }
+                composable<Main> {
+                    // 收窄（跨断点回到手机）时左栏开着搜索：改由 Search 路由接管（同 Space / Chat 的跨断点衔接）
+                    LaunchedEffect(twoPane) {
+                        if (!twoPane && searchOpen && leftTab == 0) {
+                            searchOpen = false
+                            nav.navigate(Search)
                         }
-                    },
-                    leftTab = leftTab,
-                    onSelectTab = { leftTab = it },
-                    settingsOpen = settingsOpen,
-                    onSetSettings = { settingsOpen = it },
-                    drilledSpace = drilledSpace,
-                    onDrill = { drilledSpace = it },
-                    onOpen = { agent ->
-                        nav.navigate(agentRoute(agent))
-                    },
-                    onOpenSpace = { nav.navigate(Space(it)) },
-                    onScanPair = { nav.navigate(ScanPair) },
-                    searchOpen = searchOpen,
-                    onSetSearch = { searchOpen = it },
-                    onOpenSearch = { nav.navigate(Search) },
-                )
-            }
-            composable<Search>(enterTransition = noEnter, exitTransition = noExit, popEnterTransition = noEnter, popExitTransition = noExit) {
-                // 展开（跨断点）时的 push 残流：记回 shell 状态后由双栏左栏接管（同 Space / Chat 路由）
-                LaunchedEffect(twoPane) {
-                    if (twoPane) {
-                        leftTab = 0
-                        searchOpen = true
-                        nav.popBackStack()
+                    }
+                    MainShell(
+                        snapshot = snapshot,
+                        vm = vm,
+                        selected = shellSelected,
+                        onSelect = { agent ->
+                            if (agent.isAgent) {
+                                shellSelected = agent.terminal
+                                settingsOpen = false // ⚙ 让位回聊天（02 票）
+                            } else {
+                                // 普通程序子会话：双栏右栏是聊天 pane，装不了终端画面——整页推只读终端画面
+                                nav.navigate(TerminalScreen(agent.terminal))
+                            }
+                        },
+                        leftTab = leftTab,
+                        onSelectTab = { leftTab = it },
+                        settingsOpen = settingsOpen,
+                        onSetSettings = { settingsOpen = it },
+                        drilledSpace = drilledSpace,
+                        onDrill = { drilledSpace = it },
+                        onOpen = { agent ->
+                            nav.navigate(agentRoute(agent))
+                        },
+                        onOpenSpace = { nav.navigate(Space(it)) },
+                        onScanPair = { nav.navigate(ScanPair) },
+                        searchOpen = searchOpen,
+                        onSetSearch = { searchOpen = it },
+                        onOpenSearch = { nav.navigate(Search) },
+                    )
+                }
+                composable<Search> {
+                    // 展开（跨断点）时的 push 残流：记回 shell 状态后由双栏左栏接管（同 Space / Chat 路由）
+                    LaunchedEffect(twoPane) {
+                        if (twoPane) {
+                            leftTab = 0
+                            searchOpen = true
+                            nav.popBackStack()
+                        }
+                    }
+                    SearchScreen(
+                        snapshot = snapshot,
+                        onBack = { nav.popBackStack() },
+                        onOpen = { agent -> nav.navigate(agentRoute(agent)) },
+                        onOpenSpace = { nav.navigate(Space(it)) },
+                    )
+                }
+                composable<Space> { entry ->
+                    val space = entry.toRoute<Space>()
+                    // 展开（跨断点）时的 push 残流：下钻记回 shell 状态后双栏接管（02 票）
+                    LaunchedEffect(space.name, twoPane) {
+                        if (twoPane) {
+                            drilledSpace = space.name
+                            nav.popBackStack()
+                        }
+                    }
+                    Box(Modifier.fillMaxSize()) {
+                        SpaceInnerScreen(snapshot, space = space.name, onBack = { nav.popBackStack() }, onOpen = { agent ->
+                            nav.navigate(agentRoute(agent))
+                        })
                     }
                 }
-                SearchScreen(
-                    snapshot = snapshot,
-                    onBack = { nav.popBackStack() },
-                    onOpen = { agent -> nav.navigate(agentRoute(agent)) },
-                    onOpenSpace = { nav.navigate(Space(it)) },
-                )
-            }
-            composable<Space>(enterTransition = noEnter, exitTransition = noExit, popEnterTransition = noEnter, popExitTransition = noExit) { entry ->
-                val space = entry.toRoute<Space>()
-                // 展开（跨断点）时的 push 残流：下钻记回 shell 状态后双栏接管（02 票）
-                LaunchedEffect(space.name, twoPane) {
-                    if (twoPane) {
-                        drilledSpace = space.name
-                        nav.popBackStack()
+                composable<Chat> { entry ->
+                    val chat = entry.toRoute<Chat>()
+                    // 只在进入/换会话时开一次：直接写在组合体里会随每次 snapshot 变化重跑，
+                    // open() 清空 messages → 桥回新快照 → 又重组又重开，消息永远被清（曾表现为点开 session 空白）。
+                    // twoPane 入 key：跨 840 断点即重跑（重开流+双栏接管），不依赖 activity 必然重建
+                    LaunchedEffect(chat.terminal, twoPane) {
+                        vm.openChat(chat.terminal)
+                        shellSelected = chat.terminal // 记给双栏：展开时右 pane 无缝接管
+                        if (twoPane) nav.popBackStack()
                     }
+                    ChatScreen(
+                        snapshot = snapshot,
+                        draft = snapshot.draft,
+                        onDraftChange = vm::updateDraft,
+                        onBack = { nav.popBackStack() },
+                        onSend = vm::sendText,
+                        onRetry = vm::retrySend,
+                        onReopen = vm::reopenChat,
+                        onInterrupt = { report -> vm.interrupt(onFail = report) },
+                        onAnswer = vm::answerPermission,
+                        onAnswerQuestion = vm::answerQuestion,
+                        onLoadEarlier = { report -> vm.loadEarlier(onExpired = report) },
+                        showBack = !twoPane,
+                        onRetryCommands = vm::retryCommands,
+                    )
+                    // 会话页在返回栈顶且 app 在前台才算「在眼前」：写已读只认真可见。
+                    // 双栏下这个路由马上会被弹掉、由右栏接管（上面的 LaunchedEffect）——可见性只由右栏那份报告，
+                    // 否则同一会话两份报告，路由的「不可见」可能晚到一步，把右栏的「可见」清掉
+                    if (!twoPane) ChatVisibility(chat.terminal, onVisibleChange = vm::setChatVisible)
                 }
-                Box(Modifier.fillMaxSize()) {
-                    SpaceInnerScreen(snapshot, space = space.name, onBack = { nav.popBackStack() }, onOpen = { agent ->
-                        nav.navigate(agentRoute(agent))
-                    })
+                composable<TerminalScreen> { entry ->
+                    val route = entry.toRoute<TerminalScreen>()
+                    // 进入页面时读一次屏；之后只由「刷新」钮触发（不自动轮询）
+                    LaunchedEffect(route.terminal) { vm.loadTerminalScreen(route.terminal) }
+                    TerminalScreenView(
+                        title = snapshot.agents.firstOrNull { it.terminal == route.terminal }?.title?.ifBlank { null } ?: route.terminal,
+                        state = if (snapshot.terminalScreenTerminal == route.terminal) snapshot.terminalScreen else TerminalScreenUi.Loading,
+                        onRefresh = { vm.loadTerminalScreen(route.terminal) },
+                        onBack = { nav.popBackStack() },
+                    )
                 }
-            }
-            composable<Chat>(enterTransition = noEnter, exitTransition = noExit, popEnterTransition = noEnter, popExitTransition = noExit) { entry ->
-                val chat = entry.toRoute<Chat>()
-                // 只在进入/换会话时开一次：直接写在组合体里会随每次 snapshot 变化重跑，
-                // open() 清空 messages → 桥回新快照 → 又重组又重开，消息永远被清（曾表现为点开 session 空白）。
-                // twoPane 入 key：跨 840 断点即重跑（重开流+双栏接管），不依赖 activity 必然重建
-                LaunchedEffect(chat.terminal, twoPane) {
-                    vm.openChat(chat.terminal)
-                    shellSelected = chat.terminal // 记给双栏：展开时右 pane 无缝接管
-                    if (twoPane) nav.popBackStack()
-                }
-                ChatScreen(
-                    snapshot = snapshot,
-                    draft = snapshot.draft,
-                    onDraftChange = vm::updateDraft,
-                    onBack = { nav.popBackStack() },
-                    onSend = vm::sendText,
-                    onRetry = vm::retrySend,
-                    onReopen = vm::reopenChat,
-                    onInterrupt = { report -> vm.interrupt(onFail = report) },
-                    onAnswer = vm::answerPermission,
-                    onAnswerQuestion = vm::answerQuestion,
-                    onLoadEarlier = { report -> vm.loadEarlier(onExpired = report) },
-                    showBack = !twoPane,
-                    onRetryCommands = vm::retryCommands,
-                )
-                // 会话页在返回栈顶且 app 在前台才算「在眼前」：写已读只认真可见。
-                // 双栏下这个路由马上会被弹掉、由右栏接管（上面的 LaunchedEffect）——可见性只由右栏那份报告，
-                // 否则同一会话两份报告，路由的「不可见」可能晚到一步，把右栏的「可见」清掉
-                if (!twoPane) ChatVisibility(chat.terminal, onVisibleChange = vm::setChatVisible)
-            }
-            composable<TerminalScreen>(enterTransition = noEnter, exitTransition = noExit, popEnterTransition = noEnter, popExitTransition = noExit) { entry ->
-                val route = entry.toRoute<TerminalScreen>()
-                // 进入页面时读一次屏；之后只由「刷新」钮触发（不自动轮询）
-                LaunchedEffect(route.terminal) { vm.loadTerminalScreen(route.terminal) }
-                TerminalScreenView(
-                    title = snapshot.agents.firstOrNull { it.terminal == route.terminal }?.title?.ifBlank { null } ?: route.terminal,
-                    state = if (snapshot.terminalScreenTerminal == route.terminal) snapshot.terminalScreen else TerminalScreenUi.Loading,
-                    onRefresh = { vm.loadTerminalScreen(route.terminal) },
-                    onBack = { nav.popBackStack() },
-                )
             }
         }
         // 根布局顶部全局插槽：悬浮于所有页面之上、不挤压内容（pad 横跨两栏）
