@@ -73,7 +73,25 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
-- **message-model 05 已合并、待部署与真机验收（2026-12-03）**：新路（试验开关）你说的话的占位——手机发的那句立刻出现（发送中，bridge 记「待落盘的发送」，
+- **命令面板切 Mods 清单、收藏胶囊已删（2026-12-03，ff `bfe3497`，已从 main 部署 12:19 的包，Mods 0.8.0）**：用户报两件「为什么」——
+  ① composer 上方常驻 `aidlc-bugfix` 胶囊 = 命令收藏行（全局持久化、当前会话的清单里没有这条就永远取消不了）→ **整排收藏功能删除**
+  （`CommandChipsRow` / `FavoriteStore` / 长按收藏 / `chip` token / chips 截图基线；启动时顺手清掉旧的 `cmdpal.favorites` 键）；
+  ② `/` 只出 skills = bridge 扫 6 个磁盘目录 → **清单切到 Mods `$.command.list()`**，按 Claude 原生顺序全量列出（不筛不截断），
+  每行右端来源小签（内置 / 插件 / 技能 / MCP）；`ClaudeSkillScanner` / `CommandCatalog` 缓存 / `SystemCommandLister` 与三个测试、fixtures 整套删除。
+  链路：Mods 在会话启动、换会话、bridge 换地址、清单内容变了（`/reload-plugins` 等）时各报一次 `commands`（说明截到 400 字、不劈代理对）
+  → `LiveSessions` 按「会话号 + 终端」整份替换 → `CommandsService.List` 按终端直读；没装 Mods 的会话回空，面板空态提示 `/reload-plugins`。
+  Android 每次打开面板、会话 reset 时静默刷新（已有列表不闪、空结果不盖旧表），代次 + 取消保护旧请求。command-palette 那条收官记录里的
+  磁盘扫描器与 chips 行已被本次取代（spec 顶部有修订说明）。
+  - 版本：message-model 05 已把 Mods 占到 0.7.0，合并后升到 **0.8.0**。**已开着的会话要 `/reload-plugins` 才会报命令清单**，在那之前面板是空态「无可用命令 · 点此刷新」。
+  - 验证：合并后 Swift 205 条（Mods / 投影层 / 回环 / 安装器，含官方 `claude plugin validate`）+ Android 184 条（会话页 / 命令面板 / 占位等）全绿——**两边都没跑全量**；
+    两轴评审 Standards APPROVE-WITH-NITS / Spec 首轮 REQUEST-CHANGES（2 个 P1：bridge 换端口后命令清单永远补不上、刷新无加载态且旧请求覆写新清单）→ 返修后复审 APPROVE。
+    部署后：真实 Mods 0.8.0 脚本在临时交互会话里发出 1 条 hello + 1 条 commands（223 条命令、55.6 KB），原样回放给已部署 bridge 的上报入口得 200。
+    Pad 已装新包，眼验过：胶囊消失、面板开在输入坞同一个胶囊里、设备上的旧收藏键已清。
+  - **待用户**：任一已开会话 `/reload-plugins`（或新开会话）后在 Pad / 手机上点 `+` 或输入 `/` 眼验——内置 / 插件命令都在、右端有来源小签、过滤与点选补全照旧；
+    手机没连，要装从 main 出的 APK。本次部署同时把 message-model 05 带上线了（05 那条的 7 条验收清单现在可以做）。
+  - 已知限制：`/config`、`/theme` 这类打开交互界面的内置命令，手机发过去后终端会停在那个界面里、手机上看不到。
+  - 部署时与另一个并行会话的 `build.sh` 撞车（我那次重签报 `.cstemp` 不存在），最终落地的包已核对签名与二进制内容；并行会话同时部署时要留神。
+- **message-model 05 已合并、已部署（随上一条 12:19 的包）、待真机验收（2026-12-03）**：新路（试验开关）你说的话的占位——手机发的那句立刻出现（发送中，bridge 记「待落盘的发送」，
   多设备一致），回复中途说的以灰色「等待中」挂在末尾，被插入后出现在原位、转成下一轮的出现在下一轮开头、在 Mac 上撤回的立刻消失。
   协议 `ProjectedLiveBlock.user`（占位属于进行中区域，走 `live_reset`）；Mods 升到 **0.7.0**（`prompt` 上报带 `queued`；**已开着的会话要 `/reload-plugins`**）。
   实施记录、有意的决定（bridge 重启不重放等待中、只开旧路时不记占位等）与 7 条验收清单在 `.scratch/message-model/issues/05-user-message-placeholders.md` Comments。
