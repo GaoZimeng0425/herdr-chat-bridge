@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- widget 行卡样式（镜像 DESIGN.md row-card/row-inner/row-title/row-sub） -->
+    <!-- widget 行卡样式（镜像 DESIGN.md row-card/row-inner/row-title/row-sub）。
+         作为 ListView 的 item 用，行距由列表的 dividerHeight 给（ListView 不认 item 的 layout_margin） -->
     <style name="WidgetRow">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
@@ -11,7 +12,6 @@
         <item name="android:paddingEnd">12dp</item>
         <item name="android:paddingTop">10dp</item>
         <item name="android:paddingBottom">10dp</item>
-        <item name="android:layout_marginTop">6dp</item>
     </style>
 
     <style name="WidgetRowDot">

@@ -1,20 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 状态小部件（方案 A：黑底多卡，无组头——色点+排序即分组，2026-11-21 用户拍板）。
      色值/字号镜像 DESIGN.md token（remote views 无 Compose 主题，与 Theme.kt 同 commit 纪律）。
-     4 个行槽 + 底部摘要行；空态时行槽全 GONE、empty_text VISIBLE（同一布局两态复用）。
-     4×2 与 2×1 共用这一份：出几行由 WidgetRenderer 按实例的格子高度定；窄幅下年龄/计数行靠省略号收尾。
-     用色对齐 app 标准件：状态文案 = DotLabel、空态 = EmptyState、计数行都走 text-secondary——这几处承载的是正文，
-     text-tertiary 在黑底上对比度只有约 3:1（06 票）。 -->
+     顶栏固定（在线点 + 数据时刻 | 刷新）；下面是可滚动的行列表（2026-12-03 用户拍板「改为滚动」）：
+     RemoteViews 里能滑的只有集合视图，行由 WidgetListService 经 ListView 的 remote adapter 提供。
+     4×2 与 2×1 共用这一份：格子多高都滑得到全部会话，底部露出半行就是「可以滑」的提示。
+     列表自带 6dp 底内距且 clipToPadding=false：滑到底时末行距底边 6dp，滑动中的行从底边裁掉；
+     根布局 clipToOutline：滑到边缘的行按 16dp 圆角裁，不露方角。
+     空态（无会话 / 从未连过）时列表 GONE、empty_text VISIBLE（同一布局两态复用）。
+     用色对齐 app 标准件：顶栏数据时刻 = DotLabel、空态 = EmptyState——承载正文的位置用
+     text-secondary，text-tertiary 在黑底上对比度只有约 3:1（06 票）。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:background="@drawable/widget_bg"
+    android:clipToOutline="true"
+    android:outlineProvider="background"
     android:paddingHorizontal="8dp"
-    android:paddingVertical="6dp">
+    android:paddingTop="6dp">
 
-    <!-- 顶栏：在线点 + 数据年龄 | 刷新 -->
+    <!-- 顶栏：在线点 + 数据时刻 | 刷新 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -39,6 +45,7 @@
             android:maxLines="1"
             android:ellipsize="end" />
 
+        <!-- 刷新：文字键，按压有全圆裁形的涟漪（点了得有反应） -->
         <TextView
             android:id="@+id/refresh"
             android:layout_width="wrap_content"
@@ -46,62 +53,38 @@
             android:text="刷新"
             android:textColor="#9B9BA3"
             android:textSize="11.5sp"
+            android:background="@drawable/widget_text_button"
             android:paddingStart="8dp"
-            android:paddingEnd="2dp" />
+            android:paddingEnd="8dp" />
     </LinearLayout>
 
-    <!-- 行槽 ×4：独立小卡（row_card 16dp 圆角），点行直达会话 -->
-    <LinearLayout android:id="@+id/row0" style="@style/WidgetRow">
-        <ImageView android:id="@+id/row0_dot" style="@style/WidgetRowDot" />
-        <LinearLayout style="@style/WidgetRowText">
-            <TextView android:id="@+id/row0_title" style="@style/WidgetRowTitle" />
-            <TextView android:id="@+id/row0_where" style="@style/WidgetRowSub" />
-        </LinearLayout>
-    </LinearLayout>
-    <LinearLayout android:id="@+id/row1" style="@style/WidgetRow">
-        <ImageView android:id="@+id/row1_dot" style="@style/WidgetRowDot" />
-        <LinearLayout style="@style/WidgetRowText">
-            <TextView android:id="@+id/row1_title" style="@style/WidgetRowTitle" />
-            <TextView android:id="@+id/row1_where" style="@style/WidgetRowSub" />
-        </LinearLayout>
-    </LinearLayout>
-    <LinearLayout android:id="@+id/row2" style="@style/WidgetRow">
-        <ImageView android:id="@+id/row2_dot" style="@style/WidgetRowDot" />
-        <LinearLayout style="@style/WidgetRowText">
-            <TextView android:id="@+id/row2_title" style="@style/WidgetRowTitle" />
-            <TextView android:id="@+id/row2_where" style="@style/WidgetRowSub" />
-        </LinearLayout>
-    </LinearLayout>
-    <LinearLayout android:id="@+id/row3" style="@style/WidgetRow">
-        <ImageView android:id="@+id/row3_dot" style="@style/WidgetRowDot" />
-        <LinearLayout style="@style/WidgetRowText">
-            <TextView android:id="@+id/row3_title" style="@style/WidgetRowTitle" />
-            <TextView android:id="@+id/row3_where" style="@style/WidgetRowSub" />
-        </LinearLayout>
-    </LinearLayout>
+    <!-- 行列表：单行在 widget_row.xml；行距由 dividerHeight 给（ListView 不认 item 的 layout_margin）；
+         listSelector 透明——按压反馈由行卡自己的涟漪出（row_card），不要列表整条的选中底 -->
+    <ListView
+        android:id="@+id/rows"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="6dp"
+        android:divider="@android:color/transparent"
+        android:dividerHeight="6dp"
+        android:listSelector="@android:color/transparent"
+        android:scrollbars="none"
+        android:overScrollMode="never"
+        android:clipToPadding="false"
+        android:paddingBottom="6dp" />
 
-    <!-- 空态（无快照）：行槽 GONE，此行居中提示 -->
+    <!-- 空态（无会话 / 无快照）：列表 GONE，此行居中提示 -->
     <TextView
         android:id="@+id/empty_text"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:layout_marginTop="6dp"
+        android:layout_marginBottom="6dp"
         android:gravity="center"
         android:text="暂无数据 · 点「刷新」或打开 app"
         android:textColor="#9B9BA3"
         android:textSize="12sp"
-        android:visibility="gone" />
-
-    <!-- 底部摘要：未展示的组计数（无组头设计下保留信息量） -->
-    <TextView
-        android:id="@+id/summary"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:paddingHorizontal="12dp"
-        android:textColor="#9B9BA3"
-        android:textSize="11.5sp"
-        android:maxLines="1"
-        android:ellipsize="end"
         android:visibility="gone" />
 </LinearLayout>

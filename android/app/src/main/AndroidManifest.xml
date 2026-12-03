@@ -56,6 +56,12 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_info_compact" />
         </receiver>
+
+        <!-- 小部件行列表的数据源（可滚动）：只有系统/桌面能绑（BIND_REMOTEVIEWS），别的应用绑不上 -->
+        <service
+            android:name=".widget.WidgetListService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
     </application>
 
 </manifest>
