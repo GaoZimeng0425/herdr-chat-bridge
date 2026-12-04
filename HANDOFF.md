@@ -73,6 +73,11 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **agent-adapters 02「手机认得出 agent」已合并 main（2026-12-04，`88bd186` + 评审返修 `0f0b8a3`；APK 18:07 已装 Pad；真机眼验清单在票面 Comments）**：
+  会话卡 / 搜索行的头像右下角叠 agent 小角标（Claude Code 星芒 / opencode 方框 / omp π，新标准件 `AgentBadge` + 三个 token）；副标题第一项 agent 名；
+  确认卡 / 提问卡标题按 agent 名；会话页「没接上 / 不可用」提示行（`chat/AdapterNotice.kt`，取代 `UnadaptedAgent`），三种提示与「空会话」占位都是 secondary。
+  全量 563 条（4 条截图比对红已处理）；两轴评审各一轮，各一条 P1 已返修。演示模式没做，用 private 预览顶上（**非 private 的 `@Preview` 会被 Roborazzi
+  自动收成截图用例 = 变相加样式测试**）。待用户 = 按票面清单在 Pad 上看一遍。**下一步 = 票 03（中立行·历史侧，纯 bridge，建议新开会话 `/implement`）**，04 起按链顺序。
 - **真机反馈修复：没接入的 agent 不再说「空会话」（2026-12-04，ff 到 `32fb057`，APK 16:37 已装 Pad；占位的真机画面留用户点开看）**：用户在 Pad 上
   打开一条正在干活的 opencode 会话，正文写着「空会话 · 从手机发第一句」、输入栏却是「已工作 2m03s」——bridge 对没有适配器的 agent 发空整串
   （适配器状态缺省），而 Android 的空态占位一律说成空会话。修：映射层取首条整串的 `adapter_state` → `ChatStore` / `Snapshot.adapterState`，
@@ -92,8 +97,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
     换词补记没在真事件上观察到（那两条会话部署后没换过状态）。
   - **待用户**：手机 / Pad 上看 opencode 会话等回答时不再挂「1」、omp / opencode 卡片的计时在走、Claude 和以前一样（不用换 APK）。看完
     `zsh mac/build.sh --release` 释放部署租约。
-  - worktree `herdr-agent-adapters`（分支 `feature/agent-adapters`，与 main 同点）**留给整条票线，别删**。下一步 = 票 02（手机认得出 agent）∥
-    票 03（中立行·历史侧），两张触点不重叠、可以并行；04 起按链顺序。
+  - worktree `herdr-agent-adapters`（分支 `feature/agent-adapters`，与 main 同点）**留给整条票线，别删**。下一步 = 票 03（中立行·历史侧；票 02 已于同日收官，见上）；04 起按链顺序。
   - 留给后面票的两句：① 「没报到 / 不可用时整串为空」靠适配器自觉，05 / 10 接真适配器时收口；② `AgentAdapter.open` 回 nil 只有 `Unadapted` 用，
     登记了的适配器交不出内容也要回带自己状态的空整串。
 - **工具调用详情 `tool-detail` 已合并（2026-12-03，合并回 main，worktree 已删）**：用户 12-02 报「工具卡只有截断一行、点不开」。
