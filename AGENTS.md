@@ -51,7 +51,7 @@ single-context：根 `GLOSSARY.md` + `docs/adr/`，由 `/domain-modeling` 在术
 1. `/grill-with-docs` 拷问打磨想法。有仓库就用它，不用 stateless 的 `/grill-me`。
 2. 有要 runnable 答案的设计问题（状态模型、UI 手感）：`/handoff` 出去 → 新会话 `/prototype` 做抛弃式原型 → `/handoff` 把结论带回来。
 3. 多会话工程：`/to-spec` 出规格 → `/to-tickets` 拆 tracer-bullet 工单（声明 blocking edges）→ 逐 ticket `/implement`（ticket 之间 `/clear`），或整体 `/implement-spec` 让 subagent 并行啃。单会话能装下的直接 `/implement`。
-4. 代码一律 `/tdd` 红绿切片驱动；**整块任务 / 整个 feature 全部做完、准备合回 main 时统一跑一次 `/code-review`（Standards + Spec 两轴并行）**，不按单个 commit 或中间小切片逐次评审（2026-12-02 用户拍板）——必须用项目版 `.agents/skills/code-review/`：Skill 工具可能命中家目录同名 TS 通用版，装错就直接读项目版 SKILL.md 照做。
+4. 代码一律 `/tdd` 红绿切片驱动（**样式 / 文案改动不加测试**，2026-12-04 用户拍板）；**整块任务 / 整个 feature 全部做完、准备合回 main 时统一跑一次 `/code-review`（Standards + Spec 两轴并行）**，不按单个 commit 或中间小切片逐次评审（2026-12-02 用户拍板）——必须用项目版 `.agents/skills/code-review/`：Skill 工具可能命中家目录同名 TS 通用版，装错就直接读项目版 SKILL.md 照做。
 5. `/retro` 收尾：改的是 agent 环境（指针、检查、标准），不是代码。
 
 匝道（汇入主流程）：
