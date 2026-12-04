@@ -59,6 +59,11 @@ zsh "$REPO/mac/scripts/assemble-app.sh" "$BIN" "$REPO/mac/HerdrChatBridge/Info.p
 rsync -a --files-from=<(git -C "$REPO" ls-files mods/herdr-chat-bridge) "$REPO/" "$STAGE/Contents/Resources/"
 [ -f "$STAGE/Contents/Resources/mods/herdr-chat-bridge/.claude-plugin/plugin.json" ] \
   || { echo "❌ Mods 没打进 app（$STAGE/Contents/Resources/mods 下找不到 plugin.json）" >&2; exit 1; }
+# 探头源码（agent-adapters 05；现在是 omp 的那一个）同样打进 Resources/probes/<agent>/：启动时安装器从这里把它们装进
+# 各 agent 的扩展发现目录。只带 git 管着的文件，同样在签名之前放进去
+rsync -a --files-from=<(git -C "$REPO" ls-files probes) "$REPO/" "$STAGE/Contents/Resources/"
+[ -f "$STAGE/Contents/Resources/probes/omp/index.js" ] \
+  || { echo "❌ omp 探头没打进 app（$STAGE/Contents/Resources/probes/omp 下找不到 index.js）" >&2; exit 1; }
 dsymutil "$STAGE/Contents/MacOS/$APP_NAME" -o "$STAGE.dSYM" || echo "⚠️ 调试符号（dSYM）没生成，不影响运行"
 codesign --force --deep --sign "$SIGNING_IDENTITY" "$STAGE"
 codesign --verify --deep --strict "$STAGE"

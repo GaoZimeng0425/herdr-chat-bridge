@@ -23,7 +23,7 @@ struct MenuView: View {
         .padding(.horizontal, 4)
         .onAppear {
             runtime.refreshHookInstalled()
-            runtime.refreshModsStatus()
+            runtime.refreshProbeStatuses()
         }
 
         Divider()
@@ -46,18 +46,21 @@ struct MenuView: View {
         if let hookError = runtime.hookError {
             Text(hookError).font(.caption).foregroundStyle(.red)
         }
-        // Mods（mods-live-channel 04）：装没装与版本、卸载 / 装回、失败原因。卸载之后不再自动装（装回走这里）
-        Text(runtime.modsLabel).font(.caption)
-        Group {
-            if runtime.modsStatus.installed {
-                Button("卸载 Mods") { Task { await runtime.uninstallMods() } }
-            } else {
-                Button("安装 Mods") { Task { await runtime.installMods() } }
+        // 探头（Mods 自 mods-live-channel 04，omp 探头自 agent-adapters 05）：装没装与版本、卸载 / 装回、失败原因。
+        // 卸载之后不再自动装（装回走这里）
+        ForEach(runtime.probes) { probe in
+            Text(probe.busy ? "\(probe.kind.title) 处理中…" : probe.label).font(.caption)
+            Group {
+                if probe.installed {
+                    Button("卸载 \(probe.kind.title)") { Task { await runtime.uninstallProbe(probe.kind) } }
+                } else {
+                    Button("安装 \(probe.kind.title)") { Task { await runtime.installProbe(probe.kind) } }
+                }
             }
-        }
-        .disabled(runtime.modsBusy)
-        if let modsError = runtime.modsError {
-            Text(modsError).font(.caption).foregroundStyle(.red)
+            .disabled(probe.busy)
+            if let error = probe.error {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
         }
         Button("打开日志") {
             let log = FileManager.default.homeDirectoryForCurrentUser

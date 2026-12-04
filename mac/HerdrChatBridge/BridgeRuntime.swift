@@ -22,11 +22,9 @@ final class BridgeRuntime: ObservableObject {
   /// PermissionRequest hook 是否装在用户 Claude 配置里（09 票，菜单安装/卸载入口驱动）。
   @Published private(set) var hookInstalled = false
   @Published private(set) var hookError: String?
-  /// Mods 在 Claude Code 里的安装状态（mods-live-channel 04，菜单显示与卸载入口驱动）。
-  @Published private(set) var modsStatus = ModsInstaller.Status(installed: false, version: nil, filesStale: false, bundledVersion: nil)
-  @Published private(set) var modsError: String?
-  /// 正在装 / 卸（要跑 `claude plugin …`，几秒）：期间菜单里的键不可点。
-  @Published private(set) var modsBusy = false
+  /// 探头在菜单上的状态（Mods 是 Claude Code 的那一个，mods-live-channel 04；omp 探头是 agent-adapters 05）：装没装、
+  /// 落盘的版本、正在装 / 卸、失败原因。
+  @Published private(set) var probes: [ProbeSlot] = ProbeKind.allCases.map { ProbeSlot(kind: $0) }
 
   let bridgeVersion: String = {
     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
@@ -39,6 +37,10 @@ final class BridgeRuntime: ObservableObject {
   private var server: BridgeServer?
   private var hookEndpoint: HookEndpoint?
   private var modsEndpoint: ModsIngestEndpoint?
+  /// 上报入口的口令与 omp 的适配器（agent-adapters 05）：探头的报到从同一个入口按 agent 种类分过来。
+  private var modsToken: String?
+  private var ompAdapter: OmpAdapter?
+  private var dropOmpFollow: (@Sendable () async -> Void)?
   private var dropApprovalsFollow: (@Sendable () async -> Void)?
   private var dropLiveFollow: (@Sendable () async -> Void)?
   let hookInstaller = PermissionHookInstaller.standard()
@@ -54,6 +56,17 @@ final class BridgeRuntime: ObservableObject {
         "/usr/local/bin/claude", "/opt/homebrew/bin/claude",
       ])
     ],
+    log: { LogSink.shared.write($0) })
+  /// omp 探头的安装器（agent-adapters 05）：源同样是打进 app 的那份（`Contents/Resources/probes/omp/`）；语法检查要 bun
+  /// （omp 自己的运行时），先在常规位置找。
+  let ompInstaller = ProbeInstaller.omp(
+    source: Bundle.main.resourceURL?
+      .appendingPathComponent("probes/omp")
+      ?? URL(fileURLWithPath: Bundle.main.bundlePath + "/Contents/Resources/probes/omp"),
+    runtime: BridgeRuntime.resolveBinary("bun", extra: [
+      FileManager.default.homeDirectoryForCurrentUser.path + "/.bun/bin/bun",
+      "/opt/homebrew/bin/bun", "/usr/local/bin/bun",
+    ]),
     log: { LogSink.shared.write($0) })
   private var dropHcState: (@Sendable () async -> Void)?
   private var dropHcChange: (@Sendable () async -> Void)?
@@ -83,9 +96,10 @@ final class BridgeRuntime: ObservableObject {
     } catch {
       log.write("hook: 刷新安装失败：\(error)")
     }
-    // Mods（mods-live-channel 04）：启动时确保装着且是打进 app 的版本——要跑 `claude plugin …`，不挡 bridge 起来
-    refreshModsStatus()
-    Task { await ensureModsInstalled() }
+    // 探头（Mods 自 mods-live-channel 04，omp 探头自 agent-adapters 05）：启动时确保装着且是打进 app 的版本——要跑
+    // 外部命令，不挡 bridge 起来
+    refreshProbeStatuses()
+    Task { await ensureProbesInstalled() }
     let config = BridgeConfig.load()
     let host = config.listenHost
 
@@ -113,11 +127,14 @@ final class BridgeRuntime: ObservableObject {
       let approvals = PendingApprovals(options: .init(log: { LogSink.shared.write($0) }))
       // 实时会话台（mods-live-channel 02）：Mods 的上报按会话号存在这里，Open 流从它取重放与增量
       let live = LiveSessions(hc: hc, options: .init(log: { LogSink.shared.write($0) }))
-      // 适配器登记处（agent-adapters 01）：按终端的 agent 种类分派会话内容；现在只有 Claude，别的 agent 接入时登记在这里
+      // 适配器登记处（agent-adapters 01）：按终端的 agent 种类分派会话内容；omp 的适配器靠探头对号（05）
+      let omp = OmpAdapter(hc: hc, log: { LogSink.shared.write($0) })
+      ompAdapter = omp
       let adapters = AdapterRegistry([
         ClaudeAdapter(
           hc: hc, live: live,
-          hasTranscript: { pid in resolveSession(pid: pid)?.transcriptPath != nil })
+          hasTranscript: { pid in resolveSession(pid: pid)?.transcriptPath != nil }),
+        omp,
       ])
       let agents = HcAgentSource(
         hc: hc,
@@ -173,6 +190,8 @@ final class BridgeRuntime: ObservableObject {
       // 暂存的上报重试、终端没了的条目清理都靠跟着 hc 的变化
       dropLiveFollow = await live.follow()
       await startModsEndpoint(live: live, usage: usage)
+      // 终端结束时清掉 omp 对上的会话
+      dropOmpFollow = await omp.follow()
     } catch {
       startupError = "启动失败：\(error)"
       log.write(startupError!)
@@ -197,12 +216,15 @@ final class BridgeRuntime: ObservableObject {
     if let modsEndpoint { await modsEndpoint.stop() }
     modsEndpoint = nil
     if let drop = dropLiveFollow { await drop(); dropLiveFollow = nil }
+    if let drop = dropOmpFollow { await drop(); dropOmpFollow = nil }
     if let drop = dropApprovalsFollow { await drop(); dropApprovalsFollow = nil }
     if let drop = dropHcState { await drop(); dropHcState = nil }
     if let drop = dropHcChange { await drop(); dropHcChange = nil }
     if let agents = agentsSource { await agents.stop() }  // 内含 hc.stop()（杀两条连接）
     agentsSource = nil
     hcClient = nil
+    ompAdapter = nil
+    modsToken = nil
   }
 
   // MARK: - PermissionRequest hook（09 票）
@@ -252,82 +274,124 @@ final class BridgeRuntime: ObservableObject {
     }
   }
 
-  // MARK: - Mods 上报入口（mods-live-channel 02）
+  // MARK: - 上报入口（mods-live-channel 02；omp 探头自 agent-adapters 05 起共用）
 
-  /// 回环端口上收 Mods 的上报，并把端口与口令写进 Mods 目录里的生成文件（Mods 启动时读它）。
-  /// 起不来只影响实时内容：会话照旧有历史，发消息、确认卡都不受影响。
+  /// 回环端口上收探头的上报（Claude Code 的 Mods、omp 的探头），并把端口与口令写进各自的配置文件（它们启动后读它）。
+  /// 起不来只影响实时内容与 omp 的对号：Claude 的会话照旧有历史，发消息、确认卡都不受影响。
   private func startModsEndpoint(live: LiveSessions, usage: AccountUsageBoard) async {
     let location = ModsLocation.standard()
     do {
       let token = try ModsToken.ensure(at: location.tokenURL)
+      modsToken = token
+      let omp = ompAdapter
       let endpoint = try await ModsIngestEndpoint.start(
         token: { token }, log: { LogSink.shared.write($0) },
-        sink: ModsRouting.sink(usage: usage) { await live.ingest($0) })
+        sink: ModsRouting.sink(usage: usage) { await live.ingest($0) },
+        probes: ["omp": { hello in await omp?.ingest(hello) ?? false }])
       modsEndpoint = endpoint
       try ModsEndpointConfig(port: endpoint.port, token: token).write(to: location.endpointConfigURL)
       log.write("mods 上报入口：\(endpoint.host):\(endpoint.port)（配置 \(location.endpointConfigURL.path)）")
     } catch {
       log.write("mods 上报入口启动失败：\(error)；实时内容不可用，其余照常")
+      return
+    }
+    writeOmpEndpointConfig()
+  }
+
+  /// omp 的探头装着才写它的配置：没装就别在 omp 的扩展目录里凭空造出一个子目录来。bridge 起入口时装着就写，
+  /// 运行中从菜单装上 / 升级后再补写（否则要等下一次启动 bridge 才对得上号）。
+  private func writeOmpEndpointConfig() {
+    guard ompInstaller.status().installed, let modsEndpoint, let modsToken else { return }
+    do {
+      try ModsEndpointConfig(port: modsEndpoint.port, token: modsToken).write(to: ompInstaller.endpointConfigURL)
+    } catch {
+      log.write("omp 探头的上报配置写不进去（\(ompInstaller.endpointConfigURL.path)）：\(error)")
     }
   }
 
-  // MARK: - Mods（mods-live-channel 04）
+  // MARK: - 探头（Mods 自 mods-live-channel 04，omp 探头自 agent-adapters 05）
 
-  /// 菜单里那一行：装没装、落盘的是哪个版本（只报真落在盘上的版本，不拿打进 app 的版本顶替）。
-  var modsLabel: String {
-    if modsBusy { return "Mods 处理中…" }
-    guard modsStatus.installed else { return "Mods 未安装 · 新开的 Claude Code 会话没有实时内容" }
-    guard let version = modsStatus.version else { return "Mods 已登记，但文件缺失 · 重启 app 会补上" }
-    if modsStatus.filesStale {
-      return "Mods \(version) · 已装进 Claude Code（待更新到 \(modsStatus.bundledVersion ?? "?")）"
+  private func slot(_ kind: ProbeKind) -> ProbeSlot? {
+    probes.first { $0.kind == kind }
+  }
+
+  private func updateProbe(_ kind: ProbeKind, _ change: (inout ProbeSlot) -> Void) {
+    var next = probes
+    guard let index = next.firstIndex(where: { $0.kind == kind }) else { return }
+    change(&next[index])
+    probes = next
+  }
+
+  private func probeStatus(_ kind: ProbeKind) -> ProbeInstaller.Status {
+    switch kind {
+    case .mods:
+      let status = modsInstaller.status()
+      return ProbeInstaller.Status(
+        installed: status.installed, version: status.version, filesStale: status.filesStale,
+        bundledVersion: status.bundledVersion)
+    case .omp:
+      return ompInstaller.status()
     }
-    return "Mods \(version) · 已装进 Claude Code"
   }
 
-  func refreshModsStatus() {
-    modsStatus = modsInstaller.status()
+  /// 菜单里每个探头那一行：装没装、落盘的是哪个版本（只报真落在盘上的版本，不拿打进 app 的版本顶替）。
+  func refreshProbeStatuses() {
+    for kind in ProbeKind.allCases {
+      let status = probeStatus(kind)
+      updateProbe(kind) { $0.installed = status.installed; $0.label = kind.label(status) }
+    }
   }
 
-  /// 启动时调：用户在菜单里卸载过就不再自动装（装回去也走菜单）。
-  func ensureModsInstalled() async {
-    guard ModsAutoInstall.isEnabled else { return }
-    await runMods("安装/更新") { _ = try await $0.ensureInstalled() }
+  /// 启动时调：用户在菜单里卸载过哪个就不再自动装哪个（装回去也走菜单）。
+  func ensureProbesInstalled() async {
+    for kind in ProbeKind.allCases where ProbeAutoInstall.isEnabled(kind.agentKind) {
+      await runProbe(kind, "安装/更新", installing: true)
+    }
   }
 
-  func installMods() async {
-    ModsAutoInstall.isEnabled = true
-    await runMods("安装") { _ = try await $0.ensureInstalled() }
+  func installProbe(_ kind: ProbeKind) async {
+    ProbeAutoInstall.setEnabled(true, for: kind.agentKind)
+    await runProbe(kind, "安装", installing: true)
   }
 
-  func uninstallMods() async {
-    ModsAutoInstall.isEnabled = false
-    await runMods("卸载") { try await $0.uninstall() }
+  func uninstallProbe(_ kind: ProbeKind) async {
+    ProbeAutoInstall.setEnabled(false, for: kind.agentKind)
+    await runProbe(kind, "卸载", installing: false)
   }
 
-  /// 要跑 `claude plugin …`，放到主线程之外；成败都回到菜单上，不静默。
-  private func runMods(
-    _ verb: String, _ change: @escaping @Sendable (ModsInstaller) async throws -> Void
-  ) async {
-    guard !modsBusy else { return }
-    modsBusy = true
-    let installer = modsInstaller
+  /// 要跑外部命令（`claude plugin …`、bun），放到主线程之外；成败都回到菜单上，不静默。
+  private func runProbe(_ kind: ProbeKind, _ verb: String, installing: Bool) async {
+    guard slot(kind)?.busy == false else { return }
+    updateProbe(kind) { $0.busy = true }
+    let mods = modsInstaller
+    let omp = ompInstaller
     let result: Result<Void, Error> = await Task.detached(priority: .utility) {
       do {
-        try await change(installer)
+        switch (kind, installing) {
+        case (.mods, true): _ = try await mods.ensureInstalled()
+        case (.mods, false): try await mods.uninstall()
+        case (.omp, true): _ = try await omp.ensureInstalled()
+        case (.omp, false): try await omp.uninstall()
+        }
         return .success(())
       } catch {
         return .failure(error)
       }
     }.value
-    modsBusy = false
-    switch result {
-    case .success:
-      modsError = nil
-    case .failure(let error):
-      modsError = "Mods \(verb)失败：\(error)"
-      log.write("mods: \(verb)失败：\(error)")
+    if case .success = result, kind == .omp, installing { writeOmpEndpointConfig() }
+    var failure: String?
+    updateProbe(kind) { probe in
+      probe.busy = false
+      switch result {
+      case .success: probe.error = nil
+      case .failure(let error):
+        failure = "\(error)"
+        probe.error = "\(kind.title) \(verb)失败：\(error)"
+      }
     }
-    refreshModsStatus()
+    if let failure { log.write("\(kind.rawValue): \(verb)失败：\(failure)") }
+    let status = probeStatus(kind)
+    updateProbe(kind) { $0.installed = status.installed; $0.label = kind.label(status) }
   }
 
   // MARK: - 内部
@@ -431,15 +495,70 @@ final class LogSink: @unchecked Sendable {
   }
 }
 
-/// 「启动时自动把 Mods 装进 Claude Code」的开关（mods-live-channel 04）：默认开；用户在菜单里卸载 Mods 时关掉，
-/// 否则下一次启动又给装回去——「卸掉」就成了空话。装回去走菜单，同时重新打开。
-enum ModsAutoInstall {
-  private static let key = "modsAutoInstall"
+/// 装进 agent 里往 bridge 上报的那几样（GLOSSARY「探头」）：菜单里各占一组「装没装 · 卸载 / 装回 · 失败原因」。
+/// Mods 是 Claude Code 的那一个（mods-live-channel 04），omp 的探头是 agent-adapters 05 加的。
+enum ProbeKind: String, CaseIterable, Identifiable {
+  case mods
+  case omp
 
-  /// 没设过 = 开。
-  static var isEnabled: Bool {
-    get { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
-    set { UserDefaults.standard.set(newValue, forKey: key) }
+  var id: String { rawValue }
+
+  /// 「启动时自动装」的开关按 agent 种类记（``ProbeAutoInstall``）：Mods 沿用它一直在用的键。
+  var agentKind: String {
+    switch self {
+    case .mods: "claude-code"
+    case .omp: "omp"
+    }
   }
+
+  /// 菜单里的叫法。
+  var title: String {
+    switch self {
+    case .mods: "Mods"
+    case .omp: "omp 探头"
+    }
+  }
+
+  /// 它装在哪个 agent 里。
+  private var agent: String {
+    switch self {
+    case .mods: "Claude Code"
+    case .omp: "omp"
+    }
+  }
+
+  /// 菜单里那一行说明（只报真落在盘上的版本，不拿打进 app 的版本顶替）。
+  func label(_ status: ProbeInstaller.Status) -> String {
+    guard status.installed else {
+      let hint = switch self {
+      case .mods: "新开的 Claude Code 会话没有实时内容"
+      case .omp: "手机上看不到 omp 会话"
+      }
+      return "\(title)未安装 · \(hint)"
+    }
+    guard let version = status.version else {
+      let broken = switch self {
+      case .mods: "\(title)已登记，但文件缺失"
+      case .omp: "\(title)已落盘，但清单缺失"
+      }
+      return "\(broken) · 重启 app 会补上"
+    }
+    if status.filesStale {
+      return "\(title) \(version) · 已装进 \(agent)（待更新到 \(status.bundledVersion ?? "?")）"
+    }
+    return "\(title) \(version) · 已装进 \(agent)"
+  }
+}
+
+/// 一个探头在菜单上的状态。
+struct ProbeSlot: Identifiable {
+  let kind: ProbeKind
+  var installed = false
+  /// 正在装 / 卸（要跑外部命令，几秒）：期间它的键不可点。
+  var busy = false
+  var label = ""
+  var error: String?
+
+  var id: ProbeKind { kind }
 }
 #endif
