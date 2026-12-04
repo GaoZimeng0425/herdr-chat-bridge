@@ -31,9 +31,9 @@ hcClient 要点：两条 `hc connect` 子进程（事件订阅 / 普通请求）
 transcript/session 要点：
 
 - `resolveSession(pid)`：`sessions/<pid>.json` → sessionId → `projects/` 目录 glob `<sessionId>.jsonl`（不拼目录名）。每次打开会话现查一遍；不盯 pid 文件。`/clear`、`/resume` 之后 Mods 为新会话报到（或 hc 表变化时读到进程文件已换号）→ 开着的 OpenProjected 流以 `UNAVAILABLE`（`session_switched`）结束，手机重开拿新会话的整串；两样都没有时重新打开才看到新会话。
-- **投影层**（`Projection.swift` `TranscriptProjection`，message-model；agent-adapters 03 起只吃中立行）：画法规矩唯一的一处、所有 agent 共用——中立行 → 整串：相邻 AI 块成一条、用户消息 / 结果行 / 提示行断开，工具结果回填到卡，同一句只出一次（`spokenId`），同一编号只认一次。这一行算什么、显不显示归各 agent 的词典（中立行 `NeutralRow` + `ClaudeRowDictionary`，ADR 0001）：Claude 会话文件的行分类（用户输入 / 斜杠命令 / 排队附件 / 工具结果 / AI 内容块 / 压缩边界 / 打断 / API 出错）、工具摘要、任务变更、图片引用、只取当前分支（`ProjectedBranch` 是它的会话树）都在词典里，不该显示的行词典丢弃。实时一侧（票 04 之前）仍把 Mods 原样转发的行还原成文件行的样子、暂借 Claude 词典翻成中立行走同一个 `apply`（一致性性质测试钉）。按行类别转换的旧归一化（`normalizeRecords` / `TranscriptNormalizer`）已随 message-model 09 删除，`Normalize.swift` 只剩几样共用读法（工具摘要、结果预览、「你说的话」口径、正文文本、模型 / effort / 上下文用量）。规则见 `docs/技术方案.md` §4.2。
+- **投影层**（`Projection.swift` `TranscriptProjection`，message-model；agent-adapters 03 起只吃中立行）：画法规矩唯一的一处、所有 agent 共用——中立行 → 整串：相邻 AI 块成一条、用户消息 / 结果行 / 提示行断开，工具结果回填到卡，同一句只出一次（`spokenId`），同一编号只认一次。这一行算什么、显不显示归各 agent 的词典（中立行 `NeutralRow` + `ClaudeRowDictionary`，ADR 0001）：Claude 会话文件的行分类（用户输入 / 斜杠命令 / 排队附件 / 工具结果 / AI 内容块 / 压缩边界 / 打断 / API 出错）、工具摘要、任务变更、图片引用、只取当前分支（`ProjectedBranch` 是它的会话树）都在词典里，不该显示的行词典丢弃。实时一侧（agent-adapters 04）：Claude 词典的实时侧把 Mods 的上报翻成中立事件（`NeutralEvent`），投影的实时路径、进行中区域、落盘取代、光标只认中立事件；落盘的行就是同一种中立行、走同一个 `apply`（一致性性质测试钉）；排队的那几句记在词典里（实时会话台每份会话状态一本）。按行类别转换的旧归一化（`normalizeRecords` / `TranscriptNormalizer`）已随 message-model 09 删除，`Normalize.swift` 只剩几样共用读法（工具摘要、结果预览、「你说的话」口径、正文文本、模型 / effort / 上下文用量）。规则见 `docs/技术方案.md` §4.2。
 - **会话文件只在打开会话时整读一次**：`readProjectionRead` 按 1MB 分块、一块一池逐行经 Claude 词典翻成中立行、喂投影层，整份投影跟着这条 OpenProjected 流留在内存（`ProjectedFeed`）；翻页（`HistoryProjected`）从这份投影里取、不读文件，取图（`ImageProjected`）只按记下的偏移读那一行，手动压缩后补读文件尾部（`CompactionTailReader`，有限几次）。倒读翻页器 `TranscriptPager` 与不透明游标已随 message-model 09 删除。会话路径上没有任何定时器。解析前按字节预筛行类型（`TranscriptLinePeek`）。设计见 `docs/技术方案.md` §4.3 / §4.4。
-- **实时内容**：Claude Code 里的 Mods（`mods/herdr-chat-bridge/`，0.11.0，Mac app 启动时自动安装）把每一行会话记录原样转发（`row`），另报流式正文与思考（`delta`）、工具开始（`tool`）、你发的一句（`prompt`）、一轮结束（`turn_done`）、报到心跳（`hello`）与命令清单 / 用量；实时会话台（`LiveSessions`）不判断内容，只原样转交给开着那条会话的 OpenProjected 流，由流手上的投影层算出「末尾加一条 / 按编号改一条 / 进行中接字 / 进行中整段重设」。没有任何定时器。已经开着、装（或升级）Mods 之前起的会话要用户自己 `/reload-plugins`。设计、口令与配置文件位置见 `docs/技术方案.md` §4.5 / §7.3 / §7.7。
+- **实时内容**：Claude Code 里的 Mods（`mods/herdr-chat-bridge/`，0.11.0，Mac app 启动时自动安装）把每一行会话记录原样转发（`row`），另报流式正文与思考（`delta`）、工具开始（`tool`）、你发的一句（`prompt`）、一轮结束（`turn_done`）、报到心跳（`hello`）与命令清单 / 用量；实时会话台（`LiveSessions`）自己不判断内容：每份上报先经那份状态上的 Claude 词典翻成中立事件（agent-adapters 04），再原样转交给开着那条会话的 OpenProjected 流，由流手上的投影层算出「末尾加一条 / 按编号改一条 / 进行中接字 / 进行中整段重设」。没有任何定时器。已经开着、装（或升级）Mods 之前起的会话要用户自己 `/reload-plugins`。设计、口令与配置文件位置见 `docs/技术方案.md` §4.5 / §7.3 / §7.7。
 - **2026-11-29 修掉「客户端取消流后服务端不清理」**（merge `bca0b30`）：Open / Watch 流被取消（手机断开、
   或 bridge 停机）即退订，并以 `UNAVAILABLE`（`stream_cancelled`）收尾——两端客户端都把会话流的
   「正常结束」当终态，按 OK 收尾会让 bridge 停机后会话流不再重开。转发与收尾在 `CancellableEventStream.relay`，
@@ -73,13 +73,25 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **agent-adapters 04「中立行·实时侧」已合并部署（2026-12-04 晚，ff 到 `7f2fb39`：`3dcddf4` + 评审返修；20:15 从 main 部署；纯 bridge 重构，
+  手机 / Pad 不用换 APK、画面应与以前完全一样；部署租约仍归 main）**：Claude 词典加实时侧（`ClaudeRowDictionary.events(from:)`：Mods 的一份上报 →
+  中立事件 `NeutralEvent`，至多一条）；投影的实时路径 / 进行中区域 / 落盘取代 / 光标只认中立事件（`ProjectedInput` 已删）；实时会话台每份状态上
+  一本词典，转交与留存的全是中立事件；Mods 的上报格式只到得了 `ModsReport.swift`（解析）、`LiveSessions`（ingest / 暂存 / 调词典）与词典。
+  验证：全量 `--no-parallel` 506 绿；实时探针（一段录制的 Mods 上报 → 两条流上全部事件的 SHA）改动前后逐字节相同（29 + 7 个事件）。
+  两轴评审各 COMMENT、无 P0；披露的有意差别（一处断言随类型变、排队状态从每条流改成每份会话状态、实时会话台直接持有 Claude 词典）
+  评审员逐条判可接受。记录在 `.scratch/agent-adapters/issues/04-neutral-rows-live.md`。
+  - **下一步 = 票 05（omp 探头：装与报到）**，输入在票 04 Comments「给后面票的话」；worktree `herdr-agent-adapters` 留着（与 main 同点）。
+    票 05 起要写 omp 扩展、动 Mac 菜单与上报入口分流，建议新开会话 `/implement`。
+  - 教训：① `reviewer` 类型的子代理这次派出去两个实例都没有读文件 / 跑命令的工具（只有 Skill），只能回「无法验证」——
+    派评审先用小任务探一下工具面，不行就用 general-purpose（给足只读约束）；② 对照探针第一次就抓到两处真差异
+    （一份上报拆成两个事件 → 流上多一次中间态的进行中重设；手机发 `/clear` 出占位），实时路径的重构没有它过不了。
 - **agent-adapters 03「中立行·历史侧」已合并部署（2026-12-04，ff 到 `9123691`：`136eb52` + 评审返修；19:13 从 main 部署；纯 bridge 重构，
   手机 / Pad 不用换 APK、画面应与以前完全一样；部署租约仍归 main）**：投影只吃中立行（`NeutralRow` 四类 + 词典接口 `RowDictionary`）；
   Claude 词典 `ClaudeRowDictionary` 的历史侧管行分类 / 工具摘要 / 任务变更 / 图片引用 / 当前分支（`ProjectedBranch` 是它的会话树），
   投影只留画法规矩（成组 / 去重 / 回填 / 提示行）；实时路径暂借 Claude 词典（04 换）。验证：全量 `--no-parallel` 498 绿；
   逐字节对照 10 个夹具 + 7 份真实会话快照（含 218.5MB）在 debug / release 下全同；release 读 218.5MB 4.61 → 4.68 s。
   两轴评审：规范 APPROVE（P2 已返修）、规格一条 P1（技术方案未更新）已随收官文档提交。记录在 `.scratch/agent-adapters/issues/03-neutral-rows-history.md`。
-  - **下一步 = 票 04（中立行·实时侧）**，输入在票 03 Comments「给票 04 的话」；worktree `herdr-agent-adapters` 留着（与 main 同点）。
+  - （下一步原为票 04，已于同晚收官，见上。）
   - 教训：验收清单里的「文档更新」别留到合并后——评审按清单逐条判，晚写就是一条 P1。
 - **agent-adapters 02「手机认得出 agent」已合并 main（2026-12-04，`88bd186` + 评审返修 `0f0b8a3`；APK 18:07 已装 Pad；真机眼验清单在票面 Comments）**：
   会话卡 / 搜索行的头像右下角叠 agent 小角标（Claude Code 星芒 / opencode 方框 / omp π，新标准件 `AgentBadge` + 三个 token）；副标题第一项 agent 名；
