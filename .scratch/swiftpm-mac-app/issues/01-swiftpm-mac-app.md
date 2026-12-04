@@ -7,7 +7,7 @@ HANDOFF 与新流程对齐。
 
 **Blocked by:** None
 
-**Status:** ready-for-human（真机眼验）
+**Status:** done（2026-12-04 用户定：main 的包已反复部署、手机 / Pad 一直连着用，免眼验）
 
 - [x] `swift build --package-path HerdrBridgeKit -c release --product HerdrChatBridge` 成功，产物在 `HerdrBridgeKit/.build` 内
 - [x] `zsh mac/scripts/assemble-app.test.sh` 全过（27 条）
@@ -15,7 +15,7 @@ HANDOFF 与新流程对齐。
 - [x] `zsh mac/build.sh` 全程不调用 xcodegen / xcodebuild，不再产生 `mac/build/DerivedData`
 - [x] 部署后：进程来自 `/Applications/HerdrChatBridge.app`；`codesign -dv` 的 Identifier=`dev.local.herdr-chat-bridge`、Authority 含 `HerdrChatBridge Local Code Signing`；Info.plist 的 `CFBundleIdentifier` / `LSUIElement` / `CFBundleShortVersionString` 与迁移前一致；7790 恢复监听；`sfltool dumpbtm` 里登录项仍 enabled
 - [x] iOS 工程仍能解析包：`xcodebuild -resolvePackageDependencies`（`ios/HerdrChat.xcodeproj`）成功（实际做了更强的验证：`xcodebuild build -destination 'generic/platform=iOS'` 完整构建成功）
-- [ ] 真机眼验（用户）：菜单栏图标三态、配对二维码窗口、登录项开关、手机回连
+- [x] 真机眼验（用户）：菜单栏图标三态、配对二维码窗口、登录项开关、手机回连（2026-12-04 用户免验）
 
 ## 实施记录（2026-11-25）
 
@@ -29,3 +29,4 @@ HANDOFF 与新流程对齐。
 - 留给用户：真机眼验四项（日志显示 2026-11-25 12:28 菜单的启停开关被点过一次，其余未见逐项确认）。
   迁移前的 app 备份已按用户要求删除；如需回退，`git revert 9acc793` 后按旧流程重建。部署租约已释放。
 - 迁移手册（给其他项目复用）：`docs/swiftpm-mac-app-migration.md`。
+- 2026-12-04 收官：用户定免眼验（main 的包自 11-25 起反复部署，手机 / Pad 一直连着用），Status 改 done。
