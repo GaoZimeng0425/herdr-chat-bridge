@@ -169,19 +169,9 @@ struct ClaudeRowDictionary: RowDictionary {
       attachment["commandMode"]?.string == "prompt",
       attachment["isMeta"]?.bool != true,
       (attachment["origin"]?["kind"]?.string ?? "human") == "human",
-      let text = spokenText(promptText(attachment["prompt"]))
+      let text = spokenText(plainText(attachment["prompt"]))
     else { return nil }
     return NeutralRow(id: id, ts: ts, kind: .user(text: text, images: [], spokenId: attachment["source_uuid"]?.string ?? id))
-  }
-
-  /// 排队附件的 prompt：字符串，或 content 块数组（取其中的文字块）。
-  private static func promptText(_ prompt: HcJSON?) -> String {
-    switch prompt {
-    case .string(let s): s
-    case .array(let blocks):
-      blocks.compactMap { $0["type"]?.string == "text" ? $0["text"]?.string : nil }.joined(separator: "\n")
-    default: ""
-    }
   }
 
   // MARK: - 实时那条路暂借的入口（agent-adapters 04 换成词典直接吃 Mods 的行）
