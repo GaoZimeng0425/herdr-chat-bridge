@@ -39,8 +39,7 @@ class ChatStoreTest {
         vararg entries: ChatMessage,
         terminal: String = "tA",
         more: Boolean = false,
-        adapterState: String? = null,
-    ) = BridgeEvent.ProjectedList(terminal = terminal, entries = entries.toList(), more = more, adapterState = adapterState)
+    ) = BridgeEvent.ProjectedList(terminal = terminal, entries = entries.toList(), more = more)
 
     @Test
     fun `watch 快照全量替换 agents 与 spaces`() {
@@ -257,19 +256,5 @@ class ChatStoreTest {
         store.open("tB")
         assertFalse(store.loadingEarlier)
         assertNull(store.beginLoadEarlier())
-    }
-
-    @Test
-    fun `整串带来适配器状态 重新打开先清掉`() {
-        val store = ChatStore()
-        store.open("tA")
-        store.onEvent(list(msg("m1", "user", "1"), adapterState = "ok"))
-        assertEquals("ok", store.adapterState)
-        // 换会话：上一条的适配器状态不跟过来（新会话的整串到了才由它说了算）
-        store.open("tB")
-        assertNull(store.adapterState)
-        // 没接入的 agent（opencode 这类）：bridge 给的整串是空的、状态缺省
-        store.onEvent(list(terminal = "tB"))
-        assertNull(store.adapterState)
     }
 }
