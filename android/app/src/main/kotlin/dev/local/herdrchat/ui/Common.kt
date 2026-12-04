@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -39,12 +41,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.local.herdrchat.R
+import dev.local.herdrchat.chat.AgentKind
 import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
@@ -241,7 +246,7 @@ fun IconBadge(icon: ImageVector, contentDescription: String?, modifier: Modifier
 fun noSessionsText(snapshot: Snapshot): String = when {
     snapshot.connState == BridgeState.Ready && snapshot.bridgeStatus?.hcConnected == false ->
         "hc 未连接（到 Mac 上检查 Herdr 是否在运行）"
-    snapshot.connState == BridgeState.Ready -> "暂无 agent（Herdr 里没有在跑的 Claude）"
+    snapshot.connState == BridgeState.Ready -> "暂无 agent（Herdr 里没有在跑的 Claude Code、omp 或 opencode）"
     else -> "未连接"
 }
 
@@ -330,9 +335,12 @@ private val IdentityPalette = listOf(
 fun spaceIdentityColor(spaceName: String): Color =
     IdentityPalette[spaceName.sumOf { it.code } % IdentityPalette.size]
 
-/** 36dp 空间头像（身份色底 + 首字，不挂点）：会话卡与顶部横幅共用（DESIGN.md SpaceAvatar）。 */
+/**
+ * 36dp 空间头像（身份色底 + 首字，不挂点）：会话卡与顶部横幅共用（DESIGN.md SpaceAvatar）。
+ * [app] = 这条会话的 agent 种类（hc 上报的原名）：手机认得出的种类在右下角叠 agent 小角标（agent-adapters 02），认不出不叠。
+ */
 @Composable
-fun SpaceAvatar(spaceName: String, modifier: Modifier = Modifier) {
+fun SpaceAvatar(spaceName: String, modifier: Modifier = Modifier, app: String = "") {
     Box(
         modifier = modifier
             .size(36.dp)
@@ -345,6 +353,35 @@ fun SpaceAvatar(spaceName: String, modifier: Modifier = Modifier) {
             fontWeight = FontWeight.SemiBold,
             color = C.T1,
             maxLines = 1,
+        )
+        AgentKind.of(app)?.let { kind ->
+            AgentBadge(kind, Modifier.align(Alignment.BottomEnd).offset(x = S.agentBadgeBleed, y = S.agentBadgeBleed))
+        }
+    }
+}
+
+/**
+ * agent 小角标（DESIGN.md agent-badge）：近白圆底 + 黑色 agent 图形，叠在 36dp 头像右下角、右 / 下各出血 [S.agentBadgeBleed]。
+ * 底与图形都是固定色（不跟卡片底色走）：在身份色的头像上和暗色卡片上对比度都在 17:1 以上。
+ */
+@Composable
+fun AgentBadge(kind: AgentKind, modifier: Modifier = Modifier) {
+    val glyph = when (kind) {
+        AgentKind.ClaudeCode -> R.drawable.agent_badge_claude_code
+        AgentKind.Omp -> R.drawable.agent_badge_omp
+        AgentKind.Opencode -> R.drawable.agent_badge_opencode
+    }
+    Box(
+        modifier = modifier
+            .size(S.agentBadge)
+            .background(C.T1, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(glyph),
+            contentDescription = kind.label,
+            tint = C.Bg,
+            modifier = Modifier.size(S.agentBadgeIcon),
         )
     }
 }

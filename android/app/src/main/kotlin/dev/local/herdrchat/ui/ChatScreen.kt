@@ -51,6 +51,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
+import dev.local.herdrchat.chat.AgentKind
 import dev.local.herdrchat.chat.ComposerButton
 import dev.local.herdrchat.chat.CursorAt
 import dev.local.herdrchat.chat.DisplayBlock
@@ -58,6 +59,7 @@ import dev.local.herdrchat.chat.LiveBlock
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.StreamBlock
 import dev.local.herdrchat.chat.UiMessage
+import dev.local.herdrchat.chat.adapterNotice
 import dev.local.herdrchat.chat.applyCommand
 import dev.local.herdrchat.chat.chatSubtitle
 import dev.local.herdrchat.chat.composerButton
@@ -72,7 +74,6 @@ import dev.local.herdrchat.chat.shownLiveBlocks
 import dev.local.herdrchat.chat.splitPlaceholders
 import dev.local.herdrchat.chat.streamingBlocks
 import dev.local.herdrchat.chat.turnLabels
-import dev.local.herdrchat.chat.unadaptedAgent
 import dev.local.herdrchat.chat.visibleBlocks
 import dev.local.herdrchat.chat.workingElapsed
 import dev.local.herdrchat.net.Agent
@@ -146,6 +147,8 @@ fun ChatScreen(
     onRetryCommands: () -> Unit = {},
 ) {
     val agent = snapshot.agents.firstOrNull { it.terminal == snapshot.openTerminal }
+    // 确认卡标题里的名字（agent-adapters 02）：认不出的种类沿用「Claude」
+    val agentName = agent?.app?.let { AgentKind.of(it)?.label } ?: "Claude"
     // 会话信息抽屉（session-info 02）：点头部开，取数时机见 SessionInfoDrawer
     var infoOpen by remember(snapshot.openTerminal) { mutableStateOf(false) }
     SessionInfoDrawer(open = infoOpen, agent = agent, load = loadSessionInfo, onDismiss = { infoOpen = false })
@@ -182,8 +185,8 @@ fun ChatScreen(
             liveBlocks = snapshot.liveBlocks,
         )
     }
-    // 还没接入的 agent（bridge 里没有它的适配器）：空列表不叫「空会话」，见 [unadaptedAgent]
-    val unadapted = remember(agent?.app, snapshot.adapterState) { unadaptedAgent(agent?.app, snapshot.adapterState) }
+    // 看不到内容时中间那一句（还没接入 / 没接上 / 不可用），见 [adapterNotice]；空列表不叫「空会话」
+    val notice = remember(agent?.app, snapshot.adapterState) { adapterNotice(agent?.app, snapshot.adapterState) }
     // 顶栏、消息区都是「输入框外面」：在上面按下即清焦点收键盘（blurOnPress 标准件；底部面板与快捷 chips 同理）
     // 自动滚动触发条件只盯末尾（末块 key + 末块长度/工具数 + 进行中块 + 等待行/光标）：
     // 头部前插更早的历史消息不改变末块，FollowListTail 不会把用户拉回底部
@@ -214,14 +217,14 @@ fun ChatScreen(
         // 头部见 ChatHeader（双栏不显返回箭头）；顶栏属于输入框外面，按下即失焦
         ChatHeader(
             title = agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
-            subtitle = agent?.let { chatSubtitle(it.cwd, it.branch, it.model) }.orEmpty(),
+            subtitle = agent?.let { chatSubtitle(it.cwd, it.branch, it.model, app = it.app) }.orEmpty(),
             showBack = showBack,
             onBack = onBack,
             modifier = Modifier.blurOnPress(),
             onOpenInfo = if (agent != null) ({ infoOpen = true }) else null,
         )
 
-        // 消息区：失败重试 > 加载中 > 没接入的 agent > 空会话 > 消息列表（快照黑洞/断流时不再无声空白）。
+        // 消息区：失败重试 > 加载中 > 看不到内容的提示 > 空会话 > 消息列表（快照黑洞/断流时不再无声空白）。
         // 整区包一层 Box 挂「按下即失焦」：在消息区任何位置按下都收起输入框焦点与软键盘，不消费手势
         Box(
             Modifier
@@ -242,11 +245,17 @@ fun ChatScreen(
                     }
                 }
                 snapshot.loading -> LoadingState("会话加载中…")
-                // 还没接入的 agent：没有适配器给内容，整串必然是空的——说实话，不说「从手机发第一句」
-                // （它在电脑上多半正在聊，只是手机看不到）
-                unadapted != null && blocks.isEmpty() && live.isEmpty() ->
+                // 看不到内容的三种情况（没接入 / 没接上 / 不可用）：整串必然是空的——说实话，不说「从手机发第一句」；
+                // 字色用 secondary：暗底上要读得清（agent-adapters 02，用户对低对比敏感）
+                notice != null && blocks.isEmpty() && live.isEmpty() ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("$unadapted 还没接入：手机上看不到这条会话的内容", fontSize = 13.sp, color = C.T3)
+                        Text(
+                            notice,
+                            fontSize = 13.sp,
+                            color = C.T2,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 32.dp),
+                        )
                     }
                 // 列表是空的、且末尾既没有光标也没有等待行（列表为空而 Mods 报在回复时光标单独一行，
                 // 不能被「空会话」占位吞掉）才是空会话
@@ -397,6 +406,7 @@ fun ChatScreen(
             }
             if (pending != null) {
                 ConfirmPanel(
+                    agentName = agentName,
                     prompt = pending,
                     error = snapshot.promptError,
                     answering = snapshot.promptAnswering,
@@ -746,6 +756,7 @@ internal fun chatScreenPreview(
     vararg messages: UiMessage,
     liveBlocks: List<LiveBlock> = emptyList(),
     projectedCursor: ProjectedCursor = ProjectedCursor(),
+    adapterState: String? = null,
     loadImage: (suspend (String, ImageRef) -> ByteArray)? = null,
     loadToolDetail: (suspend (String, String) -> ToolDetail)? = previewToolDetail,
 ) {
@@ -757,6 +768,7 @@ internal fun chatScreenPreview(
                 messages = messages.toList(),
                 liveBlocks = liveBlocks,
                 projectedCursor = projectedCursor,
+                adapterState = adapterState,
             ),
             draft = "",
             onDraftChange = {},
@@ -878,6 +890,7 @@ internal fun DockedConfirmAnsweringPreview() {
     HerdrTheme {
         Column(Modifier.background(C.Bg)) {
             ConfirmPanel(
+                agentName = "Claude",
                 prompt = Prompt(
                     terminal = "t1",
                     requestId = "r1",
@@ -948,6 +961,7 @@ internal fun DockedConfirmPreview() {
     HerdrTheme {
         Column(Modifier.background(C.Bg)) {
             ConfirmPanel(
+                agentName = "Claude",
                 prompt = Prompt(
                     terminal = "t1",
                     requestId = "r1",

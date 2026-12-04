@@ -43,6 +43,7 @@ import dev.local.herdrchat.ui.theme.S
 @Composable
 internal fun QuestionPanel(
     requestId: String,
+    agentName: String,
     questions: List<Question>,
     error: String?,
     answering: Boolean = false,
@@ -62,7 +63,7 @@ internal fun QuestionPanel(
     } else {
         null
     }
-    ConfirmShell("Claude 在问你", trailing = pager) {
+    ConfirmShell("$agentName 在问你", trailing = pager) {
         Column(
             Modifier.padding(top = 10.dp).heightIn(max = S.questionScrollMax).verticalScroll(rememberScrollState()),
         ) {
@@ -195,6 +196,7 @@ internal fun DockedQuestionPreview() {
         Column(Modifier.background(C.Bg)) {
             QuestionPanel(
                 requestId = "r2",
+                agentName = "Claude",
                 questions = listOf(
                     Question(
                         "这次重构先动哪一层？",

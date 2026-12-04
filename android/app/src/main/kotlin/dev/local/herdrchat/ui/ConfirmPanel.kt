@@ -33,16 +33,17 @@ import dev.local.herdrchat.ui.theme.S
 @Composable
 internal fun ConfirmPanel(
     prompt: Prompt,
+    agentName: String,
     error: String?,
     answering: Boolean = false,
     onAnswer: (requestId: String, allow: Boolean) -> Unit,
     onAnswerQuestion: (requestId: String, responses: List<QuestionResponse>) -> Unit,
 ) {
     when (val content = prompt.content) {
-        is PromptContent.Questions -> QuestionPanel(prompt.requestId, content.questions, error, answering = answering) {
+        is PromptContent.Questions -> QuestionPanel(prompt.requestId, agentName, content.questions, error, answering = answering) {
             onAnswerQuestion(prompt.requestId, it)
         }
-        is PromptContent.Permission -> ConfirmShell("Claude 想执行 ${content.toolName}") {
+        is PromptContent.Permission -> ConfirmShell("$agentName 想执行 ${content.toolName}") {
             if (content.description.isNotBlank()) {
                 Text(content.description, fontSize = 13.sp, color = C.T1, modifier = Modifier.padding(top = 10.dp))
             }
@@ -66,7 +67,7 @@ internal fun ConfirmPanel(
                 }
             }
         }
-        PromptContent.Unsupported -> ConfirmShell("Claude 在等你确认") {
+        PromptContent.Unsupported -> ConfirmShell("$agentName 在等你确认") {
             Text("这类确认手机上还答不了 · 去 Mac 处理", fontSize = 11.sp, color = C.T3, modifier = Modifier.padding(top = 10.dp))
         }
     }

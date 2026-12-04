@@ -31,4 +31,14 @@ class ChatSubtitleTest {
         assertEquals("opus-5-5", chatSubtitle(cwd = "", branch = "", model = "opus-5-5"))
         assertEquals("", chatSubtitle(cwd = "", branch = "", model = " "))
     }
+
+    @Test
+    fun `认得出的 agent 显示名打头 认不出的种类不出这一项`() {
+        assertEquals("omp · octok-client · main", chatSubtitle(cwd = "/x/octok-client", branch = "main", model = "", app = "omp"))
+        assertEquals(
+            "Claude Code · octok-client · feature/login · opus-5-5",
+            chatSubtitle(cwd = "/x/octok-client", branch = "feature/login", model = "opus-5-5", app = "claude-code"),
+        )
+        assertEquals("octok-client · main", chatSubtitle(cwd = "/x/octok-client", branch = "main", model = "", app = "codex"))
+    }
 }

@@ -90,8 +90,8 @@ fun SessionCard(
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(cardInlineGap),
         ) {
-            // 左栏：空间头像（不挂点）
-            SpaceAvatar(spacePrefix, Modifier.padding(top = 2.dp))
+            // 左栏：空间头像（不挂点；认得出的 agent 右下角叠小角标）
+            SpaceAvatar(spacePrefix, Modifier.padding(top = 2.dp), app = agent.app)
 
             // 中栏：三行文字（全部单行截断）
             Column(Modifier.weight(1f)) {

@@ -108,6 +108,9 @@ object S {
     val toolsBadgeMin = 18.dp // spacing.tools-badge-min：tools 圆形角标最小宽高
     val iconBadge = 24.dp // spacing.icon-badge：图标徽外径（命令面板行的来源图标，全圆玻璃底）
     val iconBadgeGlyph = 14.dp // spacing.icon-badge-glyph：图标徽里的图标
+    val agentBadge = 16.dp // spacing.agent-badge：agent 小角标外径（叠在 36dp 头像右下角；agent-adapters 02）
+    val agentBadgeIcon = 11.dp // spacing.agent-badge-icon：角标里的 agent 图形（盒）
+    val agentBadgeBleed = 2.dp // spacing.agent-badge-bleed：角标超出头像右 / 下边缘的量
     val childConnectorRadius = 7.dp // spacing.child-connector：子会话竖折底左圆角
     val childConnectorStroke = 1.5.dp // spacing.child-connector：子会话竖折线宽
     val childRowIndent = 20.dp // spacing.child-connector：子会话行左侧竖折缩进
