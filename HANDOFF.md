@@ -73,6 +73,23 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **agent-adapters 01「bridge 适配器骨架」已合并部署（2026-12-04，ff 到 `07a6694`，14:51 从 main 部署；手机 / Pad 上的画面留用户看，部署租约归 main）**：
+  「每种 agent 一个适配器」的骨架立起来了——`AgentAdapter` 协议 + `AdapterRegistry`（按 hc `status.app` 选）+ `Unadapted`；Claude 的会话内容逻辑原样搬进
+  `ClaudeAdapter`，`HcChatSource` / `HcAgentSource` 只查终端表、按种类分派。协议只加不改：`ProjectedList.adapter_state`（缺省 / 正常 / 没报到 / 不可用），
+  Claude 恒报正常。非 Claude 的会话：角标为 0（opencode 等回答不再挂「1」）、计时取 hc 的 `status_ms`。记录在 `.scratch/agent-adapters/issues/01-adapter-skeleton.md`。
+  - 票面没写、实现时发现并修掉的：bridge 终端表里的 `status_ms` 是陈旧的（hc 只在快照里给、`status` 事件不带）→ `TerminalTable.applyEvent(_:now:)`
+    在状态词换了时按事件到达时刻补记，否则没有适配器的 agent 的计时会锚在 bridge 起来那一刻。
+  - 验证：回环 `AdapterDispatchLoopbackTests` 8 条 + `TerminalTableTests` 3 条；Swift 全量 `--no-parallel` 486 条绿（既有断言未改）、变异 16 个全杀；
+    两轴评审各一轮 APPROVE-WITH-NITS（nit 已在 `53b18f9` 返修）。对已部署的 bridge 做了部署前后的指纹对照：Claude 两条会话的整串逐字节相同、
+    卡片 / 翻页 / 会话信息 / 工具详情全同；omp / opencode 的 `state_since` 等于 hc 的 `status_ms`。
+  - **没做 / 没验**：xcodebuild 没跑（用户 12-02 的要求；票面「iOS 编译通过」记为待办——纯追加字段、`ios/` 无改动，下次开 Xcode 顺手编一次）；
+    换词补记没在真事件上观察到（那两条会话部署后没换过状态）。
+  - **待用户**：手机 / Pad 上看 opencode 会话等回答时不再挂「1」、omp / opencode 卡片的计时在走、Claude 和以前一样（不用换 APK）。看完
+    `zsh mac/build.sh --release` 释放部署租约。
+  - worktree `herdr-agent-adapters`（分支 `feature/agent-adapters`，与 main 同点）**留给整条票线，别删**。下一步 = 票 02（手机认得出 agent）∥
+    票 03（中立行·历史侧），两张触点不重叠、可以并行；04 起按链顺序。
+  - 留给后面票的两句：① 「没报到 / 不可用时整串为空」靠适配器自觉，05 / 10 接真适配器时收口；② `AgentAdapter.open` 回 nil 只有 `Unadapted` 用，
+    登记了的适配器交不出内容也要回带自己状态的空整串。
 - **工具调用详情 `tool-detail` 已合并（2026-12-03，合并回 main，worktree 已删）**：用户 12-02 报「工具卡只有截断一行、点不开」。
   现在点任何一张**已落盘**的工具行，整屏打开这次调用的详情：它干了什么（命令 / 文件 / 参数）与结果（输出 / 错误输出 / 改动 / 文件内容 / 结果 / 失败原因），
   改动逐行 +/- 着色，长文分块懒加载、每段超 6 万字留头尾，顶栏一键复制整份；拿不到时「点按重试」。行内 210dp 预览展开与 `md-tool-detail-max` 删除；
