@@ -11,8 +11,9 @@ public protocol AgentAdapter: Sendable {
   var kind: String { get }
 
   /// 打开这个终端上的会话：算出首条整串，并订上之后的内容事件（整串之外的那几种操作）。读不下去就抛
-  /// （调用方按 `read_transcript_failed` 回）。nil = 这个终端上没有内容可开。
-  /// 确认卡事件由调用方另行并进这条会话流，适配器不用管。
+  /// （调用方按 `read_transcript_failed` 回）。nil = 这个终端上没有内容可开，只有 ``Unadapted`` 这么回
+  /// （调用方给缺省状态的空整串）；登记了的适配器哪怕一时交不出内容（没报到 / 不可用），也要回一份带自己状态的
+  /// 空整串——手机靠这个字决定提示什么。确认卡事件由调用方另行并进这条会话流，适配器不用管。
   func open(_ terminal: HcTerminal, limit: Int) async throws -> SessionContent?
 
   /// Agent 卡片上由这种 agent 给的那几项。
@@ -39,17 +40,13 @@ extension AgentAdapter {
   }
 
   public func image(_ terminal: HcTerminal, ref: Bridge_V1_ImageRef) async throws -> Bridge_V1_ProjectedImageReply? {
-    throw RPCError(
-      code: .failedPrecondition,
-      message: "image_unavailable: 这个终端上没有开着的会话（会话已换号或流已关），请重新打开会话")
+    throw noOpenSessionImage()
   }
 
   public func toolDetail(_ terminal: HcTerminal, toolUseId: String) async throws
     -> Bridge_V1_ProjectedToolDetailReply?
   {
-    throw RPCError(
-      code: .failedPrecondition,
-      message: "tool_unavailable: 这个终端上没有开着的会话（会话已换号或流已关），请重新打开会话")
+    throw noOpenSessionToolDetail()
   }
 
   public func sessionInfo(_ terminal: HcTerminal) async -> Bridge_V1_SessionInfoReply? {
@@ -57,6 +54,20 @@ extension AgentAdapter {
   }
 
   public func noteSend(_ terminal: HcTerminal, text: String, delivered: Bool) async {}
+}
+
+/// 按引用取图 / 取工具调用详情在这个终端上没有开着的会话时的错：协议的缺省实现（这种 agent 不提供）与
+/// Claude 适配器（没有开着的流）共用同一句。
+func noOpenSessionImage() -> RPCError {
+  RPCError(
+    code: .failedPrecondition,
+    message: "image_unavailable: 这个终端上没有开着的会话（会话已换号或流已关），请重新打开会话")
+}
+
+func noOpenSessionToolDetail() -> RPCError {
+  RPCError(
+    code: .failedPrecondition,
+    message: "tool_unavailable: 这个终端上没有开着的会话（会话已换号或流已关），请重新打开会话")
 }
 
 /// 适配器打开的一条会话内容：首条整串，加之后的内容事件流。适配器那边出了事（如终端换了会话）就以那个错误结束这条流。
@@ -109,6 +120,16 @@ public struct AdapterRegistry: Sendable {
   /// 同一种类登记了几个，后登记的算。
   public init(_ adapters: [any AgentAdapter]) {
     byKind = Dictionary(adapters.map { ($0.kind, $0) }, uniquingKeysWith: { _, last in last })
+  }
+
+  /// 只登记了 Claude 的登记处——两个真实现（``HcChatSource`` / ``HcAgentSource``）没拿到登记处时的缺省。
+  public static func claudeOnly(
+    hc: HcClient,
+    options: TranscriptOptions = TranscriptOptions(),
+    live: LiveSessions? = nil,
+    hasTranscript: @escaping @Sendable (Int32) -> Bool = { _ in false }
+  ) -> AdapterRegistry {
+    AdapterRegistry([ClaudeAdapter(hc: hc, options: options, live: live, hasTranscript: hasTranscript)])
   }
 
   /// 这个终端的适配器：按它的 agent 种类找。没登记的种类、不是 agent 的终端 → ``Unadapted``。

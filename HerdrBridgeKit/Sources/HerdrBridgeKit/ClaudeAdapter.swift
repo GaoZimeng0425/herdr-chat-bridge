@@ -98,7 +98,7 @@ public actor ClaudeAdapter: AgentAdapter {
   /// 文件读不了 → UNAVAILABLE（`read_transcript_failed`）。
   public func image(_ row: HcTerminal, ref: Bridge_V1_ImageRef) async throws -> Bridge_V1_ProjectedImageReply? {
     guard let source = await live.fileSource(terminal: row.address) else {
-      throw RPCError(code: .failedPrecondition, message: "image_unavailable: 这个终端上没有开着的会话（会话已换号或流已关），请重新打开会话")
+      throw noOpenSessionImage()
     }
     let image: (data: Data, mediaType: String)?
     do {
@@ -127,7 +127,7 @@ public actor ClaudeAdapter: AgentAdapter {
   /// （`tool_unavailable`，手机显示失败、可重试）；文件读不了 → UNAVAILABLE（`read_transcript_failed`）。
   public func toolDetail(_ row: HcTerminal, toolUseId: String) async throws -> Bridge_V1_ProjectedToolDetailReply? {
     guard let source = await live.fileSource(terminal: row.address) else {
-      throw RPCError(code: .failedPrecondition, message: "tool_unavailable: 这个终端上没有开着的会话（会话已换号或流已关），请重新打开会话")
+      throw noOpenSessionToolDetail()
     }
     guard let ref = await live.toolRow(terminal: row.address, id: toolUseId) else {
       throw RPCError(code: .failedPrecondition, message: "tool_unavailable: 这次调用不在当前会话里（\(toolUseId)），请重新打开会话")

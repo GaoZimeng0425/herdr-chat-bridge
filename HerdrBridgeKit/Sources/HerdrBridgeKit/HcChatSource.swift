@@ -43,7 +43,7 @@ public actor HcChatSource: ChatSource {
     self.approvals = approvals
     let live = live ?? LiveSessions(hc: hc, options: .init(claudeDir: options.claudeDir))
     self.live = live
-    self.adapters = adapters ?? AdapterRegistry([ClaudeAdapter(hc: hc, options: options, live: live)])
+    self.adapters = adapters ?? .claudeOnly(hc: hc, options: options, live: live)
   }
 
   /// 没有适配器的终端：空白页。

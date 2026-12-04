@@ -41,8 +41,8 @@ public actor HcAgentSource: AgentSource {
     self.hc = hc
     self.bridgeVersion = bridgeVersion
     self.pendingSince = pendingSince
-    self.adapters = adapters ?? AdapterRegistry(
-      [ClaudeAdapter(hc: hc, options: .init(claudeDir: claudeDir), hasTranscript: hasTranscript)])
+    self.adapters = adapters ?? .claudeOnly(
+      hc: hc, options: .init(claudeDir: claudeDir), hasTranscript: hasTranscript)
   }
 
   /// 起 hc 客户端并挂事件监听（先挂监听再 start，避免漏首快照后的增量）。

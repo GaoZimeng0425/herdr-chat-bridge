@@ -514,23 +514,34 @@ final class StubAdapter: AgentAdapter, @unchecked Sendable {
   }
 
   /// 被打开过的终端，按先后。
-  var opened: [String] { recorded(true) }
-
-  /// 记下的发送：`终端:那句话:送到了吗`，按先后。
-  var sends: [String] { recorded(false) }
-
-  /// lock() 在 async 上下文里不可用：读写都走这个同步方法。
-  private func recorded(_ opened: Bool, _ line: String? = nil) -> [String] {
+  var opened: [String] {
     lock.lock()
     defer { lock.unlock() }
-    if let line {
-      if opened { openedTerminals.append(line) } else { notedSends.append(line) }
-    }
-    return opened ? openedTerminals : notedSends
+    return openedTerminals
+  }
+
+  /// 记下的发送：`终端:那句话:送到了吗`，按先后。
+  var sends: [String] {
+    lock.lock()
+    defer { lock.unlock() }
+    return notedSends
+  }
+
+  /// lock() 在 async 上下文里不可用：async 方法里的记账走这两个同步方法。
+  private func noteOpened(_ terminal: String) {
+    lock.lock()
+    openedTerminals.append(terminal)
+    lock.unlock()
+  }
+
+  private func noteSend(_ line: String) {
+    lock.lock()
+    notedSends.append(line)
+    lock.unlock()
   }
 
   func open(_ terminal: HcTerminal, limit: Int) async throws -> SessionContent? {
-    recorded(true, terminal.address)
+    noteOpened(terminal.address)
     let (stream, continuation) = AsyncStream.makeStream(of: Bridge_V1_ProjectedEvent.OneOf_Kind.self)
     return SessionContent(list: list, events: CancellableEventStream(stream: stream) { continuation.finish() })
   }
@@ -540,6 +551,6 @@ final class StubAdapter: AgentAdapter, @unchecked Sendable {
   func page(_ terminal: HcTerminal, before: String, limit: Int) async -> Bridge_V1_ProjectedHistoryReply? { page }
 
   func noteSend(_ terminal: HcTerminal, text: String, delivered: Bool) async {
-    recorded(false, "\(terminal.address):\(text):\(delivered)")
+    noteSend("\(terminal.address):\(text):\(delivered)")
   }
 }

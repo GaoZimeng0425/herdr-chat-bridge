@@ -1,6 +1,7 @@
 import Foundation
 import GRPCCore
 import HerdrBridgeKitProto
+import Synchronization
 
 /// 可取消的事件流包装：AsyncStream 的 for-await **不响应任务取消**，服务端 handler
 /// 挂在没有后续事件的流上会永久泄漏。注意 gRPC **不取消** handler 的任务：客户端断开、
@@ -56,17 +57,24 @@ extension CancellableEventStream {
 
   /// 把这条流并进另一条会话流（OpenProjected = 适配器的内容流 + 确认卡事件）：元素原样排进 `continuation`。
   /// 这条流出错结束时，会话流以同一个错误结束（如 `session_switched`）；它自己走完而没人停它也算出错——
-  /// 不留一条只剩确认卡的流。返回「停」：会话流先结束时调，这条流随之结束，下游据它的 onTermination 退订。
+  /// 不留一条只剩确认卡的流。返回「停」：会话流先结束时调，这条流随之结束，下游据它的 onTermination 退订；
+  /// 被停的不算出错。
   func relay(
     into continuation: AsyncStream<Element>.Continuation, failure: StreamFailure
   ) -> @Sendable () -> Void {
+    let stopped = Atomic(false)
     Task {
       for await element in stream { continuation.yield(element) }
-      failure.fail(
-        self.failure?.error
-          ?? RPCError(code: .unavailable, message: "adapter_stream_ended: 会话内容流意外结束，请重新打开会话"))
+      if !stopped.load(ordering: .acquiring) {
+        failure.fail(
+          self.failure?.error
+            ?? RPCError(code: .unavailable, message: "adapter_stream_ended: 会话内容流意外结束，请重新打开会话"))
+      }
     }
-    return { cancel() }
+    return {
+      stopped.store(true, ordering: .releasing)
+      cancel()
+    }
   }
 }
 
