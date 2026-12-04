@@ -34,6 +34,11 @@ transcript/session 要点：
 - **投影层**（`Projection.swift` `TranscriptProjection`，message-model；agent-adapters 03 起只吃中立行）：画法规矩唯一的一处、所有 agent 共用——中立行 → 整串：相邻 AI 块成一条、用户消息 / 结果行 / 提示行断开，工具结果回填到卡，同一句只出一次（`spokenId`），同一编号只认一次。这一行算什么、显不显示归各 agent 的词典（中立行 `NeutralRow` + `ClaudeRowDictionary`，ADR 0001）：Claude 会话文件的行分类（用户输入 / 斜杠命令 / 排队附件 / 工具结果 / AI 内容块 / 压缩边界 / 打断 / API 出错）、工具摘要、任务变更、图片引用、只取当前分支（`ProjectedBranch` 是它的会话树）都在词典里，不该显示的行词典丢弃。实时一侧（agent-adapters 04）：Claude 词典的实时侧把 Mods 的上报翻成中立事件（`NeutralEvent`），投影的实时路径、进行中区域、落盘取代、光标只认中立事件；落盘的行就是同一种中立行、走同一个 `apply`（一致性性质测试钉）；排队的那几句记在词典里（实时会话台每份会话状态一本）。按行类别转换的旧归一化（`normalizeRecords` / `TranscriptNormalizer`）已随 message-model 09 删除，`Normalize.swift` 只剩几样共用读法（工具摘要、结果预览、「你说的话」口径、正文文本、模型 / effort / 上下文用量）。规则见 `docs/技术方案.md` §4.2。
 - **会话文件只在打开会话时整读一次**：`readProjectionRead` 按 1MB 分块、一块一池逐行经 Claude 词典翻成中立行、喂投影层，整份投影跟着这条 OpenProjected 流留在内存（`ProjectedFeed`）；翻页（`HistoryProjected`）从这份投影里取、不读文件，取图（`ImageProjected`）只按记下的偏移读那一行，手动压缩后补读文件尾部（`CompactionTailReader`，有限几次）。倒读翻页器 `TranscriptPager` 与不透明游标已随 message-model 09 删除。会话路径上没有任何定时器。解析前按字节预筛行类型（`TranscriptLinePeek`）。设计见 `docs/技术方案.md` §4.3 / §4.4。
 - **实时内容**：Claude Code 里的 Mods（`mods/herdr-chat-bridge/`，0.11.0，Mac app 启动时自动安装）把每一行会话记录原样转发（`row`），另报流式正文与思考（`delta`）、工具开始（`tool`）、你发的一句（`prompt`）、一轮结束（`turn_done`）、报到心跳（`hello`）与命令清单 / 用量；实时会话台（`LiveSessions`）自己不判断内容：每份上报先经那份状态上的 Claude 词典翻成中立事件（agent-adapters 04），再原样转交给开着那条会话的 OpenProjected 流，由流手上的投影层算出「末尾加一条 / 按编号改一条 / 进行中接字 / 进行中整段重设」。没有任何定时器。已经开着、装（或升级）Mods 之前起的会话要用户自己 `/reload-plugins`。设计、口令与配置文件位置见 `docs/技术方案.md` §4.5 / §7.3 / §7.7。
+- **omp 的对号（agent-adapters 05）**：omp 的探头（`probes/omp/`，0.1.0，Mac app 启动时自动装进 `~/.omp/agent/extensions/herdr-chat-bridge/`，
+  菜单能卸载）只报「这个 hc 终端里是哪条 omp 会话」——启动报一次、每 15 秒心跳、换会话立刻报，走与 Mods 同一个上报入口、按信封里的
+  `agent` 分给 `OmpAdapter`；它记「终端 → 会话」，没报到的终端在手机上提示重启 omp，一报到开着的流以 `session_switched` 结束、
+  Android 自动重开（这一步 05 才补：gRPC 迁移后两端客户端都没做）。omp 的历史（06）与实时（07）未接，对上号后内容仍为空。
+  设计见 `docs/技术方案.md` §7.8。
 - **2026-11-29 修掉「客户端取消流后服务端不清理」**（merge `bca0b30`）：Open / Watch 流被取消（手机断开、
   或 bridge 停机）即退订，并以 `UNAVAILABLE`（`stream_cancelled`）收尾——两端客户端都把会话流的
   「正常结束」当终态，按 OK 收尾会让 bridge 停机后会话流不再重开。转发与收尾在 `CancellableEventStream.relay`，
@@ -58,6 +63,18 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 本轮新踩的坑
 
+- **文档说「手机重开」，客户端其实没做（2026-12-04，agent-adapters 05 规格轴评审发现）**：协议注释写着 `session_switched` →
+  客户端重发整串，Android 的 `AppViewModel.openChat` 从 gRPC 迁移起一律 `markOpenFailed()`，而它在整串到过之后是空操作——
+  流这样结束后旧画面停在原地、不报错（Claude 的 `/clear`、`/resume` 同病，一直没人发现）。已补：认出这一种结束就自动重开，
+  连着 5 次没有新整串才认失败。教训：文档里「客户端会怎样」的句子要拿客户端代码对一遍，别只信协议注释。
+- **omp 扩展的加载**（omp 19.4.3）：只订阅事件的扩展会被推迟到界面起来之后才绑定，但 omp 会把错过的 `session_start` 补发给它，
+  启动时报到不丢；第一次见到（或文件变过）的扩展当场加载。要拿真 omp 无头跑一遍加载扩展，`models.yml` 里得有一个能解析的
+  模型（指向死端口的假 provider 即可）+ `--model <provider>/<id>`，否则它停在选模型那一步、扩展根本不加载。
+- **Android 测试里没有假 bridge**：`AppViewModel` 的流处理没法端到端测，只能把认错 / 上限这类判断抽成小类单测；
+  `io.grpc.StatusRuntimeException` 与 `io.grpc.StatusException` 是兄弟类，grpc-kotlin 客户端抛的是后者。
+- Swift 测试里开着的服务端流（后台任务里的 OpenProjected）不在收尾时取消，关 gRPC 客户端会等满调用超时（每条 15 秒）；
+  `HerdrBridgeKit/Tests/Fixtures/` 是仓库原有的夹具目录，测试 target 的夹具放 `Tests/HerdrBridgeKitTests/Fixtures/`；
+  全量底数此前记的 498 / 506 里各含 1 条不入库的临时探针，真实底数 505，现在 531。
 - **「已连接但点开 session 空白」（2026-11-20 晚修，深夜补全）**：第一轮根因是 Tailscale 断流后手机 socket 半死（bridge 回包黑洞，logcat 证明 chat.messages 从未到达），叠加三个 app 端 bug：①`BridgeClient` 换 socket 不关旧的（断网风暴后 3 条并发 authed 连接、广播帧 ×3 重复、僵尸在 bridge 占订阅）；②重连自动重开硬编码 rid=2，与 store 自增 openRid 对不上时快照被静默丢弃；③ChatStore/UI 无 loading/失败态。修法：generation 令牌作废旧 socket 回调 + open() 先 cancel；onAuthed 回调上移到 AppViewModel 用新 rid 重开。**当晚只落了 Store/ViewModel 半边，ChatScreen 三态没真正落地，且真主因漏了**：`vm.openChat(terminal)` 直接写在组合体里（无 LaunchedEffect），任何 snapshot 变化都重跑 → `open()` 清空 messages → 桥回新快照 → 再重组再重开，无限循环（logcat 实证 rid 77→83 每 2-8s 一条快照）；同轮白底：chat/space 路由不画背景 + window 主题 `Theme.Material.Light` → 白底透出、近白正文不可见。补修真机验证过（点开会话恰一条快照、20s 无新增、背景 #000000）：openChat 移进 `LaunchedEffect(terminal)`；NavHost 外包 `Box(C.Bg)`；ChatScreen 三态（失败重试/转圈/空会话）+ `onReopen=vm::reopenChat`。logcat 取证路径：`adb logcat -s BridgeClient:V` + bridge 日志 `~/Library/Logs/herdr-chat-bridge.log` 的 `hub: <t> 会话` 行。
 - claude 信任弹窗默认选中 **「No, exit」**，接受要 `keys down enter`（§6 确认卡片同款语义）；本仓库目录已信任。`claude -p` 不上报 OSC 状态，触发状态事件要交互模式；claude 在 `~/.bun/bin/claude`。
 - （已过时：bun 层已删）开发 shell 的 PATH 没有 `~/.local/bin`，跑 main 要 `PATH="$HOME/.local/bin:$PATH" bun run src/main.ts`（或 config 里 hcCommand 写绝对路径）。
@@ -73,6 +90,17 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **agent-adapters 05「omp 探头：装与报到」已合并部署（2026-12-04 晚，ff 到 `5393553`：`b551fbf` + `324f27b` + `d42ad7a` + 评审返修
+  `df886ad` + `5393553`；22:08 从 main 部署，探头已装进 `~/.omp/agent/extensions/herdr-chat-bridge/` 并核验（文件逐字节相同、空闲 CPU 0）；
+  APK 22:09 从 main 出在 `android/app/build/outputs/apk/debug/app-debug.apk`，**Pad 没连、没装**；部署租约仍归 main）**：
+  Mac app 启动时自动把 omp 探头装进 omp 的扩展发现目录（`ProbeInstaller`，菜单能卸载、卸载过不再自动装）；探头报到「终端号 + 会话身份」
+  带心跳（`ProbeHello`，上报入口按信封里的 `agent` 分流）；`OmpAdapter` 对号、没报到的终端手机上提示重启 omp、一报到流以 `session_switched`
+  结束。顺带补上 Android 侧「会话换了自动重开」（gRPC 迁移后两端客户端都没做，见「坑」）。验证：Swift 全量 531 绿、Android 全量单测 566 绿、
+  真 omp 19.4.3 加载实测四次启动每声都到。两轴评审各一轮 + 窄范围复审各一次都过。记录在 `.scratch/agent-adapters/issues/05-omp-probe-install.md`。
+  - **下一步 = 票 06（omp 历史）**，输入在票 05 Comments「给后面票的话」；worktree `herdr-agent-adapters` 留着（与 main 同点）。建议新开会话。
+  - 待用户：① 把上面那个 APK 装到 Pad / 手机（不装的话手机不会自动重开，提示停在原地）；② 真机：手机上打开一条 omp 会话应看到
+    「还没接上」提示，在它的终端里重启 omp 后提示消失（内容仍为空，06 才有）；③ 眼验完 `zsh mac/build.sh --release`。
+  - 教训：评审员提的「按代码读手机不是自动重开」要顺着数据看到最终显示的那一步再下结论——实际情况比它描述的更糟（不报错也不重开）。
 - **agent-adapters 04「中立行·实时侧」已合并部署（2026-12-04 晚，ff 到 `7f2fb39`：`3dcddf4` + 评审返修；20:15 从 main 部署；纯 bridge 重构，
   手机 / Pad 不用换 APK、画面应与以前完全一样；部署租约仍归 main）**：Claude 词典加实时侧（`ClaudeRowDictionary.events(from:)`：Mods 的一份上报 →
   中立事件 `NeutralEvent`，至多一条）；投影的实时路径 / 进行中区域 / 落盘取代 / 光标只认中立事件（`ProjectedInput` 已删）；实时会话台每份状态上
@@ -80,8 +108,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   验证：全量 `--no-parallel` 506 绿；实时探针（一段录制的 Mods 上报 → 两条流上全部事件的 SHA）改动前后逐字节相同（29 + 7 个事件）。
   两轴评审各 COMMENT、无 P0；披露的有意差别（一处断言随类型变、排队状态从每条流改成每份会话状态、实时会话台直接持有 Claude 词典）
   评审员逐条判可接受。记录在 `.scratch/agent-adapters/issues/04-neutral-rows-live.md`。
-  - **下一步 = 票 05（omp 探头：装与报到）**，输入在票 04 Comments「给后面票的话」；worktree `herdr-agent-adapters` 留着（与 main 同点）。
-    票 05 起要写 omp 扩展、动 Mac 菜单与上报入口分流，建议新开会话 `/implement`。
+  - （下一步原为票 05，已于同晚收官，见上。）
   - 教训：① `reviewer` 类型的子代理这次派出去两个实例都没有读文件 / 跑命令的工具（只有 Skill），只能回「无法验证」——
     派评审先用小任务探一下工具面，不行就用 general-purpose（给足只读约束）；② 对照探针第一次就抓到两处真差异
     （一份上报拆成两个事件 → 流上多一次中间态的进行中重设；手机发 `/clear` 出占位），实时路径的重构没有它过不了。

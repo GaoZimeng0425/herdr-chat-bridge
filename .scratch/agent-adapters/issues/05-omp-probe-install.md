@@ -11,18 +11,18 @@ omp 会话一启动，探头就向 bridge 报到「这个终端里是哪条会�
 **Touches:** omp 探头源码（报到、心跳、换会话）；Mac app 的探头安装器与菜单（把 Mods 那一套推广到多个探头）；上报入口按 agent 分流；
 omp 适配器的对号与「没报到」状态；实时会话台的等待对号。
 
-**Status:** ready-for-review（2026-12-04 晚实施完毕：worktree `herdr-agent-adapters` 上 `9ec48db` + `6eac5fa` + `c7d3201`，等两轴评审；
-合并部署后这一行改成 done）
+**Status:** done（2026-12-04 晚收官：代码 `b551fbf` + `324f27b` + `d42ad7a`，两轴评审各一轮、返修 `df886ad` + `5393553`，
+ff 进 main；22:08 从 main 部署 bridge（探头已装进 omp、核验过）；APK 从 main 出，Pad 当时没连、没装；真机眼验留用户）
 
 - [x] 探头装在 omp 默认配置的扩展发现目录；不写 omp 的配置文件、不碰审批设置；卸载对称（文件与入口配置都清掉）
 - [x] 安装器行为测试：落盘位置、入口配置、升级、卸载、卸载过不再自动装；探头脚本做语法检查
 - [x] 报到带：agent 种类、探头版本、omp 版本、终端号、进程号、会话号、会话文件路径；带心跳；`/new`、`/resume`、fork 后重新报到
 - [x] 上报只走本机回环、带口令；事件回调里不等网络（Mods 票 00「片段上报不能 await」的老教训）
 - [x] bridge 重启后 60 秒内，开着的 omp 会话靠心跳重新对上，不需要用户操作（真脚本回环验的；真机未验）
-- [x] 没报到 → 手机显示重启提示；一报到，这条流以「会话换了」结束、手机重开、提示消失（此票之后内容仍为空，历史在 06）
-      （bridge 侧回环验的；手机画面留用户）
+- [x] 没报到 → 手机显示重启提示；一报到，这条流以「会话换了」结束、手机**自动**重开、提示消失（此票之后内容仍为空，历史在 06）
+      （bridge 侧回环验的；手机侧的自动重开是本票补的——见「两轴评审的返修」；真机画面留用户）
 - [x] 终端号取自探头自己进程的环境；认不出终端的报到被丢弃并记日志，不影响别的会话
-- [x] 回环用例：报到、心跳、换会话、没报到 → 提示；Swift 全量 `--no-parallel` 绿、Android 相关测试绿
+- [x] 回环用例：报到、心跳、换会话、没报到 → 提示；Swift 全量 `--no-parallel` 绿（531 条）、Android 全量单测绿（566 条）
 - [ ] 真机：Mac app 重部署后 omp 装上探头；手机上 omp 会话的提示按上面出现与消失
 
 ## Out of scope
@@ -73,12 +73,32 @@ omp 的多套 profile、显式配置了扩展列表的 omp（spec Out of Scope�
 - **Mac app**：登记 omp 适配器；上报入口的 `probes` 交给它；`follow()` 挂上 hc 变化；入口配置在 omp 探头**装着**时才写
   （没装就别在 omp 的扩展目录里凭空造子目录），运行中装上 / 升级后立刻补写；菜单把 Mods 那一组推广成按 `ProbeKind` 列表画；
   `build.sh` 把 `probes/` 打进 Resources 并校验。
+- **对真 omp 加载实测**（不碰用户的 `~/.omp`：临时 agent 目录 + `PI_CONFIG_DIR` + `models.yml` 里一个指向死端口的假模型，
+  `omp --mode rpc --no-session`）：真 omp 19.4.3 加载仓里这份探头，四次启动每声 `start` 都到（第一次是新装的当场加载，
+  后两次走「已见过、推迟绑定」，改完脚本再一次），`agentVersion` 19.4.3、`HC_TERMINAL_ID` 读到、口令带对，15 秒后的心跳也到。
+  无头模式 `getSessionFile()` 给 null。做法：`models.yml` 的 provider 下 `models: [{id, name, input: [text], cost, …}]` +
+  `--model <provider>/<id>`，不加的话 omp 停在选模型那一步、扩展不加载。
+
+### 两轴评审的返修（2026-12-04 晚）
+
+- 规范轴 P1：菜单推广成探头列表时 Mods 那一行丢了空格与后半句（「Mods未安装」）——四句恢复成与 mods-live-channel 04 逐字相同，
+  omp 的句子各写整句。
+- 规范轴 P2 / P3（判断题，顺手收了）：两个安装器里字段相同的 `Status` / `Outcome` 合成 `ProbeInstallStatus` /
+  `ProbeInstallOutcome`，菜单层的手写转换删掉；`ProbeInstaller` 去掉纯转手的 `files(in:)` 与卸载循环里重复的一行；菜单刷新那两行
+  收成 `showStatus`。`ProbeKind` 上剩下的 switch 留给票 10（加 opencode 时一起收）。
+- **规格轴 P2：手机不会自动重开**。协议早就约定 `UNAVAILABLE` + `session_switched` = 客户端重发整串，但 gRPC 迁移后两端客户端
+  都没实现；而且整串到过之后 `markOpenFailed()` 是空操作，所以流这样结束后旧画面（连「还没接上」的提示）停在原地，既不重开
+  也不报错——Claude 的 `/clear`、`/resume` 同病。补上 Android 侧的自动重开（`df886ad`）：`isSessionSwitched`（照 `isCursorExpired`
+  的写法）认出这一种结束就立刻 `openChat` 重开；`SessionSwitchReopener` 管上限——连着重开、中间连一份新整串都没送到，满 5 次按
+  加载失败处理，不对着 bridge 空转。Claude 与 omp 走同一条路；iOS 不跟（技术方案第 9 节第 13 条）。
+- 实测顺带发现：探头原先把整份 `probe.json`（多出 `agent`、`description`）报上去，成文格式只要 `{name, version}`——收掉。
+- 没做的：「hc 不给前台进程号时以最近为准」在同一条终端上两个 omp 都活着时会每个心跳翻一次（规格轴 P3，已披露）；真机。
 
 ### 验证
 
 - 全量 `swift test --no-parallel`：531 条绿（75 + 456；底数 505 + 本票 26 条。此前票 03 / 04 记的 498 / 506 里各含 1 条不入库的
-  临时对照探针）。Android：`dev.local.herdrchat.chat` 包 223 条绿（含 `AdapterNoticeTest` 4 条、`AgentKindTest` 2 条；本票没动
-  Android 代码）。
+  临时对照探针）。Android 全量单测 566 条绿（返修前只跑过 `chat` 包 223 条；返修后全跑：`ui` 162、`net` 36、小部件 25 等，
+  含本票新增的 `ProtoMappingTest` 1 条与 `SessionSwitchReopenerTest` 3 条；gradle 只跑单测，没跑 connected）。
 - 回环用例三组 26 条：
   - `OmpProbeLoopbackTests` 11 条（fake hc + omp 适配器 + 真上报入口 + 真实 gRPC 客户端；输入是 HTTP POST 进来的报到）：
     没报到 → 整串「没报到」且流开着等、报到结束挂着的流与重开「正常」、心跳不动流不出事件、换会话结束流、同一条终端上两个人
@@ -90,10 +110,11 @@ omp 的多套 profile、显式配置了扩展列表的 omp（spec Out of Scope�
     按 omp 的方式加载它、驱动它，它发出的上报打到真上报入口、落到 omp 适配器）：启动报到带齐终端 / 会话 / 文件 / 进程号 /
     探头与 omp 的版本 / 口令且回调同步返回、心跳、换会话与每轮开始、没有终端号什么都不发、409 后早点再报、
     bridge 停了（连接被拒 → 2 秒 → 4 秒）再起来（新端口、重写配置）后靠重读配置重新对上。
-  - 变异：探头的三个变异（回调 `return report(…)` 等网络、配置只在加载时读一次、送到之后不再排下一次）都被杀；脚本已还原。
+  - 变异：探头的三个变异（回调 `return report(…)` 等网络、配置只在加载时读一次、送到之后不再排下一次）都被杀；返修后加的两个
+    也被杀（整份 `probe.json` 上报 → 脚本用例红；Android 的不认前缀 / 新整串不清零 → 各自的用例红）；脚本与源码都已还原。
 - 没做 / 没验：**真机**（装上探头、手机上提示出现与消失、bridge 重启后的恢复）留用户——需要重启一条已开着的 omp 会话，
-  我不能替 ta 重启；没有对真 omp 加载这份扩展做过端到端验证（加载方式、事件名、定时器接口都是对着 omp 19.4.3 的源码核的，
-  实验台按同样形状造假件）；gradle 只跑了 chat 包；xcodebuild 没跑（用户规定）。
+  我不能替 ta 重启；手机侧自动重开的接线（`AppViewModel` 那三行）没有端到端用例——Android 测试里没有假 bridge，认错与上限
+  两个零件各有单元测试；iOS 客户端没改（用户规定不开发 iOS）；xcodebuild 没跑。
 
 ### 与原先设想不同的地方（有意的）
 
@@ -119,3 +140,6 @@ omp 的多套 profile、显式配置了扩展列表的 omp（spec Out of Scope�
   `ctx.setTimeout` / `ctx.clearTimer`、`@oh-my-pi/pi-utils` 的 `VERSION`。
 - 测试夹具的坑：开着的服务端流（后台任务里的 OpenProjected）不在用例收尾时取消，关 gRPC 客户端会等它们到调用超时
   （每条 15 秒）——`OmpProbeLoopbackTests.StreamBag` 在 `client` 的 body 返回后统一取消。
+- Android 测试的坑：`io.grpc.StatusRuntimeException` 与 `io.grpc.StatusException` 是兄弟类不是父子；grpc-kotlin 客户端抛的是
+  后者（`ClientCalls$rpcImpl` 用 `Status.asException`），认状态码照 `is StatusException` 写。
+- 以后要让 Android 端有端到端用例，得先有一个假 bridge（现在的单测里没有，Swift 那边是 `fake_hc.py` + 真服务端）。
