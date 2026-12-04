@@ -12,7 +12,7 @@
 **Touches:** Android 会话页（工具行的点击 → 详情页；详情页本身）；协议 → 模型映射、gRPC 客户端、ViewModel 的取数入口；单栏与 pad 双栏两个宿主；
 DESIGN.md（`tool-detail` 新条目、`tool-log` 去掉行内展开）；截图基线。iOS 不跟界面，只保证编译。
 
-**Status:** done（2026-12-03 合并 main；真机走查留用户）
+**Status:** done（2026-12-03 合并 main；2026-12-04 真机走查通过）
 
 - [x] DESIGN.md 先补 `tool-detail`（详情页）、改 `tool-log`（工具行点 = 打开详情，删「再点某行看输出」与 `md-tool-detail-max`），再实现；
       新增 token 与 `Theme.kt` 同一提交
@@ -28,7 +28,7 @@ DESIGN.md（`tool-detail` 新条目、`tool-log` 去掉行内展开）；截图�
 - [x] 映射单测（协议 → 模型）；`ChatScreen` 用例：点已落盘的行 → 取 → 显示分段、进行中的卡不取、长按仍复制、失败 → 重试、复制进剪贴板；
       每条做过变异验证
 - [x] 截图基线：详情页两态（Bash 输出 / Edit 改动）600 / 840；`ToolLogPreview` 等受工具行改动影响的基线逐张看过后重录
-- [x] Android 全量全绿 + `spotlessCheck`；真机走查留用户（手机 + pad）：Code Mode 会话里点 Bash / Edit / Read 各一行、实时刚发生的调用点开、复制
+- [x] Android 全量全绿 + `spotlessCheck`；真机走查（2026-12-04 用户验过）：Code Mode 会话里点 Bash / Edit / Read 各一行、实时刚发生的调用点开、复制
 
 ## Out of scope
 
@@ -58,5 +58,5 @@ DESIGN.md（`tool-detail` 新条目、`tool-log` 去掉行内展开）；截图�
   `ToolDetailTextTest` 5 条、`ToolDetailMappingTest` 2 条；变异 14 个全杀。
 - Android 全量 558 条全绿 + `spotlessCheck`。
 - 评审：Standards 轴指出加载态没用 `LoadingState`、顶栏手写了 `ChatHeader`、总规矩 5 没补——已按标准件改。
-- 真机走查留用户（手机 + Pad，装从 main 出的 APK）：Code Mode 会话里点 Bash / Edit / Read 各一行；实时刚发生的调用点开
+- 真机走查：2026-12-04 用户报验过、没问题（Pad，装的是 main `d731344` 出的包；手机当天没连）。走查项：Code Mode 会话里点 Bash / Edit / Read 各一行；实时刚发生的调用点开
   （文件没写到时是「点按重试」）；复制；长按行仍复制。

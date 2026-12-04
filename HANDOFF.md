@@ -83,12 +83,12 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   - 协议只加不改（`ProjectedToolDetailRequest` / `Reply` / `Section` + 段种类枚举）；iOS 编译通过、界面不跟。规格与实施记录在 `.scratch/tool-detail/`。
   - 验证：Swift 主缝 `ProjectedToolDetailTests` 14 条 + 夹具 `session-tools`，全量 75 + 388；Android 558 全绿 + spotlessCheck（并入 main 之后 555，差的是小部件线的测试数）；
     两轴评审 Standards 首轮不通过（2 个 P2：加载态没用 `LoadingState`、总规矩 5 没补）/ Spec 2 个 P3 → 返修后复审通过。截图基线新增 4 张（600 / 840）、`ToolLogPreview` 重录。
-  - 部署：`zsh mac/build.sh` 已从 main 部署（合并点 `9d92a79`），**部署租约归 main**。对已部署 bridge 核验过 `ToolDetailProjected`
+  - 部署：`zsh mac/build.sh` 已从 main 部署（合并点 `9d92a79`）；部署租约已于 12-04 真机走查后释放。对已部署 bridge 核验过 `ToolDetailProjected`
     （真实会话 `t1qz` 的 Bash 卡 → 命令 + 输出两段；探针用完已删）。APK（main 23:31 出包）已装 Pad `0782B800499C3540`；手机没连，要装从 main 出的 APK。
   - 顺带修掉（2026-12-04）：05 票（swift-grpc-bridge）的三个验收测试 `BridgeConfigTests` / `LiveAppTests` / `ServerTransportTests` 11-23 写完一直没 `git add`，
     其中 `ServerTransportTests` 还在用 09 删掉的旧协议（`ChatService.open` / `ChatSnapshot`）→ main 的工作树里 `swift test` 一直编不过；已迁到 `openProjected` 并入库（`02fb237`），
     10 条通过 + `APP_LIVE=1 LiveAppTests` 2/2，main 的工作树里可以直接跑 `swift test` 了。
-  - **待用户真机走查**（手机 + Pad，装从 main 出的 APK）：Code Mode 会话里点 Bash / Edit / Read 各一行；实时刚发生的调用点开（文件没写到时是「点按重试」）；复制；长按行仍复制。
+  - 真机走查：2026-12-04 用户回报验过、没问题（Pad，装的是 main `d731344` 出的包；手机当天没连）。走查项：Code Mode 会话里点 Bash / Edit / Read 各一行；实时刚发生的调用点开（文件没写到时是「点按重试」）；复制；长按行仍复制。
   - 已知边界：进行中的工具卡没有详情；外壳工具（REPL / Poll）不出卡；另存的完整输出文件在 Mac 上、手机打不开；详情里没有搜索 / 语法高亮 / 分享。
 - **设置页「字体大小」四档已合并（2026-12-03，合并回 main，worktree 已删）**：
   用户要「设置里应该有字体大小调整」。`ui/theme/Theme.kt` `FontScale`（小 0.875× / 标准 / 大 1.15× / 特大 1.35×），
@@ -134,20 +134,20 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 - **message-model 08 已合并部署（2026-12-03，用户免真机验收）**：新路图片——整串只给引用（行 uuid + 块 + 内层下标 + 格式 + 大小），
   Mac 已部署，APK 已装 Pad。手机滑到才按引用调 `ImageProjected` 取图；280×200dp 固定框占位（不跳）、点开全屏双指缩放；一页最多留 24 张解码图。Mods 未改（0.9.0）。
   实施记录与有意不做的（两种失败不分、实时新图不记位置）在 `.scratch/message-model/issues/08-images.md`。
-- **message-model 05 已合并、已部署（随上一条 12:19 的包）、待真机验收（2026-12-03）**：新路你说的话的占位——手机发的那句立刻出现（发送中，bridge 记「待落盘的发送」，
+- **message-model 05 已合并、已部署（随上一条 12:19 的包）；2026-12-04 用户验收通过**：新路你说的话的占位——手机发的那句立刻出现（发送中，bridge 记「待落盘的发送」，
   多设备一致），回复中途说的以灰色「等待中」挂在末尾，被插入后出现在原位、转成下一轮的出现在下一轮开头、在 Mac 上撤回的立刻消失。
   协议 `ProjectedLiveBlock.user`（占位属于进行中区域，走 `live_reset`）；Mods 升到 **0.7.0**（`prompt` 上报带 `queued`；**已开着的会话要 `/reload-plugins`**）。
   实施记录、有意的决定（bridge 重启不重放等待中、只开旧路时不记占位等）与 7 条验收清单在 `.scratch/message-model/issues/05-user-message-placeholders.md` Comments。
   Swift 70+418、Android 517 全绿，变异 35 个全杀；两轴评审 Standards APPROVE-WITH-NITS / Spec REQUEST-CHANGES（已返修）。下一张 = 06（分支、压缩与提示行）。
-- **message-model 04 已合并部署、待真机验收（2026-12-03，ff `7b560c0`）**：新路冒字——Claude 边说字边出现，光标由投影层定位。
+- **message-model 04 已合并部署（2026-12-03，ff `7b560c0`）；2026-12-04 用户验收通过**：新路冒字——Claude 边说字边出现，光标由投影层定位。
   协议加「进行中接字」（`live_delta`）「进行中整段重设」（`live_reset`）与光标锚定（`ProjectedCursor`：是否在回复 + 锚到哪条 / 哪块 / 单独一行），
   首条整串自带打开这一刻的进行中全文与光标；落盘行到达即取代它对应的进行中的块（漏几段片段也会被纠正，不出两遍）；
   一轮结束含被打断的半截留到下一轮开始。Mods 升到 **0.6.0**（response 门行带 `step`；Mac app 启动时自动装，**已开着的会话要 `/reload-plugins`**）。
   手机新路下不再自行推断光标。实施记录、有意的决定（进行中状态机是旧路的同形副本，09 删旧路时它成唯一一份）与 7 条验收清单
   在 `.scratch/message-model/issues/04-in-progress-and-cursor.md` Comments。Swift 70+403、Android 513 全绿，变异 25 个全杀；
-  两轴评审 Standards APPROVE-WITH-NITS / Spec APPROVE，返修只动措辞。部署租约归 main，验收后 `zsh mac/build.sh --release`。
+  两轴评审 Standards APPROVE-WITH-NITS / Spec APPROVE，返修只动措辞。部署租约已于 12-04 验收后释放。
   下一张 = 05（你说的话的占位）。
-- **message-model 03 已合并部署、待真机验收（2026-12-02）**：新路实时——Mods 0.5.0 一个数组门钩子原样转发行，
+- **message-model 03 已合并部署（2026-12-02）；2026-12-04 用户验收通过**：新路实时——Mods 0.5.0 一个数组门钩子原样转发行，
   投影层接在后面，OpenProjected 流上多了「历史追加一条 / 按编号改一条」。Claude 新回复不用重开就出现，回复中途的插话出现在被插入的位置。
   验收清单与有意的决定（工具结果预览两边都只取 `content` 等）在 `.scratch/message-model/issues/03-live-rows.md` Comments
   （Mods 已被 04 的 0.6.0 取代，清单里的 0.5.0 按此理解）。下一张 = 04（冒字）——**已做完，见上一条**。
