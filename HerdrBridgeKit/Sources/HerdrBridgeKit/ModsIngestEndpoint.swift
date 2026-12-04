@@ -11,6 +11,11 @@ import NIOHTTP1
 /// 回给 Mods 的状态码：401 口令、413 超过 `maxBodyBytes`（与 Mods 那一侧的单次上限同为 4 MiB）、
 /// 400 不是 JSON 对象、422 认不出（版本不对、事件不认识、缺必填字段）、404 路径或方法不对、200 收下。
 /// 认不出的只跳过这一条——不影响后面的事件——并把它的大致形状记进日志。
+///
+/// 探头的报到（agent-adapters 05）也走这个入口：信封里带 `agent` 种类的按种类查 `probes`、交给对应适配器那一路；
+/// 没有这一种（没接的 agent）与 Mods 的上报（不带这个字段，照旧交给 `sink`）不同，按认不出处理（422）。
+/// 那一路回 false = 这一声没被认下（如认不出终端）：回 409，探头按「没送到」处理、早点再报——心跳本来就会重报，
+/// 这只是让对得上的那一拍来得更快。
 public final class ModsIngestEndpoint: Sendable {
 
   public static let reportPath = "/report"
@@ -18,6 +23,8 @@ public final class ModsIngestEndpoint: Sendable {
   public static let maxBodyBytes = 4 * 1024 * 1024
 
   public typealias Sink = @Sendable (ModsReport) async -> Void
+  /// 收一声探头的报到；交出它有没有被认下。
+  public typealias ProbeSink = @Sendable (ProbeHello) async -> Bool
 
   private static let loopbackHost = "127.0.0.1"
 
@@ -28,11 +35,13 @@ public final class ModsIngestEndpoint: Sendable {
   private let server: HTTP1Server
 
   /// `token` 每个请求现取（重新生成口令后无需重启），nil 或空串 = 拒绝一切。
+  /// `probes`：agent 种类（hc `status.app` 的原值）→ 收它探头的报到那一路。
   public static func start(
     port: Int = 0,
     token: @escaping @Sendable () -> String?,
     log: @escaping @Sendable (String) -> Void = { _ in },
-    sink: @escaping Sink
+    sink: @escaping Sink,
+    probes: [String: ProbeSink] = [:]
   ) async throws -> ModsIngestEndpoint {
     let server = try await HTTP1Server.start(
       .loopback(host: loopbackHost, port: port), maxBodyBytes: maxBodyBytes
@@ -50,9 +59,22 @@ public final class ModsIngestEndpoint: Sendable {
         log("mods: 拒绝一条上报：超过 \(maxBodyBytes) 字节（413）")
         return HTTP1Reply(status: 413)
       }
-      guard let json = HcJSON.parse(body), json.object != nil else {
+      guard let json = HcJSON.parse(body), let envelope = json.object else {
         log("mods: 拒绝一条上报：不是 JSON 对象（400）")
         return HTTP1Reply(status: 400)
+      }
+      // 带 agent 种类的是探头的报到，不带的是 Mods 的上报（0.11.0 及更早都不带）
+      if let agent = envelope["agent"]?.string {
+        let shape = ModsReport.shape(json)
+        guard let route = probes[agent] else {
+          log("mods: 认不出的报到已跳过（422）：agent \(agent.prefix(40)) 没有接，形状 \(shape)")
+          return HTTP1Reply(status: 422)
+        }
+        guard let hello = ProbeHello.parse(json) else {
+          log("mods: 认不出的报到已跳过（422）：agent \(agent.prefix(40))，形状 \(shape)")
+          return HTTP1Reply(status: 422)
+        }
+        return HTTP1Reply(status: await route(hello) ? 200 : 409)
       }
       guard let report = ModsReport.parse(json) else {
         log("mods: 认不出的上报已跳过（422）：形状 \(ModsReport.shape(json))")
