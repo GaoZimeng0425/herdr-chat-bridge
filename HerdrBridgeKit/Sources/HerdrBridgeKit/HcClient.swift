@@ -289,8 +289,8 @@ public actor HcClient {
         return
       }
       let changed = table.applyEvent(
-        HcEvent(seq: seq, terminal: terminal, type: type, data: params["data"] ?? .object([:]))
-      )
+        HcEvent(seq: seq, terminal: terminal, type: type, data: params["data"] ?? .object([:])),
+        now: Int64((Date().timeIntervalSince1970 * 1000).rounded()))
       await emit(changed, .event)
     case "missed":
       await applySnapshot(HcSnapshot(json: params))

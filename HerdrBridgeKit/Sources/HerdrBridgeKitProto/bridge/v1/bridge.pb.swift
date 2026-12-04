@@ -31,6 +31,9 @@
 ///   read_transcript_failed → UNAVAILABLE（mods-live-channel 08 票起 bridge 在发、同线 01 票补进这张表：
 ///                                   打开会话时会话文件打不开、或读到一半失败。不给半截快照，客户端
 ///                                   退避重开；message 前缀同上，如 "read_transcript_failed: …"）
+///   adapter_stream_ended   → UNAVAILABLE（agent-adapters 01：适配器交出的会话内容流没人停却自己走完了——适配器
+///                                   出了事，这条会话流随之结束，客户端重开。正常只会以 session_switched /
+///                                   stream_cancelled 收尾）
 
 #if canImport(FoundationEssentials)
 import FoundationEssentials
@@ -154,6 +157,59 @@ public nonisolated enum Bridge_V1_PromptOutcome: SwiftProtobuf.Enum, Swift.CaseI
     .answeredElsewhere,
     .timedOut,
     .cancelled,
+  ]
+
+}
+
+/// 适配器状态（agent-adapters 01）：打开会话时首条整串里带的一个字，说这条会话的内容有没有人提供、
+/// 为什么没有。没报到与不可用时整串为空，客户端据此显示一行提示（点名这条会话、要做什么）；
+/// 缺省与正常不提示。
+public nonisolated enum Bridge_V1_AdapterState: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+
+  /// 缺省：这种 agent 没有适配器（认不出的种类，或还没接的 agent）——空白页
+  case unspecified // = 0
+
+  /// 正常：内容由它的适配器提供
+  case ok // = 1
+
+  /// 没报到：有适配器，但这条会话的探头还没报到（如装了探头、这条会话还没重启）
+  case notReported // = 2
+
+  /// 不可用：适配器靠的本机服务连不上（如 opencode 的后台服务没开）
+  case unavailable // = 3
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .ok
+    case 2: self = .notReported
+    case 3: self = .unavailable
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .ok: return 1
+    case .notReported: return 2
+    case .unavailable: return 3
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Bridge_V1_AdapterState] = [
+    .unspecified,
+    .ok,
+    .notReported,
+    .unavailable,
   ]
 
 }
@@ -914,6 +970,9 @@ public nonisolated struct Bridge_V1_ProjectedList: Sendable {
   /// Clears the value of `live`. Subsequent reads from it will return its default value.
   public mutating func clearLive() {self._live = nil}
 
+  /// 这个终端里的 agent 在 bridge 里的适配器状态（agent-adapters 01）。只加不改：旧 bridge 不带 = 缺省，旧客户端忽略。
+  public var adapterState: Bridge_V1_AdapterState = .unspecified
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1429,16 +1488,17 @@ public nonisolated struct Bridge_V1_Agent: @unchecked Sendable {
     set {_uniqueStorage()._state = newValue}
   }
 
-  /// 当前状态的起点（epoch 毫秒），从 Claude 会话 jsonl 推导、
+  /// 当前状态的起点（epoch 毫秒），服务端不存锚（bridge 重启不归零不跳变；stateless-bridge 06）。
   public var stateSince: Int64 {
     get {_storage._stateSince}
     set {_uniqueStorage()._stateSince = newValue}
   }
 
-  /// 服务端不存锚（bridge 重启不归零不跳变；stateless-bridge 06）：
+  /// 取法随 agent 而定，由它的适配器给：Claude 从会话 jsonl 推导——
   /// WORKING=当前轮最后一条用户输入的时间；其余状态=最后一条记录的
   /// 时间；BLOCKED=最早一条挂起审批的产生时刻（无挂起时同其余
-  /// 状态）。会话文件不存在时为 0，客户端不显示计时。
+  /// 状态）。别的 agent（没有适配器的也是）取 hc 终端记录的状态时刻。
+  /// 取不到时为 0，客户端不显示计时。
   /// Inbox 相对时间与「已工作 Xs」计时共用此值
   public var turn: Int32 {
     get {_storage._turn}
@@ -1456,7 +1516,9 @@ public nonisolated struct Bridge_V1_Agent: @unchecked Sendable {
     set {_uniqueStorage()._pinned = newValue}
   }
 
-  /// 正在并行的事（subagent 与正在跑的命令；hc status.records 条数，原名 helpers）
+  /// 正在并行的事（命令与子代理；原名 helpers）。口径所有 agent 相同、取法由适配器定：
+  /// Claude 取它上报给 hc 的记录条数（status.records）；别的 agent 由各自的适配器
+  /// 按工具调用的开始与结束算，没有适配器时为 0
   public var tools: Int32 {
     get {_storage._tools}
     set {_uniqueStorage()._tools = newValue}
@@ -1748,6 +1810,10 @@ nonisolated extension Bridge_V1_ProjectedToolSectionKind: SwiftProtobuf._ProtoNa
 
 nonisolated extension Bridge_V1_PromptOutcome: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0PROMPT_OUTCOME_UNSPECIFIED\0\u{1}PROMPT_OUTCOME_ANSWERED\0\u{1}PROMPT_OUTCOME_ANSWERED_ELSEWHERE\0\u{1}PROMPT_OUTCOME_TIMED_OUT\0\u{1}PROMPT_OUTCOME_CANCELLED\0")
+}
+
+nonisolated extension Bridge_V1_AdapterState: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ADAPTER_STATE_UNSPECIFIED\0\u{1}ADAPTER_STATE_OK\0\u{1}ADAPTER_STATE_NOT_REPORTED\0\u{1}ADAPTER_STATE_UNAVAILABLE\0")
 }
 
 nonisolated extension Bridge_V1_NoticeKind: SwiftProtobuf._ProtoNameProviding {
@@ -2153,7 +2219,7 @@ nonisolated extension Bridge_V1_AnswerPromptRequest: SwiftProtobuf.Message, Swif
         var hadOneofValue = false
         if let current = self.answer {
           hadOneofValue = true
-          if case .permission(let m) = current {v = m}
+          if case .permission(let m) = current {v = m; self.answer = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -2166,7 +2232,7 @@ nonisolated extension Bridge_V1_AnswerPromptRequest: SwiftProtobuf.Message, Swif
         var hadOneofValue = false
         if let current = self.answer {
           hadOneofValue = true
-          if case .question(let m) = current {v = m}
+          if case .question(let m) = current {v = m; self.answer = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -2633,7 +2699,7 @@ nonisolated extension Bridge_V1_ChatPrompt: SwiftProtobuf.Message, SwiftProtobuf
         var hadOneofValue = false
         if let current = self.content {
           hadOneofValue = true
-          if case .permission(let m) = current {v = m}
+          if case .permission(let m) = current {v = m; self.content = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -2646,7 +2712,7 @@ nonisolated extension Bridge_V1_ChatPrompt: SwiftProtobuf.Message, SwiftProtobuf
         var hadOneofValue = false
         if let current = self.content {
           hadOneofValue = true
-          if case .question(let m) = current {v = m}
+          if case .question(let m) = current {v = m; self.content = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -2893,7 +2959,7 @@ nonisolated extension Bridge_V1_ProjectedEvent: SwiftProtobuf.Message, SwiftProt
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .list(let m) = current {v = m}
+          if case .list(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -2906,7 +2972,7 @@ nonisolated extension Bridge_V1_ProjectedEvent: SwiftProtobuf.Message, SwiftProt
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .prompt(let m) = current {v = m}
+          if case .prompt(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -2919,7 +2985,7 @@ nonisolated extension Bridge_V1_ProjectedEvent: SwiftProtobuf.Message, SwiftProt
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .resolved(let m) = current {v = m}
+          if case .resolved(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -2932,7 +2998,7 @@ nonisolated extension Bridge_V1_ProjectedEvent: SwiftProtobuf.Message, SwiftProt
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .appended(let m) = current {v = m}
+          if case .appended(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -2945,7 +3011,7 @@ nonisolated extension Bridge_V1_ProjectedEvent: SwiftProtobuf.Message, SwiftProt
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .updated(let m) = current {v = m}
+          if case .updated(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -2958,7 +3024,7 @@ nonisolated extension Bridge_V1_ProjectedEvent: SwiftProtobuf.Message, SwiftProt
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .liveDelta(let m) = current {v = m}
+          if case .liveDelta(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -2971,7 +3037,7 @@ nonisolated extension Bridge_V1_ProjectedEvent: SwiftProtobuf.Message, SwiftProt
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .liveReset(let m) = current {v = m}
+          if case .liveReset(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -3032,7 +3098,7 @@ nonisolated extension Bridge_V1_ProjectedEvent: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Bridge_V1_ProjectedList: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ProjectedList"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}entries\0\u{1}more\0\u{1}live\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}entries\0\u{1}more\0\u{1}live\0\u{3}adapter_state\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3043,6 +3109,7 @@ nonisolated extension Bridge_V1_ProjectedList: SwiftProtobuf.Message, SwiftProto
       case 1: try { try decoder.decodeRepeatedMessageField(value: &self.entries) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self.more) }()
       case 3: try { try decoder.decodeSingularMessageField(value: &self._live) }()
+      case 4: try { try decoder.decodeSingularEnumField(value: &self.adapterState) }()
       default: break
       }
     }
@@ -3062,6 +3129,9 @@ nonisolated extension Bridge_V1_ProjectedList: SwiftProtobuf.Message, SwiftProto
     try { if let v = self._live {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
     } }()
+    if self.adapterState != .unspecified {
+      try visitor.visitSingularEnumField(value: self.adapterState, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3069,6 +3139,7 @@ nonisolated extension Bridge_V1_ProjectedList: SwiftProtobuf.Message, SwiftProto
     if lhs.entries != rhs.entries {return false}
     if lhs.more != rhs.more {return false}
     if lhs._live != rhs._live {return false}
+    if lhs.adapterState != rhs.adapterState {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -3180,7 +3251,7 @@ nonisolated extension Bridge_V1_ProjectedLiveBlock: SwiftProtobuf.Message, Swift
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .tool(let m) = current {v = m}
+          if case .tool(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -3193,7 +3264,7 @@ nonisolated extension Bridge_V1_ProjectedLiveBlock: SwiftProtobuf.Message, Swift
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .user(let m) = current {v = m}
+          if case .user(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -3405,7 +3476,7 @@ nonisolated extension Bridge_V1_ProjectedEntry: SwiftProtobuf.Message, SwiftProt
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .user(let m) = current {v = m}
+          if case .user(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -3418,7 +3489,7 @@ nonisolated extension Bridge_V1_ProjectedEntry: SwiftProtobuf.Message, SwiftProt
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .assistant(let m) = current {v = m}
+          if case .assistant(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -3431,7 +3502,7 @@ nonisolated extension Bridge_V1_ProjectedEntry: SwiftProtobuf.Message, SwiftProt
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .notice(let m) = current {v = m}
+          if case .notice(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -3597,7 +3668,7 @@ nonisolated extension Bridge_V1_AgentEvent: SwiftProtobuf.Message, SwiftProtobuf
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .snapshot(let m) = current {v = m}
+          if case .snapshot(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -3610,7 +3681,7 @@ nonisolated extension Bridge_V1_AgentEvent: SwiftProtobuf.Message, SwiftProtobuf
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .updated(let m) = current {v = m}
+          if case .updated(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -3631,7 +3702,7 @@ nonisolated extension Bridge_V1_AgentEvent: SwiftProtobuf.Message, SwiftProtobuf
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .status(let m) = current {v = m}
+          if case .status(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -3644,7 +3715,7 @@ nonisolated extension Bridge_V1_AgentEvent: SwiftProtobuf.Message, SwiftProtobuf
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .usage(let m) = current {v = m}
+          if case .usage(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -4112,7 +4183,7 @@ nonisolated extension Bridge_V1_Part: SwiftProtobuf.Message, SwiftProtobuf._Mess
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .tool(let m) = current {v = m}
+          if case .tool(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -4125,7 +4196,7 @@ nonisolated extension Bridge_V1_Part: SwiftProtobuf.Message, SwiftProtobuf._Mess
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .reasoning(let m) = current {v = m}
+          if case .reasoning(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -4138,7 +4209,7 @@ nonisolated extension Bridge_V1_Part: SwiftProtobuf.Message, SwiftProtobuf._Mess
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .image(let m) = current {v = m}
+          if case .image(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -4288,7 +4359,7 @@ nonisolated extension Bridge_V1_ToolCall: SwiftProtobuf.Message, SwiftProtobuf._
         var hadOneofValue = false
         if let current = self.task {
           hadOneofValue = true
-          if case .taskCreated(let m) = current {v = m}
+          if case .taskCreated(let m) = current {v = m; self.task = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -4301,7 +4372,7 @@ nonisolated extension Bridge_V1_ToolCall: SwiftProtobuf.Message, SwiftProtobuf._
         var hadOneofValue = false
         if let current = self.task {
           hadOneofValue = true
-          if case .taskStatus(let m) = current {v = m}
+          if case .taskStatus(let m) = current {v = m; self.task = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {

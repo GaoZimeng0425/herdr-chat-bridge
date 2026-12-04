@@ -49,7 +49,7 @@ Task {
     exit(1)
   }
   let entries = subscription.list.entries
-  trace("dump: \(entries.count) 条")
+  trace("dump: \(entries.count) 条，适配器状态 \(subscription.list.adapterState)")
   for entry in entries {
     switch entry.kind {
     case .user(let user):

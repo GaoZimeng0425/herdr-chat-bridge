@@ -111,17 +111,21 @@ final class BridgeRuntime: ObservableObject {
       ))
       // 挂起审批表（stateless-bridge 10）：hook 端点写入、Open 流订阅、设备作答取出
       let approvals = PendingApprovals(options: .init(log: { LogSink.shared.write($0) }))
+      // 实时会话台（mods-live-channel 02）：Mods 的上报按会话号存在这里，Open 流从它取重放与增量
+      let live = LiveSessions(hc: hc, options: .init(log: { LogSink.shared.write($0) }))
+      // 适配器登记处（agent-adapters 01）：按终端的 agent 种类分派会话内容；现在只有 Claude，别的 agent 接入时登记在这里
+      let adapters = AdapterRegistry([
+        ClaudeAdapter(
+          hc: hc, live: live,
+          hasTranscript: { pid in resolveSession(pid: pid)?.transcriptPath != nil })
+      ])
       let agents = HcAgentSource(
         hc: hc,
         bridgeVersion: bridgeVersion,
-        hasTranscript: { pid in
-          resolveSession(pid: pid)?.transcriptPath != nil
-        },
-        pendingSince: { await approvals.pendingSince(terminal: $0) }
+        pendingSince: { await approvals.pendingSince(terminal: $0) },
+        adapters: adapters
       )
-      // 实时会话台（mods-live-channel 02）：Mods 的上报按会话号存在这里，Open 流从它取重放与增量
-      let live = LiveSessions(hc: hc, options: .init(log: { LogSink.shared.write($0) }))
-      let chat = HcChatSource(hc: hc, approvals: approvals, live: live)
+      let chat = HcChatSource(hc: hc, approvals: approvals, live: live, adapters: adapters)
       // 账户用量板（session-info 03）：Mods 报的 usage 分流到这里，Watch 流推给手机
       let usage = AccountUsageBoard()
 

@@ -3,12 +3,14 @@ import HerdrBridgeKitProto
 
 /// hc 终端 → 协议 Agent 视图（移植 bridge/src/ws/agentView.ts；技术方案 §3：
 /// 列表过滤由调用方定，这里只做字段映射）。
-/// tail：调用方（HcAgentSource）一次倒读会话 jsonl 末尾推导后传入（deriveTranscriptTail）。
+/// tail：调用方（HcAgentSource）从该终端的 agent 适配器拿到后传入（Claude：deriveTranscriptTail）。
+/// tools：角标数，同由适配器给；nil = 取 hc 的记录条数（Claude 上报给 hc 的就是它）。
 public func toAgent(
   _ t: HcTerminal,
   hasTranscript: Bool,
   tail: TranscriptTail = TranscriptTail(),
-  branch: String = ""
+  branch: String = "",
+  tools: Int32? = nil
 ) -> Bridge_V1_Agent {
   let labels = t.labels
   // 非 agent 子会话名字：hc 终端名 → 终端标题 → 前台程序名（session-card-v2）
@@ -31,15 +33,20 @@ public func toAgent(
     $0.where = labels["where"] ?? ""
     $0.space = labels["herdr.space"] ?? ""
     $0.cwd = t.sessionCwd
-    $0.app = t.status?.app ?? (t.foreground?.name == "claude" ? "claude-code" : (t.foreground?.name ?? ""))
+    $0.app = agentKind(of: t)
     $0.state = t.isAgent ? mapAgentState(t.status?.state) : .unspecified
     $0.stateSince = tail.stateSince
     $0.turn = Int32(t.turn)
     $0.withTranscript = hasTranscript
     $0.pinned = labels["herdr.pinned"] == "1"
-    $0.tools = Int32(t.tools ?? 0)
+    $0.tools = tools ?? Int32(t.tools ?? 0)
     $0.seen = labels["herdr.seen"].flatMap { Int32($0) } ?? 0
   }
+}
+
+/// 这个终端的 agent 种类：hc `status.app`（协议 `Agent.app` 就是它）。适配器按它选取，手机按它选图标与显示名。
+public func agentKind(of t: HcTerminal) -> String {
+  t.status?.app ?? (t.foreground?.name == "claude" ? "claude-code" : (t.foreground?.name ?? ""))
 }
 
 extension HcTerminal {

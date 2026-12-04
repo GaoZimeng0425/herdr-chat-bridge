@@ -180,6 +180,49 @@ struct TerminalTableTests {
     #expect(table.get("t47")?.tools == 0)
   }
 
+  // MARK: - status_ms（状态词最后一次变了的时刻；agent-adapters 01）
+
+  func statusEvent(_ seq: Int64, _ state: String, records: Int = 0) -> HcEvent {
+    var data: [String: HcJSON] = ["status": ["app": "claude-code", "state": .string(state)], "reported": true]
+    if records > 0 {
+      data["records"] = .object((1...records).reduce(into: [:]) { $0["r\($1)"] = .object(["state": .string(state)]) })
+    }
+    return HcEvent(seq: seq, terminal: "t47", type: "status", data: .object(data))
+  }
+
+  /// hc 的 status 事件不带 status_ms（2026-11-20 抓包；schema 里它只在终端对象上），而「没有适配器的 agent」的计时
+  /// 取它：状态词换了，按调用方给的到达时刻记，不然一直停在快照那一刻。
+  @Test func statusEventRestampsStatusMsWhenTheWordChanges() {
+    var table = TerminalTable()
+    table.applySnapshot(seq: 10_119, terminals: [snapTerm])
+    _ = table.applyEvent(statusEvent(10_120, "working"), now: 1_793_880_700_000)
+    #expect(table.get("t47")?.statusMs == 1_793_880_700_000)
+    _ = table.applyEvent(statusEvent(10_121, "blocked"), now: 1_793_880_800_000)
+    #expect(table.get("t47")?.statusMs == 1_793_880_800_000)
+  }
+
+  /// 词没换、只是记录数变了：status_ms 不动。
+  @Test func statusEventKeepsStatusMsWhenOnlyRecordsChange() {
+    var table = TerminalTable()
+    table.applySnapshot(seq: 10_119, terminals: [snapTerm])
+    _ = table.applyEvent(statusEvent(10_120, "working"), now: 1_793_880_700_000)
+    _ = table.applyEvent(statusEvent(10_121, "working", records: 2), now: 1_793_880_800_000)
+    #expect(table.get("t47")?.tools == 2)
+    #expect(table.get("t47")?.statusMs == 1_793_880_700_000)
+  }
+
+  /// 事件自己带了 status_ms（hc 以后要是给）：以它为准，不看到达时刻。
+  @Test func statusEventCarryingStatusMsWinsOverArrivalTime() {
+    var table = TerminalTable()
+    table.applySnapshot(seq: 10_119, terminals: [snapTerm])
+    _ = table.applyEvent(
+      HcEvent(seq: 10_120, terminal: "t47", type: "status", data: [
+        "status": ["app": "claude-code", "state": "working"], "status_ms": 1_793_880_650_000,
+      ]),
+      now: 1_793_880_700_000)
+    #expect(table.get("t47")?.statusMs == 1_793_880_650_000)
+  }
+
   // MARK: - parent（父会话；parity-1-discover 00）
 
   /// hc schema：parent 是「启动它的那个终端」，字符串或 null，启动时定一次。快照行与 created 事件

@@ -24,8 +24,10 @@ public struct TerminalTable: Sendable, Equatable {
   }
 
   /// 应用一条 event 通知；返回发生变化的 address（丢弃/忽略时为空）。
+  /// `now`：这条事件到达的时刻（epoch 毫秒），只用来补 status_ms。hc 的 status 事件不带 status_ms（快照与 terminal.get
+  /// 才有），而它是「状态词最后一次变了的时刻」：词换了就按到达的时刻记（hc 与 bridge 同机同时钟）。0 = 没给，不补。
   @discardableResult
-  public mutating func applyEvent(_ ev: HcEvent) -> [String] {
+  public mutating func applyEvent(_ ev: HcEvent, now: Int64 = 0) -> [String] {
     if ev.seq <= lastSeq { return [] }
     lastSeq = ev.seq
     switch ev.type {
@@ -56,11 +58,18 @@ public struct TerminalTable: Sendable, Equatable {
       return [ev.terminal]
     case "status":
       // hc 以后可能给 status 加字段，按已知形状放宽而不是拒收
+      let before = row.status?.state
       if let status = ev.data["status"].flatMap(HcStatus.init(json:)) {
         row.status = status
       }
       // records = 正在并行的事（subagent 与正在跑的命令，键即个数）；没有就是 0
       row.tools = ev.data["records"]?.object?.count ?? 0
+      // 事件自己带了 status_ms 就以它为准；没带、词也没换，就留着原来的
+      if let reported = ev.data["status_ms"]?.int64 {
+        row.statusMs = reported
+      } else if before != row.status?.state, now > 0 {
+        row.statusMs = now
+      }
       rows[ev.terminal] = row
       return [ev.terminal]
     case "foreground":

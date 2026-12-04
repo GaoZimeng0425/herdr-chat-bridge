@@ -21,6 +21,9 @@
 //   read_transcript_failed → UNAVAILABLE（mods-live-channel 08 票起 bridge 在发、同线 01 票补进这张表：
 //                                   打开会话时会话文件打不开、或读到一半失败。不给半截快照，客户端
 //                                   退避重开；message 前缀同上，如 "read_transcript_failed: …"）
+//   adapter_stream_ended   → UNAVAILABLE（agent-adapters 01：适配器交出的会话内容流没人停却自己走完了——适配器
+//                                   出了事，这条会话流随之结束，客户端重开。正常只会以 session_switched /
+//                                   stream_cancelled 收尾）
 syntax = "proto3";
 
 package bridge.v1;
@@ -34,6 +37,7 @@ service ChatService {
   // 打开会话（message-model 02；09 起唯一的打开方式）。
   // 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
   // 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
+  // 整串里另有适配器状态（AdapterState）：没有适配器、探头没报到、本机服务不可用时整串为空，客户端据此提示。
   // 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
   // 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt：出现一个待确认，打开后补推仍挂起的；resolved：该确认已结束，
   // 客户端按 request_id 撤卡）。客户端关闭流 = 退订。同一条流上，事件严格按服务端产出的顺序到达。
@@ -338,6 +342,18 @@ message ProjectedList {
   bool more = 2;                        // 还有更早的条目（经 HistoryProjected 翻，07）
   // 打开这一刻的进行中区域（正在说的那段到目前为止的全文、思考中、正在跑的工具卡）与光标状态（message-model 04）。
   ProjectedLiveState live = 3;
+  // 这个终端里的 agent 在 bridge 里的适配器状态（agent-adapters 01）。只加不改：旧 bridge 不带 = 缺省，旧客户端忽略。
+  AdapterState adapter_state = 4;
+}
+
+// 适配器状态（agent-adapters 01）：打开会话时首条整串里带的一个字，说这条会话的内容有没有人提供、
+// 为什么没有。没报到与不可用时整串为空，客户端据此显示一行提示（点名这条会话、要做什么）；
+// 缺省与正常不提示。
+enum AdapterState {
+  ADAPTER_STATE_UNSPECIFIED = 0;   // 缺省：这种 agent 没有适配器（认不出的种类，或还没接的 agent）——空白页
+  ADAPTER_STATE_OK = 1;            // 正常：内容由它的适配器提供
+  ADAPTER_STATE_NOT_REPORTED = 2;  // 没报到：有适配器，但这条会话的探头还没报到（如装了探头、这条会话还没重启）
+  ADAPTER_STATE_UNAVAILABLE = 3;   // 不可用：适配器靠的本机服务连不上（如 opencode 的后台服务没开）
 }
 
 // 进行中接字：把 text 接在对应进行中块的末尾（客户端找不到该 id 时忽略）。
@@ -479,16 +495,20 @@ message Agent {
   string cwd = 5;
   string app = 6;     // 如 "claude-code"
   AgentState state = 7;         // UNSPECIFIED = 无状态（WS 的 null）
-  int64 state_since = 8;        // 当前状态的起点（epoch 毫秒），从 Claude 会话 jsonl 推导、
-                               // 服务端不存锚（bridge 重启不归零不跳变；stateless-bridge 06）：
+  int64 state_since = 8;        // 当前状态的起点（epoch 毫秒），服务端不存锚（bridge 重启不归零不跳变；stateless-bridge 06）。
+                               // 取法随 agent 而定，由它的适配器给：Claude 从会话 jsonl 推导——
                                // WORKING=当前轮最后一条用户输入的时间；其余状态=最后一条记录的
                                // 时间；BLOCKED=最早一条挂起审批的产生时刻（无挂起时同其余
-                               // 状态）。会话文件不存在时为 0，客户端不显示计时。
+                               // 状态）。别的 agent（没有适配器的也是）取 hc 终端记录的状态时刻。
+                               // 取不到时为 0，客户端不显示计时。
                                // Inbox 相对时间与「已工作 Xs」计时共用此值
   int32 turn = 9;
   bool with_transcript = 10;
   bool pinned = 11;             // labels["herdr.pinned"] == "1"（Herdr 置顶）
-  int32 tools = 12;             // 正在并行的事（subagent 与正在跑的命令；hc status.records 条数，原名 helpers）
+  // 正在并行的事（命令与子代理；原名 helpers）。口径所有 agent 相同、取法由适配器定：
+  // Claude 取它上报给 hc 的记录条数（status.records）；别的 agent 由各自的适配器
+  // 按工具调用的开始与结束算，没有适配器时为 0
+  int32 tools = 12;
   int32 seen = 13;              // labels["herdr.seen"] 计数（已读游标）
   reserved 14; reserved "index";  // 看板分类（labels.index）已删（2026-12-01）
   reserved 15; reserved "source";  // 会话来源字段已删（zcode 移除，2026-11-23）

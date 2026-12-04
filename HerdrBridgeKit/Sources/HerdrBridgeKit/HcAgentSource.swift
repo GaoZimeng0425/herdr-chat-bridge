@@ -14,9 +14,8 @@ public actor HcAgentSource: AgentSource {
   private let hc: HcClient
   /// 回传给客户端的 bridge 版本（mac app 注入 bundle 版本；kit 自己不知道）。
   private let bridgeVersion: String
-  private let hasTranscript: @Sendable (Int32) -> Bool
-  /// Claude 数据目录（state_since 从会话 jsonl 推导用；nil = ~/.claude）。
-  private let claudeDir: URL?
+  /// 适配器登记处：卡片上随 agent 种类变的几项（状态起点、模型、effort、上下文、角标）由它分派（agent-adapters 01）。
+  private let adapters: AdapterRegistry
   /// 该终端最早一条挂起审批的产生时刻（blocked 的 state_since；stateless-bridge 10）。
   private let pendingSince: @Sendable (String) async -> Int64?
   private var subscribers: [UUID: AsyncStream<Bridge_V1_AgentEvent.OneOf_Kind>.Continuation] = [:]
@@ -29,18 +28,21 @@ public actor HcAgentSource: AgentSource {
   private var initialPushed = false
   private var initialContinuation: CheckedContinuation<Void, Never>?
 
+  /// `adapters` 缺省 = 只登记了 Claude：`hasTranscript`（这个 pid 有没有会话文件，缺省恒 false）与 `claudeDir`
+  /// （nil = ~/.claude）都是给它的。
   public init(
     hc: HcClient,
     bridgeVersion: String = "dev",
     hasTranscript: @escaping @Sendable (Int32) -> Bool = { _ in false },
     claudeDir: URL? = nil,
-    pendingSince: @escaping @Sendable (String) async -> Int64? = { _ in nil }
+    pendingSince: @escaping @Sendable (String) async -> Int64? = { _ in nil },
+    adapters: AdapterRegistry? = nil
   ) {
     self.hc = hc
     self.bridgeVersion = bridgeVersion
-    self.hasTranscript = hasTranscript
-    self.claudeDir = claudeDir
     self.pendingSince = pendingSince
+    self.adapters = adapters ?? AdapterRegistry(
+      [ClaudeAdapter(hc: hc, options: .init(claudeDir: claudeDir), hasTranscript: hasTranscript)])
   }
 
   /// 起 hc 客户端并挂事件监听（先挂监听再 start，避免漏首快照后的增量）。
@@ -137,19 +139,23 @@ public actor HcAgentSource: AgentSource {
 
   // MARK: - 内部
 
-  /// 终端 → 协议 Agent。agent 终端一次倒读会话 jsonl 末尾取齐状态起点、模型、effort 与上下文用量
-  /// （deriveTranscriptTail）；blocked 有挂起审批时状态起点改取最早那条的产生时刻（10 票）。
+  /// 终端 → 协议 Agent。agent 终端卡片上随 agent 种类变的几项取自它的适配器（``AgentAdapter/cardFacts(for:)``：
+  /// Claude 一次倒读会话 jsonl 末尾取齐状态起点、模型、effort 与上下文用量，角标取它上报给 hc 的记录条数；
+  /// 没有适配器的 agent 计时取 hc 的状态时刻、不挂角标）。
+  /// blocked 有挂起审批时状态起点改取最早那条的产生时刻（10 票；挂起审批表各 agent 共用）。
   /// 分支每次现读 cwd 所在仓库的 HEAD（session-info 01，随 hc 事件重算、无定时器）。
   /// 非 agent 子终端不读会话文件、不读分支。
   private func agentView(_ t: HcTerminal) async -> Bridge_V1_Agent {
     guard t.isAgent else {
       return toAgent(t, hasTranscript: false)
     }
-    var tail = deriveTranscriptTail(pid: t.foreground?.pid, state: t.status?.state, claudeDir: claudeDir)
+    var facts = await adapters.adapter(for: t).cardFacts(for: t)
     if t.status?.state == .blocked, let since = await pendingSince(t.address) {
-      tail.stateSince = since
+      facts.tail.stateSince = since
     }
-    return toAgent(t, hasTranscript: transcriptOf(t), tail: tail, branch: readGitBranch(cwd: t.sessionCwd))
+    return toAgent(
+      t, hasTranscript: facts.hasTranscript, tail: facts.tail, branch: readGitBranch(cwd: t.sessionCwd),
+      tools: facts.tools)
   }
 
   /// 快照里的 agents：live agent 以及有 parent 的非 agent 子终端（HcTerminal.isListedInWatch）。
@@ -159,10 +165,6 @@ public actor HcAgentSource: AgentSource {
       agents.append(await agentView(t))
     }
     return agents
-  }
-
-  private func transcriptOf(_ t: HcTerminal) -> Bool {
-    t.foreground?.pid.map { hasTranscript($0) } ?? false
   }
 
   private func onHcChange(_ addrs: [String], _ kind: HcClient.ChangeKind) async {
