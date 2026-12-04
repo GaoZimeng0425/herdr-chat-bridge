@@ -33,8 +33,8 @@ public actor ClaudeAdapter: AgentAdapter {
   // MARK: - 打开会话
 
   /// 打开会话（message-model 02 / 03）：整读一次会话文件、逐行喂投影层，整串按 limit 取最后几条先给；整份投影跟着
-  /// 这条流留在内存（`ProjectedFeed`），Mods 原样转发的行接着 apply，变化（末尾加一条 / 按编号改一条）排在整串后面。
-  /// 行的订阅先于读文件登记（读的期间到的行不丢）。终端换了会话 → 以 UNAVAILABLE（`session_switched`）结束这条流，
+  /// 这条流留在内存（`ProjectedFeed`），实时会话台转交的中立事件接着 apply，变化（末尾加一条 / 按编号改一条）排在整串后面。
+  /// 行的订阅先于读文件登记（读的期间到的事件不丢）。终端换了会话 → 以 UNAVAILABLE（`session_switched`）结束这条流，
   /// 手机按出错重开（重开 = 重发整串）。读不下去 → 抛给调用方（`read_transcript_failed`），不给半截整串。
   public func open(_ row: HcTerminal, limit: Int) async throws -> SessionContent? {
     let terminal = row.address
@@ -45,7 +45,7 @@ public actor ClaudeAdapter: AgentAdapter {
     let rowsId = UUID()
     let live = self.live
     let subscriber = LiveSessions.ProjectedSubscriber(
-      seed: { feed.seed(recentRows: $0, live: $1) },
+      seed: { feed.seed(recent: $0, live: $1) },
       receive: { feed.receive($0) },
       switched: { failure.fail(RPCError(code: .unavailable, message: "session_switched: \(terminal)")) },
       page: { feed.page(before: $0, limit: $1) },

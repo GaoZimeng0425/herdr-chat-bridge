@@ -2,7 +2,7 @@ import Foundation
 import HerdrBridgeKitProto
 
 /// 一条 OpenProjected 流手上的那份整投影（message-model 03 / 04）：打开时整读文件得到，跟着流留在内存直到流关掉；
-/// 之后 Mods 原样转发的行与流式片段 / 工具 / 心跳 / 轮结束逐条 apply 上去，历史变化（末尾加一条 / 按编号改一条）
+/// 之后实时会话台转交的中立事件（落盘的行、流式片段、工具开始、一轮结束…）逐条 apply 上去，历史变化（末尾加一条 / 按编号改一条）
 /// 与进行中区域变化（接字 / 整段重设）排进这条流。
 ///
 /// 订阅先于读文件登记（读的那一两秒里到的事件不丢）：订阅那一拍收到实时会话台手上的最近行与进行中快照作为种子，
@@ -17,9 +17,9 @@ final class ProjectedFeed: @unchecked Sendable {
   private let continuation: AsyncStream<Bridge_V1_ProjectedEvent.OneOf_Kind>.Continuation
   /// nil = 文件还没读完（种子与事件先攒着）
   private var projection: TranscriptProjection?
-  private var seedRows: [ModsRow] = []
+  private var seeds: [LiveSessions.RecentEvents] = []
   private var seedLive: ProjectedLiveArea?
-  private var pending: [ProjectedInput] = []
+  private var pending: [NeutralEvent] = []
   /// 手动压缩后补读会话文件尾部（message-model 06）；没有会话文件时为 nil。
   private var tail: CompactionTailReader?
   /// 按引用取行（message-model 08 取图、tool-detail 取工具调用详情）：打开时读的那份会话文件与可按引用取的行的位置；
@@ -33,10 +33,10 @@ final class ProjectedFeed: @unchecked Sendable {
   }
 
   /// 订阅那一拍由实时会话台同步交入的种子：还没写进文件的最近行 + 此刻进行中区域快照。
-  func seed(recentRows: [ModsRow], live: ProjectedLiveArea) {
+  func seed(recent: [LiveSessions.RecentEvents], live: ProjectedLiveArea) {
     lock.lock()
     defer { lock.unlock() }
-    seedRows = recentRows
+    seeds = recent
     seedLive = live
   }
 
@@ -49,8 +49,8 @@ final class ProjectedFeed: @unchecked Sendable {
     self.tail = tail
     self.file = file
     var projection = read
-    var rest = feed(&projection, seedRows.map(ProjectedInput.row))
-    seedRows = []
+    var rest = feed(&projection, seeds.flatMap(\.events))
+    seeds = []
     if let seedLive {
       projection.seedLive(seedLive)
       self.seedLive = nil
@@ -64,15 +64,15 @@ final class ProjectedFeed: @unchecked Sendable {
     return projectedList(projection.entries, limit: limit, live: projection.liveSnapshot)
   }
 
-  /// 实时会话台转交的一条输入（行 / 流式片段 / 工具 / 心跳 / 轮结束 / 终端结束）。
-  func receive(_ input: ProjectedInput) {
+  /// 实时会话台转交的一个中立事件。
+  func receive(_ event: NeutralEvent) {
     lock.lock()
     defer { lock.unlock() }
     guard var projection, !catchingUp else {
-      pending.append(input)
+      pending.append(event)
       return
     }
-    pending = feed(&projection, [input])
+    pending = feed(&projection, [event])
     publish(&projection)
     self.projection = projection
   }
@@ -101,12 +101,12 @@ final class ProjectedFeed: @unchecked Sendable {
   }
 
   /// 依次接上；接到一条要补读文件尾部的（手动压缩）就停下、开始补读，交回还没接的那些。
-  private func feed(_ projection: inout TranscriptProjection, _ inputs: [ProjectedInput]) -> [ProjectedInput] {
-    for (index, input) in inputs.enumerated() {
-      projection.apply(input)
+  private func feed(_ projection: inout TranscriptProjection, _ events: [NeutralEvent]) -> [NeutralEvent] {
+    for (index, event) in events.enumerated() {
+      projection.apply(event)
       if let wanted = projection.tailWanted {
-        catchUp(through: wanted.uuid ?? "")
-        return Array(inputs[(index + 1)...])
+        catchUp(through: wanted)
+        return Array(events[(index + 1)...])
       }
     }
     return []

@@ -1,40 +1,14 @@
 import Foundation
 
-/// 一次模型请求的身份证：`turn.step` 的 `turnId` 与它在这一轮里的序号 `index`（一轮里每次工具调用后递增）。
-/// 同一请求的各行列同一条消息、各块正文片段各归各块，都靠它。
-public struct ModsStep: Sendable, Hashable {
-  public var turn: String
-  public var index: Int
-
-  public init(turn: String, index: Int) {
-    self.turn = turn
-    self.index = index
-  }
-}
-
-/// 进行中的块的种类：助手的正文与思考（按请求与块下标认）、一次工具调用（按调用号认，06 票）。
-public enum ModsBlockKind: String, Sendable, Equatable {
-  case text
-  case thinking
-  case tool
-}
-
-/// 一块进行中的内容是哪一块：助手回复里「哪次请求的第几块」，或「哪一次工具调用」
-/// （`tool_use_id`：REPL 层里是 `repl_…`，直接调用时是 `toolu_…`）。
-public enum ModsBlockKey: Sendable, Hashable {
-  case response(step: ModsStep, block: Int)
-  case tool(String)
-
-  /// 助手回复里的块属于哪次请求；工具卡没有。
-  var step: ModsStep? {
-    if case .response(let step, _) = self { return step }
-    return nil
-  }
-}
+// 线上名字：Mods 上报里的请求号与块的种类就是实时侧中立事件的那两种（`LiveStep` / `LiveBlockKind`，NeutralEvent.swift）。
+// 解析与测试注入口按线上格式用旧名。
+public typealias ModsStep = LiveStep
+public typealias ModsBlockKind = LiveBlockKind
 
 /// Mods 手上一块进行中的内容和它到目前为止的全文。hello 带着它们（04 票）。
 public struct ModsLiveBlock: Sendable, Hashable {
-  public var key: ModsBlockKey
+  /// 哪一块：助手回复里「哪次请求的第几块」（`tool_use_id`：REPL 层里是 `repl_…`，直接调用时是 `toolu_…`），或哪一次工具调用。
+  public var key: LiveBlockKey
   public var kind: ModsBlockKind
   public var text: String
   /// 工具块：真正的工具名与一句话说明（与历史同一套规则从入参算出）；别的块为空。
@@ -63,7 +37,7 @@ public struct ModsLiveBlock: Sendable, Hashable {
 
 /// Mods 原样转发的一行会话记录（message-model 03）：`session.append` 事件的门、来源、行编号与请求形态的
 /// `message`，只做过机械处理（图片块的 `data` 省略、超长文字截断，都在 `clipped` 里标明）。不做任何挑选——
-/// 这一行算什么、显不显示，全归投影层（`TranscriptProjection.apply(mods:)`）。
+/// 这一行算什么、显不显示，全归 Claude 词典的实时侧（`ClaudeRowDictionary.events(from:)`）。
 public struct ModsRow: Sendable, Equatable {
   /// 哪个门：prompt / response / tool-result / delivery / queue / command / notice
   public var door: String

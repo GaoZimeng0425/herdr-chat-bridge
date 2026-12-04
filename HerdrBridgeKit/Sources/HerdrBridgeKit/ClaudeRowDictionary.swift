@@ -1,17 +1,23 @@
 import Foundation
 
-/// Claude 的词典（ADR 0001；GLOSSARY「词典」）——历史侧（agent-adapters 03）：Claude Code 会话文件的一行 → 中立行。
-/// 只在这里认 Claude 的行格式：这一行算什么（你说的话、斜杠命令、打断标记、压缩边界、API 出错、AI 内容块、工具结果、
-/// 排队附件）、哪些不该显示（压缩摘要、系统注入、任务通知、外壳工具、sidechain…）、Claude 的工具摘要与任务变更、图片引用。
+/// Claude 的词典（ADR 0001；GLOSSARY「词典」）：把 Claude 的记录翻成投影认得的统一形状，只在这里认 Claude 的格式。
+/// - 历史侧（agent-adapters 03）：会话文件的一行 → 中立行。这一行算什么（你说的话、斜杠命令、打断标记、压缩边界、API 出错、
+///   AI 内容块、工具结果、排队附件）、哪些不该显示（压缩摘要、系统注入、任务通知、外壳工具、sidechain…）、Claude 的工具摘要
+///   与任务变更、图片引用。当前分支的选择也归这里（会话文件是一棵树，`TranscriptBranch`）：阅读器逐行 `locate`，读完整份
+///   文件后问 `currentBranch()`，只翻译当前分支上的行——投影只看到一线中立行。
+/// - 实时侧（agent-adapters 04）：Mods 的一份上报 → 中立事件（`events(from:)`），排队的那几句也记在这里。
 /// 成组、去重、回填、编号这些画法规矩不在这里（`TranscriptProjection`）。
-///
-/// 当前分支的选择也归这里：Claude 的会话文件是一棵树（`TranscriptBranch`）。阅读器逐行 `locate`，读完整份文件后问
-/// `currentBranch()`，只翻译当前分支上的行——投影只看到一线中立行。
 struct ClaudeRowDictionary: RowDictionary {
   typealias Record = [String: HcJSON]
 
   /// 会话树：读完整份文件前逐行记位置。
   private var branch = TranscriptBranch()
+
+  /// 实时侧——排队着的、还没插进这一轮的那几句原文（queue 门报来的，按先后）；已被插入的（之后 queue 门再报一次同文 =
+  /// 吸收后的移除，忽略）。转成下一轮却没对上的、引擎自己的排队不让它无限长。
+  private var queued: [String] = []
+  private var absorbed: [String] = []
+  private static let queuedLimit = 32
 
   init() {}
 
@@ -174,11 +180,177 @@ struct ClaudeRowDictionary: RowDictionary {
     return NeutralRow(id: id, ts: ts, kind: .user(text: text, images: [], spokenId: attachment["source_uuid"]?.string ?? id))
   }
 
-  // MARK: - 实时那条路暂借的入口（agent-adapters 04 换成词典直接吃 Mods 的行）
+  // MARK: - 实时侧（agent-adapters 04）：Mods 的一份上报 → 中立事件
 
-  /// 这条用户行（按会话文件那一行的样子）是不是「你说的话」：实时那条路用来在用户发下一句时撤掉上一轮留下的半截。
-  static func isSpokenUserRow(_ row: Record) -> Bool {
+  /// 把 Mods 的一份上报翻成中立事件（按先后；可能没有，也可能两条）。Mods 看到的是请求形态——没有 isMeta、timestamp、
+  /// parentUuid，正文是块数组——落盘的行先还原成会话文件里那一行的样子，再走与读文件同一个翻译（`row(_:)`）。
+  /// 按门（mods-live-channel 01 实测「门与文件行的对应」）：
+  /// - response → AI 的一行；prompt / command → 用户行（全是文字块时拼成字符串正文，与文件一致：这两个门只送非 isMeta 的行）；
+  ///   tool-result → 工具结果行（块数组原样）。
+  /// - queue → 不是行：一句入队、撤回或「插入之后的移除」，同一句的先后报数区分（01 实测：queue 门不带操作类型）。
+  /// - delivery → 插进这一轮的附件只带包给模型的渲染文本：来源是人（`origin.kind == composer`）的 `queued_command`，
+  ///   正文取渲染文本里含着的那句入队原文（与文件 `attachment.prompt` 逐字相同）；对不上原文的（bridge 中途重启漏了入队）
+  ///   这里不出那一条，重开才看得到。任务通知（unclassified）、poll_events 不出。
+  /// - notice 及其它门不出条目。
+  /// 子代理的上报（带 agentId）一份事件都不出；命令清单与用量不属于会话内容。
+  mutating func events(from report: ModsReport) -> [NeutralEvent] {
+    let main = report.agentId == nil
+    switch report.event {
+    case .row(let row):
+      guard row.agentId == nil else { return [] }
+      return landedEvents(from: row)
+    case .hello(_, let blocks):
+      return [.carried(blocks: blocks.filter { $0.agentId == nil }.map(Self.liveBlock))]
+    case .delta(let step, let block, let kind, let text):
+      guard main, kind == .text || kind == .thinking else { return [] }
+      return [.delta(step: step, block: block, kind: kind, text: text)]
+    case .tool(let id, let name, let summary):
+      guard main else { return [] }
+      return [.toolStarted(id: id, name: name, summary: summary)]
+    case .prompt(let text, let queued):
+      // 你说的话的占位由投影层出（message-model 05）；是不是你说的话（命令、任务通知、子代理的输入）在这里认
+      guard main, Self.isSpeech(text) else { return [] }
+      return [.promptSubmitted(text: text, queued: queued)]
+    case .turnDone(let aborted):
+      return [.turnDone(aborted: aborted)]
+    case .commands, .usage:
+      return []
+    }
+  }
+
+  private mutating func landedEvents(from row: ModsRow) -> [NeutralEvent] {
+    let ts = row.time.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true))
+    let content = row.message["content"]
+    switch row.door {
+    case "response":
+      // 合成行（REPL 层的工具调用、API 出错）认 model：Mods 放在 origin 里，文件放在 message 里
+      let file = Self.fileRow(type: "assistant", uuid: row.uuid, ts: ts, content: content, model: row.origin["model"])
+      return [
+        .landed(LandedRow(
+          id: row.uuid, row: Self.row(file),
+          effect: .assistant(step: row.step, frontier: Self.frontier(of: row.message), toolIds: Self.toolUseIds(in: row.message))))
+      ]
+    case "prompt", "command":
+      let userContent = Self.promptContent(content)
+      if case .string(let text)? = userContent, let i = queued.firstIndex(of: text) {
+        // 回复中途说的那句没赶上插入、这一轮结束后成了下一轮的开头（01 实测：没有 queue 门事件）
+        queued.remove(at: i)
+      }
+      let file = Self.fileRow(type: "user", uuid: row.uuid, ts: ts, content: userContent)
+      return [
+        .landed(LandedRow(
+          id: row.uuid, row: Self.row(file),
+          effect: .user(
+            spoken: row.door == "prompt" && Self.isSpokenUserRow(file) ? plainText(content) : nil,
+            compaction: row.door == "command" && Self.isCompactCommand(row))))
+      ]
+    case "tool-result":
+      let file = Self.fileRow(type: "user", uuid: row.uuid, ts: ts, content: content)
+      return [.landed(LandedRow(id: row.uuid, row: Self.row(file), effect: .entryOnly))]
+    case "queue":
+      let text = plainText(content)
+      noteQueued(text)
+      return [.queueReported(text)]
+    case "delivery":
+      guard row.message["name"]?.string == "queued_command", row.origin["kind"]?.string == "composer" else { return [] }
+      let rendered = plainText(content)
+      // 对得上入队原文的出一条用户行（与文件 `attachment.prompt` 逐字相同）；对不上的只撤占位
+      var inserted: NeutralRow?
+      if let uuid = row.uuid, let text = takeQueued(containedIn: rendered) {
+        inserted = Self.row([
+          "type": "attachment", "uuid": .string(uuid), "timestamp": .string(ts),
+          "attachment": [
+            "type": "queued_command", "commandMode": "prompt", "origin": ["kind": "human"], "prompt": .string(text),
+          ],
+        ])
+      }
+      return [.landed(LandedRow(id: row.uuid, row: inserted, effect: .inserted(rendered: rendered)))]
+    default:
+      return []
+    }
+  }
+
+  /// queue 门报来一句：插入之后再报 = 吸收后的移除（忽略）；还在等着又报 = 撤回（去掉）；否则 = 入队。
+  private mutating func noteQueued(_ text: String) {
+    guard !text.isEmpty else { return }
+    if let i = absorbed.firstIndex(of: text) {
+      absorbed.remove(at: i)
+    } else if let i = queued.firstIndex(of: text) {
+      queued.remove(at: i)
+    } else {
+      queued.append(text)
+      if queued.count > Self.queuedLimit { queued.removeFirst() }
+    }
+  }
+
+  /// 渲染文本里含着的入队原文可能不止一句（「好」也含在「好的」的渲染文本里）：取最长的，一样长取先入队的；取走它。
+  private mutating func takeQueued(containedIn rendered: String) -> String? {
+    let candidates = queued.indices.filter { rendered.contains(queued[$0]) }
+    guard
+      let i = candidates.max(by: { queued[$0].count < queued[$1].count || (queued[$0].count == queued[$1].count && $0 > $1) })
+    else { return nil }
+    let text = queued.remove(at: i)
+    absorbed.append(text)
+    if absorbed.count > Self.queuedLimit { absorbed.removeFirst() }
+    return text
+  }
+
+  /// 这条用户行（按会话文件那一行的样子）是不是「你说的话」：落盘时占位对上、上一轮留下的半截撤掉，与用户气泡同一口径。
+  private static func isSpokenUserRow(_ row: Record) -> Bool {
     spoken(userInputText(row)) != nil || pastedImageText(row) != nil
+  }
+
+  /// 一句输入是不是你说的话（才出占位）：以 `/` 开头的命令不落成一句话、挂上就撤不掉；后台任务通知、剥掉系统标签后
+  /// 只剩空白的，与历史同一口径（`spokenText`）。
+  static func isSpeech(_ text: String) -> Bool {
+    !text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/") && spokenText(text) != nil
+  }
+
+  /// command 门的 `<command-name>/compact</command-name>` 那一行（手动压缩，message-model 06）。
+  private static func isCompactCommand(_ row: ModsRow) -> Bool {
+    plainText(row.message["content"]).contains("<command-name>/compact</command-name>")
+  }
+
+  /// 这一行（落盘的 AI 行）的内容块里最靠后的那一种（思考 0 / 正文 1 / 工具 2）；一块都没有 → -1。
+  private static func frontier(of message: [String: HcJSON]) -> Int {
+    (message["content"]?.array ?? []).compactMap { block -> LiveBlockKind? in
+      switch block["type"]?.string {
+      case "thinking": return .thinking
+      case "text": return .text
+      case "tool_use": return .tool
+      default: return nil
+      }
+    }.map(\.rank).max() ?? -1
+  }
+
+  private static func toolUseIds(in message: [String: HcJSON]) -> Set<String> {
+    Set((message["content"]?.array ?? []).compactMap { block in
+      block["type"]?.string == "tool_use" ? block["id"]?.string : nil
+    })
+  }
+
+  /// Mods 的一块进行中内容（报到时交代的）→ 中立的。
+  private static func liveBlock(_ block: ModsLiveBlock) -> LiveBlock {
+    LiveBlock(key: block.key, kind: block.kind, text: block.text, toolName: block.toolName, summary: block.summary)
+  }
+
+  /// Mods 的请求形态还原成会话文件里那一行的样子：`timestamp` 取 Mods 的钟（实时一侧的条目时间戳用它，只用于显示）。
+  private static func fileRow(
+    type: String, uuid: String?, ts: String, content: HcJSON?, model: HcJSON? = nil
+  ) -> Record {
+    var message: Record = ["role": .string(type), "content": content ?? .null]
+    if let model { message["model"] = model }
+    var row: Record = ["type": .string(type), "timestamp": .string(ts), "message": .object(message)]
+    if let uuid { row["uuid"] = .string(uuid) }
+    return row
+  }
+
+  /// 用户行的正文：全是文字块时拼成字符串（文件里是字符串）；带图片等别的块时原样（文件里也是块数组）。用换行拼。
+  private static func promptContent(_ content: HcJSON?) -> HcJSON? {
+    guard let blocks = content?.array, !blocks.isEmpty,
+      blocks.allSatisfy({ $0["type"]?.string == "text" && $0["text"]?.string != nil })
+    else { return content }
+    return .string(plainText(content))
   }
 
   // MARK: - 当前分支

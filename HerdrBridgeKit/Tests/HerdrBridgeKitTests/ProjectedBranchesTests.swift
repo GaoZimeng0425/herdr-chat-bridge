@@ -227,10 +227,17 @@ struct ProjectedBranchesTests {
   @Test func compactCommandWithoutUuidDoesNotAskForTheTail() {
     let content = HcJSON.string("<command-name>/compact</command-name>\n            <command-message>compact</command-message>")
     var projection = TranscriptProjection()
-    projection.apply(mods: ModsRow(door: "command", uuid: nil, message: ["type": "user", "role": "user", "content": content]))
+    var dictionary = ClaudeRowDictionary()
+    func send(_ uuid: String?) {
+      for event in dictionary.events(from: ModsReport(sessionId: "s", event: .row(
+        ModsRow(door: "command", uuid: uuid, message: ["type": "user", "role": "user", "content": content])))) {
+        projection.apply(event)
+      }
+    }
+    send(nil)
     #expect(projection.tailWanted == nil)
-    projection.apply(mods: ModsRow(door: "command", uuid: "c010", message: ["type": "user", "role": "user", "content": content]))
-    #expect(projection.tailWanted?.uuid == "c010")
+    send("c010")
+    #expect(projection.tailWanted == "c010")
   }
 
   /// 压缩：边界经 logicalParentUuid 接上压缩前的内容，边界处出一行「已压缩上下文」；摘要、命令两行与 Compacted 回显不出。

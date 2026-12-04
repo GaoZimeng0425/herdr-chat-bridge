@@ -5,7 +5,8 @@ import HerdrBridgeKitProto
 /// 实时会话台（mods-live-channel 02；message-model 09 起只剩新路）：按「会话号 + 终端」各存一份小状态——Mods 是否报到过、
 /// 最近原样转发的行（会话文件比 Mods 的上报晚 0.1–8.7 秒才写出，打开会话时补给它）、进行中区域的快照（后来打开的流
 /// 据此补发正在说的那段全文与光标）、命令清单、哪些 OpenProjected 流开着它。Mods 的上报经 ``ingest(_:)`` 进来，
-/// 原样转交给开着「这个终端上的这条会话」的流（所有判断归投影层）；同一会话开着几条连接，各收各的；同一会话被两个进程
+/// 在这份状态上经 Claude 词典翻成中立事件（agent-adapters 04），原样转交给开着「这个终端上的这条会话」的流（所有画法判断
+/// 归投影层）；同一会话开着几条连接，各收各的；同一会话被两个进程
 /// 打开（`claude --resume`）时两边各一份、互不干扰——每份上报带着自己所在终端的终端号，只动自己那一份。
 ///
 /// 没有任何定时器：暂存的过期、条目的清理，都在「下一份上报到达」「hc 表变了」时顺手做。
@@ -58,25 +59,34 @@ public actor LiveSessions {
 
   private struct Entry {
     var connected = false
-    /// 开着的 OpenProjected 流各登记一个，Mods 送来的行与流式事件原样交给它们。
+    /// 开着的 OpenProjected 流各登记一个，翻好的中立事件原样交给它们。
     var subscribers: [UUID: ProjectedSubscriber] = [:]
-    /// 最近原样转发的行（有界）：会话文件比 Mods 的上报晚写，打开时文件里还没有的，订阅时先补给它（按 uuid 去重）。
-    var recentRows: [ModsRow] = []
-    var recentRowBytes = 0
+    /// 这份状态上的 Claude 词典：Mods 的上报在这里翻成中立事件，排队的那几句也记在这里（agent-adapters 04）。
+    var dictionary = ClaudeRowDictionary()
+    /// 最近落盘的行翻成的事件（有界，按上报一份一份记）：会话文件比 Mods 的上报晚写，打开时文件里还没有的，
+    /// 订阅时先补给它（按编号只认一次）。
+    var recent: [RecentEvents] = []
+    var recentBytes = 0
     /// 进行中区域的当前快照（与投影层同一套值类型）：后来打开会话时据此补发正在说的那段全文与光标。
     var live = ProjectedLiveArea()
     /// Mods `$.command.list()` 上报的当前会话命令清单（保留 Claude 原生顺序）。
     var commands: [CatalogCommand] = []
 
     var isIdle: Bool {
-      subscribers.isEmpty && !connected && recentRows.isEmpty && live.isEmpty && commands.isEmpty
+      subscribers.isEmpty && !connected && recent.isEmpty && live.isEmpty && commands.isEmpty
     }
+  }
+
+  /// 一份上报里的落盘行翻成的事件（按先后）。最近窗口按上报记：窗口的条数与字节照旧按上报算。
+  struct RecentEvents: Sendable {
+    var events: [NeutralEvent]
+    var bytes: Int
   }
 
   /// 一条开着的 OpenProjected 流。`switched`：终端换了会话——这条流该结束、让手机重开（重开 = 重发整串）。
   struct ProjectedSubscriber: Sendable {
-    let seed: @Sendable ([ModsRow], ProjectedLiveArea) -> Void
-    let receive: @Sendable (ProjectedInput) -> Void
+    let seed: @Sendable ([RecentEvents], ProjectedLiveArea) -> Void
+    let receive: @Sendable (NeutralEvent) -> Void
     let switched: @Sendable () -> Void
     /// 往上翻页（message-model 07）：从这条流常驻的整投影取编号之前的几条；编号不在它的整串里 → nil。
     let page: @Sendable (_ before: String, _ limit: Int) -> Bridge_V1_ProjectedHistoryReply?
@@ -86,7 +96,7 @@ public actor LiveSessions {
     let toolRow: @Sendable (String) -> ToolRowRef?
   }
 
-  /// 每份状态留多少行最近原样转发的行：盖住「Mods 报了、文件还没写出来」的窗口（实测 0.1–8.7 秒）。
+  /// 每份状态留多少份上报的落盘行：盖住「Mods 报了、文件还没写出来」的窗口（实测 0.1–8.7 秒）。
   /// 条数与字节两道上限，先到先丢最旧的（没人开着会话时也留着：手机随时可能打开）。
   static let recentRowLimit = 128
   static let recentRowBytes = 1 << 20
@@ -127,6 +137,7 @@ public actor LiveSessions {
   // MARK: - 上报
 
   /// 一份上报进来：上报入口解析之后交进来（HTTP 收到的对象原样），测试也从解析之后那个口直接喂。
+  /// Mods 的上报格式只到得了这里（解析、暂存、词典）；往前交给流的全是中立事件。
   /// 只入队、马上返回——处理按到达顺序排在后面做（中间要查终端，会让出 actor）。
   public func ingest(_ report: ModsReport) {
     // 子代理的片段、工具、输入、原样转发的行带着 agentId 原样转交（Mods 0.11.0 起照报），显不显示归投影层。
@@ -282,46 +293,41 @@ public actor LiveSessions {
   // MARK: - 一份上报落到一份状态上
 
   private func apply(_ report: ModsReport, to entry: inout Entry, terminal: String) {
+    // 上报先经这份状态上的词典翻成中立事件（子代理的上报、命令清单、用量翻不出事件）；怎么画都在投影层判断
+    let events = entry.dictionary.events(from: report)
     switch report.event {
-    case .row(let row):
-      entry.recentRows.append(row)
-      entry.recentRowBytes += report.sizeEstimate
-      while entry.recentRows.count > Self.recentRowLimit || entry.recentRowBytes > Self.recentRowBytes,
-        let oldest = entry.recentRows.first
-      {
-        entry.recentRows.removeFirst()
-        entry.recentRowBytes -= HcJSON.object(oldest.message).encoded().count
-      }
-      forward(.row(row), to: &entry)
-    case .hello(let plugin, let carried):
-      // Mods 报到（会话启动、心跳、失败后的补报），并交代它手上进行中的各块：投影层把进行中区域对齐成那一份
+    case .hello(let plugin, _):
+      // Mods 报到（会话启动、心跳、失败后的补报）：这里只记一笔日志，它手上进行中的各块随事件交给投影层对齐
       if !entry.connected {
         entry.connected = true
         options.log(
           "mods: 会话 \(report.sessionId) 在终端 \(terminal) 上的 Mods 已报到" + (plugin.map { "（\($0)）" } ?? ""))
       }
-      forward(.hello(blocks: carried), to: &entry)
-    case .tool(let id, let name, let summary):
-      forward(.tool(id: id, name: name, summary: summary, agentId: report.agentId), to: &entry)
-    case .delta(let step, let blockIndex, let kind, let text):
-      forward(.delta(step: step, block: blockIndex, kind: kind, text: text, agentId: report.agentId), to: &entry)
-    case .prompt(let text, let queued):
-      // 你说的话的占位由投影层出（message-model 05）；是不是你说的话（命令、任务通知、子代理的输入）也归它判断
-      forward(.promptSubmitted(text: text, queued: queued, agentId: report.agentId), to: &entry)
-    case .turnDone(let aborted):
-      forward(.turnDone(aborted: aborted), to: &entry)
     case .commands(let list):
       entry.commands = list
+    case .row:
+      let item = RecentEvents(events: events, bytes: report.sizeEstimate)
+      entry.recent.append(item)
+      entry.recentBytes += item.bytes
+      while entry.recent.count > Self.recentRowLimit || entry.recentBytes > Self.recentRowBytes,
+        let oldest = entry.recent.first
+      {
+        entry.recent.removeFirst()
+        entry.recentBytes -= oldest.bytes
+      }
     case .usage:
       // 账户级读数由 ModsRouting 分流进用量板，不会走到这里；万一直接喂进来也不属于哪条会话
       break
+    default:
+      break
     }
+    for event in events { forward(event, to: &entry) }
   }
 
   /// 更新进行中快照（给后来打开的流补发用），并原样转交给当前开着的所有 OpenProjected 流。
-  private func forward(_ input: ProjectedInput, to entry: inout Entry) {
-    entry.live.apply(input)
-    for subscriber in entry.subscribers.values { subscriber.receive(input) }
+  private func forward(_ event: NeutralEvent, to entry: inout Entry) {
+    entry.live.apply(event)
+    for subscriber in entry.subscribers.values { subscriber.receive(event) }
   }
 
   // MARK: - OpenProjected 流的订阅
@@ -331,7 +337,7 @@ public actor LiveSessions {
   func subscribe(sessionId: String, terminal: String, id: UUID, _ subscriber: ProjectedSubscriber) {
     let key = Key(sessionId: sessionId, terminal: terminal)
     var entry = sessions[key] ?? Entry()
-    subscriber.seed(entry.recentRows, entry.live)
+    subscriber.seed(entry.recent, entry.live)
     entry.subscribers[id] = subscriber
     sessions[key] = entry
   }
@@ -385,8 +391,10 @@ public actor LiveSessions {
 
   /// 手机发了一句（message-model 05）：记下「待落盘的发送」，投影层出「发送中」占位，开着这条会话的每条流都看到。
   /// 只记在这个终端上开着流的那份状态上；不记的：Mods 没为它报到（没有 Mods 就等不到落盘，占位会一直挂着）。
-  /// 以 `/` 开头的命令不出占位——投影层判断（`ProjectedLiveArea.isSpeech`）。`sent: false` = 没送到终端，撤回。
+  /// 以 `/` 开头的命令不出占位——适配器在调这里之前判断（`ClaudeRowDictionary.isSpeech`）。`sent: false` = 没送到终端，撤回。
   func recordSend(terminal: String, text: String, sent: Bool = true) {
+    // 以 `/` 开头的命令、通知不是「你说的一句话」，不出占位（与 prompt.submit 同一口径，由 Claude 词典认）；没送到的那句照常撤回
+    if sent && !ClaudeRowDictionary.isSpeech(text) { return }
     for (key, value) in sessions where key.terminal == terminal && value.connected && !value.subscribers.isEmpty {
       var entry = value
       forward(sent ? .phoneSent(text) : .phoneSendFailed(text), to: &entry)
