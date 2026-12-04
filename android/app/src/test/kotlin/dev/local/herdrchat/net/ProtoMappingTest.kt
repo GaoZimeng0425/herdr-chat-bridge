@@ -141,6 +141,20 @@ class ProtoMappingTest {
     }
 
     @Test
+    fun `会话流换了 = UNAVAILABLE 加 session_switched 前缀 其余错误不算`() {
+        val switched = io.grpc.Status.UNAVAILABLE.withDescription("session_switched: t2")
+        assertTrue(isSessionSwitched(io.grpc.StatusException(switched)))
+        assertFalse(isSessionSwitched(io.grpc.StatusException(io.grpc.Status.UNAVAILABLE)))
+        assertFalse(isSessionSwitched(io.grpc.StatusException(io.grpc.Status.UNAVAILABLE.withDescription("io exception"))))
+        assertFalse(
+            isSessionSwitched(
+                io.grpc.StatusException(io.grpc.Status.FAILED_PRECONDITION.withDescription("session_switched: t2")),
+            ),
+        )
+        assertFalse(isSessionSwitched(IllegalStateException("x")))
+    }
+
+    @Test
     fun sessionInfoMapsEveryField() {
         val proto = Bridge.SessionInfoReply.newBuilder()
             .setStartedAtMs(1_763_643_601_000)

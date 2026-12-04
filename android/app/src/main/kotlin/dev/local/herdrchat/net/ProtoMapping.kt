@@ -271,3 +271,13 @@ fun isCursorExpired(error: Throwable): Boolean =
     error is io.grpc.StatusException &&
         error.status.code == io.grpc.Status.Code.FAILED_PRECONDITION &&
         error.status.description.orEmpty().startsWith("cursor_expired")
+
+/**
+ * 会话流以「会话换了」收尾：终端里换了一条会话（Claude 的 /clear、/resume；omp 的探头刚报到、从「没报到」对上号）。
+ * 服务端约定 UNAVAILABLE + message 前缀 `session_switched`（同码的断线不算）；这是服务端有意收的流，
+ * 客户端重开 = 重发整串，不是加载失败。
+ */
+fun isSessionSwitched(error: Throwable): Boolean =
+    error is io.grpc.StatusException &&
+        error.status.code == io.grpc.Status.Code.UNAVAILABLE &&
+        error.status.description.orEmpty().startsWith("session_switched")

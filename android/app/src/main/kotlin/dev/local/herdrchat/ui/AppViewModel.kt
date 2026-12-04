@@ -37,9 +37,11 @@ import dev.local.herdrchat.net.ProjectedCursor
 import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.SessionInfo
+import dev.local.herdrchat.net.SessionSwitchReopener
 import dev.local.herdrchat.net.ToolDetail
 import dev.local.herdrchat.net.isCursorExpired
 import dev.local.herdrchat.net.isPromptResolved
+import dev.local.herdrchat.net.isSessionSwitched
 import dev.local.herdrchat.ui.theme.FontScale
 import dev.local.herdrchat.usageReminderKey
 import dev.local.herdrchat.widget.WidgetRenderer
@@ -127,6 +129,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private var connState = BridgeState.Disconnected
     private var openJob: Job? = null
     private var historyJob: Job? = null
+    private val switchReopener = SessionSwitchReopener()
 
     /** 翻页请求单调代次：换会话、重开或流重置时递增，确保陈旧协程既不回灌旧页，也不在 finally 误清后续请求的 loadingEarlier。 */
     private var historySeq = 0L
@@ -164,6 +167,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             // 同终端的新整串（重开、重连）：取消在途翻页并作废其代次，防止旧页晚到回灌
             if (event is BridgeEvent.ProjectedList && event.terminal == store.openTerminal) {
                 invalidateHistoryPaging()
+                switchReopener.onList()
             }
             // 横幅（parity-1-discover 05）：与事件到达前的会话表比较，先算再并入 store
             val banner = bannerFor(store.agents, event)
@@ -277,6 +281,12 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "会话流断开/失败: ${e.message}")
+                // 会话换了（omp 的探头刚报到、Claude 的 /clear、/resume）：服务端有意收的流，重开拿新整串，不算失败
+                if (isSessionSwitched(e) && store.openTerminal == terminal && switchReopener.admit()) {
+                    Log.i(TAG, "会话换了，自动重开: $terminal")
+                    openChat(terminal)
+                    return@launch
+                }
                 store.markOpenFailed()
             }
             publish()
