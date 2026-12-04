@@ -103,6 +103,10 @@ class ChatStore {
     var openFailed: Boolean = false
         private set
 
+    /** 当前会话的内容有没有人提供（agent-adapters 01，整串带来）：null = 缺省（这种 agent 没有适配器）；见 [unadaptedAgent]。 */
+    var adapterState: String? = null
+        private set
+
     /** 当前会话还有更早的可翻（HistoryProjected）：滑到顶部自动触发翻页。 */
     var moreHistory: Boolean = false
         private set
@@ -127,6 +131,7 @@ class ChatStore {
         answeringPromptId = null
         loading = true
         openFailed = false
+        adapterState = null
         moreHistory = false
         loadingEarlier = false
         earlierAnchor = ""
@@ -214,6 +219,7 @@ class ChatStore {
                 projectedCursor = event.cursor
                 loading = false
                 openFailed = false
+                adapterState = event.adapterState
                 moreHistory = event.more
                 loadingEarlier = false
                 earlierAnchor = projectedAnchorOf(event.more)

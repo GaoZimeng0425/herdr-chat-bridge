@@ -84,6 +84,8 @@ data class Snapshot(
     val promptError: String? = null,
     val loading: Boolean = false,
     val openFailed: Boolean = false,
+    /** 当前会话的内容有没有人提供（agent-adapters 01）：null = 这种 agent 没有适配器（或旧 bridge 不带）；会话页空列表时据此说实话。 */
+    val adapterState: String? = null,
     /** 还有更早的可翻：滑到顶部自动触发加载。 */
     val moreHistory: Boolean = false,
     /** 正在拉取更早一页历史（顶部浮层轻提示 + 防重入）。 */
@@ -623,6 +625,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             promptError = store.promptError,
             loading = store.loading,
             openFailed = store.openFailed,
+            adapterState = store.adapterState,
             moreHistory = store.moreHistory,
             loadingEarlier = store.loadingEarlier,
             historyCursor = store.historyCursor().orEmpty(),

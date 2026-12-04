@@ -72,6 +72,7 @@ import dev.local.herdrchat.chat.shownLiveBlocks
 import dev.local.herdrchat.chat.splitPlaceholders
 import dev.local.herdrchat.chat.streamingBlocks
 import dev.local.herdrchat.chat.turnLabels
+import dev.local.herdrchat.chat.unadaptedAgent
 import dev.local.herdrchat.chat.visibleBlocks
 import dev.local.herdrchat.chat.workingElapsed
 import dev.local.herdrchat.net.Agent
@@ -181,6 +182,8 @@ fun ChatScreen(
             liveBlocks = snapshot.liveBlocks,
         )
     }
+    // 还没接入的 agent（bridge 里没有它的适配器）：空列表不叫「空会话」，见 [unadaptedAgent]
+    val unadapted = remember(agent?.app, snapshot.adapterState) { unadaptedAgent(agent?.app, snapshot.adapterState) }
     // 顶栏、消息区都是「输入框外面」：在上面按下即清焦点收键盘（blurOnPress 标准件；底部面板与快捷 chips 同理）
     // 自动滚动触发条件只盯末尾（末块 key + 末块长度/工具数 + 进行中块 + 等待行/光标）：
     // 头部前插更早的历史消息不改变末块，FollowListTail 不会把用户拉回底部
@@ -218,7 +221,7 @@ fun ChatScreen(
             onOpenInfo = if (agent != null) ({ infoOpen = true }) else null,
         )
 
-        // 消息区三态：失败重试 > 加载中 > 空会话 > 消息列表（快照黑洞/断流时不再无声空白）。
+        // 消息区：失败重试 > 加载中 > 没接入的 agent > 空会话 > 消息列表（快照黑洞/断流时不再无声空白）。
         // 整区包一层 Box 挂「按下即失焦」：在消息区任何位置按下都收起输入框焦点与软键盘，不消费手势
         Box(
             Modifier
@@ -239,6 +242,12 @@ fun ChatScreen(
                     }
                 }
                 snapshot.loading -> LoadingState("会话加载中…")
+                // 还没接入的 agent：没有适配器给内容，整串必然是空的——说实话，不说「从手机发第一句」
+                // （它在电脑上多半正在聊，只是手机看不到）
+                unadapted != null && blocks.isEmpty() && live.isEmpty() ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("$unadapted 还没接入：手机上看不到这条会话的内容", fontSize = 13.sp, color = C.T3)
+                    }
                 // 列表是空的、且末尾既没有光标也没有等待行（列表为空而 Mods 报在回复时光标单独一行，
                 // 不能被「空会话」占位吞掉）才是空会话
                 blocks.isEmpty() && live.isEmpty() && cursorAt == CursorAt.None && !waitingReply ->

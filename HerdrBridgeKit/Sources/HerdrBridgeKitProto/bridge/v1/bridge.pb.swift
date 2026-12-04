@@ -162,12 +162,13 @@ public nonisolated enum Bridge_V1_PromptOutcome: SwiftProtobuf.Enum, Swift.CaseI
 }
 
 /// 适配器状态（agent-adapters 01）：打开会话时首条整串里带的一个字，说这条会话的内容有没有人提供、
-/// 为什么没有。没报到与不可用时整串为空，客户端据此显示一行提示（点名这条会话、要做什么）；
-/// 缺省与正常不提示。
+/// 为什么没有。缺省、没报到与不可用时整串为空，客户端据此说实话：没报到与不可用显示一行提示
+/// （点名这条会话、要做什么）；缺省不提示要做什么，但页面占位写「这种 agent 还没接入」——
+/// 它在电脑上多半正在聊，不能说成「空会话」。正常不提示。
 public nonisolated enum Bridge_V1_AdapterState: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
 
-  /// 缺省：这种 agent 没有适配器（认不出的种类，或还没接的 agent）——空白页
+  /// 缺省：这种 agent 没有适配器（认不出的种类，或还没接的 agent）——整串为空，不是「空会话」
   case unspecified // = 0
 
   /// 正常：内容由它的适配器提供

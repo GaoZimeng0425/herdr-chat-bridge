@@ -104,6 +104,7 @@ object ProtoMapping {
             more = ev.list.more,
             liveBlocks = ev.list.live.blocksList.mapNotNull(::projectedLiveBlock),
             cursor = projectedCursor(ev.list.live.cursor),
+            adapterState = adapterState(ev.list.adapterState),
         )
         Bridge.ProjectedEvent.KindCase.APPENDED ->
             projectedEntry(ev.appended, terminal)?.let { BridgeEvent.ProjectedAppended(terminal, it) }
@@ -243,6 +244,16 @@ object ProtoMapping {
         Bridge.AgentState.AGENT_STATE_ERROR -> "error"
         Bridge.AgentState.AGENT_STATE_UNSPECIFIED,
         Bridge.AgentState.UNRECOGNIZED,
+        -> null
+    }
+
+    /** 适配器状态（agent-adapters 01）：缺省与认不出的值归 null（这种 agent 没有适配器；旧 bridge 也不带）。 */
+    private fun adapterState(s: Bridge.AdapterState): String? = when (s) {
+        Bridge.AdapterState.ADAPTER_STATE_OK -> "ok"
+        Bridge.AdapterState.ADAPTER_STATE_NOT_REPORTED -> "not_reported"
+        Bridge.AdapterState.ADAPTER_STATE_UNAVAILABLE -> "unavailable"
+        Bridge.AdapterState.ADAPTER_STATE_UNSPECIFIED,
+        Bridge.AdapterState.UNRECOGNIZED,
         -> null
     }
 }

@@ -30,6 +30,8 @@ sealed interface BridgeEvent {
         val more: Boolean = false,
         val liveBlocks: List<ProjectedLiveBlock> = emptyList(),
         val cursor: ProjectedCursor = ProjectedCursor(),
+        /** 适配器状态（agent-adapters 01）：null = 缺省（这种 agent 没有适配器；旧 bridge 也不带）；"ok" / "not_reported" / "unavailable"。 */
+        val adapterState: String? = null,
     ) : BridgeEvent
 
     /**

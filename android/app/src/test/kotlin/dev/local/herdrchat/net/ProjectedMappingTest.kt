@@ -272,4 +272,21 @@ class ProjectedMappingTest {
         assertNull(plain.task)
         assertEquals("ls", plain.summary)
     }
+
+    @Test
+    fun `整串带适配器状态 转小写串 缺省归空`() {
+        fun mapped(state: Bridge.AdapterState?): BridgeEvent.ProjectedList {
+            val ev = Bridge.ProjectedEvent.newBuilder().setList(
+                Bridge.ProjectedList.newBuilder().apply { if (state != null) setAdapterState(state) },
+            ).build()
+            return ProtoMapping.projectedEvent(ev, "tA") as BridgeEvent.ProjectedList
+        }
+
+        assertEquals("ok", mapped(Bridge.AdapterState.ADAPTER_STATE_OK).adapterState)
+        assertEquals("not_reported", mapped(Bridge.AdapterState.ADAPTER_STATE_NOT_REPORTED).adapterState)
+        assertEquals("unavailable", mapped(Bridge.AdapterState.ADAPTER_STATE_UNAVAILABLE).adapterState)
+        // 缺省（这种 agent 没有适配器；旧 bridge 也不带）与认不出的值归空
+        assertNull(mapped(null).adapterState)
+        assertNull(mapped(Bridge.AdapterState.ADAPTER_STATE_UNSPECIFIED).adapterState)
+    }
 }
