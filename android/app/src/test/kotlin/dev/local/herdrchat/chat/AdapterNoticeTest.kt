@@ -23,13 +23,22 @@ class AdapterNoticeTest {
     }
 
     @Test
-    fun `内容有人提供 认不出种类 或是 Claude Code 都不出这一句`() {
+    fun `内容有人提供 没上报种类 或是 Claude Code 都不出这一句`() {
         assertNull(adapterNotice(app = "opencode", adapterState = "ok"))
         assertNull(adapterNotice(app = "omp", adapterState = "ok"))
         assertNull(adapterNotice(app = "", adapterState = null))
         assertNull(adapterNotice(app = null, adapterState = null))
         // Claude Code 的内容不靠适配器状态：旧 bridge 不带这个字段（= 缺省），不能把它说成没接入
         assertNull(adapterNotice(app = "claude-code", adapterState = null))
+        assertNull(adapterNotice(app = "claude-code", adapterState = "not_reported"))
+    }
+
+    @Test
+    fun `认不出但上报了种类的 agent 同样没有适配器 缺省时照样说还没接入`() {
+        // 2026-12-04 真机反馈的教训：这种会话在电脑上多半正在聊，不能回落成「空会话」
+        assertNotNull(adapterNotice(app = "codex", adapterState = null))
+        // 认不出的种类没有适配器，不会有「没报到 / 不可用」
+        assertNull(adapterNotice(app = "codex", adapterState = "not_reported"))
     }
 
     @Test

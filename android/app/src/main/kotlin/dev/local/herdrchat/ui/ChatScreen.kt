@@ -262,7 +262,8 @@ fun ChatScreen(
                 blocks.isEmpty() && live.isEmpty() && cursorAt == CursorAt.None && !waitingReply ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("空会话 · 从手机发第一句", fontSize = 13.sp, color = C.T3)
+                            // 字色同上面的提示（secondary）：暗底上要读得清
+                            Text("空会话 · 从手机发第一句", fontSize = 13.sp, color = C.T2)
                         }
                     }
                 else -> {
