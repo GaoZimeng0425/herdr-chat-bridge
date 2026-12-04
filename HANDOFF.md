@@ -73,6 +73,12 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **真机反馈修复：没接入的 agent 不再说「空会话」（2026-12-04，ff 到 `32fb057`，APK 16:37 已装 Pad；占位的真机画面留用户点开看）**：用户在 Pad 上
+  打开一条正在干活的 opencode 会话，正文写着「空会话 · 从手机发第一句」、输入栏却是「已工作 2m03s」——bridge 对没有适配器的 agent 发空整串
+  （适配器状态缺省），而 Android 的空态占位一律说成空会话。修：映射层取首条整串的 `adapter_state` → `ChatStore` / `Snapshot.adapterState`，
+  `unadaptedAgent(app, adapterState)`；会话页在「缺省 + 不是 Claude Code」且列表为空时写「opencode 还没接入：手机上看不到这条会话的内容」。
+  协议注释同步（缺省 ≠ 不提示；生成码只动注释）。用户直报小修复：没派评审，相关 99 条绿（新增 7 条：先红后绿）。
+  opencode / omp 的内容本身在票 10–12 / 05–07，接上后这句占位自然消失。票 02 的范围按此改过（「缺省」不再是「不显示」）。
 - **agent-adapters 01「bridge 适配器骨架」已合并部署（2026-12-04，ff 到 `07a6694`，14:51 从 main 部署；手机 / Pad 上的画面留用户看，部署租约归 main）**：
   「每种 agent 一个适配器」的骨架立起来了——`AgentAdapter` 协议 + `AdapterRegistry`（按 hc `status.app` 选）+ `Unadapted`；Claude 的会话内容逻辑原样搬进
   `ClaudeAdapter`，`HcChatSource` / `HcAgentSource` 只查终端表、按种类分派。协议只加不改：`ProjectedList.adapter_state`（缺省 / 正常 / 没报到 / 不可用），
