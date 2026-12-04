@@ -31,8 +31,8 @@ hcClient 要点：两条 `hc connect` 子进程（事件订阅 / 普通请求）
 transcript/session 要点：
 
 - `resolveSession(pid)`：`sessions/<pid>.json` → sessionId → `projects/` 目录 glob `<sessionId>.jsonl`（不拼目录名）。每次打开会话现查一遍；不盯 pid 文件。`/clear`、`/resume` 之后 Mods 为新会话报到（或 hc 表变化时读到进程文件已换号）→ 开着的 OpenProjected 流以 `UNAVAILABLE`（`session_switched`）结束，手机重开拿新会话的整串；两样都没有时重新打开才看到新会话。
-- **投影层**（`Projection.swift` `TranscriptProjection`，message-model）：会话内容唯一的翻译处——会话行（只取当前分支，`ProjectedBranch`）→ 整串：相邻 AI 块成一条、用户消息 / 工具结果行断开，工具结果回填到卡，排队附件成用户条目，压缩边界 / 打断 / API 出错出提示行，sidechain 与其余附件、元数据行不出条目；同一 uuid 只认一次。实时一侧把 Mods 原样转发的行还原成文件行的样子走同一个 `apply`（一致性性质测试钉）。按行类别转换的旧归一化（`normalizeRecords` / `TranscriptNormalizer`）已随 message-model 09 删除，`Normalize.swift` 只剩几样共用读法（工具摘要、结果预览、「你说的话」口径、模型 / effort / 上下文用量）。规则见 `docs/技术方案.md` §4.2。
-- **会话文件只在打开会话时整读一次**：`readProjectionRead` 按 1MB 分块、一块一池逐行喂投影层，整份投影跟着这条 OpenProjected 流留在内存（`ProjectedFeed`）；翻页（`HistoryProjected`）从这份投影里取、不读文件，取图（`ImageProjected`）只按记下的偏移读那一行，手动压缩后补读文件尾部（`CompactionTailReader`，有限几次）。倒读翻页器 `TranscriptPager` 与不透明游标已随 message-model 09 删除。会话路径上没有任何定时器。解析前按字节预筛行类型（`TranscriptLinePeek`）。设计见 `docs/技术方案.md` §4.3 / §4.4。
+- **投影层**（`Projection.swift` `TranscriptProjection`，message-model；agent-adapters 03 起只吃中立行）：画法规矩唯一的一处、所有 agent 共用——中立行 → 整串：相邻 AI 块成一条、用户消息 / 结果行 / 提示行断开，工具结果回填到卡，同一句只出一次（`spokenId`），同一编号只认一次。这一行算什么、显不显示归各 agent 的词典（中立行 `NeutralRow` + `ClaudeRowDictionary`，ADR 0001）：Claude 会话文件的行分类（用户输入 / 斜杠命令 / 排队附件 / 工具结果 / AI 内容块 / 压缩边界 / 打断 / API 出错）、工具摘要、任务变更、图片引用、只取当前分支（`ProjectedBranch` 是它的会话树）都在词典里，不该显示的行词典丢弃。实时一侧（票 04 之前）仍把 Mods 原样转发的行还原成文件行的样子、暂借 Claude 词典翻成中立行走同一个 `apply`（一致性性质测试钉）。按行类别转换的旧归一化（`normalizeRecords` / `TranscriptNormalizer`）已随 message-model 09 删除，`Normalize.swift` 只剩几样共用读法（工具摘要、结果预览、「你说的话」口径、正文文本、模型 / effort / 上下文用量）。规则见 `docs/技术方案.md` §4.2。
+- **会话文件只在打开会话时整读一次**：`readProjectionRead` 按 1MB 分块、一块一池逐行经 Claude 词典翻成中立行、喂投影层，整份投影跟着这条 OpenProjected 流留在内存（`ProjectedFeed`）；翻页（`HistoryProjected`）从这份投影里取、不读文件，取图（`ImageProjected`）只按记下的偏移读那一行，手动压缩后补读文件尾部（`CompactionTailReader`，有限几次）。倒读翻页器 `TranscriptPager` 与不透明游标已随 message-model 09 删除。会话路径上没有任何定时器。解析前按字节预筛行类型（`TranscriptLinePeek`）。设计见 `docs/技术方案.md` §4.3 / §4.4。
 - **实时内容**：Claude Code 里的 Mods（`mods/herdr-chat-bridge/`，0.11.0，Mac app 启动时自动安装）把每一行会话记录原样转发（`row`），另报流式正文与思考（`delta`）、工具开始（`tool`）、你发的一句（`prompt`）、一轮结束（`turn_done`）、报到心跳（`hello`）与命令清单 / 用量；实时会话台（`LiveSessions`）不判断内容，只原样转交给开着那条会话的 OpenProjected 流，由流手上的投影层算出「末尾加一条 / 按编号改一条 / 进行中接字 / 进行中整段重设」。没有任何定时器。已经开着、装（或升级）Mods 之前起的会话要用户自己 `/reload-plugins`。设计、口令与配置文件位置见 `docs/技术方案.md` §4.5 / §7.3 / §7.7。
 - **2026-11-29 修掉「客户端取消流后服务端不清理」**（merge `bca0b30`）：Open / Watch 流被取消（手机断开、
   或 bridge 停机）即退订，并以 `UNAVAILABLE`（`stream_cancelled`）收尾——两端客户端都把会话流的
@@ -73,11 +73,19 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **agent-adapters 03「中立行·历史侧」已合并部署（2026-12-04，ff 到 `9123691`：`136eb52` + 评审返修；19:13 从 main 部署；纯 bridge 重构，
+  手机 / Pad 不用换 APK、画面应与以前完全一样；部署租约仍归 main）**：投影只吃中立行（`NeutralRow` 四类 + 词典接口 `RowDictionary`）；
+  Claude 词典 `ClaudeRowDictionary` 的历史侧管行分类 / 工具摘要 / 任务变更 / 图片引用 / 当前分支（`ProjectedBranch` 是它的会话树），
+  投影只留画法规矩（成组 / 去重 / 回填 / 提示行）；实时路径暂借 Claude 词典（04 换）。验证：全量 `--no-parallel` 498 绿；
+  逐字节对照 10 个夹具 + 7 份真实会话快照（含 218.5MB）在 debug / release 下全同；release 读 218.5MB 4.61 → 4.68 s。
+  两轴评审：规范 APPROVE（P2 已返修）、规格一条 P1（技术方案未更新）已随收官文档提交。记录在 `.scratch/agent-adapters/issues/03-neutral-rows-history.md`。
+  - **下一步 = 票 04（中立行·实时侧）**，输入在票 03 Comments「给票 04 的话」；worktree `herdr-agent-adapters` 留着（与 main 同点）。
+  - 教训：验收清单里的「文档更新」别留到合并后——评审按清单逐条判，晚写就是一条 P1。
 - **agent-adapters 02「手机认得出 agent」已合并 main（2026-12-04，`88bd186` + 评审返修 `0f0b8a3`；APK 18:07 已装 Pad；真机眼验清单在票面 Comments）**：
   会话卡 / 搜索行的头像右下角叠 agent 小角标（Claude Code 星芒 / opencode 方框 / omp π，新标准件 `AgentBadge` + 三个 token）；副标题第一项 agent 名；
   确认卡 / 提问卡标题按 agent 名；会话页「没接上 / 不可用」提示行（`chat/AdapterNotice.kt`，取代 `UnadaptedAgent`），三种提示与「空会话」占位都是 secondary。
   全量 563 条（4 条截图比对红已处理）；两轴评审各一轮，各一条 P1 已返修。演示模式没做，用 private 预览顶上（**非 private 的 `@Preview` 会被 Roborazzi
-  自动收成截图用例 = 变相加样式测试**）。待用户 = 按票面清单在 Pad 上看一遍。**下一步 = 票 03（中立行·历史侧，纯 bridge，建议新开会话 `/implement`）**，04 起按链顺序。
+  自动收成截图用例 = 变相加样式测试**）。待用户 = 按票面清单在 Pad 上看一遍。（下一步原为票 03，已于同日收官，见上。）04 起按链顺序。
 - **真机反馈修复：没接入的 agent 不再说「空会话」（2026-12-04，ff 到 `32fb057`，APK 16:37 已装 Pad；占位的真机画面留用户点开看）**：用户在 Pad 上
   打开一条正在干活的 opencode 会话，正文写着「空会话 · 从手机发第一句」、输入栏却是「已工作 2m03s」——bridge 对没有适配器的 agent 发空整串
   （适配器状态缺省），而 Android 的空态占位一律说成空会话。修：映射层取首条整串的 `adapter_state` → `ChatStore` / `Snapshot.adapterState`，
@@ -97,7 +105,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
     换词补记没在真事件上观察到（那两条会话部署后没换过状态）。
   - **待用户**：手机 / Pad 上看 opencode 会话等回答时不再挂「1」、omp / opencode 卡片的计时在走、Claude 和以前一样（不用换 APK）。看完
     `zsh mac/build.sh --release` 释放部署租约。
-  - worktree `herdr-agent-adapters`（分支 `feature/agent-adapters`，与 main 同点）**留给整条票线，别删**。下一步 = 票 03（中立行·历史侧；票 02 已于同日收官，见上）；04 起按链顺序。
+  - worktree `herdr-agent-adapters`（分支 `feature/agent-adapters`，与 main 同点）**留给整条票线，别删**。（下一步原为票 03，已于同日收官，见上。）
   - 留给后面票的两句：① 「没报到 / 不可用时整串为空」靠适配器自觉，05 / 10 接真适配器时收口；② `AgentAdapter.open` 回 nil 只有 `Unadapted` 用，
     登记了的适配器交不出内容也要回带自己状态的空整串。
 - **工具调用详情 `tool-detail` 已合并（2026-12-03，合并回 main，worktree 已删）**：用户 12-02 报「工具卡只有截断一行、点不开」。
