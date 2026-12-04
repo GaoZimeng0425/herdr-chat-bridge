@@ -1,0 +1,73 @@
+import Foundation
+import HerdrBridgeKit
+import Testing
+
+/// BridgeConfig——bun config.json 的兼容读取（05 票：mac app 复用既有配置文件，
+/// 手机端/用户无需改配置；historyLimit 在 Swift 版由服务层固定 50，忽略该键）。
+@Suite
+struct BridgeConfigTests {
+
+  func tempConfig(_ json: String) throws -> URL {
+    let url = FileManager.default.temporaryDirectory
+      .appendingPathComponent("cfg-\(UUID().uuidString).json")
+    try json.write(to: url, atomically: true, encoding: .utf8)
+    return url
+  }
+
+  @Test func missingFileGivesDefaults() throws {
+    // hcDefaultPath 指到不存在的路径 → 保持字面默认（存在时会替换成绝对路径，
+    // 由 defaultListenResolvesHcToAbsolutePathWhenPresent 钉住）
+    let config = BridgeConfig.load(
+      path: FileManager.default.temporaryDirectory.appendingPathComponent("nope-\(UUID()).json"),
+      hcDefaultPath: "/nonexistent/hc-for-test"
+    )
+    #expect(config.listenHost == "100.119.43.15")
+    #expect(config.listenPort == 7790)
+    #expect(config.tailnetUser == nil)
+    #expect(config.hcCommand == ["hc", "connect"])
+  }
+
+  @Test func parsesBunCompatFields() throws {
+    let url = try tempConfig(
+      """
+      {"listen":"100.64.0.1:7001","tailnetUser":"gao@example.com","historyLimit":50,
+       "hcCommand":["/opt/hc","connect","--verbose"]}
+      """
+    )
+    let config = BridgeConfig.load(path: url)
+    #expect(config.listenHost == "100.64.0.1")
+    #expect(config.listenPort == 7001)
+    #expect(config.tailnetUser == "gao@example.com")
+    #expect(config.hcCommand == ["/opt/hc", "connect", "--verbose"])
+  }
+
+  @Test func badJsonFallsBackToDefaults() throws {
+    let config = BridgeConfig.load(path: try tempConfig("{not json"))
+    #expect(config.listenPort == 7790)
+    #expect(config.listenHost == "100.119.43.15")
+  }
+
+  @Test func shortHcCommandFallsBackToDefault() throws {
+    // 只配 ["hc"]（缺 "connect" 参数）静默落默认——runProcess 要完整命令行
+    let config = BridgeConfig.load(path: try tempConfig(#"{"hcCommand":["hc"]}"#), hcDefaultPath: "/nonexistent/hc-for-test")
+    #expect(config.hcCommand == ["hc", "connect"])
+  }
+
+  @Test func defaultListenResolvesHcToAbsolutePathWhenPresent() throws {
+    // bun 默认 ["hc","connect"] 依赖 PATH；GUI app 的 PATH 很短（launchd），
+    // 默认命令解析成 ~/.local/bin/hc 绝对路径（存在时）
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    let exists = FileManager.default.isExecutableFile(
+      atPath: home.appendingPathComponent(".local/bin/hc").path
+    )
+    let config = BridgeConfig.load(
+      path: FileManager.default.temporaryDirectory.appendingPathComponent("nope-\(UUID()).json"),
+      hcDefaultPath: home.appendingPathComponent(".local/bin/hc").path
+    )
+    if exists {
+      #expect(config.hcCommand == [home.appendingPathComponent(".local/bin/hc").path, "connect"])
+    } else {
+      #expect(config.hcCommand == ["hc", "connect"])
+    }
+  }
+}
