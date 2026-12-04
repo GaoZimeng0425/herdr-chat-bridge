@@ -70,7 +70,7 @@ struct ReplShellHistoryTests {
   ]
 
   @Test func onlyTheRealToolShows() {
-    let entries = TranscriptProjection.project(Self.lines.compactMap { HcJSON.parse(Data($0.utf8))?.object })
+    let entries = TranscriptProjection.project(ClaudeRowDictionary().rows(from: Self.lines.compactMap { HcJSON.parse(Data($0.utf8))?.object }))
     let tools = entries.flatMap { entry -> [String] in
       guard case .assistant(let parts) = entry.kind else { return [] }
       return parts.compactMap { part -> String? in

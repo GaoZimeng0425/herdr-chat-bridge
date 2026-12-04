@@ -1,29 +1,29 @@
 import Foundation
 import HerdrBridgeKitProto
 
-/// 投影层（message-model，GLOSSARY「投影」）：会话行序列 → 手机要画的整串。会话内容唯一的翻译处——
-/// 这一行算什么、显不显示、怎么成组，都只在这里判断；读文件的、搬运的、手机都不做。
+/// 投影层（message-model，GLOSSARY「投影」）：中立行序列 → 手机要画的整串。所有 agent 共用这一份画法规矩——
+/// 成组、去重、回填、提示行排在哪，只在这里判断；这一行算什么、显不显示归各 agent 的词典（ADR 0001，agent-adapters 03），
+/// 读文件的、搬运的、手机都不做判断。
 ///
-/// 纯值类型：从空开始逐行 `apply`，任何时刻的 `entries` 就是到这一行为止的整串。打开会话时整读文件逐行喂
-/// （02）；实时一侧（03）把 Mods 原样转发的行经 `apply(mods:)` 还原成文件那一行的样子、接着喂同一个值——两条路
-/// 走的是同一份规则（一致性性质测试钉）。整串只会「末尾加一条」或「按编号改一条」：`takeChanges()` 交出上次以来的这两种变化。
+/// 纯值类型：从空开始逐行 `apply`，任何时刻的 `entries` 就是到这一行为止的整串。打开会话时整读文件、逐行经词典翻好喂进来
+/// （02）；实时一侧（03）把 Mods 原样转发的行经 `apply(mods:)` 还原成会话文件那一行的样子、暂借 Claude 词典翻成中立行接着喂
+/// 同一个值——两条路走的是同一份规则（一致性性质测试钉；Mods 的行由词典直接翻是 agent-adapters 04 的事）。
+/// 整串只会「末尾加一条」或「按编号改一条」：`takeChanges()` 交出上次以来的这两种变化。
 ///
-/// 规则（spec「显示规则」；排序与分支选择 06 票起，本票按文件里的先后）：
-/// - 用户消息 = 普通用户行（字符串正文，剥掉系统标签后非空；不是 isMeta、任务通知、打断标记、命令的 caveat 说明；粘贴了图片的那句取其文字块）与插进这一轮的排队附件
-///   （`queued_command`、命令模式 prompt、来源是人、不是 isMeta，正文取 `attachment.prompt`）→ 用户气泡。
-///   同一句只出一次：附件的 `source_uuid` 对上已出过的用户行（或反过来）就不再出，留在先到的位置。
-/// - AI 块（正文、思考、工具卡）按行在文件里的位置；相邻的 AI 块成一条，用户消息或带工具结果的行把它断开
+/// 规则（spec「显示规则」；先后与分支选择 06 票起——分支归词典，这里按喂进来的先后）：
+/// - `user` → 用户气泡（哪些记录是你说的话，词典已经认好）。同一句只出一次：按 `spokenId` 认，对上已出过的就不再出，
+///   留在先到的位置。
+/// - AI 块（正文、思考、工具卡）按行先后；相邻的 AI 块成一条，用户消息、带工具结果的行、提示行把它断开
 ///   （同一 `message.id` 被工具结果隔开就是两条；只认结果所属的调用出现过的——Code Mode 的 `script_…` 结果
-///   在文件里是附件、在 Mods 那边是工具结果行，两边都不断组）。REPL / Poll 外壳不出卡。工具结果回填到它的那张卡上。
-/// - 其它一律不出条目、也不断开成组：附件（hook、环境、任务通知…）、系统行、元数据行、isMeta、sidechain。
-/// - 同一 `uuid` 的行只认第一次；没有 uuid 的行不认。
+///   在文件里是附件、在 Mods 那边是工具结果行，两边都不断组）。工具结果回填到它的那张卡上。
+/// - 同一编号的行只认第一次。
 struct TranscriptProjection: Sendable {
   private(set) var entries: [ProjectedEntry] = []
   /// 已认过的行编号（同一行写了两遍只认第一次）。
   private var seenRows: Set<String> = []
-  /// 已出过气泡的「这一句」的编号：用户行的 uuid、排队附件的 source_uuid。
+  /// 已出过气泡的「这一句」的编号（中立行的 `spokenId`）。
   private var spokenIds: Set<String> = []
-  /// 正在接 AI 块的那一条（下标）；用户消息、工具结果把它断开。
+  /// 正在接 AI 块的那一条（下标）；用户消息、工具结果、提示行把它断开。
   private var openAssistant: Int?
   /// 工具调用号 → 它的卡在哪一条的第几块。
   private var toolCards: [String: (entry: Int, part: Int)] = [:]
@@ -50,171 +50,52 @@ struct TranscriptProjection: Sendable {
 
   init() {}
 
-  /// 一次性投影整份行序列（纯函数入口）。
-  static func project(_ rows: [[String: HcJSON]]) -> [ProjectedEntry] {
+  /// 一次性投影整串中立行（纯函数入口）。
+  static func project(_ rows: [NeutralRow]) -> [ProjectedEntry] {
     var projection = TranscriptProjection()
     for row in rows { projection.apply(row) }
     return projection.entries
   }
 
-  /// 接上一行。
-  /// 没有 uuid 的行认不出是哪一行（真实会话里用户 / 助手 / 附件行都带），不出条目。
-  mutating func apply(_ row: [String: HcJSON]) {
-    guard row["isSidechain"]?.bool != true, let uuid = row["uuid"]?.string else { return }
-    guard seenRows.insert(uuid).inserted else { return }
-    switch row["type"]?.string {
-    case "user": applyUser(row, uuid: uuid)
-    case "assistant": applyAssistant(row, uuid: uuid)
-    case "attachment": applyAttachment(row, uuid: uuid)
-    case "system": applySystem(row, uuid: uuid)
-    default: break
+  /// 接上一行中立行。同一编号的行只认第一次。
+  mutating func apply(_ row: NeutralRow) {
+    guard seenRows.insert(row.id).inserted else { return }
+    switch row.kind {
+    case .user(let text, let images, let spokenId):
+      openAssistant = nil
+      guard spokenIds.insert(spokenId).inserted else { return }
+      entries.append(ProjectedEntry(id: row.id, ts: row.ts, kind: .user(text, images: images)))
+    case .assistant(let parts, let landedTools):
+      applyAssistant(parts, landed: landedTools, id: row.id, ts: row.ts)
+    case .toolResults(let results, let images):
+      applyToolResults(results, images: images, id: row.id, ts: row.ts)
+    case .notice(let notice):
+      appendNotice(notice, id: row.id, ts: row.ts)
     }
-  }
-
-  /// 系统行里只有压缩边界出条目：一行「已压缩上下文」（编号取边界行的 uuid）。
-  private mutating func applySystem(_ row: [String: HcJSON], uuid: String) {
-    guard row["subtype"]?.string == "compact_boundary" else { return }
-    appendNotice(.compacted, id: uuid, row: row)
   }
 
   /// 提示行：断开正在接的 AI 块，接在末尾。
-  private mutating func appendNotice(_ notice: ProjectedNoticeValue, id: String, row: [String: HcJSON]) {
+  private mutating func appendNotice(_ notice: ProjectedNoticeValue, id: String, ts: String) {
     openAssistant = nil
-    entries.append(ProjectedEntry(id: id, ts: row["timestamp"]?.string ?? "", kind: .notice(notice)))
+    entries.append(ProjectedEntry(id: id, ts: ts, kind: .notice(notice)))
   }
 
-  private mutating func applyUser(_ row: [String: HcJSON], uuid: String) {
-    // 压缩摘要（给模型看的那段总结，终端里也折叠着）不是你说的话；压缩的提示行出在边界那一行
-    if row["isCompactSummary"]?.bool == true { return }
-    if Self.isInterruptMarker(row) {
-      appendNotice(.interrupted, id: uuid, row: row)
-      return
+  private mutating func applyAssistant(_ parts: [NeutralPart], landed: [String], id: String, ts: String) {
+    // 外壳工具不出卡，但它的调用号照样记下：结果行只有对得上出现过的调用才断开成组，进行中区域据此撤掉同号的工具卡
+    if !landed.isEmpty {
+      toolCalls.formUnion(landed)
+      liveArea.toolsLanded(Set(landed))
     }
-    if let text = Self.slashCommand(row) ?? Self.spoken(userInputText(row)) ?? Self.pastedImageText(row) {
-      openAssistant = nil
-      guard spokenIds.insert(uuid).inserted else { return }
-      // 你粘贴的图（08）：挂在这句话上，只给引用
-      let images = row["isMeta"]?.bool == true ? [] : ImageRefValue.topLevel(row["message"]?["content"]?.array ?? [], rowId: uuid)
-      entries.append(ProjectedEntry(id: uuid, ts: row["timestamp"]?.string ?? "", kind: .user(text, images: images)))
-      return
-    }
-    guard case .array(let blocks)? = row["message"]?["content"] else { return }
-    let results = blocks.filter { $0["type"]?.string == "tool_result" }
-    let images = ImageRefValue.inToolResults(blocks, rowId: uuid)
-    guard results.contains(where: { toolCalls.contains($0["tool_use_id"]?.string ?? "") }) || !images.isEmpty else { return }
-    openAssistant = nil
-    for block in results {
-      // 结果那一行的编号记到它的调用上（tool-detail）
-      if let id = block["tool_use_id"]?.string { toolRows[id]?.result = uuid }
-      fillToolCard(block)
-    }
-    // 工具看的图（08）：接在那次工具调用之后，单独一条只有图的 AI 条目（Code Mode 下在 Poll 的结果里，那张外壳卡不出）
-    if !images.isEmpty {
-      entries.append(ProjectedEntry(id: uuid, ts: row["timestamp"]?.string ?? "", kind: .assistant(images.map(ChatPart.image))))
-    }
-  }
-
-  /// 你粘贴了图片的那句（message-model 08 之前只出文字）：正文是块数组、顶层带图片块（工具看过的图在 tool_result
-  /// 里面一层，不在顶层），不是 isMeta。取其中文字块。
-  private static func pastedImageText(_ row: [String: HcJSON]) -> String? {
-    guard
-      row["isMeta"]?.bool != true,
-      case .array(let blocks)? = row["message"]?["content"],
-      blocks.contains(where: { $0["type"]?.string == "image" })
-    else { return nil }
-    return spokenText(blocks.compactMap { $0["type"]?.string == "text" ? $0["text"]?.string : nil }.joined(separator: "\n"))
-  }
-
-  /// 剥过系统标签的用户原文里，还不是「你说的话」的：打断标记（另出提示行）、命令的 caveat 说明
-  /// （文件里它是 isMeta；Mods 的 command 门看得到它，却不带 isMeta——按正文认，两条路同一口径）。
-  private static func spoken(_ text: String?) -> String? {
-    guard let text else { return nil }
-    if text.hasPrefix("<local-command-caveat>") { return nil }
-    if isInterruptText(text) { return nil }
-    return text
-  }
-
-  /// 斜杠命令那一行（`<command-name>/x</command-name>…<command-args>…</command-args>`）显示成「/命令名 参数」
-  /// （06，用户拍板 2026-12-03：原样标签不可读，整行藏掉又看不到自己敲过的命令）；没参数就只有命令名。
-  private static func slashCommand(_ row: [String: HcJSON]) -> String? {
-    guard row["isMeta"]?.bool != true, case .string(let content)? = row["message"]?["content"],
-      let name = tagged("command-name", in: content), !name.isEmpty
-    else { return nil }
-    let args = tagged("command-args", in: content) ?? ""
-    return args.isEmpty ? name : "\(name) \(args)"
-  }
-
-  /// `<tag>…</tag>` 里的文字（去掉首尾空白）；没有这个标签 → nil。
-  private static func tagged(_ tag: String, in text: String) -> String? {
-    guard let open = text.range(of: "<\(tag)>"),
-      let close = text.range(of: "</\(tag)>", range: open.upperBound..<text.endIndex)
-    else { return nil }
-    return text[open.upperBound..<close.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
-  }
-
-  /// 打断标记：`[Request interrupted by user]` 或 `[Request interrupted by user for tool use]`。
-  private static func isInterruptText(_ text: String) -> Bool {
-    text.hasPrefix("[Request interrupted by user") && text.hasSuffix("]")
-  }
-
-  /// 打断标记那一行：用户行、不是 isMeta、正文（字符串，或只有文字块）就是打断标记。打断工具调用时工具结果里也是这句，
-  /// 那是工具卡的出错结果，不算。
-  private static func isInterruptMarker(_ row: [String: HcJSON]) -> Bool {
-    guard row["isMeta"]?.bool != true else { return false }
-    let content = row["message"]?["content"]
-    if let blocks = content?.array, !blocks.allSatisfy({ $0["type"]?.string == "text" }) { return false }
-    return isInterruptText(plainText(content).trimmingCharacters(in: .whitespacesAndNewlines))
-  }
-
-  /// API 出错那一行：Claude Code 合成的助手行（`<synthetic>`）、只有文字。文件里带 `isApiErrorMessage` 就以它为准；
-  /// Mods 转发的行不带这个字段（请求形态），合成的纯文字行只有出错与「No response requested.」两种（本机 1,729 个会话实测），
-  /// 后者照常是 AI 正文。
-  private static func apiErrorText(_ row: [String: HcJSON]) -> String? {
-    guard row["message"]?["model"]?.string == "<synthetic>", let blocks = row["message"]?["content"]?.array,
-      !blocks.isEmpty, blocks.allSatisfy({ $0["type"]?.string == "text" })
-    else { return nil }
-    let text = plainText(.array(blocks))
-    switch row["isApiErrorMessage"]?.bool {
-    case true?: return text
-    case false?: return nil
-    case nil: return text == "No response requested." ? nil : text
-    }
-  }
-
-  private mutating func applyAttachment(_ row: [String: HcJSON], uuid: String) {
-    guard
-      let attachment = row["attachment"], attachment["type"]?.string == "queued_command",
-      attachment["commandMode"]?.string == "prompt",
-      attachment["isMeta"]?.bool != true,
-      (attachment["origin"]?["kind"]?.string ?? "human") == "human",
-      let text = spokenText(promptText(attachment["prompt"]))
-    else { return }
-    openAssistant = nil
-    let source = attachment["source_uuid"]?.string ?? uuid
-    guard spokenIds.insert(source).inserted else { return }
-    entries.append(ProjectedEntry(id: uuid, ts: row["timestamp"]?.string ?? "", kind: .user(text)))
-  }
-
-  private mutating func applyAssistant(_ row: [String: HcJSON], uuid: String) {
-    if let text = Self.apiErrorText(row) {
-      appendNotice(.apiError(text), id: uuid, row: row)
-      return
-    }
-    guard case .array(let blocks)? = row["message"]?["content"] else { return }
-    for block in blocks {
-      if block["type"]?.string == "tool_use", let id = block["id"]?.string {
-        toolCalls.insert(id)
-        liveArea.toolsLanded([id])
-      }
-      guard let part = Self.visiblePart(block) else { continue }
-      let index = assistantEntry(id: uuid, ts: row["timestamp"]?.string ?? "")
-      guard case .assistant(var parts) = entries[index].kind else { continue }
-      parts.append(part)
-      entries[index].kind = .assistant(parts)
+    for part in parts {
+      let shown = Self.chatPart(part)
+      let index = assistantEntry(id: id, ts: ts)
+      guard case .assistant(var blocks) = entries[index].kind else { continue }
+      blocks.append(shown)
+      entries[index].kind = .assistant(blocks)
       touched.insert(index)
-      if case .tool(let call) = part {
-        toolCards[call.toolUseId] = (index, parts.count - 1)
-        if toolRows[call.toolUseId] == nil { toolRows[call.toolUseId] = ToolRowRef(call: uuid, result: nil) }
+      if case .tool(let call) = shown {
+        toolCards[call.toolUseId] = (index, blocks.count - 1)
+        if toolRows[call.toolUseId] == nil { toolRows[call.toolUseId] = ToolRowRef(call: id, result: nil) }
       }
     }
   }
@@ -227,51 +108,44 @@ struct TranscriptProjection: Sendable {
     return entries.count - 1
   }
 
-  /// 一个 AI 块显示成什么；不显示（空正文、空思考、外壳工具、不认识的块）→ nil。
-  private static func visiblePart(_ block: HcJSON) -> ChatPart? {
-    switch block["type"]?.string {
-    case "text":
-      let text = block["text"]?.string ?? ""
-      return text.isEmpty ? nil : .text(text)
-    case "thinking":
-      let text = block["thinking"]?.string ?? ""
-      return text.isEmpty ? nil : .reasoning(ChatThinking(text: truncateThinking(text)))
-    case "tool_use":
-      let name = block["name"]?.string ?? "?"
-      guard !replShellTools.contains(name) else { return nil }
-      return .tool(ChatToolCall(
-        toolUseId: block["id"]?.string ?? UUID().uuidString, name: name,
-        summary: toolSummary(name: name, input: block["input"]), task: taskChange(name: name, input: block["input"])))
-    default:
-      return nil
+  /// 中立行里的一个 AI 块 → 整串里的一块。思考按历史上的上限截断（05 票；折叠卡展开要能看实质内容）。
+  private static func chatPart(_ part: NeutralPart) -> ChatPart {
+    switch part {
+    case .text(let text): return .text(text)
+    case .thinking(let text): return .reasoning(ChatThinking(text: truncateThinking(text)))
+    case .tool(let id, let name, let summary, let task):
+      return .tool(ChatToolCall(toolUseId: id, name: name, summary: summary, task: task))
+    }
+  }
+
+  private mutating func applyToolResults(_ results: [NeutralToolResult], images: [ImageRefValue], id: String, ts: String) {
+    // 结果行只有对得上出现过的调用才断开成组；带图的（工具看的图）一定出
+    guard results.contains(where: { toolCalls.contains($0.toolUseId) }) || !images.isEmpty else { return }
+    openAssistant = nil
+    for result in results {
+      // 结果那一行的编号记到它的调用上（tool-detail）
+      toolRows[result.toolUseId]?.result = id
+      fillToolCard(result)
+    }
+    // 工具看的图（08）：接在那次工具调用之后，单独一条只有图的 AI 条目（Code Mode 下在 Poll 的结果里，那张外壳卡不出）
+    if !images.isEmpty {
+      entries.append(ProjectedEntry(id: id, ts: ts, kind: .assistant(images.map(ChatPart.image))))
     }
   }
 
   /// 工具结果回填到它的卡（卡不在、或是外壳工具的结果：跳过）。
-  private mutating func fillToolCard(_ block: HcJSON) {
-    guard
-      let id = block["tool_use_id"]?.string, let at = toolCards[id],
+  private mutating func fillToolCard(_ result: NeutralToolResult) {
+    guard let at = toolCards[result.toolUseId],
       case .assistant(var parts) = entries[at.entry].kind,
       case .tool(var call) = parts[at.part]
     else { return }
-    let text = resultText(content: block["content"])
-    call.result = ChatToolResult(ok: block["is_error"]?.bool != true, preview: toolResultPreview(text))
-    if case .created(nil, let title, let description)? = call.task, let number = createdTaskId(text) {
+    call.result = ChatToolResult(ok: result.ok, preview: result.preview)
+    if case .created(nil, let title, let description)? = call.task, let number = result.createdTaskId {
       call.task = .created(id: number, title: title, description: description)
     }
     parts[at.part] = .tool(call)
     entries[at.entry].kind = .assistant(parts)
     touched.insert(at.entry)
-  }
-
-  /// 排队附件的 prompt：字符串，或 content 块数组（取其中的文字块）。
-  private func promptText(_ prompt: HcJSON?) -> String {
-    switch prompt {
-    case .string(let s): s
-    case .array(let blocks):
-      blocks.compactMap { $0["type"]?.string == "text" ? $0["text"]?.string : nil }.joined(separator: "\n")
-    default: ""
-    }
   }
 }
 
@@ -303,7 +177,7 @@ extension TranscriptProjection {
     switch row.door {
     case "response":
       // 合成行（REPL 层的工具调用、API 出错）认 model：Mods 放在 origin 里，文件放在 message 里
-      apply(Self.fileRow(type: "assistant", uuid: row.uuid, ts: ts, content: row.message["content"], model: row.origin["model"]))
+      applyClaude(Self.fileRow(type: "assistant", uuid: row.uuid, ts: ts, content: row.message["content"], model: row.origin["model"]))
     case "command" where Self.isCompactCommand(row) && row.uuid.map { !seenRows.contains($0) } == true:
       // 压缩已完成（01 实测：与文件里边界行的时刻相差约 20 毫秒，文件可能晚写）：这一行等补读时按文件先后接
       tailWanted = row
@@ -314,11 +188,11 @@ extension TranscriptProjection {
         // 回复中途说的那句没赶上插入、这一轮结束后成了下一轮的开头（01 实测：没有 queue 门事件）
         queued.remove(at: i)
       }
-      apply(Self.fileRow(type: "user", uuid: row.uuid, ts: ts, content: content))
+      applyClaude(Self.fileRow(type: "user", uuid: row.uuid, ts: ts, content: content))
     case "tool-result":
-      apply(Self.fileRow(type: "user", uuid: row.uuid, ts: ts, content: row.message["content"]))
+      applyClaude(Self.fileRow(type: "user", uuid: row.uuid, ts: ts, content: row.message["content"]))
     case "queue":
-      queueReported(Self.plainText(row.message["content"]))
+      queueReported(plainText(row.message["content"]))
     case "delivery":
       delivered(row, ts: ts)
     default:
@@ -331,15 +205,11 @@ extension TranscriptProjection {
   /// 补读到的会话文件尾部（到 `/compact` 那一行为止，按文件先后）：只接最后一道压缩边界起的行——Mods 看不到的边界出提示行，
   /// 看得到的按 uuid 只认一次；边界之前 Mods 没送来的行（例如打开后的自动压缩边界）此刻接在末尾位置就错了，留给重开会话。
   /// 补读不到（nil：文件迟迟没写出）就算了——那一行本来就不出条目，提示行等重开会话时出现。
-  mutating func applyTail(_ rows: [[String: HcJSON]]?) {
+  mutating func applyTail(_ rows: [NeutralRow]?) {
     tailWanted = nil
     let rows = rows ?? []
-    guard let boundary = rows.lastIndex(where: Self.isCompactBoundary) else { return }
+    guard let boundary = rows.lastIndex(where: { $0.kind == .notice(.compacted) }) else { return }
     for row in rows[boundary...] { apply(row) }
-  }
-
-  private static func isCompactBoundary(_ row: [String: HcJSON]) -> Bool {
-    row["type"]?.string == "system" && row["subtype"]?.string == "compact_boundary"
   }
 
   /// command 门的 `<command-name>/compact</command-name>` 那一行。
@@ -347,11 +217,11 @@ extension TranscriptProjection {
     plainText(row.message["content"]).contains("<command-name>/compact</command-name>")
   }
 
-  /// 这条 prompt 门的行是不是「你说的话」（用来在用户发下一句时撤掉上一轮留下的半截，与 `applyUser` 同一口径）。
+  /// 这条 prompt 门的行是不是「你说的话」（用来在用户发下一句时撤掉上一轮留下的半截，与用户气泡同一口径）。
   static func isSpokenPromptRow(_ row: ModsRow) -> Bool {
     guard row.door == "prompt", row.agentId == nil else { return false }
-    let file = fileRow(type: "user", uuid: row.uuid, ts: "", content: promptContent(row.message["content"]))
-    return spoken(userInputText(file)) != nil || pastedImageText(file) != nil
+    return ClaudeRowDictionary.isSpokenUserRow(
+      fileRow(type: "user", uuid: row.uuid, ts: "", content: promptContent(row.message["content"])))
   }
 
   /// 新路（message-model 04）统一入口：处理行或流式片段 / 工具 / 心跳 / 轮结束 / 终端结束。
@@ -459,14 +329,14 @@ extension TranscriptProjection {
       let uuid = row.uuid
     else { return }
     // 渲染文本里含着的入队原文可能不止一句（「好」也含在「好的」的渲染文本里）：取最长的，一样长取先入队的
-    let rendered = Self.plainText(row.message["content"])
+    let rendered = plainText(row.message["content"])
     let candidates = queued.indices.filter { rendered.contains(queued[$0]) }
     guard let i = candidates.max(by: { queued[$0].count < queued[$1].count || (queued[$0].count == queued[$1].count && $0 > $1) })
     else { return }
     let text = queued.remove(at: i)
     absorbed.append(text)
     if absorbed.count > Self.queuedLimit { absorbed.removeFirst() }
-    apply([
+    applyClaude([
       "type": "attachment", "uuid": .string(uuid), "timestamp": .string(ts),
       "attachment": [
         "type": "queued_command", "commandMode": "prompt", "origin": ["kind": "human"], "prompt": .string(text),
@@ -493,14 +363,9 @@ extension TranscriptProjection {
     return .string(plainText(content))
   }
 
-  /// 字符串正文，或块数组里文字块拼起来的文本。
-  static func plainText(_ content: HcJSON?) -> String {
-    switch content {
-    case .string(let s): s
-    case .array(let blocks):
-      blocks.compactMap { $0["type"]?.string == "text" ? $0["text"]?.string : nil }.joined(separator: "\n")
-    default: ""
-    }
+  /// 还原出的会话文件行经 Claude 词典翻成中立行再接；词典丢掉的（不该显示的、认不出编号的）不接。
+  private mutating func applyClaude(_ fileRow: [String: HcJSON]) {
+    if let neutral = ClaudeRowDictionary.row(fileRow) { apply(neutral) }
   }
 }
 
@@ -766,13 +631,13 @@ struct ProjectedLiveArea: Equatable, Sendable {
         }
       } else if row.door == "prompt", TranscriptProjection.isSpokenPromptRow(row) {
         clearLeftovers()
-        pending.landed(TranscriptProjection.plainText(row.message["content"]))
+        pending.landed(plainText(row.message["content"]))
       } else if row.door == "queue" {
-        pending.queueReported(TranscriptProjection.plainText(row.message["content"]))
+        pending.queueReported(plainText(row.message["content"]))
       } else if row.door == "delivery", row.message["name"]?.string == "queued_command",
         row.origin["kind"]?.string == "composer"
       {
-        pending.delivered(rendered: TranscriptProjection.plainText(row.message["content"]))
+        pending.delivered(rendered: plainText(row.message["content"]))
       }
     }
   }

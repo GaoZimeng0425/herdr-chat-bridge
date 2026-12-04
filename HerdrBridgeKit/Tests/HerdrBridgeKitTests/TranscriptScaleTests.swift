@@ -27,7 +27,7 @@ struct TranscriptScaleTests {
     defer { try? FileManager.default.removeItem(at: file) }
     let read = try readProjectionRead(path: file.path)
 
-    let expected = TranscriptProjection.project(lines.compactMap { HcJSON.parse(Data($0.utf8))?.object })
+    let expected = TranscriptProjection.project(ClaudeRowDictionary().rows(from: lines.compactMap { HcJSON.parse(Data($0.utf8))?.object }))
     // 每轮 = 用户气泡 + 工具结果前后两条 AI 条目
     #expect(read.projection.entries.count == 24)
     #expect(read.projection.entries == expected)
@@ -83,7 +83,7 @@ struct TranscriptScaleTests {
     let lines = [toolUse, String(decoding: toolResult, as: UTF8.self)]
     var entries: [ProjectedEntry] = []
     autoreleasepool {  // 解析树在这里面就放掉了
-      entries = TranscriptProjection.project(lines.compactMap { HcJSON.parse(Data($0.utf8))?.object })
+      entries = TranscriptProjection.project(ClaudeRowDictionary().rows(from: lines.compactMap { HcJSON.parse(Data($0.utf8))?.object }))
     }
     do {
       guard case .assistant(let parts)? = entries.first?.kind, case .tool(let call)? = parts.first else {

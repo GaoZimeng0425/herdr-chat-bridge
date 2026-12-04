@@ -27,7 +27,7 @@ struct NormalizeTests {
 
   /// 逐行解析（坏行跳过）后一次性投影。
   static func project(_ lines: [String]) -> [ProjectedEntry] {
-    TranscriptProjection.project(lines.compactMap { HcJSON.parse(Data($0.utf8))?.object })
+    TranscriptProjection.project(ClaudeRowDictionary().rows(from: lines.compactMap { HcJSON.parse(Data($0.utf8))?.object }))
   }
 
   let entries = NormalizeTests.project(NormalizeTests.fixtureLines)

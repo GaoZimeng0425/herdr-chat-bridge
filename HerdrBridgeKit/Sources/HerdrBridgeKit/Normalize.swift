@@ -1,7 +1,7 @@
 import Foundation
 
-/// 会话记录里几样字段的读法，投影层、Agent 视图、实时会话台共用：tool_use 摘要与 tool_result 预览的生成规则
-/// （移植 summarize.ts，技术方案 §4.2）、「你说的话」的口径、模型 / effort / 上下文用量。
+/// 会话记录里几样字段的读法，投影层、Claude 词典、Agent 视图、实时会话台共用：tool_use 摘要与 tool_result 预览的生成规则
+/// （移植 summarize.ts，技术方案 §4.2）、「你说的话」的口径、正文的读法、模型 / effort / 上下文用量。
 let summaryLimit = 80
 let previewLimit = 500
 
@@ -71,6 +71,16 @@ func spokenText(_ content: String) -> String? {
   if content.contains("<task-notification>") { return nil }
   let text = stripSystemTags(content)
   return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+}
+
+/// 正文的文字（字符串正文，或块数组里文字块拼起来的文本，用换行拼）；别的形状 → 空串。
+func plainText(_ content: HcJSON?) -> String {
+  switch content {
+  case .string(let s): s
+  case .array(let blocks):
+    blocks.compactMap { $0["type"]?.string == "text" ? $0["text"]?.string : nil }.joined(separator: "\n")
+  default: ""
+  }
 }
 
 /// 一条记录是不是「这个会话的助手消息」、用的什么模型：type=assistant、非 sidechain（子 agent 的

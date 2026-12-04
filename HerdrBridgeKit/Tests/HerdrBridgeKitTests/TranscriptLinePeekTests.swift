@@ -103,7 +103,7 @@ struct TranscriptLinePeekTests {
   // MARK: - 契约：预筛说无关的行，完整解析后真的不出条目
   //
   // 基准必须不经预筛——读文件的入口（`readProjectionRead`）内部走预筛，拿它当基准是同义反复（预筛改坏也照样绿）。
-  // 所以这里把每行完整解析，直接喂 `TranscriptProjection.apply`（它本身不预筛）。
+  // 所以这里把每行完整解析，经 Claude 词典翻成中立行再喂投影（词典与投影都不预筛）。
 
   @Test func filteredOutLinesAreNeverProjectionRows() {
     let lines = SyntheticTranscript.lines(turns: 40, fillerBytesPerTurn: 4_000) + lookalikeLines
@@ -115,7 +115,7 @@ struct TranscriptLinePeekTests {
         continue
       }
       var projection = TranscriptProjection()
-      projection.apply(parsed)
+      if let neutral = ClaudeRowDictionary.row(parsed) { projection.apply(neutral) }
       #expect(projection.entries.isEmpty, "被筛掉的行出了条目：\(record.prefix(60))")
     }
   }
@@ -125,8 +125,8 @@ struct TranscriptLinePeekTests {
     let kept = lines.filter { mayBeProjectionRow($0.utf8) }
     #expect(kept.count > 100 && kept.count < lines.count)
     // 基准：每行都完整解析后喂投影，不看 type；对照：只喂预筛留下的行
-    let reference = TranscriptProjection.project(lines.compactMap { HcJSON.parse(Data($0.utf8))?.object })
-    let actual = TranscriptProjection.project(kept.compactMap { HcJSON.parse(Data($0.utf8))?.object })
+    let reference = TranscriptProjection.project(ClaudeRowDictionary().rows(from: lines.compactMap { HcJSON.parse(Data($0.utf8))?.object }))
+    let actual = TranscriptProjection.project(ClaudeRowDictionary().rows(from: kept.compactMap { HcJSON.parse(Data($0.utf8))?.object }))
     #expect(reference.count > 100)  // 合成会话确实投影出了东西，比对不是空对空
     #expect(actual == reference)
   }

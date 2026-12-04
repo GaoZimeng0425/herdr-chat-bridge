@@ -19,45 +19,49 @@ struct ProjectionRead: Sendable {
   var rowOffsets: [String: Int] = [:]
 }
 
-/// 一次性读完整份会话文件，逐行喂投影层（message-model 02），交出整份投影（打开会话后它跟着流留在内存，实时一侧接着 apply）。
-/// 投影层不关心的行（元数据、除排队附件外的附件…）在解析前就筛掉——只是省事，筛不筛结果一样。
+/// 一次性读完整份会话文件，逐行经 Claude 词典翻成中立行、喂投影层（message-model 02），交出整份投影（打开会话后它跟着流留在内存，
+/// 实时一侧接着 apply）。投影层不关心的行（元数据、除排队附件外的附件…）在解析前就筛掉——只是省事，筛不筛结果一样。
 ///
-/// 只取当前分支（message-model 06，`TranscriptBranch`）：边读边按文件先后喂投影，同时记下每一行在树上的位置
-/// （投影不认的行只扫顶层的 uuid / parentUuid，不整行解析）。读完若喂过的行全在当前分支上（绝大多数会话：没改写过），
+/// 只取当前分支（message-model 06）：分支的选择归 Claude 词典（会话树）。边读边按文件先后喂投影，同时让词典记下每一行在树上的位置
+/// （词典不认的行只扫顶层的 uuid / parentUuid，不整行解析）。读完若喂过的行全在当前分支上（绝大多数会话：没改写过），
 /// 结果就是它；有行落在被放弃的分支上，再读一遍、只喂当前分支上的行。
 ///
 /// 按 1MB 分块读（`forEachTranscriptLine`）；文件打不开、或者读到一半读不下去，抛 `TranscriptReadError`。
 func readProjectionRead(path: String) throws -> ProjectionRead {
   var projection = TranscriptProjection()
-  var branch = TranscriptBranch()
+  var dictionary = ClaudeRowDictionary()
   var fed: [String] = []
   var rowOffsets: [String: Int] = [:]
   let end = try forEachTranscriptLine(path: path) { bytes, offset in
     autoreleasepool {
       guard mayBeProjectionRow(bytes) else {
         let fields = topLevelStringFields(["uuid", "parentUuid"], in: bytes)
-        if let uuid = fields["uuid"] { branch.record(uuid: uuid, parent: fields["parentUuid"], logicalParent: nil) }
+        if let uuid = fields["uuid"] {
+          dictionary.locate(uuid: uuid, parent: fields["parentUuid"], logicalParent: nil)
+        }
         return
       }
       guard let row = HcJSON.parse(Data(bytes))?.object else { return }
-      branch.record(row)
-      if row["isSidechain"]?.bool != true, let uuid = row["uuid"]?.string { fed.append(uuid) }
+      dictionary.locate(row)
+      if let neutral = ClaudeRowDictionary.row(row) {
+        fed.append(neutral.id)
+        projection.apply(neutral)
+      }
       if let uuid = row["uuid"]?.string, ImageRefValue.rowHasImages(row) || ToolRowRef.rowHasToolBlocks(row) {
         rowOffsets[uuid] = offset
       }
-      projection.apply(row)
     }
   }
-  guard let kept = branch.currentBranch(), !fed.allSatisfy(kept.contains) else {
+  guard let kept = dictionary.currentBranch(), !fed.allSatisfy(kept.contains) else {
     return ProjectionRead(projection: projection, endOffset: end, rowOffsets: rowOffsets)
   }
   var current = TranscriptProjection()
   try forEachTranscriptLine(path: path) { bytes, _ in
     autoreleasepool {
-      guard mayBeProjectionRow(bytes), let row = HcJSON.parse(Data(bytes))?.object,
-        let uuid = row["uuid"]?.string, kept.contains(uuid)
+      guard mayBeProjectionRow(bytes), let row = HcJSON.parse(Data(bytes))?.object, let uuid = row["uuid"]?.string,
+        kept.contains(uuid)
       else { return }
-      current.apply(row)
+      if let neutral = ClaudeRowDictionary.row(row) { current.apply(neutral) }
     }
   }
   return ProjectionRead(projection: current, endOffset: end, rowOffsets: rowOffsets)
@@ -86,7 +90,7 @@ func readTranscriptLine(path: String, at offset: Int) throws -> Data? {
 }
 
 /// 手动压缩后补读会话文件尾部（message-model 06）：从上次读到的位置往后读，读到要等的那一行（`/compact`
-/// 命令行，排在边界与摘要之后）为止，交出这一段里投影可能关心的行（按文件先后）。文件可能晚写：没读到就按 `waits`
+/// 命令行，排在边界与摘要之后）为止，交出这一段里的中立行（经 Claude 词典，按文件先后）。文件可能晚写：没读到就按 `waits`
 /// 一次次等了再读（只在压缩那一刻、有限几次，不是定时轮询），全等完还没有 → nil。
 public actor CompactionTailReader {
   /// 默认的等法：立即读一次，之后间隔翻倍，合计约 10 秒（Claude 写盘比 Mods 上报晚 0.1–8.7 秒，mods-live-channel 实测）。
@@ -102,7 +106,7 @@ public actor CompactionTailReader {
     self.waits = waits
   }
 
-  func rows(through uuid: String) async -> [[String: HcJSON]]? {
+  func rows(through uuid: String) async -> [NeutralRow]? {
     for wait in waits {
       if wait > .zero { try? await Task.sleep(for: wait) }
       if let found = try? readThrough(uuid) { return found }
@@ -111,14 +115,14 @@ public actor CompactionTailReader {
   }
 
   /// 读一遍：读到了就把位置挪到那一行之后、交出这一段；没读到位置不动。
-  private func readThrough(_ uuid: String) throws -> [[String: HcJSON]]? {
-    var rows: [[String: HcJSON]] = []
+  private func readThrough(_ uuid: String) throws -> [NeutralRow]? {
+    var rows: [NeutralRow] = []
     var hit: Int?
     try forEachTranscriptLine(path: path, from: offset) { bytes, lineOffset in
       guard hit == nil else { return }
       autoreleasepool {
         guard mayBeProjectionRow(bytes), let row = HcJSON.parse(Data(bytes))?.object else { return }
-        rows.append(row)
+        if let neutral = ClaudeRowDictionary.row(row) { rows.append(neutral) }
         if row["uuid"]?.string == uuid { hit = lineOffset + bytes.count + 1 }
       }
     }

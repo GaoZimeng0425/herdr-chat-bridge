@@ -122,7 +122,7 @@ final class ProjectedFeed: @unchecked Sendable {
   }
 
   /// 补读完成（或等不到）：接上尾部的行，再接攒着的输入。
-  private func tailArrived(_ rows: [[String: HcJSON]]?) {
+  private func tailArrived(_ rows: [NeutralRow]?) {
     lock.lock()
     defer { lock.unlock() }
     guard var projection else { return }
