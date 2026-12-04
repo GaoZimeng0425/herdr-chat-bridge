@@ -131,6 +131,7 @@ struct OmpProbeScriptTests {
       #expect(posted?["hasToken"]?.bool == true)
       #expect(posted?["probe"]?["name"]?.string == "herdr-chat-bridge")
       #expect(posted?["probe"]?["version"]?.string == "0.1.0")
+      #expect(posted?["probe"]?.object?.count == 2, "probe 只报名字与版本，不把整份 probe.json 带上")
       #expect(posted?["agentVersion"]?.string == "19.4.3")
       #expect(posted?["pid"]?.int64 == Int64(harness.pid), "报的是 omp 进程自己的进程号")
 

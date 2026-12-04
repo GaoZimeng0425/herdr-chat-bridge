@@ -56,15 +56,19 @@ function readConfig() {
   }
 }
 
+// 探头的名字与版本（probe.json 里只上报这两样，其余键是给人看的）。只在加载时读一次——升级探头要重启 omp 才生效，
+// 那时模块也重新加载
 function readProbeInfo() {
   try {
-    return JSON.parse(readFileSync(new URL("./probe.json", import.meta.url), "utf8"));
+    const parsed = JSON.parse(readFileSync(new URL("./probe.json", import.meta.url), "utf8"));
+    return parsed && typeof parsed.name === "string" && typeof parsed.version === "string"
+      ? { name: parsed.name, version: parsed.version }
+      : null;
   } catch (err) {
     return null;
   }
 }
 
-// 探头的名字与版本只在加载时读一次（升级探头要重启 omp 才生效，那时模块也重新加载）
 const probeInfo = readProbeInfo();
 
 // 现在这个终端里的会话：终端号取自探头自己进程的环境，会话号与文件取自 omp 的会话管理器。缺一样就报不了。

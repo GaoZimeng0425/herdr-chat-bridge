@@ -7,7 +7,8 @@ import Testing
 
 /// agent-adapters 05 主缝：fake hc + omp 适配器 + 真上报入口（回环 HTTP）+ 真实 gRPC 客户端。
 /// 输入 = 探头的报到（与真探头同一条路：POST 进上报入口）；输出 = OpenProjected 流上的首条整串、这条流什么时候以什么
-/// 结束、日志。不看适配器内部怎么记（`session(for:)` 只用来核对「丢掉的报到没被记下」）。
+/// 结束、日志。主要不看适配器内部怎么记；有几条用例另外拿 `session(for:)` 核对「现在对上的是哪条会话 / 丢掉的报到没被记下」，
+/// 每条都有流上的外部断言兜着。
 @Suite
 struct OmpProbeLoopbackTests {
 

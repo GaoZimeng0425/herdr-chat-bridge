@@ -64,31 +64,10 @@ public struct ModsInstaller: Sendable {
   }
 
   /// 这一次 `ensureInstalled` 做了什么。
-  public enum Outcome: Sendable, Equatable {
-    /// 之前没装，这次装上了。
-    case installed
-    /// 已经装着，这次把文件更新到了打进 app 的版本。
-    case updated
-    /// 什么都不用做。
-    case unchanged
-  }
+  public typealias Outcome = ProbeInstallOutcome
 
-  public struct Status: Sendable, Equatable {
-    /// Claude Code 的登记里有它。
-    public var installed: Bool
-    /// 落盘的那份 Mods 的版本（`plugin.json`）；没落盘为 nil。
-    public var version: String?
-    /// 落盘的文件与打进 app 的那份不一致（上一次启动没更新完）；没装着时恒为 false。
-    public var filesStale: Bool
-    public var bundledVersion: String?
-
-    public init(installed: Bool, version: String?, filesStale: Bool, bundledVersion: String?) {
-      self.installed = installed
-      self.version = version
-      self.filesStale = filesStale
-      self.bundledVersion = bundledVersion
-    }
-  }
+  /// `installed` = Claude Code 的登记里有它；`version` 读的是 `plugin.json`。
+  public typealias Status = ProbeInstallStatus
 
   public enum Failure: Error, CustomStringConvertible, Sendable {
     case claudeNotFound(String)

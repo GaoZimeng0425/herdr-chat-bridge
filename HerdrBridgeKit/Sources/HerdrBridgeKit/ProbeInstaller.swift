@@ -15,7 +15,7 @@ import Foundation
 /// - **落盘**只写自己那几份文件，内容没变不写。要写之前先把打进 app 的入口脚本用 agent 自己的运行时过一遍语法检查
 ///   （omp 跑在 bun 上：`bun build --no-bundle`）——坏了的脚本装进去，omp 每次启动都要报一条扩展加载失败。
 /// - **升级**：已开着的 omp 会话不重载扩展，重启后才用上新的一份（omp 没有重载命令）。
-/// - **卸载对称**：自己的文件、入口配置、空出来的目录都收走；同目录里不是自己的东西不碰。
+/// - **卸载对称**：自己的文件、入口配置、空出来的目录都收走；同目录里不是自己的东西不碰（那样探头目录留着）。
 /// - 出错一律抛 ``Failure``，不静默：找不到运行时、语法检查不过、源读不到、目标不可写。
 /// - 日志里不写任何文件内容（`endpoint.json` 里是口令）。
 public struct ProbeInstaller: Sendable {
@@ -27,31 +27,10 @@ public struct ProbeInstaller: Sendable {
   public static let endpointConfigName = "endpoint.json"
 
   /// 这一次 `ensureInstalled` 做了什么。
-  public enum Outcome: Sendable, Equatable {
-    /// 之前没装，这次装上了。
-    case installed
-    /// 已经装着，这次把文件更新到了打进 app 的版本。
-    case updated
-    /// 什么都不用做。
-    case unchanged
-  }
+  public typealias Outcome = ProbeInstallOutcome
 
-  public struct Status: Sendable, Equatable {
-    /// 落点上有这份探头的清单。
-    public var installed: Bool
-    /// 落盘的那份探头的版本（`probe.json`）；没落盘为 nil。
-    public var version: String?
-    /// 落盘的文件与打进 app 的那份不一致（上一次启动没更新完）；没装着时恒为 false。
-    public var filesStale: Bool
-    public var bundledVersion: String?
-
-    public init(installed: Bool, version: String?, filesStale: Bool, bundledVersion: String?) {
-      self.installed = installed
-      self.version = version
-      self.filesStale = filesStale
-      self.bundledVersion = bundledVersion
-    }
-  }
+  /// `installed` = 落点上有这份探头的清单；`version` 读的是 `probe.json`。
+  public typealias Status = ProbeInstallStatus
 
   public enum Failure: Error, CustomStringConvertible, Sendable {
     case runtimeNotFound(String)
@@ -212,23 +191,16 @@ public struct ProbeInstaller: Sendable {
   /// 卸载对称：自己的文件、bridge 写的上报配置（里面是口令）、因此空出来的目录都收走。probe 目录里要是有不是自己的
   /// 东西，目录留着不动。
   public func uninstall() async throws {
-    var names = Set(Self.files(in: source) ?? [])
+    var names = Set(ModsInstaller.files(in: source) ?? [])
     names.formUnion([Self.entryName, Self.manifestName])
     for name in names.sorted() {
-      let url = destination.appendingPathComponent(name)
-      try remove(url, what: "收走探头文件")
-      try remove(url.deletingLastPathComponent(), what: "收走空目录", ifEmpty: true)
+      try remove(destination.appendingPathComponent(name), what: "收走探头文件")
     }
     try remove(endpointConfigURL, what: "收走上报配置")
     try remove(destination, what: "收走探头目录", ifEmpty: true)
     // 发现目录是这个安装器建出来的话，现在空了，一并收走
     try remove(destination.deletingLastPathComponent(), what: "收走空的扩展目录", ifEmpty: true)
     log("\(kind) 安装器：已从 \(kind) 卸载")
-  }
-
-  /// 目录下全部普通文件的相对路径（按路径排序）。
-  private static func files(in dir: URL) -> [String]? {
-    ModsInstaller.files(in: dir)
   }
 
   private func remove(_ url: URL, what: String, ifEmpty: Bool = false) throws {

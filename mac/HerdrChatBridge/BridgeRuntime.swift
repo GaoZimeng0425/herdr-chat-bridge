@@ -322,24 +322,22 @@ final class BridgeRuntime: ObservableObject {
     probes = next
   }
 
-  private func probeStatus(_ kind: ProbeKind) -> ProbeInstaller.Status {
+  private func probeStatus(_ kind: ProbeKind) -> ProbeInstallStatus {
     switch kind {
-    case .mods:
-      let status = modsInstaller.status()
-      return ProbeInstaller.Status(
-        installed: status.installed, version: status.version, filesStale: status.filesStale,
-        bundledVersion: status.bundledVersion)
-    case .omp:
-      return ompInstaller.status()
+    case .mods: modsInstaller.status()
+    case .omp: ompInstaller.status()
     }
   }
 
-  /// 菜单里每个探头那一行：装没装、落盘的是哪个版本（只报真落在盘上的版本，不拿打进 app 的版本顶替）。
+  /// 把盘上的现状落到菜单上（只报真落在盘上的版本，不拿打进 app 的版本顶替）。
+  private func showStatus(_ kind: ProbeKind) {
+    let status = probeStatus(kind)
+    updateProbe(kind) { $0.installed = status.installed; $0.label = kind.label(status) }
+  }
+
+  /// 菜单里每个探头那一行：装没装、落盘的是哪个版本。
   func refreshProbeStatuses() {
-    for kind in ProbeKind.allCases {
-      let status = probeStatus(kind)
-      updateProbe(kind) { $0.installed = status.installed; $0.label = kind.label(status) }
-    }
+    for kind in ProbeKind.allCases { showStatus(kind) }
   }
 
   /// 启动时调：用户在菜单里卸载过哪个就不再自动装哪个（装回去也走菜单）。
@@ -390,8 +388,7 @@ final class BridgeRuntime: ObservableObject {
       }
     }
     if let failure { log.write("\(kind.rawValue): \(verb)失败：\(failure)") }
-    let status = probeStatus(kind)
-    updateProbe(kind) { $0.installed = status.installed; $0.label = kind.label(status) }
+    showStatus(kind)
   }
 
   // MARK: - 内部
@@ -527,21 +524,19 @@ enum ProbeKind: String, CaseIterable, Identifiable {
     }
   }
 
-  /// 菜单里那一行说明（只报真落在盘上的版本，不拿打进 app 的版本顶替）。
-  func label(_ status: ProbeInstaller.Status) -> String {
+  /// 菜单里那一行说明（只报真落在盘上的版本，不拿打进 app 的版本顶替）。Mods 的四句与 mods-live-channel 04 起逐字相同。
+  func label(_ status: ProbeInstallStatus) -> String {
     guard status.installed else {
-      let hint = switch self {
-      case .mods: "新开的 Claude Code 会话没有实时内容"
-      case .omp: "手机上看不到 omp 会话"
+      return switch self {
+      case .mods: "Mods 未安装 · 新开的 Claude Code 会话没有实时内容"
+      case .omp: "omp 探头未安装 · 手机上看不到 omp 会话"
       }
-      return "\(title)未安装 · \(hint)"
     }
     guard let version = status.version else {
-      let broken = switch self {
-      case .mods: "\(title)已登记，但文件缺失"
-      case .omp: "\(title)已落盘，但清单缺失"
+      return switch self {
+      case .mods: "Mods 已登记，但文件缺失 · 重启 app 会补上"
+      case .omp: "omp 探头已落盘，但清单缺失 · 重启 app 会补上"
       }
-      return "\(broken) · 重启 app 会补上"
     }
     if status.filesStale {
       return "\(title) \(version) · 已装进 \(agent)（待更新到 \(status.bundledVersion ?? "?")）"
