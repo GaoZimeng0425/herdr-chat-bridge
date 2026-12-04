@@ -182,7 +182,7 @@ struct ClaudeRowDictionary: RowDictionary {
 
   // MARK: - 实时侧（agent-adapters 04）：Mods 的一份上报 → 中立事件
 
-  /// 把 Mods 的一份上报翻成中立事件（按先后；可能没有，也可能两条）。Mods 看到的是请求形态——没有 isMeta、timestamp、
+  /// 把 Mods 的一份上报翻成中立事件（可能没有；至多一条——流是按事件发布的，一份上报只发一次）。Mods 看到的是请求形态——没有 isMeta、timestamp、
   /// parentUuid，正文是块数组——落盘的行先还原成会话文件里那一行的样子，再走与读文件同一个翻译（`row(_:)`）。
   /// 按门（mods-live-channel 01 实测「门与文件行的对应」）：
   /// - response → AI 的一行；prompt / command → 用户行（全是文字块时拼成字符串正文，与文件一致：这两个门只送非 isMeta 的行）；

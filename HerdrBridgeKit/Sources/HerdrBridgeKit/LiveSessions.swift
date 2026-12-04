@@ -3,11 +3,11 @@ import GRPCCore
 import HerdrBridgeKitProto
 
 /// 实时会话台（mods-live-channel 02；message-model 09 起只剩新路）：按「会话号 + 终端」各存一份小状态——Mods 是否报到过、
-/// 最近原样转发的行（会话文件比 Mods 的上报晚 0.1–8.7 秒才写出，打开会话时补给它）、进行中区域的快照（后来打开的流
-/// 据此补发正在说的那段全文与光标）、命令清单、哪些 OpenProjected 流开着它。Mods 的上报经 ``ingest(_:)`` 进来，
-/// 在这份状态上经 Claude 词典翻成中立事件（agent-adapters 04），原样转交给开着「这个终端上的这条会话」的流（所有画法判断
-/// 归投影层）；同一会话开着几条连接，各收各的；同一会话被两个进程
-/// 打开（`claude --resume`）时两边各一份、互不干扰——每份上报带着自己所在终端的终端号，只动自己那一份。
+/// 一本 Claude 词典（实时侧）、最近落盘的事件（会话文件比 Mods 的上报晚 0.1–8.7 秒才写出，打开会话时补给它）、进行中区域的
+/// 快照（后来打开的流据此补发正在说的那段全文与光标）、命令清单、哪些 OpenProjected 流开着它。Mods 的上报经 ``ingest(_:)``
+/// 进来，在这份状态上经词典翻成中立事件（agent-adapters 04），原样转交给开着「这个终端上的这条会话」的流（所有画法判断归
+/// 投影层）；同一会话开着几条连接，各收各的；同一会话被两个进程打开（`claude --resume`）时两边各一份、互不干扰——每份上报
+/// 带着自己所在终端的终端号，只动自己那一份。
 ///
 /// 没有任何定时器：暂存的过期、条目的清理，都在「下一份上报到达」「hc 表变了」时顺手做。
 /// 终端结束（或已不再是这个会话）的条目整条清掉。
@@ -98,8 +98,8 @@ public actor LiveSessions {
 
   /// 每份状态留多少份上报的落盘行：盖住「Mods 报了、文件还没写出来」的窗口（实测 0.1–8.7 秒）。
   /// 条数与字节两道上限，先到先丢最旧的（没人开着会话时也留着：手机随时可能打开）。
-  static let recentRowLimit = 128
-  static let recentRowBytes = 1 << 20
+  static let recentReportLimit = 128
+  static let recentReportBytes = 1 << 20
 
   private struct ParkedItem {
     var report: ModsReport
@@ -309,7 +309,7 @@ public actor LiveSessions {
       let item = RecentEvents(events: events, bytes: report.sizeEstimate)
       entry.recent.append(item)
       entry.recentBytes += item.bytes
-      while entry.recent.count > Self.recentRowLimit || entry.recentBytes > Self.recentRowBytes,
+      while entry.recent.count > Self.recentReportLimit || entry.recentBytes > Self.recentReportBytes,
         let oldest = entry.recent.first
       {
         entry.recent.removeFirst()
