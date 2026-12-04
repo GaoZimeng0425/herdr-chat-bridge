@@ -29,7 +29,9 @@
     Resources/bridge-bin`；project.yml 接本地包（deploymentTarget 15、Swift 6）；
     build.sh 只剩 xcodegen→xcodebuild→重签→部署（bun compile/bridge-bin 单独签名下线）。
   - 测试：`ServerTransportTests`（消息尺寸双向 >4MB 通过 + 上限真掐 + 黑洞 PING→GOAWAY）、
-    `BridgeConfigTests`（4）、`LiveAppTests`（APP_LIVE 门控，对部署中 app 外连）。
+    `BridgeConfigTests`（5）、`LiveAppTests`（APP_LIVE 门控，对部署中 app 外连）。
+    **2026-12-04 补记**：这三个文件当时没 `git add`，一直只留在 main 的工作树里；今天入库（`02fb237`），
+    其中 `ServerTransportTests` 两个用例迁到 09 之后的 `openProjected` / `seed(entries:)`；5 + 5 通过，`APP_LIVE=1 LiveAppTests` 2/2（7 agents / 6 spaces）。
 - **live 验证记录（2026-11-21，build.sh 一键部署到 /Applications 后）**：
   - `lsof`：HerdrChatBridge 本体监听 100.119.43.15:7790；子进程仅 2× hc 连接，无 bridge-bin。
   - `APP_LIVE=1 swift test --filter LiveAppTests` 2/2：Watch 首条快照（1 agents/9 spaces，
