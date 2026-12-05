@@ -6,7 +6,7 @@
 > mods-live-channel（探头与实时会话台的先例）；stateless-bridge 10–12（确认卡与先答者生效的先例）；session-card-v2（卡片字段）。
 > 范围：bridge + Mac app + 两个探头 + Android；iOS 只要求仍能编译（AGENTS.md「当前范围」）。
 
-Status: in-progress（2026-12-04 出 spec 并拆出 13 张票，拆法经用户确认；同日票 01、03、04、05 已合并部署、票 02 已合并 main（APK 已装 Pad）；05 的 APK 已从 main 出、Pad 没连还没装；下一步 06）
+Status: in-progress（2026-12-04 出 spec 并拆出 13 张票，拆法经用户确认；同日票 01、03、04、05 已合并部署、票 02 已合并 main（APK 已装 Pad）；05 的 APK 已从 main 出、Pad 没连还没装；**06 omp 历史已于 2026-12-05 做完，见票面**；下一步 07）
 
 ## 工单
 

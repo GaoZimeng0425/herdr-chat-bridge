@@ -9,12 +9,100 @@
 
 **Touches:** omp 会话文件读取；omp 词典的历史侧（omp 的记录类型 → 中立行）；omp 适配器的历史；Fixtures 里 omp 的录制。
 
-**Status:** ready-for-agent
+**Status:** done（2026-12-05：代码 `8093a9a` + `a6dcc00`；Swift 全量 561 条绿；评审、合并与部署见 Comments；真机眼验留用户）
 
-- [ ] Fixtures 里有至少 3 条真实 omp 会话的脱敏录制（含 bash 执行、文件改动、压缩、分支）；缺失时测试大声死
-- [ ] 词典一致性测试加 omp 一份：与 Claude 那份是「同一段对话」，整串相同
-- [ ] omp 会话记录里认不出的类型跳过不报错（AGENTS.md 硬规则）
-- [ ] 整读一次、驻留内存；翻页与加载更早从内存投影里取，不读文件、没有定时器
-- [ ] 回环：打开 omp 会话，首条整串与加载更早正确；适配器状态 = 正常
-- [ ] 性能：打开大一点的 omp 会话首屏与 Claude 同量级
+- [x] Fixtures 里有至少 3 条真实 omp 会话的脱敏录制（含 bash 执行、文件改动、压缩、分支）；缺失时测试大声死
+- [x] 词典一致性测试加 omp 一份：与 Claude 那份是「同一段对话」，整串相同（只有工具名各用各家的）
+- [x] omp 会话记录里认不出的类型跳过不报错（AGENTS.md 硬规则）
+- [x] 整读一次、驻留内存；翻页与加载更早从内存投影里取，不读文件、没有定时器
+- [x] 回环：打开 omp 会话，首条整串与加载更早正确；适配器状态 = 正常
+- [x] 性能：打开大一点的 omp 会话首屏与 Claude 同量级
 - [ ] 真机：点开一条真实 omp 会话，历史与 omp 终端里看到的一致（用户气泡、工具卡、结果）
+
+## Out of scope
+
+工具卡点开详情（omp 会话现在点开是「拿不到这次调用的详情」，见 Comments「留给后面的话」）；图片；子代理会话自己的内容；实时内容（07）。
+
+## Comments
+
+### 实施记录（2026-12-05）
+
+- **先核实的 omp 事实**（19.4.1–19.4.4 的源码 + 本机 7 份真实会话，逐条对了出处）：
+  - 会话文件在 `~/.omp/agent/sessions/<cwd 编码>/<时间>_<会话号>.jsonl`，每行一条记录，带 `id` / `parentId` / `timestamp` /
+    `runtime`。首行是定长的标题槽（`type: title`，没有编号），第二行是会话头（`type: session`）。子代理会话各是一份文件
+    （同目录下 `<名字>.jsonl`，带 `session_init` 与 `parentSession`），主会话文件里只有它的 `task` 调用与结果。
+  - 一段对话 = 你的一份记录（`type: message`、`message.role` 是 user）、AI 的一份记录（`role` 是 assistant：思考 / 正文 /
+    工具调用是同一份的 `content` 块，按先后；`stopReason` 是 stop / toolUse / error / aborted）、每个工具调用的结果各一份
+    记录（`role` 是 toolResult：`toolCallId`、`isError`、`content` 文字块）。调用块带 `intent`——模型每次调用都写的一句意图
+    （本机 550 次调用全有），相当于 Claude 工具调用的 description。
+  - 你调用的技能（omp 里斜杠命令就是技能）是一条 `custom_message`（`customType: skill-prompt`、`attribution: user`），
+    `details.prompt` 是你交上去的草稿 `/skill:名字 参数`。子代理会话的任务书是 `role: user` 但 `attribution: agent`。
+  - 记录按 `parentId` 连成一棵树。叶子 = 文件里最后一条记录：带 `activeLeafId`（写在旁支上的记录，如标题模型的用量记录，
+    记下的「当时的叶子」）就用那个，没有就取它自己；`resolveSessionLeafId`、`buildSessionContext`（`src/session/session-entries.ts`、
+    `src/session/session-context.ts`）。`/clear` 不换会话，写一条 `reset_boundary`，omp 只显示它之后的对话。
+  - 结束原因：API 出错 = `stopReason: error` + `errorMessage`（真实样本：两次 401，内容为空）；你打断 = `aborted` +
+    `errorMessage: "Interrupted by user"`，`errorId` 带 UserInterrupt 标志（pi-ai `src/error/flags.ts`：0x0400_0000；
+    SilentAbort 0x0200_0000 是 omp 内部过渡，终端里不出行）。`agent-session.ts` 的 `abort`、`transcript/messages.ts`。
+  - 系统注入：`role: developer` 的提醒、`role: custom`（`display: false`）、后台任务的结果与通知（`async-result` /
+    `async-notify`）、LSP 诊断——终端里要么不画，要么是另一种样式的系统行。
+  - 压缩是一条 `type: compaction` 的记录（摘要 171KB）；同目录的 `changes.jsonl` 是给撤销用的改动账，不是对话内容。
+- **词典** `OmpRowDictionary`（历史侧）：一条记录 → 中立行（至多两条：AI 的一轮连它的结束提示）。口径见技术方案 §7.9。
+  提示行的编号：只有提示时用这条记录自己的编号，连着内容时是 `编号#end`。
+- **树与读取**：`OmpSessionTree`（当前分支）+ `readOmpProjectionRead`（与 Claude 的 `readProjectionRead` 同一个两遍套路）。
+  文件还不存在 = 空会话。
+- **适配器**：`OmpAdapter.open` 对上号后整读一次、`ProjectedFeed.start` 出首条整串（复用 Claude 那个每流一份的整投影，
+  翻页、以后的实时事件都从它走）；**先登记、后读**（读的期间换会话照样结束这条流）；`page` 问开着的历史流；
+  `cardFacts` 对上号后报「有可打开的会话记录」。读法可注入（`init(hc:log:read:)`，内部可见）——给「读到一半换会话」的
+  用例卡住读。
+- **夹具** `Tests/Fixtures/omp/`（`scripts/record-omp-fixtures.py` 录，脱敏：用户名 / 家目录 / 邮箱 / 姓名 / Tailscale 地址 /
+  设备序列号 / 凭据指纹；裁剪：去掉词典不读的重字段、每个字符串截到 300 字）：
+  `first-steps`（真实会话整份）、`review`（真实的子代理评审会话整份）、`compacted`（真实会话两段拼成：开头 60 条 + 压缩
+  记录及其后 33 条）、`branched` 与 `cleared`（由真实记录行拼装：回退 / 打断、`/clear`）。
+
+### 与原先设想不同的地方（有意的）
+
+- **压缩前的历史照出**（终端里折叠成一行分隔）：手机能往上翻，与 Claude 会话在手机上的做法一致；压缩处一行「已压缩上下文」。
+- **你打断的一轮出「已打断」**：omp 终端里不出这一行，手机上照 Claude 的样子出（不然正文停在一半看不出为什么）。
+- **带了别的原因的中止当出错行**（原文照给），没带原因的当打断。
+- **工具名照 omp 的原样**（小写 `bash` / `read`…）：手机认图标时不分大小写（`toolKind`），不改成 Claude 的写法。
+  所以词典一致性测试里工具名是唯一各家用各的字段。
+- **`!` 跑的命令行算你说的一句话**（`role: bashExecution`，显示 `! 命令`）：本机没有样本，按 omp 源码的类型定义写的。
+  `$` 跑的 Python 行没做（同样没有样本）。
+- **提示行编号**：一轮只有提示（出错时内容为空，真实样本都是这样）就用记录自己的编号，省得手机上常见的出错行都带后缀。
+- **`with_transcript`**：对上号后为真（原先恒假）。手机侧现在不读这个字段。
+- **本机 omp 在做这张票的过程中升到了 19.4.4**：对过 `session-entries.ts` / `session-context.ts`，读法没变。
+
+### 验证
+
+- Swift 全量 `swift test --no-parallel`：75 + 486 = 561 条绿（原 531 + main 上 mods-outdated 的 7 条 + 本票 23 条）。
+  Android 没改，没跑。
+- 词典缝 `OmpRowDictionaryTests` 12 条 + 一致性测试加 omp 一份；主缝 `OmpHistoryLoopbackTests` 11 条（首条整串、坏行跳过、
+  limit 与加载更早——读完把会话文件删了照样翻得到、没落盘、读不了、`/clear`、回退、真实压缩会话、读到一半换会话、
+  旧游标失效、卡片 `with_transcript`）。
+- 变异 12 个全杀：叶子不认 `activeLeafId`、第二遍不按分支筛、不砍重置边界、读完才登记、翻页不认、没落盘不当空会话、
+  agent 署名的算你说的话、`display` 为假的也出、摘要不认意图、预览不截、出错不出提示行、打断当静默。
+  其中「不砍重置边界」的第一次变异写法编译不过，换了写法重做。
+- 对照：本机最大的真实 omp 会话（10.6MB、1,214 条记录、中途一次压缩）debug 整读 0.49 秒、出 216 条（6 句用户输入、
+  1 行压缩提示），与一份独立写的 Python 对照逐项相同；五份夹具的整串条数也与它一致。release 更快，没单独量。
+- 测试第一次跑就抓到当前分支代码的一个真 bug（`/clear` 边界砍反了方向：砍掉了边界之后的）。
+- 没做 / 没验：**真机**（纯 bridge 改动，手机不用换 APK；点开一条 omp 会话眼验）；iOS 没碰。
+
+### 两轴评审
+
+（待补）
+
+### 留给后面的话
+
+- **07（omp 实时）**：`OmpAdapter` 里每条开着的历史流是一个 `OpenStream`（`switched` + `page`），它手上的 `ProjectedFeed`
+  已经有 `receive` / `seed`——实时事件接上就是给它加一个 `receive`。注意一条 omp 记录至多出两条中立行
+  （内容 + 结束提示）：落盘事件一份上报只能发一个事件（票 04 的教训），结束提示得另找事件带（如一轮结束带 `stopReason`）。
+  「发送中」占位只有这一种（omp 没有排队事件），`noteSend` 现在是空实现。
+- **工具调用详情**：omp 的工具卡点开是「拿不到这次调用的详情 · 点按重试」（走 `AgentAdapter` 的缺省实现）。要接的话：
+  投影层已经记了每次调用的两行编号（`toolRows`，omp 这边是记录编号），缺的是 omp 的按引用取行（记偏移）与分段
+  （入参逐字段 + 结果文字）。
+- **omp 升级后先核这几样**（`src/session/{session-entries,session-context}.ts`、`src/session/transcript/messages.ts`、
+  `src/session/agent-session.ts` 的 `abort`、pi-ai `src/error/flags.ts`）：记录类型与 `message.role`、`activeLeafId` /
+  `reset_boundary` 的语义、`skill-prompt` 的 `details.prompt`、打断与静默中止的标志位。重录夹具：`python3 -I
+  HerdrBridgeKit/scripts/record-omp-fixtures.py`。
+- 写 Swift Testing 的坑：`#expect` 的参数里、字典值的位子上直接写 `String(repeating:)` 解析不了（`expected ',' separator`），
+  先存局部变量。

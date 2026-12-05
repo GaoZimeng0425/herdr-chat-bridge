@@ -37,8 +37,11 @@ transcript/session 要点：
 - **omp 的对号（agent-adapters 05）**：omp 的探头（`probes/omp/`，0.1.0，Mac app 启动时自动装进 `~/.omp/agent/extensions/herdr-chat-bridge/`，
   菜单能卸载）只报「这个 hc 终端里是哪条 omp 会话」——启动报一次、每 15 秒心跳、换会话立刻报，走与 Mods 同一个上报入口、按信封里的
   `agent` 分给 `OmpAdapter`；它记「终端 → 会话」，没报到的终端在手机上提示重启 omp，一报到开着的流以 `session_switched` 结束、
-  Android 自动重开（这一步 05 才补：gRPC 迁移后两端客户端都没做）。omp 的历史（06）与实时（07）未接，对上号后内容仍为空。
-  设计见 `docs/技术方案.md` §7.8。
+  Android 自动重开（这一步 05 才补：gRPC 迁移后两端客户端都没做）。
+- **omp 的历史（agent-adapters 06）**：对上号后打开会话，bridge 把报到里那条会话文件整读一次，经 omp 词典
+  （`OmpRowDictionary`）翻成中立行、只取当前分支（`OmpSessionTree`，照 omp 自己的读法：叶子、`/clear` 的重置边界），
+  整份投影跟着流留在内存，加载更早从内存里取；没落盘按空会话、读不下去按 `read_transcript_failed`。打开之后新说的、
+  新回的要重开才看得到（实时在 07）。设计见 `docs/技术方案.md` §7.9。
 - **2026-11-29 修掉「客户端取消流后服务端不清理」**（merge `bca0b30`）：Open / Watch 流被取消（手机断开、
   或 bridge 停机）即退订，并以 `UNAVAILABLE`（`stream_cancelled`）收尾——两端客户端都把会话流的
   「正常结束」当终态，按 OK 收尾会让 bridge 停机后会话流不再重开。转发与收尾在 `CancellableEventStream.relay`，
