@@ -19,7 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * 「组件版本旧」的会话（mods-outdated）进入时 Toast 一声：换一条同类会话（另一个终端）再弹一次；
+ * 「版本旧」的会话（mods-outdated）进入时 Toast 一声：换一条同类会话（另一个终端）再弹一次；
  * 非 outdated 的会话不弹。Toast 的计数走 AppToast 的测试替身入口（与 AppToastTest 同一套计数实现，
  * 不真弹）；只数次数，不比文案（样式 / 文案不配测试，用户 2026-12-04 规定）。
  */

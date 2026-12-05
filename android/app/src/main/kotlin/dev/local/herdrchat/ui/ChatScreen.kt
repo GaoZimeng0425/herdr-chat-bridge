@@ -188,7 +188,8 @@ fun ChatScreen(
     }
     // 看不到内容时中间那一句（还没接入 / 没接上 / 不可用），见 [adapterNotice]；空列表不叫「空会话」
     val notice = remember(agent?.app, snapshot.adapterState) { adapterNotice(agent?.app, snapshot.adapterState) }
-    // 「组件版本旧」进入时提示一声（mods-outdated，key = 终端号 + 是否版本旧）：换到同类会话再提示，其余不出
+    // 「版本旧」进入时提示一声（mods-outdated）：`outdatedToast` 按 agent 种类 + 适配器状态算出（不是版本旧 = null），
+    // 副作用以「终端号 + 这句话」为键——换到同类会话（终端号变了）再提示，其余不出
     val outdatedToast =
         remember(agent?.app, snapshot.adapterState) { outdatedModsNotice(agent?.app, snapshot.adapterState) }
     LaunchedEffect(snapshot.openTerminal, outdatedToast) {

@@ -424,7 +424,51 @@ struct ModsLiveChannelTests {
     }
   }
 
-  /// 版本旧的会话首条整串报「组件版本旧」；配套版本相同与没接线的会话照旧「正常」。
+  /// 报到时没带版本（plugin 里没有版本）：不知道就不断言——不算旧，日志也不记。
+  @Test func unversionedHelloIsNotOutdated() async throws {
+    try await withWorld(lines: [], expectedModsVersion: "0.11.0") { w in
+      await w.ingest([w.hello()])
+      let outdated = await w.live.modsOutdated(terminal: "t1")
+      expectTrue(!outdated, "没报版本不算旧")
+      expectTrue(!w.log.lines.contains { $0.contains("不是本 bridge 配套的") }, "没报版本不记版本日志：\(w.log.lines)")
+    }
+  }
+
+  /// 开着的流是按「正常」发过整串的（bridge 刚重启、手机先开流、Mods 的心跳后到）：心跳报来的版本与配套不符时，
+  /// 这条流以 `session_switched` 结束，手机重开拿到的整串带「版本旧」；之后的心跳版本不变，重开的流不再被打断。
+  /// 对照：版本相同的心跳到达时不结束开着的流。
+  @Test func streamOpenedBeforeTheVersionIsKnownEndsOnceItIs() async throws {
+    try await withWorld(lines: [], expectedModsVersion: "0.11.0") { w in
+      let stream = w.open()
+      _ = await stream.events(1)
+      await w.ingest([w.hello(pluginVersion: "0.6.0")])
+      expectTrue(await awaitUntil { stream.ended.value != nil }, "版本不符记下后开着的流应结束")
+      expectEqual(stream.ended.value?.code, .unavailable)
+      expectTrue(stream.ended.value?.message.hasPrefix("session_switched") == true, "\(String(describing: stream.ended.value))")
+      let reopened = w.open()
+      let first = await reopened.events(1).first
+      guard case .list(let list)? = first?.kind else {
+        Issue.record("重开的首条应为整串，实际：\(first.map { String(describing: $0.kind) } ?? "无")")
+        return
+      }
+      expectEqual(list.adapterState, Bridge_V1_AdapterState.outdated)
+      await w.ingest([w.hello(pluginVersion: "0.6.0")])
+      try? await Task.sleep(for: .milliseconds(500))
+      expectTrue(reopened.ended.value == nil, "心跳版本不变，重开的流不该被打断：\(String(describing: reopened.ended.value))")
+      reopened.close()
+      stream.close()
+    }
+    try await withWorld(lines: [], expectedModsVersion: "0.11.0") { w in
+      let stream = w.open()
+      _ = await stream.events(1)
+      await w.ingest([w.hello(pluginVersion: "0.11.0")])
+      try? await Task.sleep(for: .milliseconds(500))
+      expectTrue(stream.ended.value == nil, "版本相同的心跳不该结束开着的流：\(String(describing: stream.ended.value))")
+      stream.close()
+    }
+  }
+
+  /// 版本旧的会话首条整串报「版本旧」；配套版本相同与没接线的会话照旧「正常」。
   @Test func openListCarriesOutdatedAdapterState() async throws {
     try await withWorld(lines: [], expectedModsVersion: "0.11.0") { w in
       await w.ingest([w.hello(pluginVersion: "0.9.0")])

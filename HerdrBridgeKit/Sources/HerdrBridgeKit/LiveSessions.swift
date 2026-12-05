@@ -89,7 +89,8 @@ public actor LiveSessions {
     var bytes: Int
   }
 
-  /// 一条开着的 OpenProjected 流。`switched`：终端换了会话——这条流该结束、让手机重开（重开 = 重发整串）。
+  /// 一条开着的 OpenProjected 流。`switched`：这条流该结束、让手机重开（重开 = 重发整串）——终端换了会话，
+  /// 或这条会话的 Mods 报到的版本与 bridge 不配套（开着的流是按「正常」发过整串的，重开才带「版本旧」）。
   struct ProjectedSubscriber: Sendable {
     let seed: @Sendable ([RecentEvents], ProjectedLiveArea) -> Void
     let receive: @Sendable (NeutralEvent) -> Void
@@ -318,6 +319,10 @@ public actor LiveSessions {
         options.log(
           "mods: 会话 \(report.sessionId) 在终端 \(terminal) 上的 Mods 是 \(reported)，不是本 bridge 配套的 \(expected)："
             + "落盘的行不会实时出现，要等用户在那条会话里 /reload-plugins")
+        // 开着的流是按「正常」发过整串的（打开时这个版本还没记下，多半是 bridge 刚重启、心跳未到）：结束它们，
+        // 手机重开拿到带「版本旧」的整串并提示——同会话切换那条路（UNAVAILABLE + session_switched，客户端重发整串）。
+        // 版本再变（用户 /reload-plugins）同理再结束一次；之后的心跳版本不变，不再触发
+        for subscriber in entry.subscribers.values { subscriber.switched() }
       }
     case .commands(let list):
       entry.commands = list
@@ -514,13 +519,15 @@ public actor LiveSessions {
     sessions.contains { $0.key.sessionId == sessionId && $0.value.connected }
   }
 
-  /// 这个终端当前会话的 Mods 报到的版本与 bridge 配套版本不符（落盘的行不会实时出现）。取当前会话那一份状态
-  /// （回落写法同 ``commands(for:)``）；Mods 没报到、或这边没接线（配套版本 nil）都不算旧。
+  /// 这个终端当前会话的 Mods 报到的版本与 bridge 配套版本不符（落盘的行不会实时出现）。只看当前会话那一份状态：
+  /// 它的 Mods 没报到、或报到时没带版本，就不算旧——不拿同一终端上别的会话的版本顶替（那是另一条会话的事）；
+  /// 这边没接线（配套版本 nil）也不算。
   func modsOutdated(terminal: String) -> Bool {
     guard let expected = options.expectedModsVersion else { return false }
-    let reported: String? = terminalSessions[terminal].flatMap { sessions[Key(sessionId: $0, terminal: terminal)]?.modsVersion }
-      ?? sessions.first(where: { $0.key.terminal == terminal && $0.value.modsVersion != nil })?.value.modsVersion
-    guard let reported else { return false }
+    guard
+      let sid = terminalSessions[terminal],
+      let reported = sessions[Key(sessionId: sid, terminal: terminal)]?.modsVersion
+    else { return false }
     return reported != expected
   }
 

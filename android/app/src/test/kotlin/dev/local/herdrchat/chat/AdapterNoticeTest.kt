@@ -51,10 +51,10 @@ class AdapterNoticeTest {
         assertEquals(opencode, adapterNotice(app = "opencode", adapterState = "unavailable"))
     }
 
-    // —— mods-outdated：「组件版本旧」不走居中提示（adapterNotice 对它必须出 null），走 Toast 的一次性提示 ——
+    // —— mods-outdated：「版本旧」不走居中提示（adapterNotice 对它必须出 null），走 Toast 的一次性提示 ——
 
     @Test
-    fun `组件版本旧不出居中提示`() {
+    fun `版本旧不出居中提示`() {
         assertNull(adapterNotice(app = "claude-code", adapterState = "outdated"))
         assertNull(adapterNotice(app = "omp", adapterState = "outdated"))
     }

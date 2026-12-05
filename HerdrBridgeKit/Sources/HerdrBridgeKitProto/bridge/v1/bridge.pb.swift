@@ -180,7 +180,7 @@ public nonisolated enum Bridge_V1_AdapterState: SwiftProtobuf.Enum, Swift.CaseIt
   /// 不可用：适配器靠的本机服务连不上（如 opencode 的后台服务没开）
   case unavailable // = 3
 
-  /// 组件版本旧：报到了，但这条会话里的组件不是 bridge 配套的版本（如 Mac app 升级 Mods 之前就开着的 Claude 会话）——历史照常、实时内容不完整；客户端提示用户在那条会话的终端里 /reload-plugins
+  /// 版本旧：报到了，但它不是 bridge 配套的版本（如 Mac app 升级 Mods 之前就开着的 Claude 会话）——历史照常、实时内容不完整；客户端提示用户在那条会话的终端里 /reload-plugins
   case outdated // = 4
   case UNRECOGNIZED(Int)
 

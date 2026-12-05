@@ -215,11 +215,13 @@ extension Bridge_V1_ChatService {
         /// > 打开会话（message-model 02；09 起唯一的打开方式）。
         /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
         /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
-        /// > 整串里另有适配器状态（AdapterState）：没有适配器、探头没报到、本机服务不可用时整串为空，客户端据此提示。
+        /// > 整串里另有适配器状态（AdapterState）：没有适配器、探头没报到、本机服务不可用时整串为空，客户端据此提示；
+        /// > 版本旧时历史照常、实时内容不完整，客户端同样提示。
         /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
         /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt：出现一个待确认，打开后补推仍挂起的；resolved：该确认已结束，
         /// > 客户端按 request_id 撤卡）。客户端关闭流 = 退订。同一条流上，事件严格按服务端产出的顺序到达。
-        /// > 终端换了会话（/clear、/resume）→ 以 UNAVAILABLE（message 前缀 session_switched）结束，客户端重开 = 重发整串。
+        /// > 终端换了会话（/clear、/resume），或这条会话的 Mods 报到的版本与 bridge 不配套（开着的流是按「正常」发过整串的，
+        /// > 重开才带「版本旧」）→ 以 UNAVAILABLE（message 前缀 session_switched）结束，客户端重开 = 重发整串。
         /// > 错误：无此终端 NOT_FOUND；非 agent FAILED_PRECONDITION（not_an_agent）；会话文件读不了 UNAVAILABLE（read_transcript_failed）。
         /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50（打开给最后一屏够用的条数，更早的经 HistoryProjected 翻）。
         ///
@@ -423,11 +425,13 @@ extension Bridge_V1_ChatService {
         /// > 打开会话（message-model 02；09 起唯一的打开方式）。
         /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
         /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
-        /// > 整串里另有适配器状态（AdapterState）：没有适配器、探头没报到、本机服务不可用时整串为空，客户端据此提示。
+        /// > 整串里另有适配器状态（AdapterState）：没有适配器、探头没报到、本机服务不可用时整串为空，客户端据此提示；
+        /// > 版本旧时历史照常、实时内容不完整，客户端同样提示。
         /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
         /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt：出现一个待确认，打开后补推仍挂起的；resolved：该确认已结束，
         /// > 客户端按 request_id 撤卡）。客户端关闭流 = 退订。同一条流上，事件严格按服务端产出的顺序到达。
-        /// > 终端换了会话（/clear、/resume）→ 以 UNAVAILABLE（message 前缀 session_switched）结束，客户端重开 = 重发整串。
+        /// > 终端换了会话（/clear、/resume），或这条会话的 Mods 报到的版本与 bridge 不配套（开着的流是按「正常」发过整串的，
+        /// > 重开才带「版本旧」）→ 以 UNAVAILABLE（message 前缀 session_switched）结束，客户端重开 = 重发整串。
         /// > 错误：无此终端 NOT_FOUND；非 agent FAILED_PRECONDITION（not_an_agent）；会话文件读不了 UNAVAILABLE（read_transcript_failed）。
         /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50（打开给最后一屏够用的条数，更早的经 HistoryProjected 翻）。
         ///
@@ -629,11 +633,13 @@ extension Bridge_V1_ChatService {
         /// > 打开会话（message-model 02；09 起唯一的打开方式）。
         /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
         /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
-        /// > 整串里另有适配器状态（AdapterState）：没有适配器、探头没报到、本机服务不可用时整串为空，客户端据此提示。
+        /// > 整串里另有适配器状态（AdapterState）：没有适配器、探头没报到、本机服务不可用时整串为空，客户端据此提示；
+        /// > 版本旧时历史照常、实时内容不完整，客户端同样提示。
         /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
         /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt：出现一个待确认，打开后补推仍挂起的；resolved：该确认已结束，
         /// > 客户端按 request_id 撤卡）。客户端关闭流 = 退订。同一条流上，事件严格按服务端产出的顺序到达。
-        /// > 终端换了会话（/clear、/resume）→ 以 UNAVAILABLE（message 前缀 session_switched）结束，客户端重开 = 重发整串。
+        /// > 终端换了会话（/clear、/resume），或这条会话的 Mods 报到的版本与 bridge 不配套（开着的流是按「正常」发过整串的，
+        /// > 重开才带「版本旧」）→ 以 UNAVAILABLE（message 前缀 session_switched）结束，客户端重开 = 重发整串。
         /// > 错误：无此终端 NOT_FOUND；非 agent FAILED_PRECONDITION（not_an_agent）；会话文件读不了 UNAVAILABLE（read_transcript_failed）。
         /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50（打开给最后一屏够用的条数，更早的经 HistoryProjected 翻）。
         ///
@@ -1174,11 +1180,13 @@ extension Bridge_V1_ChatService {
         /// > 打开会话（message-model 02；09 起唯一的打开方式）。
         /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
         /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
-        /// > 整串里另有适配器状态（AdapterState）：没有适配器、探头没报到、本机服务不可用时整串为空，客户端据此提示。
+        /// > 整串里另有适配器状态（AdapterState）：没有适配器、探头没报到、本机服务不可用时整串为空，客户端据此提示；
+        /// > 版本旧时历史照常、实时内容不完整，客户端同样提示。
         /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
         /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt：出现一个待确认，打开后补推仍挂起的；resolved：该确认已结束，
         /// > 客户端按 request_id 撤卡）。客户端关闭流 = 退订。同一条流上，事件严格按服务端产出的顺序到达。
-        /// > 终端换了会话（/clear、/resume）→ 以 UNAVAILABLE（message 前缀 session_switched）结束，客户端重开 = 重发整串。
+        /// > 终端换了会话（/clear、/resume），或这条会话的 Mods 报到的版本与 bridge 不配套（开着的流是按「正常」发过整串的，
+        /// > 重开才带「版本旧」）→ 以 UNAVAILABLE（message 前缀 session_switched）结束，客户端重开 = 重发整串。
         /// > 错误：无此终端 NOT_FOUND；非 agent FAILED_PRECONDITION（not_an_agent）；会话文件读不了 UNAVAILABLE（read_transcript_failed）。
         /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50（打开给最后一屏够用的条数，更早的经 HistoryProjected 翻）。
         ///
@@ -1435,11 +1443,13 @@ extension Bridge_V1_ChatService {
         /// > 打开会话（message-model 02；09 起唯一的打开方式）。
         /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
         /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
-        /// > 整串里另有适配器状态（AdapterState）：没有适配器、探头没报到、本机服务不可用时整串为空，客户端据此提示。
+        /// > 整串里另有适配器状态（AdapterState）：没有适配器、探头没报到、本机服务不可用时整串为空，客户端据此提示；
+        /// > 版本旧时历史照常、实时内容不完整，客户端同样提示。
         /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
         /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt：出现一个待确认，打开后补推仍挂起的；resolved：该确认已结束，
         /// > 客户端按 request_id 撤卡）。客户端关闭流 = 退订。同一条流上，事件严格按服务端产出的顺序到达。
-        /// > 终端换了会话（/clear、/resume）→ 以 UNAVAILABLE（message 前缀 session_switched）结束，客户端重开 = 重发整串。
+        /// > 终端换了会话（/clear、/resume），或这条会话的 Mods 报到的版本与 bridge 不配套（开着的流是按「正常」发过整串的，
+        /// > 重开才带「版本旧」）→ 以 UNAVAILABLE（message 前缀 session_switched）结束，客户端重开 = 重发整串。
         /// > 错误：无此终端 NOT_FOUND；非 agent FAILED_PRECONDITION（not_an_agent）；会话文件读不了 UNAVAILABLE（read_transcript_failed）。
         /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50（打开给最后一屏够用的条数，更早的经 HistoryProjected 翻）。
         ///
@@ -1775,11 +1785,13 @@ extension Bridge_V1_ChatService.ClientProtocol {
     /// > 打开会话（message-model 02；09 起唯一的打开方式）。
     /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
     /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
-    /// > 整串里另有适配器状态（AdapterState）：没有适配器、探头没报到、本机服务不可用时整串为空，客户端据此提示。
+    /// > 整串里另有适配器状态（AdapterState）：没有适配器、探头没报到、本机服务不可用时整串为空，客户端据此提示；
+    /// > 版本旧时历史照常、实时内容不完整，客户端同样提示。
     /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
     /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt：出现一个待确认，打开后补推仍挂起的；resolved：该确认已结束，
     /// > 客户端按 request_id 撤卡）。客户端关闭流 = 退订。同一条流上，事件严格按服务端产出的顺序到达。
-    /// > 终端换了会话（/clear、/resume）→ 以 UNAVAILABLE（message 前缀 session_switched）结束，客户端重开 = 重发整串。
+    /// > 终端换了会话（/clear、/resume），或这条会话的 Mods 报到的版本与 bridge 不配套（开着的流是按「正常」发过整串的，
+    /// > 重开才带「版本旧」）→ 以 UNAVAILABLE（message 前缀 session_switched）结束，客户端重开 = 重发整串。
     /// > 错误：无此终端 NOT_FOUND；非 agent FAILED_PRECONDITION（not_an_agent）；会话文件读不了 UNAVAILABLE（read_transcript_failed）。
     /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50（打开给最后一屏够用的条数，更早的经 HistoryProjected 翻）。
     ///
@@ -2069,11 +2081,13 @@ extension Bridge_V1_ChatService.ClientProtocol {
     /// > 打开会话（message-model 02；09 起唯一的打开方式）。
     /// > 首条必为整串（ProjectedList）：投影层从会话文件算出的手机要画的那串，每条带稳定编号与完整的显示描述，
     /// > 并附带此刻进行中的块（全文）与打字光标状态；客户端整体替换、照描述画，不做任何会话语义的判断。
-    /// > 整串里另有适配器状态（AdapterState）：没有适配器、探头没报到、本机服务不可用时整串为空，客户端据此提示。
+    /// > 整串里另有适配器状态（AdapterState）：没有适配器、探头没报到、本机服务不可用时整串为空，客户端据此提示；
+    /// > 版本旧时历史照常、实时内容不完整，客户端同样提示。
     /// > 之后同一条流上是四种操作——历史追加一条（appended）、历史按编号改一条（updated）、进行中接字（live_delta）、
     /// > 进行中整段重设（live_reset，含光标变化）——与确认卡事件（prompt：出现一个待确认，打开后补推仍挂起的；resolved：该确认已结束，
     /// > 客户端按 request_id 撤卡）。客户端关闭流 = 退订。同一条流上，事件严格按服务端产出的顺序到达。
-    /// > 终端换了会话（/clear、/resume）→ 以 UNAVAILABLE（message 前缀 session_switched）结束，客户端重开 = 重发整串。
+    /// > 终端换了会话（/clear、/resume），或这条会话的 Mods 报到的版本与 bridge 不配套（开着的流是按「正常」发过整串的，
+    /// > 重开才带「版本旧」）→ 以 UNAVAILABLE（message 前缀 session_switched）结束，客户端重开 = 重发整串。
     /// > 错误：无此终端 NOT_FOUND；非 agent FAILED_PRECONDITION（not_an_agent）；会话文件读不了 UNAVAILABLE（read_transcript_failed）。
     /// > OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50（打开给最后一屏够用的条数，更早的经 HistoryProjected 翻）。
     ///

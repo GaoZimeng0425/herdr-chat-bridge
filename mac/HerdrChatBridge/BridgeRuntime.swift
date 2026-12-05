@@ -126,7 +126,7 @@ final class BridgeRuntime: ObservableObject {
       // 挂起审批表（stateless-bridge 10）：hook 端点写入、Open 流订阅、设备作答取出
       let approvals = PendingApprovals(options: .init(log: { LogSink.shared.write($0) }))
       // 实时会话台（mods-live-channel 02）：Mods 的上报按会话号存在这里，Open 流从它取重放与增量。
-      // 配套版本 = 打进 app 的那份 plugin.json（mods-outdated）：会话里的 Mods 版本与它不符时报「组件版本旧」
+      // 配套版本 = 打进 app 的那份 plugin.json（mods-outdated）：会话里的 Mods 版本与它不符时报「版本旧」
       let live = LiveSessions(hc: hc, options: .init(
         log: { LogSink.shared.write($0) }, expectedModsVersion: modsInstaller.status().bundledVersion))
       // 适配器登记处（agent-adapters 01）：按终端的 agent 种类分派会话内容；omp 的适配器靠探头对号（05）
