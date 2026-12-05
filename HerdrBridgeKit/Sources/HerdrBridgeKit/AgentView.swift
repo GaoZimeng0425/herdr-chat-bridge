@@ -66,40 +66,59 @@ func mapAgentState(_ state: HcAgentState?) -> Bridge_V1_AgentState {
   }
 }
 
-/// 从 hc 终端表聚合空间列表（移植 spaceView.ts）：where 前缀为名，live 终端全部计数
-/// （含普通终端）；agent 数与最热状态只看 `isAgent`（与 Agent 列表同一口径）。
-/// 顺序 = 首次出现的顺序（对齐 bun Map 语义）。
+/// 从 hc 终端表聚合空间列表：new-space-and-session 01 起按 `herdr.space` 标签聚合（重名的空间分开；
+/// where 还没到的终端也归进自己的空间），名字仍取组内第一个非空的 where 前缀；没有该标签的终端沿用
+/// 旧口径（按 where 前缀归组、id 为空串）。目录 = 组内第一条终端的 cwd。live 终端全部计数（含普通终端）；
+/// agent 数与最热状态只看 `isAgent`（与 Agent 列表同一口径）。顺序 = 各组首次出现的顺序。
 public func toSpaces(_ terminals: [HcTerminal]) -> [Bridge_V1_Space] {
   let hotOrder: [HcAgentState] = [.blocked, .working, .idle, .done, .error]
   func rank(_ state: HcAgentState) -> Int {
     hotOrder.firstIndex(of: state) ?? 99
   }
 
-  var order: [String] = []
-  var byName: [String: (terminals: Int32, agents: Int32, states: [HcAgentState])] = [:]
-  for t in terminals where t.state == .live {
-    let prefix = (t.labels["where"] ?? "").components(separatedBy: " /").first ?? ""
-    let name = prefix.isEmpty ? "—" : prefix
-    if byName[name] == nil { order.append(name) }
-    var entry = byName[name] ?? (terminals: 0, agents: 0, states: [])
-    entry.terminals += 1
-    if t.isAgent, let status = t.status {
-      entry.agents += 1
-      entry.states.append(status.state)
-    }
-    byName[name] = entry
+  struct Group {
+    var id: String = ""
+    var name: String?  // 组内第一个非空的 where 前缀；nil = 还没有
+    var folder = ""
+    var terminals: Int32 = 0
+    var agents: Int32 = 0
+    var states: [HcAgentState] = []
   }
-  return order.map { name in
-    let entry = byName[name]!
+
+  var order: [String] = []
+  var groups: [String: Group] = [:]
+  for t in terminals where t.state == .live {
+    let spaceId = t.labels["herdr.space"] ?? ""
+    let prefix = (t.labels["where"] ?? "").components(separatedBy: " /").first ?? ""
+    // 空间标签优先；没有的沿用旧口径按 where 前缀归组（id 为空）。前缀区分两类，避免 id 撞上 where 前缀
+    let key = spaceId.isEmpty ? "where:\(prefix)" : "space:\(spaceId)"
+    if groups[key] == nil {
+      order.append(key)
+      groups[key] = Group(id: spaceId)
+    }
+    var group = groups[key]!
+    if group.name == nil, !prefix.isEmpty { group.name = prefix }
+    if group.terminals == 0 { group.folder = t.sessionCwd }
+    group.terminals += 1
+    if t.isAgent, let status = t.status {
+      group.agents += 1
+      group.states.append(status.state)
+    }
+    groups[key] = group
+  }
+  return order.map { key in
+    let group = groups[key]!
     // reduce 语义：rank 相等保留先出现的
-    let hottest = entry.states.reduce(nil as HcAgentState?) { acc, s in
+    let hottest = group.states.reduce(nil as HcAgentState?) { acc, s in
       guard let acc else { return s }
       return rank(acc) <= rank(s) ? acc : s
     }
     return .with {
-      $0.name = name
-      $0.terminals = entry.terminals
-      $0.agents = entry.agents
+      $0.id = group.id
+      $0.name = group.name ?? "—"
+      $0.folder = group.folder
+      $0.terminals = group.terminals
+      $0.agents = group.agents
       $0.hottest = mapAgentState(hottest)  // 无 agent → UNSPECIFIED（WS 的 null）
     }
   }

@@ -1,3 +1,4 @@
+import Foundation
 import GRPCCore
 import HerdrBridgeKitProto
 import SwiftProtobuf
@@ -7,10 +8,21 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
   let source: any AgentSource
   /// 账户用量板（session-info 03）；nil = 不推用量（测试不关心时省事）。
   let usage: AccountUsageBoard?
+  /// 新建会话的下游（new-space-and-session 01）；nil = 这台 Mac 上没有配 Herdr，新建一律回 FAILED_PRECONDITION。
+  let sessionCreator: (any SessionCreator)?
+  /// 新建会话的日志出口（每次新建一行，不带第一句内容）；nil = 不记。
+  let log: (@Sendable (String) -> Void)?
 
-  init(source: any AgentSource, usage: AccountUsageBoard? = nil) {
+  init(
+    source: any AgentSource,
+    usage: AccountUsageBoard? = nil,
+    sessionCreator: (any SessionCreator)? = nil,
+    log: (@Sendable (String) -> Void)? = nil
+  ) {
     self.source = source
     self.usage = usage
+    self.sessionCreator = sessionCreator
+    self.log = log
   }
 
   func watch(
@@ -62,12 +74,77 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
     return Google_Protobuf_Empty()
   }
 
+  /// 新建会话（new-space-and-session 01）：校验 → 交给注入的下游（调 Herdr 窗口程序）→
+  /// 回终端地址。参数不合法 INVALID_ARGUMENT（bad_request 前缀，对齐 03 票惯例）；
+  /// 下游失败一律 FAILED_PRECONDITION（create_session_failed 前缀，proto 头注释已写）。
+  /// 没配下游（nil）时新建一律 FAILED_PRECONDITION，不拉起、不换起法。
   func createSession(
     request: Bridge_V1_CreateSessionRequest,
     context: ServerContext
   ) async throws -> Bridge_V1_CreateSessionReply {
-    // new-space-and-session 01：协议先行，实现在同一张票里跟上
-    throw RPCError(code: .unimplemented, message: "create_session: not implemented yet")
+    guard let creator = sessionCreator else {
+      throw RPCError(
+        code: .failedPrecondition,
+        message: "create_session_failed: 这台 Mac 上没有配 Herdr，建不了新会话")
+    }
+    let newSession = try Self.validate(request)
+    do {
+      let created = try await creator.create(newSession)
+      log?("新建会话：\(Self.describe(newSession)) → terminal=\(created.terminal)（space=\(created.space) tab=\(created.tab)）")
+      return .with {
+        $0.terminal = created.terminal
+        $0.space = created.space
+        $0.tab = created.tab
+      }
+    } catch let error as SessionCreatorError {
+      log?("新建会话失败：\(Self.describe(newSession)) → \(error)")
+      throw RPCError(code: .failedPrecondition, message: "create_session_failed: \(error)")
+    }
+  }
+
+  /// 请求 → 下游输入：名字、目录、第一句先去掉首尾空白，第一句去完为空就当没给；
+  /// 目录以 ~ 开头展开成绝对路径；超长（名字 > 200、目录 > 4096、第一句 > 20000 字符）拒绝。
+  static func validate(_ request: Bridge_V1_CreateSessionRequest) throws -> NewSession {
+    func trimmed(_ text: String) -> String? {
+      let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      return trimmed.isEmpty ? nil : trimmed
+    }
+    func invalid(_ reason: String) -> RPCError {
+      RPCError(code: .invalidArgument, message: "bad_request: \(reason)")
+    }
+    let firstMessage = trimmed(request.firstMessage)
+    switch request.place {
+    case .space(let id):
+      guard (firstMessage?.count ?? 0) <= 20_000 else {
+        throw invalid("第一句太长（> 20000 字）")
+      }
+      return .inSpace(id: id, firstMessage: firstMessage)
+    case .newSpace(let newSpace):
+      let folder = trimmed(newSpace.folder) ?? ""
+      let name = trimmed(newSpace.name) ?? ""
+      guard !folder.isEmpty else { throw invalid("新空间要给目录") }
+      guard folder.hasPrefix("/") || folder.hasPrefix("~") else {
+        throw invalid("新空间目录要以 / 或 ~ 开头（Mac 上的绝对路径）：\(folder)")
+      }
+      guard folder.count <= 4096 else { throw invalid("目录太长（> 4096 字）") }
+      guard name.count <= 200 else { throw invalid("空间名太长（> 200 字）") }
+      guard (firstMessage?.count ?? 0) <= 20_000 else {
+        throw invalid("第一句太长（> 20000 字）")
+      }
+      let expanded = folder.hasPrefix("~") ? (folder as NSString).expandingTildeInPath : folder
+      return .newSpace(folder: expanded, name: name, firstMessage: firstMessage)
+    case nil:
+      throw invalid("要选放进哪：现有空间或新空间")
+    }
+  }
+
+  /// 日志里的人话位置（不记第一句内容）。
+  static func describe(_ session: NewSession) -> String {
+    switch session {
+    case .inSpace(let id, _): return "放进空间 \(id)"
+    case .newSpace(let folder, let name, _):
+      return name.isEmpty ? "新空间 \(folder)" : "新空间 \(folder)（\(name)）"
+    }
   }
 
   /// 把用量读数并进 agent 增量流：任何一路结束（退订、源停止）整条结束，两路一起清理。

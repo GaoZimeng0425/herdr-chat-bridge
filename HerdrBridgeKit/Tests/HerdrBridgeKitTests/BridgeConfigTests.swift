@@ -70,4 +70,36 @@ struct BridgeConfigTests {
       #expect(config.hcCommand == ["hc", "connect"])
     }
   }
+
+  // MARK: - herdrAppCommand（new-space-and-session 01：可执行文件定位与 hc 同一套）
+
+  @Test func herdrAppCommandDefaultsToBareNameWhenNoCandidateExists() throws {
+    let config = BridgeConfig.load(
+      path: FileManager.default.temporaryDirectory.appendingPathComponent("nope-\(UUID()).json"),
+      hcDefaultPath: "/nonexistent/hc-for-test",
+      herdrAppDefaultPaths: ["/nonexistent/Herdr", "/nonexistent/herdr-app"]
+    )
+    #expect(config.herdrAppCommand == ["herdr-app"])
+  }
+
+  @Test func herdrAppCommandResolvesToFirstExistingCandidate() throws {
+    let fake = FileManager.default.temporaryDirectory
+      .appendingPathComponent("herdr-app-fake-\(UUID().uuidString)")
+    try "#!/bin/sh\nexit 0\n".write(to: fake, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+    defer { try? FileManager.default.removeItem(at: fake) }
+    let config = BridgeConfig.load(
+      path: FileManager.default.temporaryDirectory.appendingPathComponent("nope-\(UUID()).json"),
+      hcDefaultPath: "/nonexistent/hc-for-test",
+      herdrAppDefaultPaths: ["/nonexistent/Herdr", fake.path]
+    )
+    #expect(config.herdrAppCommand == [fake.path])
+  }
+
+  @Test func configuredHerdrAppCommandOverridesResolution() throws {
+    let url = try tempConfig(#"{"herdrAppCommand":["/opt/herdr-app"]}"#)
+    let config = BridgeConfig.load(
+      path: url, hcDefaultPath: "/nonexistent/hc-for-test", herdrAppDefaultPaths: [])
+    #expect(config.herdrAppCommand == ["/opt/herdr-app"])
+  }
 }

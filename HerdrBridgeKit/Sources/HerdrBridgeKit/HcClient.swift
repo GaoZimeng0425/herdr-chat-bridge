@@ -280,14 +280,12 @@ public actor HcClient {
   private func processNotification(method: String, params: HcJSON) async {
     switch method {
     case "event":
-      guard
-        let seq = params["seq"]?.int64,
-        let terminal = params["terminal"]?.string,
-        let type = params["type"]?.string
-      else {
+      guard let seq = params["seq"]?.int64, let type = params["type"]?.string else {
         opts.log?("hc 事件解析失败已跳过")
         return
       }
+      // 文档级事件（Herdr 的 doc：布局版本号变了，不涉及任何终端）静默跳过
+      guard let terminal = params["terminal"]?.string else { return }
       let changed = table.applyEvent(
         HcEvent(seq: seq, terminal: terminal, type: type, data: params["data"] ?? .object([:])),
         now: Int64((Date().timeIntervalSince1970 * 1000).rounded()))

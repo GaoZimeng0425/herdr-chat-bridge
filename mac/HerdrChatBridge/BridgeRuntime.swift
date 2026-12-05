@@ -147,6 +147,11 @@ final class BridgeRuntime: ObservableObject {
       let chat = HcChatSource(hc: hc, approvals: approvals, live: live, adapters: adapters)
       // 账户用量板（session-info 03）：Mods 报的 usage 分流到这里，Watch 流推给手机
       let usage = AccountUsageBoard()
+      // 新建会话的下游（new-space-and-session 01）：调 Herdr 窗口程序的一次性子进程；
+      // 可执行文件定位在配置加载时已解析（GUI 进程的 PATH 很短）
+      let sessionCreator = HerdrAppSessionCreator(
+        executable: config.herdrAppCommand.first ?? "herdr-app",
+        log: { LogSink.shared.write($0) })
 
       // 状态回流：hc up/down + 终端计数（回调在 HcClient 的执行上下文，跳回主演员）
       dropHcState = await hc.onHcState { [weak self] state in
@@ -174,6 +179,8 @@ final class BridgeRuntime: ObservableObject {
         chat: chat,
         commands: live,
         usage: usage,
+        sessionCreator: sessionCreator,
+        sessionLog: { LogSink.shared.write($0) },
         config: .init(host: host, port: config.listenPort, auth: auth)
       )
       server = started
@@ -185,7 +192,7 @@ final class BridgeRuntime: ObservableObject {
       listenPort = started.port
       let (a, t) = await Self.counts(of: hc)
       countsChanged(agents: a, terminals: t)
-      log.write("bridge 启动：\(started.host):\(started.port)（hc \(config.hcCommand.first ?? "")）")
+      log.write("bridge 启动：\(started.host):\(started.port)（hc \(config.hcCommand.first ?? "")，herdr \(config.herdrAppCommand.first ?? "")）")
       dropApprovalsFollow = await approvals.follow(hc)
       await approvals.setOnPendingChange { [agents] in await agents.refresh(terminal: $0) }
       await startHookEndpoint(hc: hc, approvals: approvals)

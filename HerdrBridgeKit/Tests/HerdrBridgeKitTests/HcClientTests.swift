@@ -255,4 +255,35 @@ extension HcClientTests {
       #expect(flatAfter.filter { $0 == "up" }.count >= 2)
     }
   }
+
+  /// 文档级事件（Herdr 的 doc：有 seq、有 type、没有 terminal）静默跳过，不再记「解析失败」；
+  /// 缺 type 的事件照旧记（new-space-and-session 01）。末尾放一帧 labels 事件当完成信号：
+  /// 它处理完时前面的 doc 与缺 type 帧都已按序处理完，才不会数到半截。
+  @Test func docNotificationSkipsQuietlyAndUnparsableEventStillLogs() async throws {
+    let frames: [HcJSON] = [
+      ["jsonrpc": "2.0", "method": "event", "params": [
+        "seq": 1043, "type": "doc", "data": ["name": "herdr-app", "version": 1723],
+      ]],
+      ["jsonrpc": "2.0", "method": "event", "params": [
+        "seq": 1044, "terminal": "t1", "data": [:],  // 缺 type
+      ]],
+      ["jsonrpc": "2.0", "method": "event", "params": [
+        "seq": 1045, "terminal": "t1", "type": "labels", "data": ["labels": ["where": "LATE / 1"]],
+      ]],
+    ]
+    let framesPath = try writeFrames(frames)
+    let box = LogBox()
+    let merged = snapshotEnv(100, [term("t1"), term("t2")]).merging(["FAKE_FRAMES": framesPath]) { _, new in new }
+    let client = HcClient(options: .init(
+      command: ["/usr/bin/python3", Self.fakeHcPath], env: merged,
+      heartbeatTimeout: .milliseconds(400), backoffBase: .milliseconds(60),
+      backoffMax: .milliseconds(200), requestTimeout: .seconds(2), log: { box.record($0) }))
+    await client.start()
+    // 完成信号：labels 帧生效（同一条连接按序处理，此时前两帧都已处理完）
+    #expect(await awaitUntil { await client.get("t1")?.labels["where"] == "LATE / 1" })
+    await client.stop()
+    #expect(box.lines.filter { $0.contains("hc 事件解析失败已跳过") }.count == 1, "只有缺 type 的那条要记：\(box.lines)")
+    let terminals = await client.terminals().map(\.address).sorted()
+    #expect(terminals == ["t1", "t2"], "doc 事件不进终端表：\(terminals)")
+  }
 }

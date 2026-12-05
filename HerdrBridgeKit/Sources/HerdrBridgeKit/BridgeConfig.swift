@@ -14,17 +14,22 @@ public struct BridgeConfig: Sendable, Equatable {
   public var tailnetUser: String?
   /// GUI app 的 PATH 很短（launchd）：默认命令解析成绝对路径（存在时）。
   public var hcCommand: [String]
+  /// Herdr 窗口程序的命令（new-space-and-session 01：新建会话走它）；定位与 hc 同一套——
+  /// 加载时常见位置有就用绝对路径（GUI 进程的 PATH 很短）。
+  public var herdrAppCommand: [String]
 
   public init(
     listenHost: String = "100.119.43.15",
     listenPort: Int = 7790,
     tailnetUser: String? = nil,
-    hcCommand: [String] = ["hc", "connect"]
+    hcCommand: [String] = ["hc", "connect"],
+    herdrAppCommand: [String] = ["herdr-app"]
   ) {
     self.listenHost = listenHost
     self.listenPort = listenPort
     self.tailnetUser = tailnetUser
     self.hcCommand = hcCommand
+    self.herdrAppCommand = herdrAppCommand
   }
 
   public static func defaultConfigPath() -> URL {
@@ -36,16 +41,20 @@ public struct BridgeConfig: Sendable, Equatable {
   public static func load(
     path: URL? = nil,
     hcDefaultPath: String = FileManager.default.homeDirectoryForCurrentUser
-      .appendingPathComponent(".local/bin/hc").path
+      .appendingPathComponent(".local/bin/hc").path,
+    herdrAppDefaultPaths: [String] = [
+      "/Applications/Herdr.app/Contents/MacOS/Herdr",
+      FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/herdr-app").path,
+    ]
   ) -> BridgeConfig {
     let url = path ?? defaultConfigPath()
     guard
       let data = try? Data(contentsOf: url),
       let fields = try? JSONDecoder().decode(Fields.self, from: data)
     else {
-      return defaultConfig(hcDefaultPath: hcDefaultPath)
+      return defaultConfig(hcDefaultPath: hcDefaultPath, herdrAppDefaultPaths: herdrAppDefaultPaths)
     }
-    var config = defaultConfig(hcDefaultPath: hcDefaultPath)
+    var config = defaultConfig(hcDefaultPath: hcDefaultPath, herdrAppDefaultPaths: herdrAppDefaultPaths)
     if let listen = fields.listen {
       let parts = listen.split(separator: ":", maxSplits: 1)
       if let port = parts.count == 2 ? Int(parts[1]) : nil, !parts[0].isEmpty {
@@ -59,20 +68,28 @@ public struct BridgeConfig: Sendable, Equatable {
     if let hcCommand = fields.hcCommand, hcCommand.count >= 2 {
       config.hcCommand = hcCommand
     }  // count < 2（如只配了 ["hc"]）静默落默认：runProcess 需要完整命令行
+    if let herdrAppCommand = fields.herdrAppCommand, let first = herdrAppCommand.first, !first.isEmpty {
+      config.herdrAppCommand = herdrAppCommand
+    }  // 空命令落默认：可执行文件路径是第一个词
     return config
   }
 
-  private static func defaultConfig(hcDefaultPath: String) -> BridgeConfig {
-    // 绝对路径存在才替换（测试注入路径不存在 → 保持 ["hc","connect"]）
-    guard FileManager.default.isExecutableFile(atPath: hcDefaultPath) else {
-      return BridgeConfig()
+  private static func defaultConfig(hcDefaultPath: String, herdrAppDefaultPaths: [String]) -> BridgeConfig {
+    var config = BridgeConfig()
+    // 绝对路径存在才替换（测试注入路径不存在 → 保持字面默认）
+    if FileManager.default.isExecutableFile(atPath: hcDefaultPath) {
+      config.hcCommand = [hcDefaultPath, "connect"]
     }
-    return BridgeConfig(hcCommand: [hcDefaultPath, "connect"])
+    if let found = herdrAppDefaultPaths.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) {
+      config.herdrAppCommand = [found]
+    }
+    return config
   }
 
   private struct Fields: Decodable {
     var listen: String?
     var tailnetUser: String?
     var hcCommand: [String]?
+    var herdrAppCommand: [String]?
   }
 }

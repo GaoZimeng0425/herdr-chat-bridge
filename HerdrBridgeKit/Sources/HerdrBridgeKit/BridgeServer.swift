@@ -71,6 +71,8 @@ public struct BridgeServer: Sendable {
   /// commands：命令面板清单源（command-palette 01）；nil = 不挂 CommandsService
   /// （客户端 List 得 UNIMPLEMENTED），测试不关心清单时省事。
   /// usage：账户用量板（session-info 03），Watch 流据此推 usage；nil = 不推。
+  /// sessionCreator：新建会话的下游（new-space-and-session 01）；nil = 新建一律回
+  /// FAILED_PRECONDITION（这台 Mac 上没有配 Herdr）。sessionLog 是它的新建日志出口。
   /// 09 票：两段满载竞态都收进这里——①serve 是分离 Task，其启动可晚于地址查询
   /// （曾 1/20 抛 serverIsStopped）；②同端口重启时旧 listener 的释放滞后于
   /// graceful shutdown（bind 一次 EADDRINUSE 即 serve 死掉，对着空转重试无效）。
@@ -81,6 +83,8 @@ public struct BridgeServer: Sendable {
     chat: any ChatSource,
     commands: (any CommandSource)? = nil,
     usage: AccountUsageBoard? = nil,
+    sessionCreator: (any SessionCreator)? = nil,
+    sessionLog: (@Sendable (String) -> Void)? = nil,
     config: Config = Config()
   ) async throws -> BridgeServer {
     for attempt in 0..<5 {
@@ -102,7 +106,7 @@ public struct BridgeServer: Sendable {
       )
       var services: [any RegistrableRPCService] = [
         ChatService(source: chat),
-        AgentsService(source: agents, usage: usage),
+        AgentsService(source: agents, usage: usage, sessionCreator: sessionCreator, log: sessionLog),
       ]
       if let commands {
         services.append(CommandsService(agents: agents, commands: commands))
