@@ -61,6 +61,7 @@ rounded:
   md-tool-row: 5.25dp            # rounded.md-tool-row：工具行 / 「展开全文 / 收起」行的按下底（rounded-md）
   child-row: 6dp                 # 子会话行点击裁形（session-card-v2）
   input-field: 24dp              # 输入坞容器（glass-pill 材质）：Composer 一体化容器，命令面板打开时与它合成同一个胶囊（上半截）
+  text-field: 16dp               # 文本输入框（Common.kt GhostField：配对页手输框、新建会话面板；new-space-and-session 03）
   pill: "全圆（CircleShape）——单行按钮 / 断开连接 / 次按钮的裁形，glass-pill 的默认形状"
 spacing:
   row-outer: "16dp 水平 / 3dp 垂直"
@@ -100,6 +101,11 @@ spacing:
   user-fold-height: 176dp         # 用户消息折叠后露出的高度；总高达到 352dp（= 2 × 176）才可折叠
   user-fold-fade: 24.5dp          # 折叠底部渐隐（h-7）
   user-show-more-min: 38.5dp      # 「展开全文 / 收起」行最小高（min-h-11），上距 5.25（mt-1.5）；整行可点，文字靠右 78% 白
+  fab: 56dp                     # 浮动操作按钮外径（全圆；Common.kt Fab；new-space-and-session 03）
+  fab-glyph: 22dp               # 浮动操作按钮里的「+」
+  fab-end: 16dp                 # 浮动操作按钮距屏幕（或 pad 左栏）右缘
+  fab-bottom: 88dp              # 浮动操作按钮底边 = 悬浮胶囊之上再空 14（胶囊底距 14 + 高 60 + 空隙 14；数值同 glass.list-clearance）
+  list-clearance-with-fab: 158dp # 带浮动按钮的列表底部预留（fab-bottom + fab 56 + 余量 14：末项完整滚出按钮范围；Inbox / Spaces / 空间内页）
   user-bubble-padding: "12.25dp 横 / 8.75dp 纵"  # 用户气泡内边距（px-3.5 py-2.5）
   chat-list-bottom: 34dp         # 聊天列表底部预留（fade.list-bottom 28 + 余量 6——滚到底时末块完整露出在渐隐之上；2026-11-28 真机反馈）
   streaming-cursor-width: 2dp    # 打字光标竖条宽（mods-live-channel 07，components.streaming-cursor）
@@ -118,11 +124,11 @@ glass:
   pill-stroke: "#29FFFFFF"       # 玻璃胶囊控件描边（1dp 白 16%）：比底亮一档，描边才看得见
   tab-height: 60dp               # 悬浮 Tab 胶囊最小高度（全圆；内容自适应但不低于此）
   tab-bottom: 14dp               # 胶囊距屏幕底
-  list-clearance: 88dp           # 主列表底部预留（胶囊 60+底距 14+余量 14——末项可完整滚出胶囊区可点）
+  list-clearance: 88dp           # 主列表底部预留（胶囊 60+底距 14+余量 14——末项可完整滚出胶囊区可点）；带浮动按钮的列表改用 spacing.list-clearance-with-fab（搜索页等没有按钮的仍用本值）
 large-screen:                   # 大屏形态（android-pad 02 票）：单断点，双栏 or 手机，无 Medium 态
   breakpoint: "840dp（window-core Expanded 窗宽下界，只看窗宽不看设备型号；策略收 PadLayout 纯函数）。<840 一律手机形——含 600，用户拍板「600 就跟手机一样」，刻意跳过 Medium 半宽双栏态"
   two-pane: "≥840 呈 ListDetailPaneScaffold 双栏：左列 = tab 内容（Inbox 分组列表 / Spaces 列表→空间内下钻）+ 底部胶囊行；右 pane = 选中会话聊天常驻（blocked 确认卡照常盖住 Composer）/ ⚙ 设置 / 未选中空态「从左侧选择一个会话」。AnimatedPane 仅作标准 pane 容器——Expanded 双栏常显、无转场可跑，不破无动画纪律（02 票评审 D3 记录）"
-  left-bottom-row: "floating-tab-bar 同件复用：[Inbox|Spaces] 两 tab + ⚙（trailing 槽进同一玻璃胶囊，选中=chip 语言浅底黑字）；⚙=设置进右 pane，点任一会话让位回聊天；列表穿行其下、glass.list-clearance 底隙"
+  left-bottom-row: "floating-tab-bar 同件复用：[Inbox|Spaces] 两 tab + ⚙（trailing 槽进同一玻璃胶囊，选中=chip 语言浅底黑字）；⚙=设置进右 pane，点任一会话让位回聊天；列表穿行其下、spacing.list-clearance-with-fab 底隙；左栏右下角有浮动「+」（`fab`），点开新建会话面板（`create-session-sheet`；停在某个空间里时默认建在这个空间）"
   selection: "选中会话 = shell 内部状态而非路由 push（saveable，旋转/跨 840 断点不丢）；双栏下系统返回键语义不被污染；ChatScreen 双栏不显返回箭头（列表常显），compact push 流保留"
   phone-unchanged: "<840 与现状一致：三 Tab pager + 悬浮胶囊 + push 聊天/返回栈零改动（600 回归有 Roborazzi 基线钉住）"
 components:
@@ -132,7 +138,7 @@ components:
   chat-header: "会话页头部（单栏 push 的会话页与 pad 右栏共用，ui/chat/ChatHeader.kt）：返回钮（双栏不显）+ 标题（13.5sp semibold text-primary）；标题下副标题「agent 名 · 项目目录 · 分支 · 模型」（parity-1-discover 03；分支 session-info 01；agent 名 = agent 显示名，agent-adapters 02，认不出的种类不出这一项）= `row-sub` 刻度、行高收紧到 16sp（紧贴标题），缺哪项不显示哪项、不留孤立分隔点，四样都没有不出这一行；两行都单行省略。标题 + 副标题这一块可点（session-info 02）：点开会话信息抽屉（`session-info-sheet`），按压裁进 `rounded.child-row` 6dp；副标题末尾一枚 12dp tertiary 下箭头（HerdrIcons.ExpandMore）提示可点，没有副标题时箭头跟在标题后。标题右边有一个槽（`trailing`），默认不放东西；tool-detail 用它放「已复制」与复制钮。"
   terminal-screen: "普通程序子会话只读终端画面页（session-card-v2）：顶栏返回 + 标题 + 手动刷新钮（不自动轮询）；主体用 md-card 底 + md-code-frame 圆角裁形 + 发丝边框，等宽 text-primary（md-caption 字号/行高）展示 ReadScreen 原文，支持横纵滚动与选中复制，无输入与按键交互"
   screen-header: "三屏大标题"
-  section-header: "分组小标题（间距单点 18dp）"
+  section-header: "分组小标题（间距单点 18dp）：左缩进 section-indent 34dp，面板里贴边的分组传 indent 0（new-space-and-session 03）"
   dot-label: "状态点+文案"
   tag: "描边小签（Common.kt Tag）：默认 rounded.tag 7dp 圆角、1dp tag-border 描边、内距 6×1、10.5sp secondary；pill = true = 胶囊小签（rounded.pill 全圆、内距 8×3——命令面板行的来源签，2026-12-03 用户定「右侧标签应该是胶囊形状」）"
   icon-badge: "图标徽（Common.kt IconBadge）：icon-badge 24dp 全圆玻璃底（glass-pill 材质）里一枚 icon-badge-glyph 14dp secondary 图标，标示一行的类别，不是按钮、没有按压态；命令面板行的来源图标（内置=终端 / 插件=拼图 / 技能=闪电 / MCP=集线器，2026-12-03 用户定「左侧有个 icon 标识」）"
@@ -159,6 +165,9 @@ components:
   image-viewer: "全屏看图（message-model 08，2026-12-03 用户定「固定框 + 点开全屏」）：整屏黑底（bg）对话框，图等比放满；双指缩放 1–5 倍、放大后可拖动；点一下或返回键收起；无动画、无保存 / 分享等其它操作（spec Out of Scope）"
   tool-detail: "工具调用详情（tool-detail，ui/chat/ToolDetailPage.kt）：点一张已落盘的工具行打开的整屏页（承载同 image-viewer：整屏 bg 对话框，返回键 / 返回箭头收起，无动画）。顶栏就是标准件 chat-header：返回钮 + 工具标签 + 副标题「工具名 · 成功 / 失败 / 没有结果」（secondary，不着色），标题右槽（trailing）放「已复制」与复制钮（取到前只有返回与标签）。正文按段竖排（左右 18，列表懒加载）：段标题 11sp medium tertiary（失败段 md-danger），上距 tool-detail-section-gap、到正文 tool-detail-title-gap；正文 12sp 等宽（md-caption 刻度）折行、不横向滚动，长文按行分块（每块至多 2000 字）；改动段逐行着色（+ md-success、- md-danger、@@ tint，其余 secondary），说明段 secondary，其余 primary。取的时候正文区是标准加载态 loading-state（「加载中…」）；拿不到 = 居中「拿不到这次调用的详情 · 点按重试」（13sp secondary，可点、按压裁 6dp 圆角，不自动重试）。复制 = 整份详情（每段标题 + 正文）进剪贴板"
   notice-row: "提示行（message-model 06）：会话里发生过的事，不是谁说的话——列表里独占一块、居中 micro-label（行高 caption 16），不带头像、不带按压态；不加分割线、不用状态色（总规矩 3 / 5）。三种：「已压缩上下文」、「已打断」、API 出错照原文（至多 3 行省略）。打断前后的工具不跨它合并；「仅最终回答」也留着它；它是末块且 Claude 又在回复时光标单独一行"
+  fab: "浮动操作按钮（Common.kt `Fab`，new-space-and-session 03）：列表页右下角的主按钮——spacing.fab 56dp 全圆、浅底黑字（button-primary / on-button-primary；总规矩 4：主按钮一律浅底黑字、tint 只点缀），里面一枚 spacing.fab-glyph 22dp「+」（HerdrIcons.Add）；按压裁进圆（总规矩 7）；悬浮不占布局位——距右缘 spacing.fab-end，底边在悬浮胶囊之上再空 14（spacing.fab-bottom），所在列表底部留 spacing.list-clearance-with-fab。手机上 Inbox / Spaces 两页有（设置页不放），pad 双栏在左栏，空间内页也有（点开默认就建在这个空间）。无障碍读法「新建会话」"
+  text-field: "文本输入框（Common.kt `GhostField`，new-space-and-session 03 从配对页提上来）：M3 TextField 换皮——surface-row 底、rounded.text-field 16dp、无指示线、13sp primary、光标 tint；占位 12sp tertiary 单行。单行默认（配对页的地址 / token、面板里的目录与空间名），多行时至多 4 行再内滚（面板里的第一句）；键盘类型由调用方给（目录走默认的路径键盘，token 是密码键盘，其余普通文字）"
+  create-session-sheet: "新建会话面板（ui/CreateSessionSheet.kt，new-space-and-session 03）：点列表页的 `fab` 弹出的底部抽屉——承载、外形、把手全同 `session-info-sheet`（M3 ModalBottomSheet：下滑 / 点遮罩 / 返回键关；Sheet 底 + confirm-panel-top 顶圆角 + sheet-grab 把手），标题「新建会话」14sp semibold primary，内容超高时整张面板内滚。正文（CreateSessionContent，行为测试对着它测）：「放进哪」逐行单选——每个现有空间一行（左 36dp SpaceAvatar、名 13.5sp semibold、「N 个会话」/「没有在跑的会话」11.5sp secondary、右 16dp 单选记号），末行「新空间…」（左 36dp 槽里一枚 `icon-badge` 的 +）；单选行 = `glass-pill` 材质 + `confirm-choice` 圆角全宽、内距 row-inner、头像槽与文字间距 gap-inline、行间 3dp，选中 = 记号转 tint 实心、名字转 tint（同选择题选项行）。选「新空间…」后多出：「目录」= 现有空间的目录去重后一排可横向滚的小胶囊（`glass-pill` 全圆、12sp、内距 14×8；选中浅底黑字 = chip 语言，同悬浮 Tab 栏）+ 下面的 `text-field`（点小胶囊即填入完整路径，也可以手输；以 ~ 开头的由 bridge 展开）、「空间名」= `text-field`（可空，不填按目录名）；再下面「第一句」= 多行 `text-field`（可空）。分区小标题用标准件 SectionHeader（indent 0）。底部「创建」= 主按钮（全圆浅底黑字 semibold 14sp、内距纵 13）：没选放进哪、或新空间没填目录时不可点（玻璃胶囊 + tertiary 字），提交中键里 12dp 转圈、不可点。面板内不加分割线（总规矩 3）、不用状态色（总规矩 5）。在空间内页点开时默认选中那个空间。没建成只提示（AppToast「没能新建：<原因>」），面板和填的内容都留着；建成即关面板、直接进这条会话"
   session-info-sheet: "会话信息抽屉（session-info 02，ui/chat/SessionInfoSheet.kt）：点会话页头部弹出的底部抽屉（M3 ModalBottomSheet 承载：下滑 / 点遮罩 / 返回键关；pad 上同样贴底，宽度随 M3 默认上限）。外形同确认卡：Sheet 底 + confirm-panel-top 26dp 顶圆角；顶端 sheet-grab 把手（tertiary 色）；标题「会话信息」14sp semibold primary；下面逐行键值：左 13sp secondary 标签、右 13sp primary 值（靠右，单行省略；只有「用过的技能」可折至 3 行），行上下 info-row 内距，不加分割线（总规矩 3）。行序：模型（模型 · effort）/ 分支 / 上下文（「73%（730k / 1M）」，窗口未知只给已用）/ 会话时长（「27 小时 35 分」）/ 缓存命中（一位小数百分比）/ 权限模式（中文名；跳过所有确认时值用 err 色，见总规矩 5）/ 后台（「N 个在跑」，为 0 不出）/ 用过的技能（按首次出现「tdd · grilling」）。取不到的项整行不出、不留空行；bridge 那几项还在取时只显 Agent 已有的几行，取失败也一样（不出错误态）。行规则是纯函数 `chat/SessionInfoRows.kt`"
   confirm-panel: "挂起确认时的底部确认卡（盖住 Composer，会话页私有；chatv2 04 票起，stateless-bridge 11 改盖住）。工具权限（stateless-bridge 10）= ⚠ 标题「<agent 名> 想执行 <工具>」（agent 显示名，agent-adapters 02）+ 说明（text-primary，可空）+ 入参摘要（等宽 text-secondary）+ 作答失败提示（warn 行）+ 等宽两键「拒绝 | 批准」（玻璃胶囊 `glass-pill` 全圆，批准字色 tint）；选择题见 `question-panel` 行；认不出的内容只显「去 Mac 处理」（读屏兜底已于 2026-12-02 移除；zcode 只通知变体已随 zcode 支持移除 2026-11-23）"
   question-panel: "选择题卡（stateless-bridge 11，AskUserQuestion）：确认卡同停靠位同外形（Sheet 底 + confirm-panel-top），⚠ 标题「<agent 名> 在问你」（agent 显示名，agent-adapters 02）；每题 = header 用 Tag 小签（多选加 11sp tertiary「可多选」）+ 问题（13sp text-primary）+ 选项行（`glass-pill` 材质、`confirm-choice` 圆角全宽，单选 ○/● 多选 ☐/☑，label 13.5sp semibold + 说明 11.5sp secondary；选中 = 记号与 label 转 tint）+ 自由文本框（`glass-pill` 材质、`confirm-choice` 圆角，占位「或者直接输入…」）；选项与文字互斥；分页一次一题（2026-11-24 真机验收用户拍板），多题时标题行右端「‹ 1/2 ›」翻页（12sp secondary 页码，箭头两端置灰，按压裁进 `confirm-choice`）；单题超 `question-scroll-max` 内滚；底部全宽键（`glass-pill` 全圆胶囊）非末题 =「下一题」（本题答了 tint 才可点），末题 =「提交」（每题都答了 tint 才可点，否则 tertiary）；作答失败提示同 confirm-panel"
@@ -229,6 +238,7 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）；
   LoadingState 收口全部页面 / 面板加载态（会话快照、命令面板、终端读屏、Inbox 连接中）；
   SegmentedChoice = 单选分段钮（frontmatter `segmented-choice`，2026-12-02）。
+  同文件 **Fab**（浮动操作按钮）与 **GhostField**（文本输入框）见 frontmatter `fab` / `text-field`（new-space-and-session 03）。
   （SourceBadge 已随 zcode 支持移除，2026-11-23。）
 - **会话页消息件**（`ui/chat/` 与 `ui/markdown/`，出现第二个调用方再抽）：
   MarkdownContent + MdCodeFrame（见 frontmatter `markdown` / `md-code-frame`）、
@@ -237,6 +247,7 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   （`thinking-block`）、NoticeRow（`notice-row`，`ui/chat/NoticeRow.kt`）、UserBubble（见「会话页」）、ComposerBar（一体化输入容器，chatv2
   01 行为 + 容器形）、ConfirmPanel（blocked 时盖住 Composer，chatv2 04 票）、ConnState。
 - **ToolDetailPage**（`ui/chat/ToolDetailPage.kt`，tool-detail）：工具调用详情页，见 frontmatter `tool-detail`；入口是 `tool-log` 的行。
+- **CreateSessionSheet**（`ui/CreateSessionSheet.kt`，new-space-and-session 03）：新建会话面板，见 frontmatter `create-session-sheet`；入口是列表页的 **Fab**。
 
 ## 组件组织（对照 Now in Android 官方范式，2026-11-21 引入）
 

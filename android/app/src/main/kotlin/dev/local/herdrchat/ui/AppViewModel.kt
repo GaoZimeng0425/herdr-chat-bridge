@@ -2,6 +2,7 @@ package dev.local.herdrchat.ui
 
 import android.content.Context
 import android.util.Log
+import android.widget.Toast
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -13,12 +14,15 @@ import dev.local.herdrchat.bridgeTokenKey
 import dev.local.herdrchat.bridgeUrlKey
 import dev.local.herdrchat.chat.BannerGate
 import dev.local.herdrchat.chat.ChatStore
+import dev.local.herdrchat.chat.CreateSessionOutcome
 import dev.local.herdrchat.chat.DraftStore
 import dev.local.herdrchat.chat.LiveBlock
+import dev.local.herdrchat.chat.NewSessionDraft
 import dev.local.herdrchat.chat.PaletteCommand
 import dev.local.herdrchat.chat.SEEN_LABEL
 import dev.local.herdrchat.chat.SeenMarker
 import dev.local.herdrchat.chat.SendState
+import dev.local.herdrchat.chat.SessionCreation
 import dev.local.herdrchat.chat.ToolVisibility
 import dev.local.herdrchat.chat.TopSlot
 import dev.local.herdrchat.chat.UiMessage
@@ -26,6 +30,7 @@ import dev.local.herdrchat.chat.bannerFor
 import dev.local.herdrchat.chat.clearBanner
 import dev.local.herdrchat.chat.dismiss
 import dev.local.herdrchat.chat.show
+import dev.local.herdrchat.chat.toRequest
 import dev.local.herdrchat.fontScaleKey
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeEvent
@@ -202,6 +207,20 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private val _snapshot = MutableStateFlow(Snapshot())
     val snapshot: StateFlow<Snapshot> = _snapshot
 
+    /** 新建面板的开合 / 预选 / 提交中（new-space-and-session 03）。 */
+    private val _createSheet = MutableStateFlow(CreateSheetUi())
+    val createSheet: StateFlow<CreateSheetUi> = _createSheet
+
+    /** 新建成、要直接打开的会话：给根导航的一次性信号，拿走即清。 */
+    private val _createdTerminal = MutableStateFlow<String?>(null)
+    val createdTerminal: StateFlow<String?> = _createdTerminal
+
+    fun consumeCreatedTerminal() {
+        _createdTerminal.value = null
+    }
+
+    private val sessionCreation = SessionCreation { request -> client.createSession(request) }
+
     init {
         // 已删的设置（2026-12-03）：命令收藏、「新消息模型（试验）」开关（message-model 09 起新路是唯一的路）——
         // 清掉旧版本留在偏好里的键，没有代码再读它们
@@ -249,6 +268,41 @@ class AppViewModel(private val context: Context) : ViewModel() {
             }
         }
         client.disconnect()
+    }
+
+    /** 点浮动「+」：打开新建面板；[preset] 是在空间内页点开时默认选中的那个空间的身份。 */
+    fun openCreateSheet(preset: String? = null) {
+        if (_createSheet.value.submitting) return
+        _createSheet.value = CreateSheetUi(open = true, preset = preset)
+    }
+
+    fun closeCreateSheet() {
+        if (_createSheet.value.submitting) return
+        _createSheet.value = _createSheet.value.copy(open = false)
+    }
+
+    /**
+     * 新建会话（new-space-and-session 03）：交给 bridge。建成了关面板、直接进这条会话（经 [createdTerminal]，
+     * 走 deep-link 同一个入口：单栏推会话页，双栏选中进右栏）；没建成只提示原因，面板和填的内容都留着。
+     * 重复点不产生第二个请求。
+     */
+    fun createSession(draft: NewSessionDraft) {
+        if (_createSheet.value.submitting) return
+        if (draft.toRequest() == null) return
+        _createSheet.value = _createSheet.value.copy(submitting = true)
+        viewModelScope.launch {
+            val outcome = sessionCreation.submit(draft)
+            when (outcome) {
+                is CreateSessionOutcome.Created -> {
+                    _createSheet.value = CreateSheetUi()
+                    _createdTerminal.value = outcome.terminal
+                }
+                is CreateSessionOutcome.Failed -> {
+                    _createSheet.value = _createSheet.value.copy(submitting = false)
+                    AppToast.show(context, "没能新建：${outcome.reason}", Toast.LENGTH_LONG)
+                }
+            }
+        }
     }
 
     /** 打开会话：OpenProjected 流挂起到断开为止（首条整串 15s 不到 → 错误态 + 重试）。 */

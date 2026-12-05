@@ -85,9 +85,9 @@ fun SessionInfoSheet(rows: List<InfoRow>, onDismiss: () -> Unit) {
     }
 }
 
-/** 抽屉顶端把手（spacing.sheet-grab）。 */
+/** 抽屉顶端把手（spacing.sheet-grab）：会话信息抽屉与新建会话面板共用。 */
 @Composable
-private fun SheetGrab() {
+internal fun SheetGrab() {
     Box(
         Modifier
             .padding(top = 10.dp, bottom = 12.dp)

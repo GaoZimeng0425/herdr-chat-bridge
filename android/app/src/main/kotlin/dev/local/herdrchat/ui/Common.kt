@@ -2,6 +2,7 @@ package dev.local.herdrchat.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -18,9 +19,12 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.rememberUpdatedState
@@ -43,7 +47,11 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -190,14 +198,14 @@ fun ScreenHeader(title: String, trailing: (@Composable () -> Unit)? = null) {
     }
 }
 
-/** 分组小标题（列表分组/设置分区共用，统一间距）。 */
+/** 分组小标题（列表分组/设置分区共用，统一间距）；[indent] 是左缩进，面板里贴边的分组传 0。 */
 @Composable
-fun SectionHeader(title: String) {
+fun SectionHeader(title: String, indent: Dp = 34.dp) {
     Text(
         title,
         fontSize = 11.5.sp,
         color = C.T3,
-        modifier = Modifier.padding(start = 34.dp, top = 18.dp, bottom = 8.dp),
+        modifier = Modifier.padding(start = indent, top = 18.dp, bottom = 8.dp),
     )
 }
 
@@ -413,4 +421,58 @@ fun relTime(ms: Long): String {
         diff < 86_400_000 -> "${diff / 3_600_000} 小时前"
         else -> "${diff / 86_400_000} 天前"
     }
+}
+
+// —— 表单件（new-space-and-session 03：新建会话面板与配对页共用）——
+
+/**
+ * 浮动操作按钮（DESIGN.md `fab`）：右下角的主按钮，浅底黑字全圆（总规矩 4），按压裁进圆（总规矩 7）。
+ * 悬浮不占布局位——所在列表的底部留白用 `S.listClearanceWithFab`，末项才滚得出它的范围。
+ */
+@Composable
+fun Fab(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(S.fab)
+            .clip(CircleShape) // 总规矩 7：裁形在 background / clickable 之前
+            .background(C.Light, CircleShape)
+            .clickable(onClickLabel = "新建会话", onClick = onClick)
+            .semantics { contentDescription = "新建会话" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(HerdrIcons.Add, contentDescription = null, tint = C.OnLight, modifier = Modifier.size(S.fabGlyph))
+    }
+}
+
+/**
+ * 文本输入框（DESIGN.md `text-field`）：M3 TextField 换皮——surface-row 底、text-field 16dp 圆角、无指示线、
+ * 13sp primary；占位 12sp tertiary。单行默认；多行时至多 4 行（再长内滚）。目录这类路径用默认的路径键盘。
+ */
+@Composable
+fun GhostField(
+    value: String,
+    hint: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = true,
+    keyboardType: KeyboardType = KeyboardType.Uri,
+) {
+    TextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = modifier.fillMaxWidth(),
+        singleLine = singleLine,
+        maxLines = if (singleLine) 1 else 4,
+        textStyle = TextStyle(fontSize = 13.sp, color = C.T1),
+        placeholder = { Text(hint, fontSize = 12.sp, color = C.T3, maxLines = 1) },
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = C.Surf,
+            unfocusedContainerColor = C.Surf,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            cursorColor = C.Tint,
+        ),
+        shape = S.textField,
+    )
 }

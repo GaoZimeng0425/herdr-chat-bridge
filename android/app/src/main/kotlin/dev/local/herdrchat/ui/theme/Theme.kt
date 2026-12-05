@@ -92,6 +92,15 @@ object S {
     val tag = RoundedCornerShape(7.dp) // rounded.tag（描边小签；stateless-bridge 11 从 Common.Tag 内联迁入）
     val questionScrollMax = 380.dp // question-panel 内滚上限（多题超高在卡内滚，提交键常驻可见）
     val listClearance = 88.dp // glass.list-clearance：列表底部给悬浮胶囊留的空隙（Inbox / Spaces / 空间详情 / 搜索页）
+    val fab = 56.dp // spacing.fab：浮动操作按钮外径（全圆）
+    val fabGlyph = 22.dp // spacing.fab-glyph：按钮里的「+」
+    val fabEnd = 16.dp // spacing.fab-end：按钮距屏幕（或 pad 左栏）右缘
+    val fabBottom = listClearance // spacing.fab-bottom：按钮底边 = 悬浮胶囊之上再空 14（胶囊底距 14 + 高 60 + 空隙 14）
+    val listClearanceWithFab = fabBottom + fab + 14.dp // spacing.list-clearance-with-fab：带浮动按钮的列表底部预留（末项完整滚出按钮范围；new-space-and-session 03）
+    val rowInnerH = 12.dp // spacing.row-inner：选项行内距，横向（DESIGN.md 既有 token，new-space-and-session 03 收编）
+    val rowInnerV = 10.dp // spacing.row-inner：同上，纵向
+    val gapInline = 13.dp // spacing.gap-inline：头像槽与内容列的间距（同上收编）
+    val textField = RoundedCornerShape(16.dp) // rounded.text-field：文本输入框圆角
     val fadeListTop = 20.dp // fade.list-top：列表上缘渐隐
     val fadeListBottom = 28.dp // fade.list-bottom：列表下缘渐隐（fadingEdges 的刻度；聊天列表底部预留要盖过它）
     val chatListBottom = fadeListBottom + 6.dp // spacing.chat-list-bottom：聊天列表底部预留（渐隐高度 + 余量 6，滚到底时末块完整露出渐隐之上）

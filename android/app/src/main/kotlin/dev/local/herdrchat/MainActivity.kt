@@ -11,6 +11,7 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +37,8 @@ import androidx.navigation.toRoute
 import dev.local.herdrchat.ui.AppViewModel
 import dev.local.herdrchat.ui.ChatScreen
 import dev.local.herdrchat.ui.ChatVisibility
+import dev.local.herdrchat.ui.CreateSessionSheet
+import dev.local.herdrchat.ui.Fab
 import dev.local.herdrchat.ui.MainShell
 import dev.local.herdrchat.ui.OnboardingScreen
 import dev.local.herdrchat.ui.PadLayoutMode
@@ -50,6 +53,7 @@ import dev.local.herdrchat.ui.UsageScreen
 import dev.local.herdrchat.ui.padLayoutMode
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
+import dev.local.herdrchat.ui.theme.S
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -100,7 +104,12 @@ class MainActivity : ComponentActivity() {
             val fontScaleFlow = remember(vm) { vm.snapshot.map { it.fontScale }.distinctUntilChanged() }
             val fontScale by fontScaleFlow.collectAsStateWithLifecycle(initialValue = vm.snapshot.value.fontScale)
             HerdrTheme(fontScale = fontScale) {
-                RootNav(vm, pendingTerminal.value, onTerminalOpened = { pendingTerminal.value = null })
+                RootNav(
+                    vm,
+                    pendingTerminal.value,
+                    onTerminalOpened = { pendingTerminal.value = null },
+                    onRequestTerminal = { pendingTerminal.value = it },
+                )
             }
         }
     }
@@ -135,8 +144,15 @@ internal fun startGateFor(snapshot: Snapshot): StartGate = when {
 }
 
 @Composable
-fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened: () -> Unit = {}) {
+fun RootNav(
+    vm: AppViewModel,
+    pendingTerminal: String? = null,
+    onTerminalOpened: () -> Unit = {},
+    /** 根导航内部产生的「打开这条会话」需求写回给外层的 pendingTerminal（新建成之后的跳转）。 */
+    onRequestTerminal: (String?) -> Unit = {},
+) {
     val snapshot by vm.snapshot.collectAsStateWithLifecycle()
+    val createSheet by vm.createSheet.collectAsStateWithLifecycle()
     val nav = rememberNavController()
     val gate = startGateFor(snapshot)
     val configured = gate == StartGate.Main
@@ -164,6 +180,15 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
         } else {
             vm.openChat(terminal)
             nav.navigate(Chat(terminal))
+        }
+    }
+
+    // 新建成的会话直接打开（new-space-and-session 03）：并进 deep-link 的同一个入口
+    val createdTerminal by vm.createdTerminal.collectAsStateWithLifecycle()
+    if (createdTerminal != null && configured) {
+        LaunchedEffect(createdTerminal) {
+            onRequestTerminal(createdTerminal)
+            vm.consumeCreatedTerminal()
         }
     }
 
@@ -278,6 +303,14 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
                         SpaceInnerScreen(snapshot, space = space.key, onBack = { nav.popBackStack() }, onOpen = { agent ->
                             nav.navigate(agentRoute(agent))
                         })
+                        // 空间内页的浮动「+」：默认就建在这个空间里
+                        Fab(
+                            onClick = { vm.openCreateSheet(space.key) },
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = S.fabEnd, bottom = S.fabBottom),
+                        )
+                        CreateSessionSheet(createSheet, snapshot.spaces, onDismiss = vm::closeCreateSheet, onCreate = vm::createSession)
                     }
                 }
                 composable<Chat> { entry ->

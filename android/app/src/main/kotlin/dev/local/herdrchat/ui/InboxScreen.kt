@@ -65,8 +65,8 @@ fun InboxScreen(
             // 列表渐隐（android-pad 03 票）：上下缘真 alpha mask，token 刻度见 DESIGN.md
             LazyColumn(
                 modifier = Modifier.fadingEdges(),
-                // 悬浮胶囊留隙（glass.list-clearance，pad 05 票）
-                contentPadding = PaddingValues(bottom = S.listClearance),
+                // 悬浮胶囊 + 浮动「+」留隙（spacing.list-clearance-with-fab，new-space-and-session 03）
+                contentPadding = PaddingValues(bottom = S.listClearanceWithFab),
             ) {
                 sessionCardItems(groups, onOpen)
             }

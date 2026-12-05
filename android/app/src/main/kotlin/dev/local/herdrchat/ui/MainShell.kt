@@ -9,18 +9,22 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import dev.local.herdrchat.chat.NewSessionDraft
 import dev.local.herdrchat.chat.ToolVisibility
 import dev.local.herdrchat.chat.needsYouCount
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.FontScale
 import dev.local.herdrchat.ui.theme.HerdrTheme
+import dev.local.herdrchat.ui.theme.S
 
 /** 主 Tab（页序即 pager 下标）。手机三 Tab；pad 双栏只有 Inbox/Spaces 两 tab + ⚙。 */
 internal enum class MainTab(val label: String) {
@@ -62,6 +66,7 @@ internal fun MainShell(
     onOpenUsage: () -> Unit = {},
 ) {
     val info = currentWindowAdaptiveInfo()
+    val createSheet by vm.createSheet.collectAsStateWithLifecycle()
     if (padLayoutMode(info.windowSizeClass.minWidthDp) == PadLayoutMode.TwoPane) {
         val hazeState = rememberHazeState()
         // 双栏选中即开会话（恰开一次纪律，同 Chat 路由的 LaunchedEffect(terminal)——
@@ -84,6 +89,11 @@ internal fun MainShell(
             searchOpen = searchOpen,
             onSetSearch = onSetSearch,
             onOpenUsage = onOpenUsage,
+            createSheet = createSheet,
+            // 左栏正停在某个空间里时，「+」默认就建在这个空间
+            onOpenCreate = { vm.openCreateSheet(drilledSpace) },
+            onCreateSession = vm::createSession,
+            onDismissCreate = vm::closeCreateSheet,
             hazeState = hazeState,
             detail = { sel, settingsShown ->
                 when {
@@ -146,6 +156,10 @@ internal fun MainShell(
             onScanPair = onScanPair,
             onConnect = vm::connect,
             onDisconnect = vm::disconnect,
+            createSheet = createSheet,
+            onOpenCreate = { vm.openCreateSheet() },
+            onCreateSession = vm::createSession,
+            onDismissCreate = vm::closeCreateSheet,
         )
     }
 }
@@ -175,6 +189,10 @@ private fun PhoneTabs(
     onOpenUsage: () -> Unit = {},
     onToolVisibilityChange: (ToolVisibility) -> Unit = {},
     onFontScaleChange: (FontScale) -> Unit = {},
+    createSheet: CreateSheetUi = CreateSheetUi(),
+    onOpenCreate: () -> Unit = {},
+    onCreateSession: (NewSessionDraft) -> Unit = {},
+    onDismissCreate: () -> Unit = {},
 ) {
     val pagerState = rememberPagerState { MainTab.entries.size }
     LaunchedEffect(tab) { pagerState.scrollToPage(tab) } // 受控：状态只从 hoisted tab 来（瞬切无动画）
@@ -200,6 +218,16 @@ private fun PhoneTabs(
                 )
             }
         }
+        // 浮动「+」与新建面板（new-space-and-session 03）：Inbox / Spaces 页有，设置页不放
+        if (tab != MainTab.Settings.ordinal) {
+            Fab(
+                onClick = onOpenCreate,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = S.fabEnd, bottom = S.fabBottom),
+            )
+        }
+        CreateSessionSheet(ui = createSheet, spaces = snapshot.spaces, onDismiss = onDismissCreate, onCreate = onCreateSession)
         FloatingTabBar(
             tabs = MainTab.entries.map { tab ->
                 if (tab == MainTab.Inbox) inboxTabSpec(snapshot.agents) else TabSpec(tab.label, tab.icon)

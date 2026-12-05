@@ -5,6 +5,7 @@ import bridge.v1.AgentsServiceGrpcKt
 import bridge.v1.Bridge
 import bridge.v1.ChatServiceGrpcKt
 import bridge.v1.CommandsServiceGrpcKt
+import dev.local.herdrchat.chat.NewSessionRequest
 import dev.local.herdrchat.chat.backoffMs
 import io.grpc.CallOptions
 import io.grpc.Channel
@@ -54,6 +55,7 @@ class GrpcBridgeClient(
         const val OPEN_FIRST_EVENT_TIMEOUT_MS = 15_000L
         const val UNARY_DEADLINE_SECONDS = 10L
         const val HISTORY_DEADLINE_SECONDS = 15L
+        const val CREATE_DEADLINE_SECONDS = 15L // 新建会话：bridge 那边限时 10 秒
     }
 
     @Volatile private var url: String = ""
@@ -219,6 +221,27 @@ class GrpcBridgeClient(
                 .build(),
             authMetadata(),
         )
+    }
+
+    /**
+     * 新建会话（new-space-and-session 03，unary）：回新会话的终端地址。bridge 那边自己限时 10 秒
+     * （要等 Mac 上的 Herdr 窗口程序应答），所以这里的时限比普通请求长。没建成抛 FAILED_PRECONDITION
+     * （message 前缀 create_session_failed，原因在后），由 `chat/SessionCreation` 翻成一句给用户看的话。
+     */
+    suspend fun createSession(request: NewSessionRequest): String {
+        val ch = requireChannel()
+        val builder = Bridge.CreateSessionRequest.newBuilder().setFirstMessage(request.firstMessage)
+        when (request) {
+            is NewSessionRequest.InSpace -> builder.setSpace(request.spaceId)
+            is NewSessionRequest.NewSpace -> builder.setNewSpace(
+                Bridge.NewSpace.newBuilder().setFolder(request.folder).setName(request.name).build(),
+            )
+        }
+        val reply = AgentsServiceGrpcKt.AgentsServiceCoroutineStub(
+            ch,
+            CallOptions.DEFAULT.withDeadlineAfter(CREATE_DEADLINE_SECONDS, TimeUnit.SECONDS),
+        ).createSession(builder.build(), authMetadata())
+        return reply.terminal
     }
 
     /** 回答工具权限确认（按 requestId；先答者生效，晚到的抛 ABORTED）。 */

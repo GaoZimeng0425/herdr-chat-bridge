@@ -44,8 +44,8 @@ fun SpacesScreen(snapshot: Snapshot, onOpenSpace: (String) -> Unit) {
             // 列表渐隐（pad 03 票真机反馈补挂：所有会话/空间列表统一，不只 Inbox）
             LazyColumn(
                 modifier = Modifier.fadingEdges(),
-                // 悬浮胶囊留隙（glass.list-clearance，pad 05 票）
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = S.listClearance),
+                // 悬浮胶囊 + 浮动「+」留隙（spacing.list-clearance-with-fab，new-space-and-session 03）
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = S.listClearanceWithFab),
             ) {
                 // key 用空间的身份：重名的空间是两行，按名字做 key 会撞
                 items(spaces, key = { spaceKey(it) }) { space ->
@@ -105,8 +105,8 @@ fun SpaceInnerScreen(snapshot: Snapshot, space: String, onBack: () -> Unit, onOp
         }
         LazyColumn(
             modifier = Modifier.fadingEdges(),
-            // 悬浮胶囊留隙（glass.list-clearance，pad 05 票）
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = S.listClearance),
+            // 悬浮胶囊 + 浮动「+」留隙（spacing.list-clearance-with-fab，new-space-and-session 03）
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = S.listClearanceWithFab),
         ) {
             sessionCardItems(groups, onOpen)
         }
