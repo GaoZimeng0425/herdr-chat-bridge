@@ -98,6 +98,30 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **agent-adapters 06「omp 历史」已合并部署（2026-12-05，ff 到 `c0c7a04`：`8093a9a` + `a6dcc00` + 文档 `8fd2e55` + 评审返修 `c0c7a04`；18:04 从 main 部署；
+  纯 bridge，不用换 APK；部署租约归 main）**：点开报过到的 omp 会话，bridge 整读一次它的会话文件、经 omp 词典（`OmpRowDictionary`）翻成中立行，
+  当前分支照 omp 自己的读法（`OmpSessionTree`：末条记录带的叶子 → 顺 `parentId` 往上 → `/clear` 边界之后），整份投影跟着 OpenProjected 流留在内存、
+  翻页与加载更早从内存取；没落盘 = 空会话、读不了 = `read_transcript_failed`、读到一半换会话照样 `session_switched`；对上号后卡片报「有可打开的
+  会话记录」。口径在技术方案 §7.9，没做的与有意差别在票面。验证：Swift 全量 `--no-parallel` 563 绿（75 + 488），变异 14 个全杀，独立 Python 对照
+  （最大的真实 omp 会话 10.6MB → 216 条）；两轴评审合并前一次：规范 APPROVE-WITH-NITS（五条 P3 已修）、规格 APPROVE-WITH-NITS（「照 omp 自己的
+  读法」被评审员用 bun 直跑 omp 源码独立核实；P2 = 夹具里没有文件改动 → 补录 `file-changes` 夹具与用例，补用例时又抓到并修掉第二个真 bug：
+  叶子被显式清空时整份照收）。记录在 `.scratch/agent-adapters/issues/06-omp-history.md`。
+  **部署后对真实 bridge 核验**：探针打开 `t1rk` → `ok`、首条 50 条 `more=true`、翻两页到头共 216 条（6 句用户输入、1 行压缩提示、编号不重复），
+  与 Python 对照相同（探针已删）。
+  - **核验时手工替 `t1rk` 报了一次到**：那条 omp 会话是 12-03 21:34 起的，早于探头安装（12-04 22:08），里面没加载探头、从未报到——打开是「没报到」
+    （05 的已知行为，不是 06 的回归）。我没重启那条跑了两天多的会话，改按探头的线上格式 POST 了一声 hello（内容全是真的：会话号 / 进程号 /
+    会话文件路径），bridge 只读这个文件。**这次手工报到在 bridge 重启前一直有效**：重启后 `t1rk` 回到「没报到」，直到那条 omp 会话重启
+    （或新开一条 omp 会话）才真正接入。
+  - **待用户**：① 真机：手机 / Pad 上点开 omp 会话看历史（用户气泡、工具卡、压缩提示、加载更早）——`t1rk` 现在就能看（见上），别的 omp 会话
+    要重启过 omp 才有；② 要不要做 omp 的工具卡详情（现在点开是「拿不到这次调用的详情 · 点按重试」，做法在票面「留给后面的话」）；
+    ③ 眼验完 `zsh mac/build.sh --release`。
+  - **下一步 = 票 07（omp 实时内容）**，输入在票 06 Comments「留给后面的话」（一条 omp 记录至多两条中立行、一份上报只能发一个事件；
+    「发送中」占位只有这一种；`OmpAdapter` 里 `OpenStream` 手上的 `ProjectedFeed` 已有 `receive` / `seed`）；worktree `herdr-agent-adapters`
+    留着（与 main 同点）。建议新开会话。
+  - 教训：① 对真实终端核验前先看那条会话是不是在探头安装之后起的（`ps -o lstart= -p <pid>`），否则探针只能验到「没报到」；
+    ② 临时 gRPC 探针要翻页，OpenProjected 流得一直开着（挂在后台 Task 里排空；流一关翻页就是 `cursor_expired`）；带口令的一元调用写
+    `chat.xxx(request: ClientRequest(message:metadata:), options:)`；在 `withGRPCClient` 的闭包里直接起 `Task` 捕获 `chat` 会报 sending 冲突，
+    把起 Task 的那段放进一个以 `chat` 为参数的方法里。
 - **旧版 Mods 的会话不再无声丢实时（mods-outdated，2026-12-05，ff 到 `47e853e`：`7d334be` + 评审返修 `4e47703` + 复审 nit；15:01 从 main 部署；
   APK 15:03 从 main 出，设备没连、没装；部署租约仍归 main）**：用户报「手机上发送的消息必须退出再进入才能看到」。根因 = 那条会话
   （octok-client，终端 `t1r4`）是 12-03 上午起的，里面加载的 Mods 还是 0.6.0；旧版报落盘行用 `append`，新 bridge 不认（422，两天 691 条）
@@ -123,9 +147,9 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   带心跳（`ProbeHello`，上报入口按信封里的 `agent` 分流）；`OmpAdapter` 对号、没报到的终端手机上提示重启 omp、一报到流以 `session_switched`
   结束。顺带补上 Android 侧「会话换了自动重开」（gRPC 迁移后两端客户端都没做，见「坑」）。验证：Swift 全量 531 绿、Android 全量单测 566 绿、
   真 omp 19.4.3 加载实测四次启动每声都到。两轴评审各一轮 + 窄范围复审各一次都过。记录在 `.scratch/agent-adapters/issues/05-omp-probe-install.md`。
-  - **下一步 = 票 06（omp 历史）**，输入在票 05 Comments「给后面票的话」；worktree `herdr-agent-adapters` 留着（与 main 同点）。建议新开会话。
+  - （下一步原为票 06，已于 2026-12-05 收官，见本节开头。）
   - 待用户：① 把上面那个 APK 装到 Pad / 手机（不装的话手机不会自动重开，提示停在原地）；② 真机：手机上打开一条 omp 会话应看到
-    「还没接上」提示，在它的终端里重启 omp 后提示消失（内容仍为空，06 才有）；③ 眼验完 `zsh mac/build.sh --release`。
+    「还没接上」提示，在它的终端里重启 omp 后提示消失（重启后有历史，06 已上线）；③ 眼验完 `zsh mac/build.sh --release`。
   - 教训：评审员提的「按代码读手机不是自动重开」要顺着数据看到最终显示的那一步再下结论——实际情况比它描述的更糟（不报错也不重开）。
 - **agent-adapters 04「中立行·实时侧」已合并部署（2026-12-04 晚，ff 到 `7f2fb39`：`3dcddf4` + 评审返修；20:15 从 main 部署；纯 bridge 重构，
   手机 / Pad 不用换 APK、画面应与以前完全一样；部署租约仍归 main）**：Claude 词典加实时侧（`ClaudeRowDictionary.events(from:)`：Mods 的一份上报 →
