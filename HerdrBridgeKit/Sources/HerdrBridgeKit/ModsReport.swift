@@ -86,7 +86,8 @@ public struct ModsRow: Sendable, Equatable {
 ///   （0.10.0 的 Mods 只给主会话报这几种，不带 `agentId` 也照旧当主会话）。`hello` / `turn_done` / `commands` / `usage`
 ///   只有主会话发，信封带 `agentId` 的实时会话台不收。
 /// - `hello`：Mods 为这条会话报到。会话启动时报一次，之后定期报（心跳），任何一次上报失败之后的第一次成功
-///   也先报一声（04 票：bridge 重启后靠它重新认出已经开着的会话）。`plugin` = 「名字@版本」，只进日志。
+///   也先报一声（04 票：bridge 重启后靠它重新认出已经开着的会话）。`plugin` = 「名字@版本」，进日志；
+///   其中的版本还用来判这条会话的 Mods 与 bridge 配不配套（实时会话台，mods-outdated）。
 ///   `blocks`（可省略 = 没有）= Mods 手上进行中的各块的**全文**，bridge 按这个集合对齐自己手上的：有块认不出
 ///   就整条认不出。每块带 `agentId`（0.11.0 起；子代理的块有值，缺省或 null = 主会话）。
 /// - `delta`：一段正文（`kind = text`）或思考（`thinking`），接在 `step` 这一请求第 `block` 块的后面。
@@ -118,8 +119,8 @@ public struct ModsRow: Sendable, Equatable {
 public struct ModsReport: Sendable, Equatable {
 
   public enum Event: Sendable, Equatable {
-    /// Mods 为这条会话报到（会话启动、心跳、失败后的补报）。`plugin` = 「名字@版本」，只进日志；
-    /// `blocks` = Mods 手上进行中的各块的全文。
+    /// Mods 为这条会话报到（会话启动、心跳、失败后的补报）。`plugin` = 「名字@版本」（进日志；版本还用来判这条会话的
+    /// Mods 与 bridge 配不配套）；`blocks` = Mods 手上进行中的各块的全文。
     case hello(plugin: String?, blocks: [ModsLiveBlock])
     case delta(step: ModsStep, block: Int, kind: ModsBlockKind, text: String)
     /// 一次工具调用开始执行（`id` = 调用号，`name` = 真正的工具名，`summary` = 按历史规则算的一句话说明）。
