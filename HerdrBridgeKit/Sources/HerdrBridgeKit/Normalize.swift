@@ -1,6 +1,6 @@
 import Foundation
 
-/// 会话记录里几样字段的读法，投影层、Claude 词典、Agent 视图、实时会话台共用：tool_use 摘要与 tool_result 预览的生成规则
+/// 会话记录里几样字段的读法，投影层、Claude 词典、omp 词典、Agent 视图、实时会话台共用：tool_use 摘要与 tool_result 预览的生成规则
 /// （移植 summarize.ts，技术方案 §4.2）、「你说的话」的口径、正文的读法、模型 / effort / 上下文用量。
 let summaryLimit = 80
 let previewLimit = 500

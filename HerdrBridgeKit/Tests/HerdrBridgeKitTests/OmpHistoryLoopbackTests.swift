@@ -26,8 +26,8 @@ struct OmpHistoryLoopbackTests {
   }
 
   /// 探头的一报道到，会话文件是 `file`。
-  func hello(sid: String, file: String, why: String = "start") -> HcJSON {
-    var json = base.hello(sid: sid, why: why).object ?? [:]
+  func hello(sid: String, file: String, term: String = "t2", why: String = "start") -> HcJSON {
+    var json = base.hello(sid: sid, term: term, why: why).object ?? [:]
     json["file"] = .string(file)
     return .object(json)
   }
@@ -59,6 +59,18 @@ struct OmpHistoryLoopbackTests {
   }
 
   func outlines(_ entries: [Bridge_V1_ProjectedEntry]) -> [String] { entries.map(Self.outline) }
+
+  /// 整串里所有工具卡，按先后。
+  func toolCalls(_ entries: [Bridge_V1_ProjectedEntry]) -> [Bridge_V1_ToolCall] {
+    var calls: [Bridge_V1_ToolCall] = []
+    for entry in entries {
+      guard case .assistant(let ai) = entry.kind else { continue }
+      for part in ai.parts {
+        if case .tool(let tool) = part.kind { calls.append(tool) }
+      }
+    }
+    return calls
+  }
 
   /// 往上翻一页（加载更早）。
   func page(_ chat: Chat, _ terminal: String, before: String, limit: Int32) async throws -> Bridge_V1_ProjectedHistoryReply {
@@ -194,15 +206,42 @@ struct OmpHistoryLoopbackTests {
         _ = await base.posted(world, hello(sid: "s-a", file: file))
         let seen = await base.openAndGet(world, chat, "t2")
         let entries = await seen.list?.entries ?? []
-        #expect(outlines(entries) == [
-          "user 00000003 /skill:implement",
-          "ai 00000004 read(ok)|bash(ok)",
-          "user 00000007 本次都做了什么?",
-          "ai 00000008 think|text(**一句话*)",
-          "notice 00000008#end interrupted",
-          "user 0000000c 下一步做什么?",
-          "ai 0000000d think|text(pid 22)",
-        ], "\(outlines(entries))")
+        #expect(outlines(entries) == branchedOutline, "\(outlines(entries))")
+      }
+    }
+  }
+
+  let branchedOutline = [
+    "user 00000003 /skill:implement",
+    "ai 00000004 read(ok)|bash(ok)",
+    "user 00000007 本次都做了什么?",
+    "ai 00000008 think|text(**一句话*)",
+    "notice 00000008#end interrupted",
+    "user 0000000c 下一步做什么?",
+    "ai 0000000d think|text(pid 22)",
+  ]
+
+  /// 末尾那条旁支记录带的叶子在文件里找不到了（回滚、改写之后）：omp 退到最后一条「自己选中自己」的记录，这里一样；
+  /// 叶子被显式清空（null）就是没有对话。
+  @Test func aMissingCapturedLeafFallsBackAndAClearedLeafShowsNothing() async throws {
+    let marker = try #require(OmpFixture.branched.last)
+    let captured = #""activeLeafId":"0000000d""#
+    #expect(marker.contains(captured), "夹具末尾是带着叶子的旁支记录：\(marker.prefix(80))")
+    let body = Array(OmpFixture.branched.dropLast())
+    let missing = try sessionFile(body + [marker.replacingOccurrences(of: captured, with: #""activeLeafId":"ffffffff""#)])
+    let cleared = try sessionFile(body + [marker.replacingOccurrences(of: captured, with: #""activeLeafId":null"#)])
+    try await base.withWorld { world, _ in
+      try await base.client(world) { chat, _ in
+        _ = await base.posted(world, hello(sid: "s-a", file: missing))
+        let fallenBack = await base.openAndGet(world, chat, "t2")
+        let entries = await fallenBack.list?.entries ?? []
+        #expect(outlines(entries) == branchedOutline, "\(outlines(entries))")
+        _ = await base.posted(world, hello(sid: "s-b", file: cleared, term: "t3"))
+        let empty = await base.openAndGet(world, chat, "t3")
+        let count = await empty.entryCount
+        #expect(count == 0, "叶子被清空 = 没有对话")
+        let state = await empty.adapterState
+        #expect(state == .ok)
       }
     }
   }
@@ -224,6 +263,33 @@ struct OmpHistoryLoopbackTests {
         ], "\(shown.filter { $0.hasPrefix("user ") })")
         #expect(shown.filter { $0.contains("notice") } == ["notice fcc1a15b compacted"])
         #expect(entries.count == 20, "工具结果回填进卡、不另出条目：\(shown.count) 条")
+      }
+    }
+  }
+
+  /// 真实会话里的文件改动（连续的一段，原样）：edit / write 的调用各出一张卡，摘要取模型写的意图，结果回填进卡，
+  /// 失败的那次 edit 标成出错；结果不在这一段里的调用是没有结果的卡。
+  @Test func aRealSessionWithFileChangesShowsEditAndWriteCards() async throws {
+    let file = try sessionFile(OmpFixture.fileChanges)
+    try await base.withWorld { world, _ in
+      try await base.client(world) { chat, _ in
+        _ = await base.posted(world, hello(sid: "s-a", file: file))
+        let seen = await base.openAndGet(world, chat, "t2")
+        let entries = await seen.list?.entries ?? []
+        let shown = outlines(entries)
+        #expect(
+          shown.map { String($0.prefix(11)) } == ["ai 23a0d45f", "ai 6327aa6a", "ai 6a1c1210"],
+          "\(shown.map { String($0.prefix(11)) })")
+        let tools = toolCalls(entries)
+        #expect(tools.map(\.name) == ["edit", "edit", "edit", "edit", "edit", "edit", "edit", "edit", "edit", "write", "bash", "todo", "bash"])
+        #expect(
+          tools.map(\.summary).prefix(4)
+            == ["Adding tool detail models", "Adding tool detail proto mapping", "Adding tool detail client call", "Adding view model tool detail loader"],
+          "摘要取模型写的意图：\(tools.map(\.summary))")
+        let failed = tools.filter { $0.hasResult && !$0.result.ok }.map(\.toolUseID)
+        #expect(failed == ["call_ae864484793e41159b05fe46"], "失败的那次 edit 标成出错：\(failed)")
+        let filled = tools.filter(\.hasResult).count
+        #expect(filled == 11, "前两轮的 11 次调用结果都回填了，末一轮的两次结果不在这一段里")
       }
     }
   }

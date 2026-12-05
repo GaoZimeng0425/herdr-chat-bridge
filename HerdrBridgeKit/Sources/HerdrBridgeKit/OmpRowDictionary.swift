@@ -1,6 +1,6 @@
 import Foundation
 
-/// omp 的词典（ADR 0001；GLOSSARY「词典」）：把 omp 会话文件的一条记录翻成投影认得的统一形状，只在这里认 omp 的格式。
+/// omp 的词典（ADR 0001；GLOSSARY「词典」）：把 omp 会话文件的一条记录翻成中立行，只在这里认 omp 的格式。
 /// 历史侧（agent-adapters 06）：一条记录 → 中立行（至多两条：AI 的一轮连带它的结束提示）。记录是会话树上的节点
 /// （`id` / `parentId`），哪一条在当前分支上不归这里（``OmpSessionTree``）；不该显示的记录在这里丢弃。
 ///
@@ -39,9 +39,9 @@ struct OmpRowDictionary: RowDictionary {
     guard let message, let role = message["role"]?.string else { return [] }
     switch role {
     case "user":
-      return spoken(plainText(message["content"]), attribution: message["attribution"], id: id, ts: ts).map { [$0] } ?? []
+      return spokenRows(plainText(message["content"]), attribution: message["attribution"], id: id, ts: ts)
     case "bashExecution":
-      return spoken("! " + (message["command"]?.string ?? ""), attribution: nil, id: id, ts: ts).map { [$0] } ?? []
+      return spokenRows("! " + (message["command"]?.string ?? ""), attribution: nil, id: id, ts: ts)
     case "assistant":
       var parts: [NeutralPart] = []
       var landed: [String] = []
@@ -73,12 +73,12 @@ struct OmpRowDictionary: RowDictionary {
     }
   }
 
-  /// 你做的一件事 → 用户消息：agent 署名的不是你说的（子会话的任务书、agent 触发的技能…），只有空白的不算。
-  private static func spoken(_ text: String, attribution: HcJSON?, id: String, ts: String) -> NeutralRow? {
-    guard attribution?.string != "agent" else { return nil }
+  /// 你做的一件事 → 用户消息（至多一条）：agent 署名的不是你说的（子会话的任务书、agent 触发的技能…），只有空白的不算。
+  private static func spokenRows(_ text: String, attribution: HcJSON?, id: String, ts: String) -> [NeutralRow] {
+    guard attribution?.string != "agent" else { return [] }
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return nil }
-    return NeutralRow(id: id, ts: ts, kind: .user(text: trimmed, images: [], spokenId: id))
+    guard !trimmed.isEmpty else { return [] }
+    return [NeutralRow(id: id, ts: ts, kind: .user(text: trimmed, images: [], spokenId: id))]
   }
 
   /// AI 的一轮怎么结束的 → 要不要出提示行。你打断的出「已打断」（终端里不出这一行；手机上照 Claude 的样子出）；
@@ -147,6 +147,6 @@ struct OmpRowDictionary: RowDictionary {
     let name = details["name"]?.string ?? ""
     let args = details["args"]?.string ?? ""
     let draft = details["prompt"]?.string ?? (args.isEmpty ? "/skill:\(name)" : "/skill:\(name) \(args)")
-    return spoken(draft, attribution: nil, id: id, ts: ts).map { [$0] } ?? []
+    return spokenRows(draft, attribution: nil, id: id, ts: ts)
   }
 }

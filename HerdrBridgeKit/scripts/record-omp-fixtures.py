@@ -24,6 +24,8 @@ omp 升级后重录一遍、跑 `OmpHistory*` 与 `RowDictionaryConsistency*` �
   omp-session-branched.jsonl      由真实记录行拼装（改了编号与父指针；打断那一行照 omp 源码改了结束原因）：
                                   回退——同一句用户输入下两支，旧的那支带工具调用被放弃；末尾是一条旁支的用量记录，
                                   靠它带的 activeLeafId 才找得到叶子；被打断的一轮带着已说出的正文。
+  omp-session-file-changes.jsonl  真实会话里连续的一段（第 452–481 条，原样）：六个 edit 调用（一个失败）与它们的结果，
+                                  紧接着三个 edit、一个 write、一个 bash 的调用与结果——文件改动的工具卡。
   omp-session-cleared.jsonl       由真实记录行拼装：/clear 的重置边界之前有 /implement 与工具调用，之后才是新对话。
 """
 
@@ -185,6 +187,12 @@ def main():
     spliced = [clean(entry) for entry in head + tail]
     spliced[len(head)]["parentId"] = spliced[len(head) - 1]["id"]
     write(out_dir, "omp-session-compacted.jsonl", spliced)
+
+    # 文件改动：真实会话里连续的一段，原样（窗口开头那条的父节点不在文件里，omp 的读法从它起算）
+    window = long_session[452:482]
+    if not any(e.get("message", {}).get("toolName") == "edit" and e["message"].get("isError") for e in window):
+        sys.exit("文件改动那一段里没找到失败的 edit，录制配方要跟着改")
+    write(out_dir, "omp-session-file-changes.jsonl", [clean(entry) for entry in window])
 
     # 拼装用的真实记录行（按编号前缀找）
     skill = by_prefix(small, "ad501785")  # /implement 调用

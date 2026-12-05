@@ -16,8 +16,8 @@ struct OmpSessionTree: Sendable {
   }
 
   private var nodes: [String: Node] = [:]
-  /// 按文件先后，「自己选中自己」的记录（没带 `activeLeafId`，或带的就是自己的编号）。
-  private var selfSelected: [String] = []
+  /// 最后一条「自己选中自己」的记录（没带 `activeLeafId`，或带的就是自己的编号）。
+  private var lastSelfSelected: String?
   /// 最后一条记录：编号与它带的 `activeLeafId`（nil = 没带这个键）。
   private var last: (id: String, capturedLeaf: HcJSON?)?
 
@@ -26,16 +26,17 @@ struct OmpSessionTree: Sendable {
     guard let id = entry["id"]?.string else { return }
     let captured = entry["activeLeafId"]
     nodes[id] = Node(parent: entry["parentId"]?.string, isResetBoundary: entry["type"]?.string == "reset_boundary")
-    if (captured ?? .string(id)).string == id { selfSelected.append(id) }
+    if (captured ?? .string(id)).string == id { lastSelfSelected = id }
     last = (id, captured)
   }
 
-  /// 当前分支上的记录编号；nil = 没有叶子（文件里没有带编号的记录，或叶子被清空）。
+  /// 当前分支上的记录编号；空集 = 没有对话（叶子被清空，或哪一条都当不成叶子）；
+  /// nil = 没有可选的（文件里没有带编号的记录），照收。
   func currentBranch() -> Set<String>? {
     guard let last else { return nil }
     var leaf = (last.capturedLeaf ?? .string(last.id)).string
-    if let picked = leaf, picked != last.id, nodes[picked] == nil { leaf = selfSelected.last }
-    guard let leaf, nodes[leaf] != nil else { return nil }
+    if let picked = leaf, picked != last.id, nodes[picked] == nil { leaf = lastSelfSelected }
+    guard let leaf, nodes[leaf] != nil else { return [] }
     var path: [String] = []
     var seen: Set<String> = []
     var current: String? = leaf
