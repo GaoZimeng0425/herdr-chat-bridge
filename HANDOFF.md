@@ -63,6 +63,11 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 本轮新踩的坑
 
+- **Mac app 升级 Mods 后，开着的 Claude 会话带着旧版继续跑，而且是无声的半残（2026-12-05 用户报 bug 才发现，已存在两天）**：
+  旧版的流式片段格式没变所以回复照常冒字，落盘行的上报（`append`）却被 422 拒掉——用户看到的是「自己发的话消失」，
+  日志里是每条一行的 422 刷屏。排查口径：手机实时内容不对，先看 `~/Library/Logs/herdr-chat-bridge.log` 里的
+  「Mods 已报到（…@版本）」与「认不出的上报已跳过」。`/reload-plugins` 确实有效（从 marketplace 目录原地重读）。现在这类会话
+  首条整串报「版本旧」、手机进会话 Toast；Mac app 以后再升 Mods，这类会话照样要用户自己 reload，只是不再无声。
 - **文档说「手机重开」，客户端其实没做（2026-12-04，agent-adapters 05 规格轴评审发现）**：协议注释写着 `session_switched` →
   客户端重发整串，Android 的 `AppViewModel.openChat` 从 gRPC 迁移起一律 `markOpenFailed()`，而它在整串到过之后是空操作——
   流这样结束后旧画面停在原地、不报错（Claude 的 `/clear`、`/resume` 同病，一直没人发现）。已补：认出这一种结束就自动重开，
@@ -90,6 +95,24 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **旧版 Mods 的会话不再无声丢实时（mods-outdated，2026-12-05，ff 到 `47e853e`：`7d334be` + 评审返修 `4e47703` + 复审 nit；15:01 从 main 部署；
+  APK 15:03 从 main 出，设备没连、没装；部署租约仍归 main）**：用户报「手机上发送的消息必须退出再进入才能看到」。根因 = 那条会话
+  （octok-client，终端 `t1r4`）是 12-03 上午起的，里面加载的 Mods 还是 0.6.0；旧版报落盘行用 `append`，新 bridge 不认（422，两天 691 条）
+  ——回复照常冒字（`delta` 新旧格式一样），落盘的行却到不了手机，「发送中」占位在下一轮开始时按兜底规则被清掉 → 那句话消失；
+  手机上没有任何提示（Claude 的适配器状态恒报正常）。修：bridge 记住每条会话报到时的 Mods 版本，与打进 app 的配套版本不符 →
+  首条整串报 `ADAPTER_STATE_OUTDATED`（版本旧）；版本是在流开着时才记下的（bridge 刚重启、手机先开流、心跳后到）→ 开着的流以
+  `session_switched` 结束、Android 自动重开一次；Android 进入这类会话 Toast 一次「这条会话里的 Mods 是旧版，实时内容不完整：在它的终端里敲
+  /reload-plugins，敲完自动恢复」（`outdatedModsNotice`）；422 日志按「会话 + ev」限速并带会话号，版本不符每个「会话 + 终端」记一行。
+  不做（用户此前拍板）：自动敲 `/reload-plugins`、旧版 `append` 的兼容解析。
+  - 验证：Swift 相关 57 条、Android 17 条 + spotlessCheck（**两边都没跑全量**）；两轴评审各一轮（规格 APPROVE；规范 APPROVE-WITH-NITS，
+    回落取错会话 + 术语违规已返修），评审后新增的「结束流重开」经规范轴复审（无循环、不丢退订、Android 不撞 5 次闸），变异 1 个被杀。
+    **部署后对真实 bridge 核验**：日志出现「会话 06f4d5c0… 在终端 t1r4 上的 Mods 是 0.6.0，不是本 bridge 配套的 0.11.0」；探针打开
+    `t1r4` → `outdated`、`t1t3` → `ok`（探针已删）。
+  - **待用户**：① `t1r4` 那条会话仍是 0.6.0——在它的终端里敲一次 `/reload-plugins` 即恢复（已核实有效：12-04 另一条老会话敲完后
+    72 分钟 0 条拒收）；② 连上设备后装 `android/app/build/outputs/apk/debug/app-debug.apk`，进一条 Mods 旧版的会话应弹 Toast；
+    ③ 眼验完 `zsh mac/build.sh --release`。
+  - 已知边界：iOS 不认 `session_switched` 自动重开（与 `/clear` 同病，iOS 不跟）；Mods 从没报到的会话仍无提示；Toast 只在进入
+    （或状态翻成版本旧）时弹一次，不常驻。
 - **agent-adapters 05「omp 探头：装与报到」已合并部署（2026-12-04 晚，ff 到 `5393553`：`b551fbf` + `324f27b` + `d42ad7a` + 评审返修
   `df886ad` + `5393553`；22:08 从 main 部署，探头已装进 `~/.omp/agent/extensions/herdr-chat-bridge/` 并核验（文件逐字节相同、空闲 CPU 0）；
   APK 22:09 从 main 出在 `android/app/build/outputs/apk/debug/app-debug.apk`，**Pad 没连、没装**；部署租约仍归 main）**：
