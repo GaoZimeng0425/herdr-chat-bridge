@@ -135,9 +135,11 @@ struct OmpProbeLoopbackTests {
   typealias Chat = Bridge_V1_ChatService.Client<HTTP2ClientTransport.Posix>
 
   /// 起全套：fake hc（快照里 t2、t3 是 omp 终端）+ 登记了 Claude 与 omp 的适配器 + BridgeServer + 上报入口。
+  /// `makeOmp` 缺省建一个读真实会话文件的 omp 适配器（06 的用例另有注入读法的）。
   func withWorld(
     terminals: [HcJSON]? = nil,
     frames: [HcJSON] = [],
+    makeOmp: ((HcClient, @escaping @Sendable (String) -> Void) -> OmpAdapter)? = nil,
     _ body: (World, FrameGate) async throws -> Void
   ) async throws {
     let gate = FrameGate()
@@ -164,7 +166,7 @@ struct OmpProbeLoopbackTests {
       command: ["/usr/bin/python3", Self.fakeHcPath], env: env,
       heartbeatTimeout: .seconds(10), requestTimeout: .seconds(2)))
     let log = LogBox()
-    let omp = OmpAdapter(hc: hc, log: { log.record($0) })
+    let omp = makeOmp?(hc, { log.record($0) }) ?? OmpAdapter(hc: hc, log: { log.record($0) })
     let adapters = AdapterRegistry([ClaudeAdapter(hc: hc, options: .init(claudeDir: claudeDir)), omp])
     let agents = HcAgentSource(hc: hc, adapters: adapters)
     let chat = HcChatSource(hc: hc, adapters: adapters)
@@ -236,12 +238,15 @@ struct OmpProbeLoopbackTests {
   }
 
   /// 开一条流一直读到底（后台任务里），`seen` 收它看到的首条整串、事件数与结束方式。
-  func open(_ world: World, _ chat: Chat, _ terminal: String, into seen: Seen) {
+  func open(_ world: World, _ chat: Chat, _ terminal: String, limit: Int32 = 0, into seen: Seen) {
     let options = self.options
     world.streams.add(Task {
       do {
         _ = try await chat.openProjected(
-          request: .init(message: .with { $0.terminal = terminal }), options: options
+          request: .init(message: .with {
+            $0.terminal = terminal
+            $0.limit = limit
+          }), options: options
         ) { stream -> Int in
           var count = 0
           for try await event in stream.messages {
@@ -258,9 +263,9 @@ struct OmpProbeLoopbackTests {
   }
 
   /// 开一条流并等它拿到首条整串（流留在后台开着）。
-  func openAndGet(_ world: World, _ chat: Chat, _ terminal: String) async -> Seen {
+  func openAndGet(_ world: World, _ chat: Chat, _ terminal: String, limit: Int32 = 0) async -> Seen {
     let seen = Seen()
-    open(world, chat, terminal, into: seen)
+    open(world, chat, terminal, limit: limit, into: seen)
     _ = await gotList(seen)
     return seen
   }

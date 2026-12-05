@@ -161,6 +161,10 @@ struct OmpRowDictionaryTests {
       "details": ["name": "review", "prompt": "/skill:review"], "content": "…",
     ]) == [], "agent 自己触发的技能不是你说的话")
     #expect(custom([
+      "customType": "skill-prompt", "attribution": "user", "display": false,
+      "details": ["name": "quiet", "prompt": "/skill:quiet"], "content": "…",
+    ]) == [], "omp 自己都不画的（display 为假）不出")
+    #expect(custom([
       "customType": "mid-run-todo-nudge", "attribution": "agent", "display": false,
       "content": "<system-reminder>\n19 todo items still open…",
     ]) == [])
