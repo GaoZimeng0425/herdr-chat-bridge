@@ -22,19 +22,23 @@ public actor LiveSessions {
     public var parkTTL: Duration
     /// 同一会话两次反查 `sessions/` 目录的最短间隔（对不上时每份上报都会想再查一次；hc 表变过不受它限）。
     public var lookupInterval: Duration
+    /// bridge 配套的 Mods 版本（打进 app 的 `plugin.json`）。nil = 不判：没接线时一律当正常，绝不出「版本旧」。
+    public var expectedModsVersion: String?
 
     public init(
       claudeDir: URL? = nil,
       log: @escaping @Sendable (String) -> Void = { _ in },
       now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
       parkTTL: Duration = .seconds(30),
-      lookupInterval: Duration = .seconds(1)
+      lookupInterval: Duration = .seconds(1),
+      expectedModsVersion: String? = nil
     ) {
       self.claudeDir = claudeDir
       self.log = log
       self.now = now
       self.parkTTL = parkTTL
       self.lookupInterval = lookupInterval
+      self.expectedModsVersion = expectedModsVersion
     }
   }
 
@@ -71,6 +75,8 @@ public actor LiveSessions {
     var live = ProjectedLiveArea()
     /// Mods `$.command.list()` 上报的当前会话命令清单（保留 Claude 原生顺序）。
     var commands: [CatalogCommand] = []
+    /// 这条会话的 Mods 报到时自报的版本（`plugin` = 「名字@版本」，取最后一个 `@` 之后；没有 `@` 或后面为空 → nil = 没报版本）。
+    var modsVersion: String?
 
     var isIdle: Bool {
       subscribers.isEmpty && !connected && recent.isEmpty && live.isEmpty && commands.isEmpty
@@ -303,6 +309,16 @@ public actor LiveSessions {
         options.log(
           "mods: 会话 \(report.sessionId) 在终端 \(terminal) 上的 Mods 已报到" + (plugin.map { "（\($0)）" } ?? ""))
       }
+      // 版本首次记下或变了才看一眼：与 bridge 配套版本不符时记一行（每个「会话 + 终端」一次，不随心跳刷屏）。
+      // 说清后果：落盘的行不会实时出现，要用户在那条会话里 /reload-plugins（不自动敲、也不做旧版解析的兼容，用户拍板）
+      let reported = Self.modsVersion(from: plugin)
+      let changed = entry.modsVersion != reported
+      entry.modsVersion = reported
+      if changed, let reported, let expected = options.expectedModsVersion, reported != expected {
+        options.log(
+          "mods: 会话 \(report.sessionId) 在终端 \(terminal) 上的 Mods 是 \(reported)，不是本 bridge 配套的 \(expected)："
+            + "落盘的行不会实时出现，要等用户在那条会话里 /reload-plugins")
+      }
     case .commands(let list):
       entry.commands = list
     case .row:
@@ -496,6 +512,23 @@ public actor LiveSessions {
 
   func modsConnected(sessionId: String) -> Bool {
     sessions.contains { $0.key.sessionId == sessionId && $0.value.connected }
+  }
+
+  /// 这个终端当前会话的 Mods 报到的版本与 bridge 配套版本不符（落盘的行不会实时出现）。取当前会话那一份状态
+  /// （回落写法同 ``commands(for:)``）；Mods 没报到、或这边没接线（配套版本 nil）都不算旧。
+  func modsOutdated(terminal: String) -> Bool {
+    guard let expected = options.expectedModsVersion else { return false }
+    let reported: String? = terminalSessions[terminal].flatMap { sessions[Key(sessionId: $0, terminal: terminal)]?.modsVersion }
+      ?? sessions.first(where: { $0.key.terminal == terminal && $0.value.modsVersion != nil })?.value.modsVersion
+    guard let reported else { return false }
+    return reported != expected
+  }
+
+  /// `plugin` = 「名字@版本」：取最后一个 `@` 之后的部分（名字里也可能有 `@`）；没有 `@` 或后面为空 → nil。
+  static func modsVersion(from plugin: String?) -> String? {
+    guard let plugin, let at = plugin.lastIndex(of: "@") else { return nil }
+    let version = plugin[plugin.index(after: at)...]
+    return version.isEmpty ? nil : String(version)
   }
 }
 

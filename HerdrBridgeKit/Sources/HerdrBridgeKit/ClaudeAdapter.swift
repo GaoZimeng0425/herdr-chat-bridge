@@ -71,8 +71,9 @@ public actor ClaudeAdapter: AgentAdapter {
       ProjectedFileSource(path: $0.path, offsets: read.rowOffsets, endOffset: read.endOffset)
     }
     var list = feed.start(with: read.projection, limit: limit, tail: tail, file: file)
-    // Claude 的适配器不靠探头对号、历史也读得到，所以总是「正常」；Mods 报没报到只影响实时那一段，不算没报到
-    list.adapterState = .ok
+    // Claude 的适配器不靠探头对号、历史也读得到：Mods 没报到不算异常（只影响实时那一段，不算没报到）；
+    // 报到了但版本与 bridge 配套的不一致（Mac app 升级 Mods 之前就开着的会话）才报「版本旧」——历史照常，实时不完整
+    list.adapterState = await live.modsOutdated(terminal: terminal) ? .outdated : .ok
     continuation.onTermination = { _ in
       Task { await live.unsubscribe(terminal: terminal, id: rowsId) }
     }

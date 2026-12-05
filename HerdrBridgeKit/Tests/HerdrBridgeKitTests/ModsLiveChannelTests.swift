@@ -77,13 +77,18 @@ struct ModsLiveChannelTests {
     // 上报都经真正的解析器从线上格式造出来——主缝钉的也是报文格式。
 
     /// 报到。`blocks` = Mods 手上进行中的各块的全文（04 票：心跳与失败后的补报都带；02 票的 Mods 不带）。
+    /// `pluginVersion` = hello 里 `plugin` 自报的版本（mods-outdated；nil = 不带）。
     func hello(
-      sid: String? = nil, term: String? = "t1", agentId: String? = nil, blocks: [HcJSON] = []
+      sid: String? = nil, term: String? = "t1", agentId: String? = nil, blocks: [HcJSON] = [],
+      pluginVersion: String? = nil
     ) -> ModsReport {
       var fields: [String: HcJSON] = [
         "v": 1, "ev": "hello", "sid": .string(sid ?? sessionId), "term": str(term), "agentId": str(agentId), "t": 1,
       ]
       if !blocks.isEmpty { fields["blocks"] = .array(blocks) }
+      if let pluginVersion {
+        fields["plugin"] = ["name": .string("herdr-chat-bridge"), "version": .string(pluginVersion)]
+      }
       return report(.object(fields))
     }
 
@@ -153,6 +158,7 @@ struct ModsLiveChannelTests {
     extraTerminals: [HcJSON] = [],
     hcEnv: [String: String] = [:],
     compactionTailWaits: [Duration] = CompactionTailReader.defaultWaits,
+    expectedModsVersion: String? = nil,
     _ body: (World) async throws -> R
   ) async throws -> R {
     let clock = Clock()
@@ -163,7 +169,8 @@ struct ModsLiveChannelTests {
       extraTerminals: extraTerminals, lines: lines, hcEnv: hcEnv,
       makeLive: { hc, claudeDir in
         let live = LiveSessions(hc: hc, options: .init(
-          claudeDir: claudeDir, log: { log.record($0) }, now: { clock.now }, parkTTL: .seconds(30)))
+          claudeDir: claudeDir, log: { log.record($0) }, now: { clock.now }, parkTTL: .seconds(30),
+          expectedModsVersion: expectedModsVersion))
         ref.value = live
         ref.hc = hc
         return live
@@ -363,6 +370,94 @@ struct ModsLiveChannelTests {
       let dropped = await awaitUntil { await w.live.sessionCount == 0 }
       expectTrue(dropped, "关流后条目应清掉")
       expectEqual(await w.live.subscriberCount, 0)
+    }
+  }
+
+  // MARK: - Mods 版本（mods-outdated）
+
+  /// hello 报到的版本与配套版本不符：这个终端当前会话算「版本旧」，日志记一行（会话号、终端号、两个版本都在）。
+  /// 心跳再报同一版本不重记。
+  @Test func mismatchedModsVersionIsOutdatedAndLoggedOnce() async throws {
+    try await withWorld(lines: [], expectedModsVersion: "0.11.0") { w in
+      let unreported = await w.live.modsOutdated(terminal: "t1")
+      expectTrue(!unreported, "没报到不算旧")
+      await w.ingest([w.hello(pluginVersion: "0.9.0")])
+      let outdated = await w.live.modsOutdated(terminal: "t1")
+      expectTrue(outdated, "版本与配套不符")
+      let lines = w.log.lines.filter { $0.contains("不是本 bridge 配套的") }
+      expectEqual(lines.count, 1)
+      expectTrue(lines[0].contains(w.sessionId) && lines[0].contains("t1"), "\(lines[0])")
+      expectTrue(lines[0].contains("0.9.0") && lines[0].contains("0.11.0"), "\(lines[0])")
+      // 心跳（同一版本再报）：不重记
+      await w.ingest([w.hello(pluginVersion: "0.9.0")])
+      let again = w.log.lines.filter { $0.contains("不是本 bridge 配套的") }
+      expectEqual(again.count, 1)
+    }
+  }
+
+  /// 版本相同、或这边没接线（配套版本 nil）：都不算旧，日志也不记。
+  @Test func matchingOrUnwiredVersionIsNotOutdated() async throws {
+    try await withWorld(lines: [], expectedModsVersion: "0.11.0") { w in
+      await w.ingest([w.hello(pluginVersion: "0.11.0")])
+      let matching = await w.live.modsOutdated(terminal: "t1")
+      expectTrue(!matching, "版本相同")
+    }
+    try await withWorld(lines: []) { w in
+      await w.ingest([w.hello(pluginVersion: "0.6.0")])
+      let unwired = await w.live.modsOutdated(terminal: "t1")
+      expectTrue(!unwired, "配套版本 nil 一律当正常")
+      expectTrue(!w.log.lines.contains { $0.contains("不是本 bridge 配套的") }, "没接线不记版本日志：\(w.log.lines)")
+    }
+  }
+
+  /// 同一会话先报旧版、再报配套版（用户 /reload-plugins 之后）：不再算旧，版本变化只各记一行。
+  @Test func upgradedHelloClearsOutdated() async throws {
+    try await withWorld(lines: [], expectedModsVersion: "0.11.0") { w in
+      await w.ingest([w.hello(pluginVersion: "0.9.0")])
+      let before = await w.live.modsOutdated(terminal: "t1")
+      expectTrue(before, "旧版应算旧")
+      await w.ingest([w.hello(pluginVersion: "0.11.0")])
+      let after = await w.live.modsOutdated(terminal: "t1")
+      expectTrue(!after, "换上新版后不再算旧")
+      let lines = w.log.lines.filter { $0.contains("不是本 bridge 配套的") }
+      expectEqual(lines.count, 1)
+    }
+  }
+
+  /// 版本旧的会话首条整串报「组件版本旧」；配套版本相同与没接线的会话照旧「正常」。
+  @Test func openListCarriesOutdatedAdapterState() async throws {
+    try await withWorld(lines: [], expectedModsVersion: "0.11.0") { w in
+      await w.ingest([w.hello(pluginVersion: "0.9.0")])
+      let stream = w.open()
+      let events = await stream.events(1)
+      guard case .list(let list)? = events.first?.kind else {
+        Issue.record("首条应为整串，实际：\(events.first.map { String(describing: $0.kind) } ?? "无")")
+        return
+      }
+      expectEqual(list.adapterState, Bridge_V1_AdapterState.outdated)
+      stream.close()
+    }
+    try await withWorld(lines: [], expectedModsVersion: "0.11.0") { w in
+      await w.ingest([w.hello(pluginVersion: "0.11.0")])
+      let stream = w.open()
+      let events = await stream.events(1)
+      guard case .list(let list)? = events.first?.kind else {
+        Issue.record("首条应为整串，实际：\(events.first.map { String(describing: $0.kind) } ?? "无")")
+        return
+      }
+      expectEqual(list.adapterState, Bridge_V1_AdapterState.ok)
+      stream.close()
+    }
+    try await withWorld(lines: []) { w in
+      await w.ingest([w.hello(pluginVersion: "0.9.0")])
+      let stream = w.open()
+      let events = await stream.events(1)
+      guard case .list(let list)? = events.first?.kind else {
+        Issue.record("首条应为整串，实际：\(events.first.map { String(describing: $0.kind) } ?? "无")")
+        return
+      }
+      expectEqual(list.adapterState, Bridge_V1_AdapterState.ok)
+      stream.close()
     }
   }
 

@@ -50,4 +50,23 @@ class AdapterNoticeTest {
         // 同一种 agent：没报到与不可用要做的事一样
         assertEquals(opencode, adapterNotice(app = "opencode", adapterState = "unavailable"))
     }
+
+    // —— mods-outdated：「组件版本旧」不走居中提示（adapterNotice 对它必须出 null），走 Toast 的一次性提示 ——
+
+    @Test
+    fun `组件版本旧不出居中提示`() {
+        assertNull(adapterNotice(app = "claude-code", adapterState = "outdated"))
+        assertNull(adapterNotice(app = "omp", adapterState = "outdated"))
+    }
+
+    @Test
+    fun `版本旧的提示只有 Claude Code 的 outdated 会话出`() {
+        assertNotNull(outdatedModsNotice(app = "claude-code", adapterState = "outdated"))
+        for (state in listOf(null, "ok", "not_reported", "unavailable")) {
+            assertNull(outdatedModsNotice(app = "claude-code", adapterState = state))
+        }
+        for (app in listOf("omp", "opencode", "codex", null, "")) {
+            assertNull(outdatedModsNotice(app = app, adapterState = "outdated"))
+        }
+    }
 }

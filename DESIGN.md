@@ -137,7 +137,7 @@ components:
   tag: "描边小签（Common.kt Tag）：默认 rounded.tag 7dp 圆角、1dp tag-border 描边、内距 6×1、10.5sp secondary；pill = true = 胶囊小签（rounded.pill 全圆、内距 8×3——命令面板行的来源签，2026-12-03 用户定「右侧标签应该是胶囊形状」）"
   icon-badge: "图标徽（Common.kt IconBadge）：icon-badge 24dp 全圆玻璃底（glass-pill 材质）里一枚 icon-badge-glyph 14dp secondary 图标，标示一行的类别，不是按钮、没有按压态；命令面板行的来源图标（内置=终端 / 插件=拼图 / 技能=闪电 / MCP=集线器，2026-12-03 用户定「左侧有个 icon 标识」）"
   agent-badge: "agent 小角标（Common.kt AgentBadge，agent-adapters 02）：16dp 近白圆底（text-primary）+ 黑色（bg）agent 图形 11dp——Claude Code 星芒 / opencode 方框 / omp π（三家官方图形，单色化；`res/drawable/agent_badge_*.xml`）——叠在 36dp 头像右下角、右 / 下各出血 2dp。只有手机认得的种类（`AgentKind`：claude-code / omp / opencode）才叠；搜索行复用会话卡所以同样有。底与图形都是固定色、不跟卡片底色走：在身份色头像上和暗色卡片上对比度都在 17:1 以上。不是按钮、没有按压态"
-  adapter-notice: "会话页看不到内容时的居中提示（agent-adapters 01 / 02，ChatScreen 消息区）：bridge 报的适配器状态为缺省 / 没报到 / 不可用时整串为空，消息区正中一行 13sp secondary 文字（左右内距 32dp、居中折行）说清是哪条会话、要做什么（`adapterNotice`：缺省 = 这种 agent 还没接入；没报到 / 不可用 = 按 agent 种类给要做的事）。同一个位置的「空会话 · 从手机发第一句」（同为 secondary，2026-12-04 从 tertiary 提上来）只留给真的还没有消息的会话（2026-12-04 用户真机反馈：opencode 正在干活，不能被说成空会话）"
+  adapter-notice: "会话页看不到内容时的居中提示（agent-adapters 01 / 02，ChatScreen 消息区）：bridge 报的适配器状态为缺省 / 没报到 / 不可用时整串为空，消息区正中一行 13sp secondary 文字（左右内距 32dp、居中折行）说清是哪条会话、要做什么（`adapterNotice`：缺省 = 这种 agent 还没接入；没报到 / 不可用 = 按 agent 种类给要做的事）。适配器状态还有一种「组件版本旧」（mods-outdated）：那条会话历史照常、实时不完整，不出这个居中提示——进入时经 `AppToast` 提示一次（`outdatedModsNotice`，只有 Claude Code 出），换到同类会话再提示。同一个位置的「空会话 · 从手机发第一句」（同为 secondary，2026-12-04 从 tertiary 提上来）只留给真的还没有消息的会话（2026-12-04 用户真机反馈：opencode 正在干活，不能被说成空会话）"
   fading-edges: "列表上下缘渐隐 modifier（Offscreen+DstIn 真 mask 不依赖背景色；android-pad 03 票；聊天消息列表同挂 05 票）"
   floating-tab-bar: "悬浮玻璃胶囊 Tab 栏（android-pad 05 票，用户拍板 liquid glass 悬浮形态）：底部居中不贴底不贴左右、列表穿行其下、选中项=chip 语言浅底黑字小胶囊；pad 双栏左栏底部胶囊行同款复用（02 票）。角标槽（parity-1-discover 05）：tab 文字右侧 6dp 一枚 `tab-badge`，Inbox 格 = 「需要你」组条数，为 0 不出；选中态与无障碍语义（Role.Tab + 选中/未选中）不变，角标另报「N 个需要你」"
   tab-badge: "胶囊 tab 角标（parity-1-discover 05）：状态红底（`C.Err` #F87171）+ 黑字（on-button-primary）10.5sp semibold、全圆、最小 tab-badge-min、左右内距 4dp；>99 显「99+」。红色 = 「需要你」的状态色，见总规矩 5 的例外"
@@ -223,7 +223,7 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   触发 / 抑制 / 替换是纯函数与小状态机 `chat/Banner.kt`（`bannerFor` / `BannerGate` / `TopSlot`），带测试。
 - **SpaceAvatar**（`ui/Common.kt`）：36dp 空间头像（身份色底 + 首字），会话卡与横幅共用；认得出的 agent 种类叠 AgentBadge（agent-adapters 02，横幅不叠）。
 - **AgentBadge**（`ui/Common.kt`）：agent 小角标，见 frontmatter `agent-badge`。
-- **adapter-notice**（`chat/AdapterNotice.kt` + ChatScreen 消息区居中占位）：会话页看不到内容时的提示行，见 frontmatter `adapter-notice`。
+- **adapter-notice**（`chat/AdapterNotice.kt` + ChatScreen 消息区居中占位）：会话页看不到内容时的提示行，见 frontmatter `adapter-notice`；「组件版本旧」不走它，走 `AppToast` 进入时提示一次（`outdatedModsNotice`）。
 - **SpaceRow**（`ui/SpacesScreen.kt`）：空间行，Spaces 页与搜索页共用，见 frontmatter `space-row`。
 - **ScreenHeader / SectionHeader / DotLabel / Tag / IconBadge / EmptyState / LoadingState / SegmentedChoice**（`ui/Common.kt`）：
   见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）；

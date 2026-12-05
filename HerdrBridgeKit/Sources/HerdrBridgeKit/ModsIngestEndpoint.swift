@@ -33,6 +33,8 @@ public final class ModsIngestEndpoint: Sendable {
   public let port: Int
 
   private let server: HTTP1Server
+  /// 「认不出的上报」的限速账本（本 endpoint 一本）。
+  private let rejections: RejectionLedger
 
   /// `token` 每个请求现取（重新生成口令后无需重启），nil 或空串 = 拒绝一切。
   /// `probes`：agent 种类（hc `status.app` 的原值）→ 收它探头的报到那一路。
@@ -43,6 +45,7 @@ public final class ModsIngestEndpoint: Sendable {
     sink: @escaping Sink,
     probes: [String: ProbeSink] = [:]
   ) async throws -> ModsIngestEndpoint {
+    let rejections = RejectionLedger()
     let server = try await HTTP1Server.start(
       .loopback(host: loopbackHost, port: port), maxBodyBytes: maxBodyBytes
     ) { head, body in
@@ -77,23 +80,51 @@ public final class ModsIngestEndpoint: Sendable {
         return HTTP1Reply(status: await route(hello) ? 200 : 409)
       }
       guard let report = ModsReport.parse(json) else {
-        log("mods: 认不出的上报已跳过（422）：形状 \(ModsReport.shape(json))")
+        // 旧版 Mods 的落盘行每条都会到这儿（append 认不出）：按「会话 + 事件」限速，首条必记、之后每满 100 条
+        // 记一条并带累计数——两天刷出近七百行的教训。会话号取自原始对象（解析没成，报告里没有它）
+        let sid = envelope["sid"]?.string ?? ""
+        let ev = envelope["ev"]?.string ?? ""
+        if let total = await rejections.note(sid: sid, ev: ev) {
+          let shown = sid.prefix(8)
+          let counted = total == 1 ? "" : " 已累计 \(total) 条"
+          log(
+            "mods: 认不出的上报已跳过（422）：会话 \(shown.isEmpty ? "（没有会话号）" : String(shown))"
+              + " ev=\(ev.prefix(40))\(counted)，形状 \(ModsReport.shape(json))")
+        }
         return HTTP1Reply(status: 422)
       }
       await sink(report)
       return HTTP1Reply(status: 200)
     }
     return ModsIngestEndpoint(
-      host: server.boundHost ?? ModsIngestEndpoint.loopbackHost, port: server.port ?? 0, server: server)
+      host: server.boundHost ?? ModsIngestEndpoint.loopbackHost, port: server.port ?? 0, server: server,
+      rejections: rejections)
   }
 
-  private init(host: String, port: Int, server: HTTP1Server) {
+  private init(host: String, port: Int, server: HTTP1Server, rejections: RejectionLedger) {
     self.host = host
     self.port = port
     self.server = server
+    self.rejections = rejections
   }
 
   public func stop() async {
     await server.close()
+  }
+}
+
+/// 「认不出的上报」日志的限速账本：按「会话号 + 事件名」记账，首条必记、之后每满 100 条记一条。
+/// 键数有上限（超了整表清空）：这条路径只该偶尔出现，涨满上限说明对端在疯发，清了重记首条也无妨。
+private actor RejectionLedger {
+  private var counts: [String: Int] = [:]
+  private static let keyLimit = 256
+
+  /// 记一笔；要记日志时交出累计条数（首条必记；此后每再满 100 条——第 101、201…条——交一次）。
+  func note(sid: String, ev: String) -> Int? {
+    let key = "\(sid)\u{1f}\(ev)"
+    if counts[key] == nil, counts.count >= Self.keyLimit { counts.removeAll() }
+    counts[key, default: 0] += 1
+    let total = counts[key]!
+    return total == 1 || (total - 1) % 100 == 0 ? total : nil
   }
 }

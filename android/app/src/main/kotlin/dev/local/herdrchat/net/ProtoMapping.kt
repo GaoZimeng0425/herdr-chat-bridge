@@ -252,6 +252,7 @@ object ProtoMapping {
         Bridge.AdapterState.ADAPTER_STATE_OK -> "ok"
         Bridge.AdapterState.ADAPTER_STATE_NOT_REPORTED -> "not_reported"
         Bridge.AdapterState.ADAPTER_STATE_UNAVAILABLE -> "unavailable"
+        Bridge.AdapterState.ADAPTER_STATE_OUTDATED -> "outdated"
         Bridge.AdapterState.ADAPTER_STATE_UNSPECIFIED,
         Bridge.AdapterState.UNRECOGNIZED,
         -> null

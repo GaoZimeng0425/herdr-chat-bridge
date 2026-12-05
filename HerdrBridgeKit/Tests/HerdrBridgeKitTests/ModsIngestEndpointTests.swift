@@ -188,6 +188,33 @@ struct ModsIngestEndpointTests {
     }
   }
 
+  /// 旧版 Mods 的落盘行每条都会 422（mods-outdated 之前两天刷了 691 行）：日志按「会话 + 事件」限速——
+  /// 第 1 条必记、第 2 条不记、第 101 条再记并带累计数；会话号取原始对象里的 `sid`（前 8 位）；不同会话各算各的。
+  @Test func unknownReportsAreRateLimitedPerSessionAndEvent() async throws {
+    try await withEndpoint(token: token) { endpoint, sink, log in
+      let bad: HcJSON = ["v": 1, "ev": "append", "sid": "sess-abcd1234", "t": 1, "door": "response"]
+      try await expectStatus(422, post(endpoint, bad.encoded(), token: token))
+      try #require(log.lines.count == 1, "首条必记：\(log.lines)")
+      #expect(log.lines[0].contains("sess-ab") && log.lines[0].contains("append"), "\(log.lines[0])")
+      #expect(!log.lines[0].contains("已累计"), "\(log.lines[0])")
+      // 第 2 条到第 100 条：都不记
+      for _ in 2...100 {
+        try await expectStatus(422, post(endpoint, bad.encoded(), token: token))
+      }
+      try #require(log.lines.count == 1, "限速之内不该再记：\(log.lines)")
+      // 第 101 条：再记，带累计数
+      try await expectStatus(422, post(endpoint, bad.encoded(), token: token))
+      try #require(log.lines.count == 2, "\(log.lines)")
+      #expect(log.lines[1].contains("已累计 101 条"), "\(log.lines[1])")
+      // 别的会话另算：首条必记
+      let other: HcJSON = ["v": 1, "ev": "append", "sid": "sess-ffff0000", "t": 1, "door": "response"]
+      try await expectStatus(422, post(endpoint, other.encoded(), token: token))
+      try #require(log.lines.count == 3, "不同会话各算各的：\(log.lines)")
+      #expect(!log.lines[2].contains("已累计"), "\(log.lines[2])")
+      #expect(await sink.reports.isEmpty)
+    }
+  }
+
   /// 04 票：hello 带着 Mods 手上进行中的各块的全文（心跳、失败后的补报），解析后原样交给实时会话台。
   @Test func helloCarriesInProgressBlocksThroughToTheStage() async throws {
     try await withEndpoint(token: token) { endpoint, sink, _ in

@@ -179,6 +179,9 @@ public nonisolated enum Bridge_V1_AdapterState: SwiftProtobuf.Enum, Swift.CaseIt
 
   /// 不可用：适配器靠的本机服务连不上（如 opencode 的后台服务没开）
   case unavailable // = 3
+
+  /// 组件版本旧：报到了，但这条会话里的组件不是 bridge 配套的版本（如 Mac app 升级 Mods 之前就开着的 Claude 会话）——历史照常、实时内容不完整；客户端提示用户在那条会话的终端里 /reload-plugins
+  case outdated // = 4
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -191,6 +194,7 @@ public nonisolated enum Bridge_V1_AdapterState: SwiftProtobuf.Enum, Swift.CaseIt
     case 1: self = .ok
     case 2: self = .notReported
     case 3: self = .unavailable
+    case 4: self = .outdated
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -201,6 +205,7 @@ public nonisolated enum Bridge_V1_AdapterState: SwiftProtobuf.Enum, Swift.CaseIt
     case .ok: return 1
     case .notReported: return 2
     case .unavailable: return 3
+    case .outdated: return 4
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -211,6 +216,7 @@ public nonisolated enum Bridge_V1_AdapterState: SwiftProtobuf.Enum, Swift.CaseIt
     .ok,
     .notReported,
     .unavailable,
+    .outdated,
   ]
 
 }
@@ -1814,7 +1820,7 @@ nonisolated extension Bridge_V1_PromptOutcome: SwiftProtobuf._ProtoNameProviding
 }
 
 nonisolated extension Bridge_V1_AdapterState: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ADAPTER_STATE_UNSPECIFIED\0\u{1}ADAPTER_STATE_OK\0\u{1}ADAPTER_STATE_NOT_REPORTED\0\u{1}ADAPTER_STATE_UNAVAILABLE\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ADAPTER_STATE_UNSPECIFIED\0\u{1}ADAPTER_STATE_OK\0\u{1}ADAPTER_STATE_NOT_REPORTED\0\u{1}ADAPTER_STATE_UNAVAILABLE\0\u{1}ADAPTER_STATE_OUTDATED\0")
 }
 
 nonisolated extension Bridge_V1_NoticeKind: SwiftProtobuf._ProtoNameProviding {

@@ -67,6 +67,7 @@ import dev.local.herdrchat.chat.composerPlaceholder
 import dev.local.herdrchat.chat.displayBlocks
 import dev.local.herdrchat.chat.isLiveTool
 import dev.local.herdrchat.chat.liveToolMessage
+import dev.local.herdrchat.chat.outdatedModsNotice
 import dev.local.herdrchat.chat.paletteQueryFor
 import dev.local.herdrchat.chat.projectedCursorAt
 import dev.local.herdrchat.chat.showWaitingReply
@@ -187,6 +188,12 @@ fun ChatScreen(
     }
     // 看不到内容时中间那一句（还没接入 / 没接上 / 不可用），见 [adapterNotice]；空列表不叫「空会话」
     val notice = remember(agent?.app, snapshot.adapterState) { adapterNotice(agent?.app, snapshot.adapterState) }
+    // 「组件版本旧」进入时提示一声（mods-outdated，key = 终端号 + 是否版本旧）：换到同类会话再提示，其余不出
+    val outdatedToast =
+        remember(agent?.app, snapshot.adapterState) { outdatedModsNotice(agent?.app, snapshot.adapterState) }
+    LaunchedEffect(snapshot.openTerminal, outdatedToast) {
+        if (outdatedToast != null) AppToast.show(context, outdatedToast)
+    }
     // 顶栏、消息区都是「输入框外面」：在上面按下即清焦点收键盘（blurOnPress 标准件；底部面板与快捷 chips 同理）
     // 自动滚动触发条件只盯末尾（末块 key + 末块长度/工具数 + 进行中块 + 等待行/光标）：
     // 头部前插更早的历史消息不改变末块，FollowListTail 不会把用户拉回底部
