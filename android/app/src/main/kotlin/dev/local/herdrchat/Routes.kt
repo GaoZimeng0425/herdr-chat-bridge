@@ -1,5 +1,6 @@
 package dev.local.herdrchat
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
@@ -16,8 +17,12 @@ data object ScanPair
 @Serializable
 data object Main
 
+/**
+ * 空间内页：`key` 是空间的身份（chat 包的 `spaceKey`）。线上名沿用旧的 `name`，
+ * 升级前正好停在这一页的还能恢复（new-space-and-session 02）。
+ */
 @Serializable
-data class Space(val name: String)
+data class Space(@SerialName("name") val key: String)
 
 /** 搜索页（parity-1-discover 04；pad 双栏下改由左栏 shell 状态承载）。 */
 @Serializable

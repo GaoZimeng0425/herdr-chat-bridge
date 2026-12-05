@@ -1,6 +1,7 @@
 package dev.local.herdrchat.chat
 
 import dev.local.herdrchat.net.Agent
+import dev.local.herdrchat.net.Space
 
 data class AgentGroup(val title: String, val agents: List<Agent>)
 
@@ -73,6 +74,21 @@ fun whereTab(where: String): String = where.substringAfter(" / ", "")
 fun projectDir(cwd: String): String = cwd.trimEnd('/').substringAfterLast('/')
 
 fun spaceName(a: Agent): String = whereSpace(a.where).ifBlank { "—" }
+
+/**
+ * 空间的身份（new-space-and-session 02）：路由、过滤、列表 key 都走它。空间有 id 就用 id，
+ * 没有（旧 bridge）退回名字——那时 bridge 本来就按名字把空间并在一起，不会撞。
+ */
+fun spaceKey(s: Space): String = s.id.ifBlank { "name:" + s.name }
+
+fun spaceByKey(spaces: List<Space>, key: String): Space? = spaces.firstOrNull { spaceKey(it) == key }
+
+/**
+ * 一条会话属不属于一个空间（空间内列表的过滤口径，与 bridge 聚合空间的口径一致）：
+ * 空间有 id 看会话的空间 id；没有 id 的那组（没有 herdr.space 标签的终端，或旧 bridge）看 where 的空间名。
+ */
+fun agentInSpace(a: Agent, space: Space): Boolean =
+    if (space.id.isNotBlank()) a.space == space.id else spaceName(a) == space.name
 
 internal fun tabNo(a: Agent): Int = a.where.substringAfterLast("/", "0").trim().toIntOrNull() ?: 0
 

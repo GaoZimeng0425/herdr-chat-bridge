@@ -4,6 +4,7 @@ import dev.local.herdrchat.Chat
 import dev.local.herdrchat.TerminalScreen
 import dev.local.herdrchat.agentRoute
 import dev.local.herdrchat.net.Agent
+import dev.local.herdrchat.net.Space
 import dev.local.herdrchat.widget.widgetRows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,6 +28,7 @@ class SessionCardModelTest {
         seen: Long = 0,
         isAgent: Boolean = true,
         tools: Long = 0,
+        space: String = "",
     ) = Agent(
         terminal = t,
         title = "title-$t",
@@ -38,6 +40,7 @@ class SessionCardModelTest {
         seen = seen,
         isAgent = isAgent,
         tools = tools,
+        space = space,
     )
 
     // —— 1. 子会话归属 ——
@@ -119,7 +122,7 @@ class SessionCardModelTest {
             // 别的空间的一律不出现
             a("other", state = "working", where = "Other / 1"),
         )
-        val groups = spaceSessionGroups(list, "Vela")
+        val groups = spaceSessionGroups(list, Space(name = "Vela"))
         assertEquals(listOf("回复中", "完成"), groups.map { it.title })
         assertEquals(listOf("c3"), groups.first { it.title == "回复中" }.cards.map { it.agent.terminal })
         val done = groups.first { it.title == "完成" }.cards
@@ -135,10 +138,24 @@ class SessionCardModelTest {
             a("gB", state = "done", where = "SpaceB / 2", parent = "cB"),
             a("gNoWhere", state = null, where = "", parent = "cB", isAgent = false),
         )
-        val groups = spaceSessionGroups(list, "SpaceB")
+        val groups = spaceSessionGroups(list, Space(name = "SpaceB"))
         val cards = groups.flatMap { it.cards }
         assertEquals(listOf("cB"), cards.map { it.agent.terminal })
         assertEquals(listOf("gB", "gNoWhere"), cards.single().children.map { it.terminal })
+    }
+
+    @Test
+    fun `空间详情页：重名的两个空间按身份各出各的卡 没有 id 时仍按名字`() {
+        val list = listOf(
+            a("a1", state = "working", where = "app / 1", space = "sp1"),
+            a("a2", state = "done", where = "app / 2", space = "sp2"),
+            a("a3", state = "idle", where = "app / 3", space = "sp2"),
+        )
+        fun cards(s: Space) = spaceSessionGroups(list, s).flatMap { it.cards }.map { it.agent.terminal }.toSet()
+        assertEquals(setOf("a1"), cards(Space(name = "app", id = "sp1")))
+        assertEquals(setOf("a2", "a3"), cards(Space(name = "app", id = "sp2")))
+        // 旧 bridge：空间没有 id，退回按名字——与改之前一致（重名的并在一起）
+        assertEquals(setOf("a1", "a2", "a3"), cards(Space(name = "app")))
     }
 
     // —— 2. 状态标记四态 ——

@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.chat.searchSessions
 import dev.local.herdrchat.chat.searchSpaces
+import dev.local.herdrchat.chat.spaceKey
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
@@ -119,7 +120,8 @@ fun SearchScreen(
                 }
                 if (spaces.isNotEmpty()) {
                     item(key = "h:spaces") { SectionHeader("空间") }
-                    items(spaces, key = { "p:" + it.name }) { space -> SpaceRow(space, onClick = { onOpenSpace(space.name) }) }
+                    // key 用空间的身份：重名的空间是两行，按名字做 key 会撞
+                    items(spaces, key = { "p:" + spaceKey(it) }) { space -> SpaceRow(space, onClick = { onOpenSpace(spaceKey(space)) }) }
                 }
             }
         }

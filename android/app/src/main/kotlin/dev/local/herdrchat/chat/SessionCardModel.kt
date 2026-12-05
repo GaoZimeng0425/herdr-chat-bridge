@@ -1,6 +1,7 @@
 package dev.local.herdrchat.chat
 
 import dev.local.herdrchat.net.Agent
+import dev.local.herdrchat.net.Space
 
 /** 一张顶层会话卡片的数据投影：父会话 + 挂在它下面的单层子会话（含孙辈归拢）。 */
 data class SessionCardItem(
@@ -60,9 +61,9 @@ fun inboxSessionGroups(agents: List<Agent>): List<SessionCardGroup> {
  * - 若有跨空间孤儿（父卡不在这个空间，但子会话及其后代在这个空间或挂在它们下面），
  *   对这批孤儿集合再跑一次归拢，使孙辈挂回最近在这个空间成卡的祖先下面、不拆成多张卡。
  */
-fun spaceSessionGroups(allAgents: List<Agent>, space: String): List<SessionCardGroup> {
+fun spaceSessionGroups(allAgents: List<Agent>, space: Space): List<SessionCardGroup> {
     val (allRoots, allChildren) = nestSessions(allAgents)
-    val rootsInSpace = allRoots.filter { spaceName(it) == space }
+    val rootsInSpace = allRoots.filter { agentInSpace(it, space) }
     val ownedBySpaceRoots = HashSet<String>(rootsInSpace.size * 2).apply {
         for (root in rootsInSpace) {
             add(root.terminal)
@@ -78,7 +79,7 @@ fun spaceSessionGroups(allAgents: List<Agent>, space: String): List<SessionCardG
         val visited = HashSet<String>()
         var belongs = false
         while (cur != null && visited.add(cur.terminal)) {
-            if (spaceName(cur) == space) {
+            if (agentInSpace(cur, space)) {
                 belongs = true
                 break
             }

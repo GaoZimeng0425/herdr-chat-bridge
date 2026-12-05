@@ -125,7 +125,8 @@ class SearchScreenBehaviorTest {
         compose.onNodeWithText("build server").performClick()
         compose.onNodeWithText("DOCS").performClick()
         assertEquals(listOf("t1", "c1"), opened)
-        assertEquals(listOf("DOCS"), openedSpaces)
+        // 交出去的是空间的身份：夹具里的空间没有 id，退回「name:名字」
+        assertEquals(listOf("name:DOCS"), openedSpaces)
     }
 
     @Test
@@ -159,7 +160,7 @@ class SearchScreenBehaviorTest {
         compose.onNodeWithText("DOCS").performClick()
         assertEquals(listOf("t1"), selected)
         assertEquals(listOf(1), tabs)
-        assertEquals(listOf<String?>("DOCS"), drills)
+        assertEquals(listOf<String?>("name:DOCS"), drills)
         assertEquals(listOf(false), searchStates)
     }
 

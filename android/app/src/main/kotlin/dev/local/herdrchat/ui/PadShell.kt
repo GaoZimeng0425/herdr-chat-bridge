@@ -140,10 +140,10 @@ private fun PadListPane(
                             snapshot,
                             onBack = { onSetSearch(false) },
                             onOpen = onSelect,
-                            onOpenSpace = { name ->
+                            onOpenSpace = { key ->
                                 onSetSearch(false)
                                 onSelectTab(1)
-                                onDrill(name)
+                                onDrill(key)
                             },
                             autoFocus = autoFocusSearch,
                         )

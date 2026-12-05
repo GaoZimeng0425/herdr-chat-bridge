@@ -268,14 +268,14 @@ fun RootNav(vm: AppViewModel, pendingTerminal: String? = null, onTerminalOpened:
                 composable<Space> { entry ->
                     val space = entry.toRoute<Space>()
                     // 展开（跨断点）时的 push 残流：下钻记回 shell 状态后双栏接管（02 票）
-                    LaunchedEffect(space.name, twoPane) {
+                    LaunchedEffect(space.key, twoPane) {
                         if (twoPane) {
-                            drilledSpace = space.name
+                            drilledSpace = space.key
                             nav.popBackStack()
                         }
                     }
                     Box(Modifier.fillMaxSize()) {
-                        SpaceInnerScreen(snapshot, space = space.name, onBack = { nav.popBackStack() }, onOpen = { agent ->
+                        SpaceInnerScreen(snapshot, space = space.key, onBack = { nav.popBackStack() }, onOpen = { agent ->
                             nav.navigate(agentRoute(agent))
                         })
                     }

@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.local.herdrchat.chat.spaceByKey
+import dev.local.herdrchat.chat.spaceKey
 import dev.local.herdrchat.chat.spaceSessionGroups
 import dev.local.herdrchat.chat.spacesInDisplayOrder
 import dev.local.herdrchat.net.Agent
@@ -30,7 +32,7 @@ import dev.local.herdrchat.net.Space
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
 
-/** Spaces 一列（定稿 B）：空间行 = 首字母 + 名 + 会话数/最热状态 + ›。 */
+/** Spaces 一列（定稿 B）：空间行 = 首字母 + 名 + 会话数/最热状态 + ›；点行交给 [onOpenSpace] 的是空间的身份。 */
 @Composable
 fun SpacesScreen(snapshot: Snapshot, onOpenSpace: (String) -> Unit) {
     val spaces = spacesInDisplayOrder(snapshot.spaces)
@@ -45,8 +47,9 @@ fun SpacesScreen(snapshot: Snapshot, onOpenSpace: (String) -> Unit) {
                 // 悬浮胶囊留隙（glass.list-clearance，pad 05 票）
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = S.listClearance),
             ) {
-                items(spaces, key = { it.name }) { space ->
-                    SpaceRow(space, onClick = { onOpenSpace(space.name) })
+                // key 用空间的身份：重名的空间是两行，按名字做 key 会撞
+                items(spaces, key = { spaceKey(it) }) { space ->
+                    SpaceRow(space, onClick = { onOpenSpace(spaceKey(space)) })
                 }
             }
         }
@@ -85,16 +88,20 @@ fun SpaceRow(space: Space, onClick: () -> Unit) {
     }
 }
 
-/** 空间内会话列表：复用 Inbox 分组（+ tab 号序），顶层卡带单层子会话。 */
+/**
+ * 空间内会话列表：复用 Inbox 分组（+ tab 号序），顶层卡带单层子会话。
+ * `space` 是空间的身份（见 chat 包的 `spaceKey`）；空间已经不在列表里时只剩标题和空列表。
+ */
 @Composable
 fun SpaceInnerScreen(snapshot: Snapshot, space: String, onBack: () -> Unit, onOpen: (Agent) -> Unit) {
-    val groups = spaceSessionGroups(snapshot.agents, space)
+    val target = spaceByKey(snapshot.spaces, space)
+    val groups = if (target != null) spaceSessionGroups(snapshot.agents, target) else emptyList()
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = C.T2)
             }
-            Text(space, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text(target?.name ?: "空间", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         }
         LazyColumn(
             modifier = Modifier.fadingEdges(),
