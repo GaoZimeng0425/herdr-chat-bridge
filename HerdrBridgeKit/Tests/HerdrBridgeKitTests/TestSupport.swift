@@ -1,4 +1,5 @@
 import Foundation
+import HerdrBridgeKit
 import HerdrBridgeKitProto
 
 /// 任务工具夹具（Tests/Fixtures/session-tasks.jsonl：真实形状、虚构内容）与它在网线上的期望形态。
@@ -62,6 +63,44 @@ enum ProjectionFixture {
       fatalError("fixture 缺失: \(path.path)")
     }
     return text.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+  }
+}
+
+/// omp 会话夹具（Tests/Fixtures/omp/，agent-adapters 06）：本机真实 omp 会话的脱敏录制（omp 19.4.1），每份怎么来的见
+/// `scripts/record-omp-fixtures.py`——三份是真实会话（整份或两段拼成），两份由真实记录行拼装（回退与打断、`/clear`）。
+/// 缺失 = 构建破损，大声死。
+enum OmpFixture {
+  /// /implement 调用、两次 API 401 出错、一句用户输入；树上有分支点（旁支的用量记录带 activeLeafId）。
+  static let firstSteps = load("omp-session-first-steps")
+  /// 子代理的评审会话：任务书是 agent 署名的 user 记录，read / grep / bash 的调用与结果，最后的正文。
+  static let review = load("omp-session-review")
+  /// /implement、ask、bash / read / eval 的调用与结果，中途一次压缩，压缩后接着干活。
+  static let compacted = load("omp-session-compacted")
+  /// 回退：同一句用户输入下两支，旧的那支被放弃；被打断的一轮带着已说出的正文；末尾是旁支的用量记录（靠 activeLeafId 找叶子）。
+  static let branched = load("omp-session-branched")
+  /// `/clear`：重置边界之前有 /implement 与工具调用。
+  static let cleared = load("omp-session-cleared")
+
+  static func load(_ name: String) -> [String] {
+    let path = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("Tests/Fixtures/omp/\(name).jsonl")
+    guard let text = try? String(contentsOf: path, encoding: .utf8) else {
+      fatalError("fixture 缺失: \(path.path)")
+    }
+    return text.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+  }
+
+  /// 夹具行 → omp 的记录（标题槽与会话头也各是一条记录，词典自己丢）。
+  static func records(_ lines: [String]) -> [[String: HcJSON]] {
+    lines.compactMap { HcJSON.parse(Data($0.utf8))?.object }
+  }
+
+  /// 夹具里编号以 `prefix` 开头的那一条。
+  static func entry(_ prefix: String, in lines: [String]) -> [String: HcJSON] {
+    let hits = records(lines).filter { $0["id"]?.string?.hasPrefix(prefix) == true }
+    precondition(hits.count == 1, "夹具里编号以 \(prefix) 开头的记录应当恰好一条，实际 \(hits.count) 条")
+    return hits[0]
   }
 }
 

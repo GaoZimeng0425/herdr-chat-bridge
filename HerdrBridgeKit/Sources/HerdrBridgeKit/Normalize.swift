@@ -46,7 +46,7 @@ func toolResultPreview(_ text: String) -> String {
   truncate(text, limit: previewLimit)
 }
 
-private func truncate(_ s: String, limit: Int) -> String {
+func truncate(_ s: String, limit: Int) -> String {
   s.count > limit ? String(s.prefix(limit)) + "…" : s
 }
 
