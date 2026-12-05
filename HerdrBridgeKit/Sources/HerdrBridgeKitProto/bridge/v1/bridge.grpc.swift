@@ -24,6 +24,8 @@
 ///   adapter_stream_ended   → UNAVAILABLE（agent-adapters 01：适配器交出的会话内容流没人停却自己走完了——适配器
 ///                                   出了事，这条会话流随之结束，客户端重开。正常只会以 session_switched /
 ///                                   stream_cancelled 收尾）
+///   create_session_failed → FAILED_PRECONDITION（new-space-and-session 01：Mac 上的 Herdr 没能把新会话建出来——窗口程序
+///                                   不在、目录无效、命令非零退出或超时；原因跟在 message 里，前缀 "create_session_failed: "）
 
 // DO NOT EDIT.
 // swift-format-ignore-file
@@ -2438,10 +2440,24 @@ public enum Bridge_V1_AgentsService: Sendable {
                 type: .unary
             )
         }
+        /// Namespace for "CreateSession" metadata.
+        public enum CreateSession: Sendable {
+            /// Request type for "CreateSession".
+            public typealias Input = Bridge_V1_CreateSessionRequest
+            /// Response type for "CreateSession".
+            public typealias Output = Bridge_V1_CreateSessionReply
+            /// Descriptor for "CreateSession".
+            public static let descriptor = GRPCCore.MethodDescriptor(
+                service: GRPCCore.ServiceDescriptor(fullyQualifiedService: "bridge.v1.AgentsService"),
+                method: "CreateSession",
+                type: .unary
+            )
+        }
         /// Descriptors for all methods in the "bridge.v1.AgentsService" service.
         public static let descriptors: [GRPCCore.MethodDescriptor] = [
             Watch.descriptor,
-            Label.descriptor
+            Label.descriptor,
+            CreateSession.descriptor
         ]
     }
 }
@@ -2515,6 +2531,32 @@ extension Bridge_V1_AgentsService {
             request: GRPCCore.StreamingServerRequest<Bridge_V1_LabelRequest>,
             context: GRPCCore.ServerContext
         ) async throws -> GRPCCore.StreamingServerResponse<SwiftProtobuf.Google_Protobuf_Empty>
+
+        /// Handle the "CreateSession" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 新建会话（new-space-and-session 01）：让 Mac 上的 Herdr 建一条新会话，回它的终端地址。
+        /// > 放进现有空间 = 在那个空间里新开一个标签页，目录跟随该空间；新空间 = 连空间一起建（目录必填、名字可选，
+        /// > 不填按目录名）。两种都在里面启动 Claude Code——启动命令与 Herdr 自己的「+」菜单一致，权限模式沿用用户自己的
+        /// > Claude 设置，bridge 不加任何权限参数。first_message 可选，随启动一起发。不切走 Mac 上正在看的空间。
+        /// > 成功只代表终端建了，不代表程序起对了：claude 启动即退时，手机上看到的是这条会话随即结束。
+        /// > 新终端随后经 Watch 流的 updated 到达（一般先于本回复）。
+        /// > 失败一律 FAILED_PRECONDITION（message 前缀 create_session_failed，原因在后）：Mac 上的 Herdr 窗口程序不在
+        /// > （手机据此提示「Herdr 没开」）、目录无效、命令非零退出或超时、找不到可执行文件；参数不合法（没选位置、
+        /// > 新空间没给目录、超长）→ INVALID_ARGUMENT。bridge 不拉起 Herdr，也不换别的方式起终端。
+        ///
+        /// - Parameters:
+        ///   - request: A streaming request of `Bridge_V1_CreateSessionRequest` messages.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A streaming response of `Bridge_V1_CreateSessionReply` messages.
+        func createSession(
+            request: GRPCCore.StreamingServerRequest<Bridge_V1_CreateSessionRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_CreateSessionReply>
     }
 
     /// Service protocol for the "bridge.v1.AgentsService" service.
@@ -2572,6 +2614,32 @@ extension Bridge_V1_AgentsService {
             request: GRPCCore.ServerRequest<Bridge_V1_LabelRequest>,
             context: GRPCCore.ServerContext
         ) async throws -> GRPCCore.ServerResponse<SwiftProtobuf.Google_Protobuf_Empty>
+
+        /// Handle the "CreateSession" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 新建会话（new-space-and-session 01）：让 Mac 上的 Herdr 建一条新会话，回它的终端地址。
+        /// > 放进现有空间 = 在那个空间里新开一个标签页，目录跟随该空间；新空间 = 连空间一起建（目录必填、名字可选，
+        /// > 不填按目录名）。两种都在里面启动 Claude Code——启动命令与 Herdr 自己的「+」菜单一致，权限模式沿用用户自己的
+        /// > Claude 设置，bridge 不加任何权限参数。first_message 可选，随启动一起发。不切走 Mac 上正在看的空间。
+        /// > 成功只代表终端建了，不代表程序起对了：claude 启动即退时，手机上看到的是这条会话随即结束。
+        /// > 新终端随后经 Watch 流的 updated 到达（一般先于本回复）。
+        /// > 失败一律 FAILED_PRECONDITION（message 前缀 create_session_failed，原因在后）：Mac 上的 Herdr 窗口程序不在
+        /// > （手机据此提示「Herdr 没开」）、目录无效、命令非零退出或超时、找不到可执行文件；参数不合法（没选位置、
+        /// > 新空间没给目录、超长）→ INVALID_ARGUMENT。bridge 不拉起 Herdr，也不换别的方式起终端。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_CreateSessionRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A response containing a single `Bridge_V1_CreateSessionReply` message.
+        func createSession(
+            request: GRPCCore.ServerRequest<Bridge_V1_CreateSessionRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.ServerResponse<Bridge_V1_CreateSessionReply>
     }
 
     /// Simple service protocol for the "bridge.v1.AgentsService" service.
@@ -2628,6 +2696,32 @@ extension Bridge_V1_AgentsService {
             request: Bridge_V1_LabelRequest,
             context: GRPCCore.ServerContext
         ) async throws -> SwiftProtobuf.Google_Protobuf_Empty
+
+        /// Handle the "CreateSession" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 新建会话（new-space-and-session 01）：让 Mac 上的 Herdr 建一条新会话，回它的终端地址。
+        /// > 放进现有空间 = 在那个空间里新开一个标签页，目录跟随该空间；新空间 = 连空间一起建（目录必填、名字可选，
+        /// > 不填按目录名）。两种都在里面启动 Claude Code——启动命令与 Herdr 自己的「+」菜单一致，权限模式沿用用户自己的
+        /// > Claude 设置，bridge 不加任何权限参数。first_message 可选，随启动一起发。不切走 Mac 上正在看的空间。
+        /// > 成功只代表终端建了，不代表程序起对了：claude 启动即退时，手机上看到的是这条会话随即结束。
+        /// > 新终端随后经 Watch 流的 updated 到达（一般先于本回复）。
+        /// > 失败一律 FAILED_PRECONDITION（message 前缀 create_session_failed，原因在后）：Mac 上的 Herdr 窗口程序不在
+        /// > （手机据此提示「Herdr 没开」）、目录无效、命令非零退出或超时、找不到可执行文件；参数不合法（没选位置、
+        /// > 新空间没给目录、超长）→ INVALID_ARGUMENT。bridge 不拉起 Herdr，也不换别的方式起终端。
+        ///
+        /// - Parameters:
+        ///   - request: A `Bridge_V1_CreateSessionRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A `Bridge_V1_CreateSessionReply` to respond with.
+        func createSession(
+            request: Bridge_V1_CreateSessionRequest,
+            context: GRPCCore.ServerContext
+        ) async throws -> Bridge_V1_CreateSessionReply
     }
 }
 
@@ -2657,6 +2751,17 @@ extension Bridge_V1_AgentsService.StreamingServiceProtocol {
                 )
             }
         )
+        router.registerHandler(
+            forMethod: Bridge_V1_AgentsService.Method.CreateSession.descriptor,
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_CreateSessionRequest>(),
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_CreateSessionReply>(),
+            handler: { request, context in
+                try await self.createSession(
+                    request: request,
+                    context: context
+                )
+            }
+        )
     }
 }
 
@@ -2679,6 +2784,17 @@ extension Bridge_V1_AgentsService.ServiceProtocol {
         context: GRPCCore.ServerContext
     ) async throws -> GRPCCore.StreamingServerResponse<SwiftProtobuf.Google_Protobuf_Empty> {
         let response = try await self.label(
+            request: GRPCCore.ServerRequest(stream: request),
+            context: context
+        )
+        return GRPCCore.StreamingServerResponse(single: response)
+    }
+
+    public func createSession(
+        request: GRPCCore.StreamingServerRequest<Bridge_V1_CreateSessionRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_CreateSessionReply> {
+        let response = try await self.createSession(
             request: GRPCCore.ServerRequest(stream: request),
             context: context
         )
@@ -2712,6 +2828,19 @@ extension Bridge_V1_AgentsService.SimpleServiceProtocol {
     ) async throws -> GRPCCore.ServerResponse<SwiftProtobuf.Google_Protobuf_Empty> {
         return GRPCCore.ServerResponse<SwiftProtobuf.Google_Protobuf_Empty>(
             message: try await self.label(
+                request: request.message,
+                context: context
+            ),
+            metadata: [:]
+        )
+    }
+
+    public func createSession(
+        request: GRPCCore.ServerRequest<Bridge_V1_CreateSessionRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.ServerResponse<Bridge_V1_CreateSessionReply> {
+        return GRPCCore.ServerResponse<Bridge_V1_CreateSessionReply>(
+            message: try await self.createSession(
                 request: request.message,
                 context: context
             ),
@@ -2785,6 +2914,37 @@ extension Bridge_V1_AgentsService {
             deserializer: some GRPCCore.MessageDeserializer<SwiftProtobuf.Google_Protobuf_Empty>,
             options: GRPCCore.CallOptions,
             onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<SwiftProtobuf.Google_Protobuf_Empty>) async throws -> Result
+        ) async throws -> Result where Result: Sendable
+
+        /// Call the "CreateSession" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 新建会话（new-space-and-session 01）：让 Mac 上的 Herdr 建一条新会话，回它的终端地址。
+        /// > 放进现有空间 = 在那个空间里新开一个标签页，目录跟随该空间；新空间 = 连空间一起建（目录必填、名字可选，
+        /// > 不填按目录名）。两种都在里面启动 Claude Code——启动命令与 Herdr 自己的「+」菜单一致，权限模式沿用用户自己的
+        /// > Claude 设置，bridge 不加任何权限参数。first_message 可选，随启动一起发。不切走 Mac 上正在看的空间。
+        /// > 成功只代表终端建了，不代表程序起对了：claude 启动即退时，手机上看到的是这条会话随即结束。
+        /// > 新终端随后经 Watch 流的 updated 到达（一般先于本回复）。
+        /// > 失败一律 FAILED_PRECONDITION（message 前缀 create_session_failed，原因在后）：Mac 上的 Herdr 窗口程序不在
+        /// > （手机据此提示「Herdr 没开」）、目录无效、命令非零退出或超时、找不到可执行文件；参数不合法（没选位置、
+        /// > 新空间没给目录、超长）→ INVALID_ARGUMENT。bridge 不拉起 Herdr，也不换别的方式起终端。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_CreateSessionRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_CreateSessionRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_CreateSessionReply` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        func createSession<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_CreateSessionRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_CreateSessionRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_CreateSessionReply>,
+            options: GRPCCore.CallOptions,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_CreateSessionReply>) async throws -> Result
         ) async throws -> Result where Result: Sendable
     }
 
@@ -2881,6 +3041,48 @@ extension Bridge_V1_AgentsService {
                 onResponse: handleResponse
             )
         }
+
+        /// Call the "CreateSession" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 新建会话（new-space-and-session 01）：让 Mac 上的 Herdr 建一条新会话，回它的终端地址。
+        /// > 放进现有空间 = 在那个空间里新开一个标签页，目录跟随该空间；新空间 = 连空间一起建（目录必填、名字可选，
+        /// > 不填按目录名）。两种都在里面启动 Claude Code——启动命令与 Herdr 自己的「+」菜单一致，权限模式沿用用户自己的
+        /// > Claude 设置，bridge 不加任何权限参数。first_message 可选，随启动一起发。不切走 Mac 上正在看的空间。
+        /// > 成功只代表终端建了，不代表程序起对了：claude 启动即退时，手机上看到的是这条会话随即结束。
+        /// > 新终端随后经 Watch 流的 updated 到达（一般先于本回复）。
+        /// > 失败一律 FAILED_PRECONDITION（message 前缀 create_session_failed，原因在后）：Mac 上的 Herdr 窗口程序不在
+        /// > （手机据此提示「Herdr 没开」）、目录无效、命令非零退出或超时、找不到可执行文件；参数不合法（没选位置、
+        /// > 新空间没给目录、超长）→ INVALID_ARGUMENT。bridge 不拉起 Herdr，也不换别的方式起终端。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_CreateSessionRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_CreateSessionRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_CreateSessionReply` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        public func createSession<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_CreateSessionRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_CreateSessionRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_CreateSessionReply>,
+            options: GRPCCore.CallOptions = .defaults,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_CreateSessionReply>) async throws -> Result = { response in
+                try response.message
+            }
+        ) async throws -> Result where Result: Sendable {
+            try await self.client.unary(
+                request: request,
+                descriptor: Bridge_V1_AgentsService.Method.CreateSession.descriptor,
+                serializer: serializer,
+                deserializer: deserializer,
+                options: options,
+                onResponse: handleResponse
+            )
+        }
     }
 }
 
@@ -2946,6 +3148,43 @@ extension Bridge_V1_AgentsService.ClientProtocol {
             request: request,
             serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_LabelRequest>(),
             deserializer: GRPCProtobuf.ProtobufDeserializer<SwiftProtobuf.Google_Protobuf_Empty>(),
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "CreateSession" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 新建会话（new-space-and-session 01）：让 Mac 上的 Herdr 建一条新会话，回它的终端地址。
+    /// > 放进现有空间 = 在那个空间里新开一个标签页，目录跟随该空间；新空间 = 连空间一起建（目录必填、名字可选，
+    /// > 不填按目录名）。两种都在里面启动 Claude Code——启动命令与 Herdr 自己的「+」菜单一致，权限模式沿用用户自己的
+    /// > Claude 设置，bridge 不加任何权限参数。first_message 可选，随启动一起发。不切走 Mac 上正在看的空间。
+    /// > 成功只代表终端建了，不代表程序起对了：claude 启动即退时，手机上看到的是这条会话随即结束。
+    /// > 新终端随后经 Watch 流的 updated 到达（一般先于本回复）。
+    /// > 失败一律 FAILED_PRECONDITION（message 前缀 create_session_failed，原因在后）：Mac 上的 Herdr 窗口程序不在
+    /// > （手机据此提示「Herdr 没开」）、目录无效、命令非零退出或超时、找不到可执行文件；参数不合法（没选位置、
+    /// > 新空间没给目录、超长）→ INVALID_ARGUMENT。bridge 不拉起 Herdr，也不换别的方式起终端。
+    ///
+    /// - Parameters:
+    ///   - request: A request containing a single `Bridge_V1_CreateSessionRequest` message.
+    ///   - options: Options to apply to this RPC.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func createSession<Result>(
+        request: GRPCCore.ClientRequest<Bridge_V1_CreateSessionRequest>,
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_CreateSessionReply>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        try await self.createSession(
+            request: request,
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_CreateSessionRequest>(),
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_CreateSessionReply>(),
             options: options,
             onResponse: handleResponse
         )
@@ -3021,6 +3260,47 @@ extension Bridge_V1_AgentsService.ClientProtocol {
             metadata: metadata
         )
         return try await self.label(
+            request: request,
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "CreateSession" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 新建会话（new-space-and-session 01）：让 Mac 上的 Herdr 建一条新会话，回它的终端地址。
+    /// > 放进现有空间 = 在那个空间里新开一个标签页，目录跟随该空间；新空间 = 连空间一起建（目录必填、名字可选，
+    /// > 不填按目录名）。两种都在里面启动 Claude Code——启动命令与 Herdr 自己的「+」菜单一致，权限模式沿用用户自己的
+    /// > Claude 设置，bridge 不加任何权限参数。first_message 可选，随启动一起发。不切走 Mac 上正在看的空间。
+    /// > 成功只代表终端建了，不代表程序起对了：claude 启动即退时，手机上看到的是这条会话随即结束。
+    /// > 新终端随后经 Watch 流的 updated 到达（一般先于本回复）。
+    /// > 失败一律 FAILED_PRECONDITION（message 前缀 create_session_failed，原因在后）：Mac 上的 Herdr 窗口程序不在
+    /// > （手机据此提示「Herdr 没开」）、目录无效、命令非零退出或超时、找不到可执行文件；参数不合法（没选位置、
+    /// > 新空间没给目录、超长）→ INVALID_ARGUMENT。bridge 不拉起 Herdr，也不换别的方式起终端。
+    ///
+    /// - Parameters:
+    ///   - message: request message to send.
+    ///   - metadata: Additional metadata to send, defaults to empty.
+    ///   - options: Options to apply to this RPC, defaults to `.defaults`.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func createSession<Result>(
+        _ message: Bridge_V1_CreateSessionRequest,
+        metadata: GRPCCore.Metadata = [:],
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_CreateSessionReply>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        let request = GRPCCore.ClientRequest<Bridge_V1_CreateSessionRequest>(
+            message: message,
+            metadata: metadata
+        )
+        return try await self.createSession(
             request: request,
             options: options,
             onResponse: handleResponse

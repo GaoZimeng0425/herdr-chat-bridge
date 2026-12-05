@@ -34,6 +34,8 @@
 ///   adapter_stream_ended   → UNAVAILABLE（agent-adapters 01：适配器交出的会话内容流没人停却自己走完了——适配器
 ///                                   出了事，这条会话流随之结束，客户端重开。正常只会以 session_switched /
 ///                                   stream_cancelled 收尾）
+///   create_session_failed → FAILED_PRECONDITION（new-space-and-session 01：Mac 上的 Herdr 没能把新会话建出来——窗口程序
+///                                   不在、目录无效、命令非零退出或超时；原因跟在 message 里，前缀 "create_session_failed: "）
 
 #if canImport(FoundationEssentials)
 import FoundationEssentials
@@ -679,6 +681,81 @@ public nonisolated struct Bridge_V1_LabelRequest: Sendable {
 
   /// 键值都为字符串；值空串 = 删除该键
   public var labels: Dictionary<String,String> = [:]
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// 新建会话的请求（new-space-and-session 01）。名字、目录、第一句都原样交给 Herdr，不经 shell。
+public nonisolated struct Bridge_V1_CreateSessionRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// 放进哪：现有空间（Space.id，目录跟随该空间）或新空间；两者必选其一，都不给 → INVALID_ARGUMENT
+  public var place: Bridge_V1_CreateSessionRequest.OneOf_Place? = nil
+
+  public var space: String {
+    get {
+      if case .space(let v)? = place {return v}
+      return String()
+    }
+    set {place = .space(newValue)}
+  }
+
+  public var newSpace: Bridge_V1_NewSpace {
+    get {
+      if case .newSpace(let v)? = place {return v}
+      return Bridge_V1_NewSpace()
+    }
+    set {place = .newSpace(newValue)}
+  }
+
+  /// 可选：随启动一起发的第一句；空 = 不发
+  public var firstMessage: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  /// 放进哪：现有空间（Space.id，目录跟随该空间）或新空间；两者必选其一，都不给 → INVALID_ARGUMENT
+  public nonisolated enum OneOf_Place: Equatable, Sendable {
+    case space(String)
+    case newSpace(Bridge_V1_NewSpace)
+
+  }
+
+  public init() {}
+}
+
+public nonisolated struct Bridge_V1_NewSpace: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// 必填：Mac 上的目录（绝对路径，或以 ~ 开头——bridge 展开）；不存在或不合法由 Herdr 拒绝
+  public var folder: String = String()
+
+  /// 可选：空间名；空 = 跟随目录名
+  public var name: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Bridge_V1_CreateSessionReply: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// 新会话的终端地址（拿它调 ChatService.OpenProjected）
+  public var terminal: String = String()
+
+  /// 所在空间的 id
+  public var space: String = String()
+
+  /// 所在标签页的 id
+  public var tab: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -1428,13 +1505,14 @@ public nonisolated struct Bridge_V1_AgentSnapshot: Sendable {
   public init() {}
 }
 
-/// 空间视图：labels.where 的空间前缀聚合（含无 agent 的空间）。
+/// 空间视图（含无 agent 的空间）。new-space-and-session 01 起按终端的 herdr.space 标签聚合（之前按 labels.where
+/// 的空间名前缀）：重名的空间分开；没有该标签的终端仍按 where 前缀归组、id 为空串。顺序 = 首次出现的顺序。
 public nonisolated struct Bridge_V1_Space: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// 如 "MEETING"
+  /// 如 "MEETING"（where 前缀；还没有 where 的为 "—"）
   public var name: String = String()
 
   /// 该空间全部终端数（含普通终端）
@@ -1445,6 +1523,12 @@ public nonisolated struct Bridge_V1_Space: Sendable {
 
   /// 空间内 agent 最热状态；UNSPECIFIED = 无 agent（WS 的 null）
   public var hottest: Bridge_V1_AgentState = .unspecified
+
+  /// Herdr 的空间 id（labels["herdr.space"]）；客户端按它寻址，为空时退回按 name
+  public var id: String = String()
+
+  /// 空间里第一条终端的目录；取不到为空串
+  public var folder: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -2580,6 +2664,148 @@ nonisolated extension Bridge_V1_LabelRequest: SwiftProtobuf.Message, SwiftProtob
   public static func ==(lhs: Bridge_V1_LabelRequest, rhs: Bridge_V1_LabelRequest) -> Bool {
     if lhs.terminal != rhs.terminal {return false}
     if lhs.labels != rhs.labels {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_CreateSessionRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CreateSessionRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}space\0\u{3}new_space\0\u{3}first_message\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.place != nil {try decoder.handleConflictingOneOf()}
+          self.place = .space(v)
+        }
+      }()
+      case 2: try {
+        var v: Bridge_V1_NewSpace?
+        var hadOneofValue = false
+        if let current = self.place {
+          hadOneofValue = true
+          if case .newSpace(let m) = current {v = m; self.place = nil}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.place = .newSpace(v)
+        }
+      }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.firstMessage) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    switch self.place {
+    case .space?: try {
+      guard case .space(let v)? = self.place else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    }()
+    case .newSpace?: try {
+      guard case .newSpace(let v)? = self.place else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    }()
+    case nil: break
+    }
+    if !self.firstMessage.isEmpty {
+      try visitor.visitSingularStringField(value: self.firstMessage, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_CreateSessionRequest, rhs: Bridge_V1_CreateSessionRequest) -> Bool {
+    if lhs.place != rhs.place {return false}
+    if lhs.firstMessage != rhs.firstMessage {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_NewSpace: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".NewSpace"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}folder\0\u{1}name\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.folder) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.folder.isEmpty {
+      try visitor.visitSingularStringField(value: self.folder, fieldNumber: 1)
+    }
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_NewSpace, rhs: Bridge_V1_NewSpace) -> Bool {
+    if lhs.folder != rhs.folder {return false}
+    if lhs.name != rhs.name {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_CreateSessionReply: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CreateSessionReply"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}space\0\u{1}tab\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.terminal) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.space) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.tab) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.terminal.isEmpty {
+      try visitor.visitSingularStringField(value: self.terminal, fieldNumber: 1)
+    }
+    if !self.space.isEmpty {
+      try visitor.visitSingularStringField(value: self.space, fieldNumber: 2)
+    }
+    if !self.tab.isEmpty {
+      try visitor.visitSingularStringField(value: self.tab, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_CreateSessionReply, rhs: Bridge_V1_CreateSessionReply) -> Bool {
+    if lhs.terminal != rhs.terminal {return false}
+    if lhs.space != rhs.space {return false}
+    if lhs.tab != rhs.tab {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -3925,7 +4151,7 @@ nonisolated extension Bridge_V1_AgentSnapshot: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Bridge_V1_Space: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Space"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}terminals\0\u{1}agents\0\u{1}hottest\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}terminals\0\u{1}agents\0\u{1}hottest\0\u{1}id\0\u{1}folder\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3937,6 +4163,8 @@ nonisolated extension Bridge_V1_Space: SwiftProtobuf.Message, SwiftProtobuf._Mes
       case 2: try { try decoder.decodeSingularInt32Field(value: &self.terminals) }()
       case 3: try { try decoder.decodeSingularInt32Field(value: &self.agents) }()
       case 4: try { try decoder.decodeSingularEnumField(value: &self.hottest) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.folder) }()
       default: break
       }
     }
@@ -3955,6 +4183,12 @@ nonisolated extension Bridge_V1_Space: SwiftProtobuf.Message, SwiftProtobuf._Mes
     if self.hottest != .unspecified {
       try visitor.visitSingularEnumField(value: self.hottest, fieldNumber: 4)
     }
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 5)
+    }
+    if !self.folder.isEmpty {
+      try visitor.visitSingularStringField(value: self.folder, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3963,6 +4197,8 @@ nonisolated extension Bridge_V1_Space: SwiftProtobuf.Message, SwiftProtobuf._Mes
     if lhs.terminals != rhs.terminals {return false}
     if lhs.agents != rhs.agents {return false}
     if lhs.hottest != rhs.hottest {return false}
+    if lhs.id != rhs.id {return false}
+    if lhs.folder != rhs.folder {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

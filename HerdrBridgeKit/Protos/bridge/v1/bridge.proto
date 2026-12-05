@@ -24,6 +24,8 @@
 //   adapter_stream_ended   → UNAVAILABLE（agent-adapters 01：适配器交出的会话内容流没人停却自己走完了——适配器
 //                                   出了事，这条会话流随之结束，客户端重开。正常只会以 session_switched /
 //                                   stream_cancelled 收尾）
+//   create_session_failed → FAILED_PRECONDITION（new-space-and-session 01：Mac 上的 Herdr 没能把新会话建出来——窗口程序
+//                                   不在、目录无效、命令非零退出或超时；原因跟在 message 里，前缀 "create_session_failed: "）
 syntax = "proto3";
 
 package bridge.v1;
@@ -110,6 +112,17 @@ service AgentsService {
   // 设置/删除自定义 label（透传 hc terminal.label；值传空串 = 删除该键，
   // 与 hc key= 语义一致）。手机端用它写已读游标 herdr.seen；设置成功后 Watch 流会收到 updated。
   rpc Label(LabelRequest) returns (google.protobuf.Empty);
+
+  // 新建会话（new-space-and-session 01）：让 Mac 上的 Herdr 建一条新会话，回它的终端地址。
+  // 放进现有空间 = 在那个空间里新开一个标签页，目录跟随该空间；新空间 = 连空间一起建（目录必填、名字可选，
+  // 不填按目录名）。两种都在里面启动 Claude Code——启动命令与 Herdr 自己的「+」菜单一致，权限模式沿用用户自己的
+  // Claude 设置，bridge 不加任何权限参数。first_message 可选，随启动一起发。不切走 Mac 上正在看的空间。
+  // 成功只代表终端建了，不代表程序起对了：claude 启动即退时，手机上看到的是这条会话随即结束。
+  // 新终端随后经 Watch 流的 updated 到达（一般先于本回复）。
+  // 失败一律 FAILED_PRECONDITION（message 前缀 create_session_failed，原因在后）：Mac 上的 Herdr 窗口程序不在
+  // （手机据此提示「Herdr 没开」）、目录无效、命令非零退出或超时、找不到可执行文件；参数不合法（没选位置、
+  // 新空间没给目录、超长）→ INVALID_ARGUMENT。bridge 不拉起 Herdr，也不换别的方式起终端。
+  rpc CreateSession(CreateSessionRequest) returns (CreateSessionReply);
 }
 
 // 命令面板清单：列该终端由 Claude Code Mods（`$.command.list()`）上报的当前可用命令，
@@ -250,6 +263,27 @@ message WatchRequest {}
 message LabelRequest {
   string terminal = 1;
   map<string, string> labels = 2;  // 键值都为字符串；值空串 = 删除该键
+}
+
+// 新建会话的请求（new-space-and-session 01）。名字、目录、第一句都原样交给 Herdr，不经 shell。
+message CreateSessionRequest {
+  // 放进哪：现有空间（Space.id，目录跟随该空间）或新空间；两者必选其一，都不给 → INVALID_ARGUMENT
+  oneof place {
+    string space = 1;
+    NewSpace new_space = 2;
+  }
+  string first_message = 3;  // 可选：随启动一起发的第一句；空 = 不发
+}
+
+message NewSpace {
+  string folder = 1;  // 必填：Mac 上的目录（绝对路径，或以 ~ 开头——bridge 展开）；不存在或不合法由 Herdr 拒绝
+  string name = 2;    // 可选：空间名；空 = 跟随目录名
+}
+
+message CreateSessionReply {
+  string terminal = 1;  // 新会话的终端地址（拿它调 ChatService.OpenProjected）
+  string space = 2;     // 所在空间的 id
+  string tab = 3;       // 所在标签页的 id
 }
 
 message ListCommandsRequest {
@@ -481,12 +515,15 @@ message AgentSnapshot {
   repeated Space spaces = 2;     // 全部空间（含 agents=0 的；WS v1.2 spaces 帧）
 }
 
-// 空间视图：labels.where 的空间前缀聚合（含无 agent 的空间）。
+// 空间视图（含无 agent 的空间）。new-space-and-session 01 起按终端的 herdr.space 标签聚合（之前按 labels.where
+// 的空间名前缀）：重名的空间分开；没有该标签的终端仍按 where 前缀归组、id 为空串。顺序 = 首次出现的顺序。
 message Space {
-  string name = 1;               // 如 "MEETING"
+  string name = 1;               // 如 "MEETING"（where 前缀；还没有 where 的为 "—"）
   int32 terminals = 2;           // 该空间全部终端数（含普通终端）
   int32 agents = 3;              // 其中上报过状态的（可聊天的）终端数
   AgentState hottest = 4;        // 空间内 agent 最热状态；UNSPECIFIED = 无 agent（WS 的 null）
+  string id = 5;                 // Herdr 的空间 id（labels["herdr.space"]）；客户端按它寻址，为空时退回按 name
+  string folder = 6;             // 空间里第一条终端的目录；取不到为空串
 }
 
 // ── 数据类型（对齐 WS v1.1 的 Agent/Part） ────────

@@ -68,6 +68,8 @@ object ProtoMapping {
         terminals = s.terminals.toLong(),
         agents = s.agents.toLong(),
         hottest = agentState(s.hottest),
+        id = s.id,
+        folder = s.folder,
     )
 
     /** 一块（整串的 AI 条目里的）；未知形态归 null，调用方跳过不崩（易碎逻辑纪律）。 */

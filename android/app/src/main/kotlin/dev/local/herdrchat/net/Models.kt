@@ -140,6 +140,10 @@ data class Space(
     // 其中可聊天的（上报过状态）
     val agents: Long = 0,
     val hottest: String? = null,
+    // 空间的身份（Herdr 的 herdr.space 标签）；没有的为空串——客户端按它寻址，为空时退回按名字
+    val id: String = "",
+    // 空间里第一条终端的目录；取不到为空串
+    val folder: String = "",
 )
 
 data class ToolResult(val ok: Boolean, val preview: String = "")

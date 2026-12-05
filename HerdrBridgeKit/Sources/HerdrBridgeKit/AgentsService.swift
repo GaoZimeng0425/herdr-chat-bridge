@@ -62,6 +62,14 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
     return Google_Protobuf_Empty()
   }
 
+  func createSession(
+    request: Bridge_V1_CreateSessionRequest,
+    context: ServerContext
+  ) async throws -> Bridge_V1_CreateSessionReply {
+    // new-space-and-session 01：协议先行，实现在同一张票里跟上
+    throw RPCError(code: .unimplemented, message: "create_session: not implemented yet")
+  }
+
   /// 把用量读数并进 agent 增量流：任何一路结束（退订、源停止）整条结束，两路一起清理。
   private func merged(
     _ agents: CancellableEventStream<Bridge_V1_AgentEvent.OneOf_Kind>,
