@@ -1,12 +1,13 @@
 package dev.local.herdrchat.chat
 
 import dev.local.herdrchat.net.Agent
+import dev.local.herdrchat.net.Space
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 列表分组（定稿 B：需要你→置顶→回复中→空闲→完成折叠；Spaces 一列汇总）。 */
+/** 列表分组（定稿 B：需要你→置顶→回复中→空闲→完成折叠；空间内列表）。 */
 class GroupingTest {
 
     private fun a(
@@ -62,32 +63,17 @@ class GroupingTest {
     }
 
     @Test
-    fun `空间汇总：按 space 一列 数会话数 最热状态 blocked 大于 working 大于 idle 大于 done`() {
-        val agents = listOf(
-            a("t1", where = "M / 1", state = "idle"),
-            a("t2", where = "M / 2", state = "blocked"),
-            a("t3", where = "M / 3", state = "working"),
-            a("t4", where = "U / 1", state = "done"),
-        )
-        val spaces = spaceSummaries(agents)
-        assertEquals(listOf("M", "U"), spaces.map { it.name })
-        assertEquals(3, spaces[0].count)
-        assertEquals("blocked", spaces[0].hottest)
-        assertEquals("done", spaces[1].hottest)
-    }
-
-    @Test
     fun `空间内列表：复用 Inbox 分组序 按 tab 号排序`() {
         val agents = listOf(
             a("t1", where = "M / 2", state = "working"),
             a("t2", where = "M / 10"),
             a("t3", where = "M / 1", state = "blocked"),
         )
-        val groups = spaceInnerGroups(agents, "M")
+        val groups = spaceSessionGroups(agents, Space(name = "M"))
         assertEquals(listOf("需要你", "回复中", "空闲"), groups.map { it.title })
-        assertEquals(listOf("t3"), groups[0].agents.map { it.terminal })
-        assertEquals(listOf("t1"), groups[1].agents.map { it.terminal })
-        assertEquals(listOf("t2"), groups[2].agents.map { it.terminal }) // tab 10 数值序在 1 后
+        assertEquals(listOf("t3"), groups[0].cards.map { it.agent.terminal })
+        assertEquals(listOf("t1"), groups[1].cards.map { it.agent.terminal })
+        assertEquals(listOf("t2"), groups[2].cards.map { it.agent.terminal }) // tab 10 数值序在 1 后
     }
 
     @Test
@@ -139,6 +125,6 @@ class GroupingTest {
             a("t2", where = "M / 2", state = "done", turn = 2, seen = 1),
             a("t3", where = "M / 3", state = "done", turn = 5, seen = 4),
         )
-        assertEquals(listOf("t2", "t3", "t1"), spaceInnerGroups(agents, "M").single().agents.map { it.terminal })
+        assertEquals(listOf("t2", "t3", "t1"), spaceSessionGroups(agents, Space(name = "M")).single().cards.map { it.agent.terminal })
     }
 }

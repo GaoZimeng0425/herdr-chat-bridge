@@ -11,6 +11,9 @@ const val NEW_SPACE = "new-space"
 /** bridge 在「没建成」的错误信息前加的前缀（协议头部状态码表）。 */
 private const val CREATE_FAILED_PREFIX = "create_session_failed: "
 
+/** bridge 在「填的内容不合法」的错误信息前加的前缀（同一张表；面板不拦的格式由 bridge 拦，比如相对路径）。 */
+private const val BAD_REQUEST_PREFIX = "bad_request: "
+
 /** 新建会话面板里填的内容（new-space-and-session 03）。 */
 data class NewSessionDraft(
     /** 放进哪个现有空间（它的身份，见 [spaceKey]）；选「新空间…」时是 [NEW_SPACE]；没选为空串。 */
@@ -55,9 +58,9 @@ fun NewSessionDraft.toRequest(): NewSessionRequest? {
     return NewSessionRequest.InSpace(target, first)
 }
 
-/** 把 bridge 的失败翻成一句给用户看的话：有原因就去掉前缀原样带，没有就按状态码说。 */
+/** 把 bridge 的失败翻成一句给用户看的话：有原因就去掉机器前缀原样带，没有就按状态码说。 */
 internal fun createFailureReason(status: Status): String {
-    status.description.orEmpty().removePrefix(CREATE_FAILED_PREFIX).trim().takeIf { it.isNotEmpty() }?.let { return it }
+    status.description.orEmpty().removePrefix(CREATE_FAILED_PREFIX).removePrefix(BAD_REQUEST_PREFIX).trim().takeIf { it.isNotEmpty() }?.let { return it }
     return when (status.code) {
         Status.Code.UNIMPLEMENTED -> "Mac 上的 bridge 还是旧版，不支持新建会话"
         Status.Code.UNAVAILABLE, Status.Code.DEADLINE_EXCEEDED -> "连不上 Mac，稍后再试"

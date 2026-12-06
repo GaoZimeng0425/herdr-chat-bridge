@@ -5,9 +5,6 @@ import dev.local.herdrchat.net.Space
 
 data class AgentGroup(val title: String, val agents: List<Agent>)
 
-/** 空间行（Spaces 一列）：名 + 会话数 + 最热状态。 */
-data class SpaceSummary(val name: String, val count: Int, val hottest: String?)
-
 /** 「需要你」组标题：分组与胶囊角标计数共用，改文案不会让角标静默归零。 */
 const val NEEDS_YOU_GROUP = "需要你"
 
@@ -91,24 +88,3 @@ fun agentInSpace(a: Agent, space: Space): Boolean =
     if (space.id.isNotBlank()) a.space == space.id else spaceName(a) == space.name
 
 internal fun tabNo(a: Agent): Int = a.where.substringAfterLast("/", "0").trim().toIntOrNull() ?: 0
-
-/** Spaces 一列：按 space 首次出现序，只数 agent 会话、取最热状态（跳过非 agent 子终端）。 */
-fun spaceSummaries(agents: List<Agent>): List<SpaceSummary> {
-    val byName = linkedMapOf<String, MutableList<Agent>>()
-    for (a in agents) {
-        if (!a.isAgent) continue
-        byName.getOrPut(spaceName(a)) { mutableListOf() }.add(a)
-    }
-    val hot = listOf("blocked", "working", "idle", "done", "error")
-    return byName.map { (name, list) ->
-        SpaceSummary(
-            name = name,
-            count = list.size,
-            hottest = list.mapNotNull { it.state }.minByOrNull { hot.indexOf(it).let { i -> if (i < 0) 99 else i } },
-        )
-    }
-}
-
-/** 空间内会话列表：复用 Inbox 分组规则，组内按 tab 号。 */
-fun spaceInnerGroups(agents: List<Agent>, space: String): List<AgentGroup> =
-    inboxGroups(agents.filter { spaceName(it) == space }.sortedBy { tabNo(it) })

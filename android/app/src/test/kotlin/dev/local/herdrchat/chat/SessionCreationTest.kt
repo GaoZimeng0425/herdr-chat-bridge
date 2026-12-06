@@ -63,6 +63,17 @@ class SessionCreationTest {
     }
 
     @Test
+    fun `bridge 说填的内容不合法 机器前缀同样不带给用户`() = runBlocking {
+        val creation = SessionCreation {
+            throw StatusException(Status.INVALID_ARGUMENT.withDescription("bad_request: 新空间目录要以 / 或 ~ 开头"))
+        }
+        assertEquals(
+            CreateSessionOutcome.Failed("新空间目录要以 / 或 ~ 开头"),
+            creation.submit(NewSessionDraft(target = NEW_SPACE, folder = "code/x")),
+        )
+    }
+
+    @Test
     fun `bridge 没说原因 按状态码说人话 连不上也算没建成`() = runBlocking {
         val old = SessionCreation { throw StatusException(Status.UNIMPLEMENTED) }
         assertEquals(CreateSessionOutcome.Failed("Mac 上的 bridge 还是旧版，不支持新建会话"), old.submit(NewSessionDraft(target = "sp1")))

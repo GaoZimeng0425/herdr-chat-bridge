@@ -241,7 +241,7 @@ class SessionCardModelTest {
         assertEquals("99+", formatToolsCount(320))
     }
 
-    // —— 7. 非 agent 跳过（小部件、未读、SeenMarker、spaceSummaries） ——
+    // —— 7. 非 agent 跳过（小部件、未读、SeenMarker） ——
 
     @Test
     fun `小部件与未读逻辑一律跳过 isAgent=false 的条目`() {
@@ -259,8 +259,5 @@ class SessionCardModelTest {
 
         val rows = widgetRows(listOf(agent, childProg, fakeDoneProg))
         assertEquals(listOf("t1"), rows.map { it.terminal })
-
-        val summaries = spaceSummaries(listOf(agent, childProg))
-        assertEquals(1, summaries.single().count)
     }
 }

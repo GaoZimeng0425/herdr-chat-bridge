@@ -27,8 +27,10 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.local.herdrchat.chat.NewSessionDraft
 import dev.local.herdrchat.chat.UiMessage
+import dev.local.herdrchat.chat.spaceKey
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.Space
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
@@ -238,6 +240,9 @@ private fun PadSettingsCog(selected: Boolean, onClick: () -> Unit) {
 // —— Roborazzi 基线（02 票缝二）：假 WindowAdaptiveInfo 注入保确定性；hazeState
 // 缺省 null（基线=veil 形）；840/1280 双栏 × 常态/空态/Spaces/下钻/设置 ——
 
+/** 预览夹具里的空间没有 id（旧 bridge 的形态）：空间的身份退回「name:名字」，下钻的状态要用它而不是裸名字。 */
+private val previewLabSpace = spaceKey(Space(name = "LAB"))
+
 /** 预览共用 detail 槽（Preview 无 vm 环境，回调全空；生产装配在 MainShell）。 */
 private fun padDetailStub(): @Composable (String?, Boolean) -> Unit = { sel, settingsOpen ->
     when {
@@ -324,7 +329,7 @@ internal fun PadShellSpaces840() = padShellPreview(selected = null, leftTab = 1,
 
 @Preview(widthDp = 840, heightDp = 832)
 @Composable
-internal fun PadShellDrilled840() = padShellPreview(selected = null, leftTab = 1, drilledSpace = "LAB", width = 840)
+internal fun PadShellDrilled840() = padShellPreview(selected = null, leftTab = 1, drilledSpace = previewLabSpace, width = 840)
 
 @Preview(widthDp = 840, heightDp = 832)
 @Composable
@@ -364,7 +369,7 @@ internal fun PadShellSpaces1280() = padShellPreview(selected = null, leftTab = 1
 
 @Preview(widthDp = 1280, heightDp = 832)
 @Composable
-internal fun PadShellDrilled1280() = padShellPreview(selected = null, leftTab = 1, drilledSpace = "LAB", width = 1280)
+internal fun PadShellDrilled1280() = padShellPreview(selected = null, leftTab = 1, drilledSpace = previewLabSpace, width = 1280)
 
 @Preview(widthDp = 1280, heightDp = 832)
 @Composable
