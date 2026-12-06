@@ -118,7 +118,7 @@ _Avoid_: 支持、兼容（泛指「能跑」时）
 
 ## 探头（Probe）
 
-装在某个 agent 里、向 bridge 报「这个终端里是哪条会话」并实时上报会话内容的那段扩展；Claude 的 Mods、omp 的扩展、opencode 的插件都是各自 agent 的探头。它属于 agent，不属于 bridge；agent 里没有探头或探头没报到时，那条会话就没有内容。
+装在某个 agent 里、向 bridge 报「这个终端里是哪条会话」并实时上报会话内容的那段扩展；手机对它 agent 的审批作的答也经它交回 agent（omp，agent-adapters 08）。Claude 的 Mods、omp 的扩展、opencode 的插件都是各自 agent 的探头。它属于 agent，不属于 bridge；agent 里没有探头或探头没报到时，那条会话就没有内容。
 _Avoid_: 插件（泛指时）、组件、上报组件、Mods（指别的 agent 时）
 
 ## 报到（Check-in）
