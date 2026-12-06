@@ -264,8 +264,8 @@ struct OmpProbeScriptTests {
     }
   }
 
-  /// 换会话（/new、/resume、fork）立刻报新的会话号；回到之前的分支（session_branch）报它切到的那条；清上下文会话号不变，
-  /// 也报一声（带 clear）。回调都不等网络。
+  /// 换会话（/new、/resume、fork）立刻报新的会话号；分叉（session_branch）报它切到的那条；在会话树里换节点（session_tree）与
+  /// 清上下文会话号不变，也各报一声（branch / 带 clear 的 clear）。回调都不等网络。
   @Test func sessionSwitchesReportTheNewSessionAtOnce() async throws {
     try await withProbe { sandbox, _, bridge, harness in
       start(harness)
@@ -285,15 +285,21 @@ struct OmpProbeScriptTests {
       #expect(branched?["why"]?.string == "branch")
       #expect(branched?["sid"]?.string == "s-c")
 
+      live(harness, "session_tree")
+      let navigated = await harness.nth("posted", 4)
+      #expect(navigated?["why"]?.string == "branch")
+      #expect(navigated?["sid"]?.string == "s-c")
+      #expect(navigated?["clear"] == nil)
+
       live(harness, "session_clear")
-      let cleared = await harness.nth("posted", 4)
+      let cleared = await harness.nth("posted", 5)
       #expect(cleared?["why"]?.string == "clear")
       #expect(cleared?["clear"]?.bool == true)
       #expect(cleared?["sid"]?.string == "s-c")
       #expect(lines(sandbox, "会话 s-c 清了上下文") == 1)
 
       let fired = harness.all("fired")
-      #expect(fired.count == 4)
+      #expect(fired.count == 5)
       #expect(fired.allSatisfy { $0["returned"]?.string == "sync" }, "事件回调不等网络：\(fired)")
     }
   }

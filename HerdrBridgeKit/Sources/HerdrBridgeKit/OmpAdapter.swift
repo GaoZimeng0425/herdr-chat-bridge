@@ -9,7 +9,7 @@ import HerdrBridgeKitProto
 ///   带「没报到」状态的空整串——手机据此显示「重启 omp 后自动接入」；这条流挂在终端上等。
 /// - **报到**：探头带着终端号与会话号报来（会话启动、换会话、心跳；上报入口按 `agent` 分过来，见 ``ProbeHello``）。
 ///   认得出终端就记下「终端 → 会话」。会话号与原先记的不一样（第一次对上、`/new`、`/resume`、fork），或者你清了上下文
-///   （omp 的 `/clear`）、切了分支（`/rewind` 一类：会话号都不变），这个终端上开着的流一律以「会话换了」结束——手机重开，
+///   （omp 的 `/clear`）、在会话树里换了节点（`/tree`；会话号都不变），这个终端上开着的流一律以「会话换了」结束——手机重开，
 ///   重开拿到的整串说「正常」。心跳什么都不动。
 /// - **认不出终端的报到丢弃并记日志**：没带终端号、终端不在 hc 表里或不 live、同一条终端上另有一个进程在报而它不是
 ///   前台进程（被挂起没退的前一个 omp）。同一件事只记一次，心跳再来不刷屏；不影响别的会话。
@@ -141,9 +141,10 @@ public actor OmpAdapter: AgentAdapter {
     {
       log("omp: omp \(version) 不在核对过的版本（\(Self.checkedVersionPrefix)x）里，按原样接")
     }
-    // 切分支（omp 的 /rewind、从树上分叉）：会话号没变，但 omp 现在显示的是另一串对话——同样结束开着的流，重开读到的才是当前分支
+    // 在会话树里换节点（omp 的 /tree）：会话号没变，但 omp 现在显示的是另一串对话——同样结束开着的流，重开读到的才是当前分支
+    // （/rewind 与分叉在 omp 里是另建一份会话文件、换会话号，走上面换会话那条路）
     let branched = hello.why == "branch"
-    // 心跳：会话没换、没清上下文、没切分支，只更新记下的那一笔
+    // 心跳：会话没换、没清上下文、没在会话树里换节点，只更新记下的那一笔
     guard previous?.sessionId != hello.sessionId || hello.clear || branched else { return true }
     switch previous {
     case .none:
@@ -157,7 +158,7 @@ public actor OmpAdapter: AgentAdapter {
     case .some(let old):
       log("omp: 终端 \(terminal) 的会话从 \(old.sessionId) 换成了 \(hello.sessionId)")
     }
-    // 换会话、清上下文、切分支：实时状态从头来（旧会话进行中的内容、最近落盘的行、正在跑的工具都不算了；探头的序号接着记）
+    // 换会话、清上下文、切换分支：实时状态从头来（旧会话进行中的内容、最近落盘的行、正在跑的工具都不算了；探头的序号接着记）
     if previous != nil {
       var fresh = Live()
       fresh.seqMark = lives[terminal]?.seqMark

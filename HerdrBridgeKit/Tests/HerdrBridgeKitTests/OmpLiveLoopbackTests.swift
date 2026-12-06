@@ -538,7 +538,7 @@ struct OmpLiveLoopbackTests {
 
   // MARK: - 切分支
 
-  /// omp 里回退 / 切分支（`/rewind` 一类）不换会话号，但 omp 显示的是另一串对话：探头报一声 branch，开着的流照样以「会话换了」
+  /// omp 里在会话树中换一个节点（`/tree`）不换会话号，但 omp 显示的是另一串对话：探头报一声 branch，开着的流照样以「会话换了」
   /// 结束、实时状态从头来——重开的流只带文件里读到的（当前分支），切走的那一支上进行中的字不再出现。
   @Test func aBranchReportEndsTheOpenStreamThoughTheSessionIdIsTheSame() async throws {
     try await base.withWorld() { world, _ in

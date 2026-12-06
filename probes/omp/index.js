@@ -15,8 +15,9 @@
 // 什么时候报：
 //   · 会话启动（session_start）报一次报到，之后每隔 HEARTBEAT_MS 报一次心跳（同一份报到重发：bridge 重启后它那边是空的，
 //     开着的 omp 会话靠心跳自己重新对上，不用人管）。
-//   · 换会话（session_switch：/new、/resume、fork；session_branch）立刻报：bridge 以「会话换了」结束手机上开着的流。
-//     清上下文（session_clear）会话号不变，也报一声（带 clear）：手机照样重开。
+//   · 换会话（session_switch：/new、/resume、fork；session_branch：/rewind 与分叉——omp 会另建一份会话文件）立刻报：bridge 以
+//     「会话换了」结束手机上开着的流。在会话树里换节点（session_tree：/tree）与清上下文（session_clear）会话号不变，也各报一声
+//     （清上下文带 clear）：omp 现在显示的是另一串对话，手机照样重开。
 //   · 实时内容：每个事件一到就同步记下要报的内容、排进待发队列（不等网络），按先后成批发出。
 //   omp 把只订阅事件的扩展推迟到界面起来之后才加载，但会把错过的 session_start 补发给它，所以启动这一声报到不会丢。
 //
@@ -65,8 +66,14 @@ const DELTA_BACKLOG = 4000;
 // 一份 rows 条目最多带几条记录：一条记录瘦过身还可能有几百 KB，分开报，一份上报不会超过 bridge 的上限（4 MiB）
 const ROWS_PER_ITEM = 4;
 
-// 会话事件里认作「换 / 改了会话身份」的四种；值是这一声报到为什么报
-const PAIRING = { session_start: "start", session_switch: "switch", session_branch: "branch", session_clear: "clear" };
+// 会话事件里认作「换 / 改了会话里显示的是哪一段」的五种；值是这一声报到为什么报
+const PAIRING = {
+	session_start: "start",
+	session_switch: "switch",
+	session_branch: "branch",
+	session_tree: "branch",
+	session_clear: "clear",
+};
 // 其余订阅的事件（主会话的）
 const EVENTS = [
 	"agent_start", "agent_end", "turn_start", "turn_end", "message_update", "message_end",
@@ -500,8 +507,8 @@ function pair(name, context) {
 	mainSid = sid;
 	ctx = context;
 	markSeen(context);
-	// 清上下文：会话没换，进行中的东西不算了；边界之后的记录是新出现的
-	if (name === "session_clear") resetLive();
+	// 清上下文、在会话树里换节点：会话没换，但 omp 现在显示的是另一串对话——进行中的东西不算了
+	if (name === "session_clear" || name === "session_tree") resetLive();
 	enqueueHello(PAIRING[name], false, name === "session_clear");
 }
 
