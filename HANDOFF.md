@@ -34,14 +34,19 @@ transcript/session 要点：
 - **投影层**（`Projection.swift` `TranscriptProjection`，message-model；agent-adapters 03 起只吃中立行）：画法规矩唯一的一处、所有 agent 共用——中立行 → 整串：相邻 AI 块成一条、用户消息 / 结果行 / 提示行断开，工具结果回填到卡，同一句只出一次（`spokenId`），同一编号只认一次。这一行算什么、显不显示归各 agent 的词典（中立行 `NeutralRow` + `ClaudeRowDictionary`，ADR 0001）：Claude 会话文件的行分类（用户输入 / 斜杠命令 / 排队附件 / 工具结果 / AI 内容块 / 压缩边界 / 打断 / API 出错）、工具摘要、任务变更、图片引用、只取当前分支（`ProjectedBranch` 是它的会话树）都在词典里，不该显示的行词典丢弃。实时一侧（agent-adapters 04）：Claude 词典的实时侧把 Mods 的上报翻成中立事件（`NeutralEvent`），投影的实时路径、进行中区域、落盘取代、光标只认中立事件；落盘的行就是同一种中立行、走同一个 `apply`（一致性性质测试钉）；排队的那几句记在词典里（实时会话台每份会话状态一本）。按行类别转换的旧归一化（`normalizeRecords` / `TranscriptNormalizer`）已随 message-model 09 删除，`Normalize.swift` 只剩几样共用读法（工具摘要、结果预览、「你说的话」口径、正文文本、模型 / effort / 上下文用量）。规则见 `docs/技术方案.md` §4.2。
 - **会话文件只在打开会话时整读一次**：`readProjectionRead` 按 1MB 分块、一块一池逐行经 Claude 词典翻成中立行、喂投影层，整份投影跟着这条 OpenProjected 流留在内存（`ProjectedFeed`）；翻页（`HistoryProjected`）从这份投影里取、不读文件，取图（`ImageProjected`）只按记下的偏移读那一行，手动压缩后补读文件尾部（`CompactionTailReader`，有限几次）。倒读翻页器 `TranscriptPager` 与不透明游标已随 message-model 09 删除。会话路径上没有任何定时器。解析前按字节预筛行类型（`TranscriptLinePeek`）。设计见 `docs/技术方案.md` §4.3 / §4.4。
 - **实时内容**：Claude Code 里的 Mods（`mods/herdr-chat-bridge/`，0.11.0，Mac app 启动时自动安装）把每一行会话记录原样转发（`row`），另报流式正文与思考（`delta`）、工具开始（`tool`）、你发的一句（`prompt`）、一轮结束（`turn_done`）、报到心跳（`hello`）与命令清单 / 用量；实时会话台（`LiveSessions`）自己不判断内容：每份上报先经那份状态上的 Claude 词典翻成中立事件（agent-adapters 04），再原样转交给开着那条会话的 OpenProjected 流，由流手上的投影层算出「末尾加一条 / 按编号改一条 / 进行中接字 / 进行中整段重设」。没有任何定时器。已经开着、装（或升级）Mods 之前起的会话要用户自己 `/reload-plugins`。设计、口令与配置文件位置见 `docs/技术方案.md` §4.5 / §7.3 / §7.7。
-- **omp 的对号（agent-adapters 05）**：omp 的探头（`probes/omp/`，0.1.0，Mac app 启动时自动装进 `~/.omp/agent/extensions/herdr-chat-bridge/`，
-  菜单能卸载）只报「这个 hc 终端里是哪条 omp 会话」——启动报一次、每 15 秒心跳、换会话立刻报，走与 Mods 同一个上报入口、按信封里的
-  `agent` 分给 `OmpAdapter`；它记「终端 → 会话」，没报到的终端在手机上提示重启 omp，一报到开着的流以 `session_switched` 结束、
-  Android 自动重开（这一步 05 才补：gRPC 迁移后两端客户端都没做）。
+- **omp 的对号（agent-adapters 05）**：omp 的探头（`probes/omp/`，0.2.0，Mac app 启动时自动装进 `~/.omp/agent/extensions/herdr-chat-bridge/`，
+  菜单能卸载）报「这个 hc 终端里是哪条 omp 会话」（报到：启动一次、每 15 秒心跳、换会话与清上下文立刻报）与实时内容（07），走与 Mods
+  同一个上报入口、按信封里的 `agent` 分给 `OmpAdapter`；它记「终端 → 会话」，没报到的终端在手机上提示重启 omp，一报到开着的流以
+  `session_switched` 结束、Android 自动重开（这一步 05 才补：gRPC 迁移后两端客户端都没做）。
 - **omp 的历史（agent-adapters 06）**：对上号后打开会话，bridge 把报到里那条会话文件整读一次，经 omp 词典
   （`OmpRowDictionary`）翻成中立行、只取当前分支（`OmpSessionTree`，照 omp 自己的读法：叶子、`/clear` 的重置边界），
-  整份投影跟着流留在内存，加载更早从内存里取；没落盘按空会话、读不下去按 `read_transcript_failed`。打开之后新说的、
-  新回的要重开才看得到（实时在 07）。设计见 `docs/技术方案.md` §7.9。
+  整份投影跟着流留在内存，加载更早从内存里取；没落盘按空会话、读不下去按 `read_transcript_failed`。设计见 `docs/技术方案.md` §7.9。
+- **omp 的实时内容（agent-adapters 07）**：探头在报到之外多报 `live`——流式片段、omp 会话管理器里新出现的记录（原样带 omp 的编号，
+  AI 的记录配上它对应的请求；每个事件上对一遍，不盯会话文件）、工具调用的起止与后台调用的进度、一次运行结束带 omp 的结束原因；
+  只认主会话；先进先出成批发，没送到原样重发（bridge 按序号只认第一次），409 先补报到再送、413 / 422 丢掉不重发。
+  `OmpAdapter` 每个终端一份实时状态（最近落盘的事件、进行中区域的快照、正在跑的工具、探头的序号），上报经 omp 词典的实时侧翻成
+  中立事件后整批转交给开着这个终端的流；新开的流先拿它当种子再读文件；手机发的那句出「发送中」占位、落盘后落到原位；omp 的 `/clear`
+  同样以 `session_switched` 结束流；角标数 bash 与 task。bridge 侧没有任何定时器。设计见 `docs/技术方案.md` §7.10。
 - **2026-11-29 修掉「客户端取消流后服务端不清理」**（merge `bca0b30`）：Open / Watch 流被取消（手机断开、
   或 bridge 停机）即退订，并以 `UNAVAILABLE`（`stream_cancelled`）收尾——两端客户端都把会话流的
   「正常结束」当终态，按 OK 收尾会让 bridge 停机后会话流不再重开。转发与收尾在 `CancellableEventStream.relay`，
