@@ -241,4 +241,166 @@ struct OmpRowDictionaryTests {
       ["type": "something_new", "id": "n1", "parentId": .null, "timestamp": .string(ts), "data": ["x": 1]],
     ]) == [])
   }
+
+  // MARK: - 实时侧（agent-adapters 07）：探头上报的一条 → 中立事件
+
+  /// 一条中立事件的可读形状。
+  static func shape(_ event: NeutralEvent) -> String {
+    switch event {
+    case .delta(let step, let block, let kind, let text):
+      return "delta \(step.turn)#\(step.index).\(block) \(kind.rawValue) +「\(text)」"
+    case .toolStarted(let id, let name, let summary): return "toolStarted \(name) \(id) \(summary)"
+    case .turnDone(let aborted): return "turnDone\(aborted ? " aborted" : "")"
+    case .landed(let landed):
+      let effect: String
+      switch landed.effect {
+      case .assistant(let step, let frontier, let toolIds):
+        effect = "assistant(\(step.map { "\($0.turn)#\($0.index)" } ?? "-"), 到 \(frontier), 工具 \(toolIds.sorted().joined(separator: ",")))"
+      case .user(let spoken, let compaction): effect = "user(\(spoken ?? "-")\(compaction ? ", 压缩命令" : ""))"
+      case .entryOnly: effect = "entryOnly"
+      case .inserted: effect = "inserted"
+      }
+      return "landed \(landed.row.map(shape) ?? "不出条目") ⇐ \(effect)"
+    default: return "别的事件"
+    }
+  }
+
+  func shapes(_ items: [OmpLiveItem]) -> [String] { items.flatMap(OmpRowDictionary.events(for:)).map(Self.shape) }
+
+  /// 流式片段 → 进行中接字：哪次请求（探头给的这一轮、omp 自己数的第几次）、第几块、正文还是思考、接上的字。
+  @Test func aStreamedDeltaReachesTheInProgressBlock() {
+    #expect(shapes([
+      .delta(seq: 3, run: "k3j9f2-1", turn: 0, block: 0, kind: .thinking, text: "Let me "),
+      .delta(seq: 4, run: "k3j9f2-1", turn: 0, block: 0, kind: .thinking, text: "think"),
+      .delta(seq: 5, run: "k3j9f2-1", turn: 1, block: 1, kind: .text, text: "好的"),
+    ]) == [
+      "delta k3j9f2-1#0.0 thinking +「Let me 」",
+      "delta k3j9f2-1#0.0 thinking +「think」",
+      "delta k3j9f2-1#1.1 text +「好的」",
+    ])
+  }
+
+  /// 工具开始跑：工具卡马上出现，摘要与它落盘后那张卡同一套规则（意图 → 命令 → 文件名 → 工具名）。
+  @Test func aToolThatStartsRunningShowsItsCardWithTheSameSummaryAsItsLandedRow() {
+    #expect(shapes([
+      .toolStart(seq: 6, id: "t1", name: "bash", intent: "print a greeting", args: ["command": "echo hi"]),
+      .toolStart(seq: 7, id: "t2", name: "bash", intent: nil, args: ["command": "swift test"]),
+      .toolStart(seq: 8, id: "t3", name: "read", intent: nil, args: ["path": "/Users/demo/repo/Sources/App.swift"]),
+      .toolStart(seq: 9, id: "t4", name: "wait", intent: nil, args: nil),
+    ]) == [
+      "toolStarted bash t1 print a greeting",
+      "toolStarted bash t2 swift test",
+      "toolStarted read t3 App.swift",
+      "toolStarted wait t4 wait",
+    ])
+  }
+
+  /// 一次运行结束 → 一轮结束（带是否被打断）；工具的结束与后台调用的进度不出事件（角标归适配器数）。
+  @Test func theEndOfARunEndsTheTurnAndToolEndingsCarryNoEvent() {
+    let ends = shapes([.turnDone(seq: 9, stop: "aborted"), .turnDone(seq: 10, stop: "stop")])
+    #expect(ends == ["turnDone aborted", "turnDone"], "结束原因原样到词典：aborted 才算打断")
+    #expect(shapes([
+      .toolEnd(seq: 11, id: "t1", name: "bash", background: false),
+      .toolState(seq: 12, id: "t2", name: "task", state: "completed"),
+    ]) == [])
+  }
+
+  /// 角标口径（GLOSSARY「tools」）：正在跑的命令与子代理才算——bash 与 task；一闪而过的读文件、改文件不算。
+  @Test func onlyCommandsAndSubagentsCountTowardsTheToolsBadge() {
+    #expect(["bash", "task"].filter(OmpRowDictionary.countsTowardsTools) == ["bash", "task"])
+    #expect(!["read", "edit", "write", "grep", "glob", "eval", "todo", "ask"].contains(where: OmpRowDictionary.countsTowardsTools))
+  }
+
+  /// `#expect` 的参数里嵌得太深的字面量解析不了：先算出来再比。
+  func expectShapes(_ items: [OmpLiveItem], _ expected: [String], sourceLine: Int = #line) {
+    let got = shapes(items)
+    #expect(
+      got == expected, "实际：\(got)\n期望：\(expected)",
+      sourceLocation: SourceLocation(fileID: #fileID, filePath: #filePath, line: sourceLine, column: 1))
+  }
+
+  /// 一条 AI 记录落盘：条目与读文件翻出来的一模一样（同一套翻译、同一个编号），效果是取代同一次请求里
+  /// 写到那一种为止的进行中块与它调用的工具卡（思考 0、正文 1、工具 2）。
+  @Test func aLandedAssistantRecordSupersedesItsOwnRequestUpToItsLastBlockKind() {
+    let step = LiveStep(turn: "k3j9f2-1", index: 0)
+    expectShapes([
+      .rows(seq: 13, rows: [
+        OmpLandedEntry(step: step, entry: message([
+          "role": "assistant", "stopReason": "toolUse",
+          "content": [
+            ["type": "thinking", "thinking": "先看一眼"],
+            ["type": "text", "text": "跑一下"],
+            ["type": "toolCall", "id": "t1", "name": "bash", "intent": "看目录", "arguments": ["command": "ls"]],
+          ],
+        ])),
+      ]),
+    ], [
+      "landed ai e1 [think 先看一眼]|跑一下|[bash t1 看目录] landed=t1 ⇐ assistant(k3j9f2-1#0, 到 2, 工具 t1)",
+    ])
+    expectShapes([
+      .rows(seq: 14, rows: [
+        OmpLandedEntry(step: step, entry: message([
+          "role": "assistant", "stopReason": "stop", "content": [["type": "thinking", "thinking": "只想不做"]],
+        ])),
+      ]),
+    ], ["landed ai e1 [think 只想不做] ⇐ assistant(k3j9f2-1#0, 到 0, 工具 )"])
+    // 配不上请求的（探头没见过这一轮的 message_end）：只撤它调用的工具卡，进行中的字留给投影层
+    expectShapes([
+      .rows(seq: 15, rows: [
+        OmpLandedEntry(entry: message(["role": "assistant", "stopReason": "stop", "content": [["type": "text", "text": "迟到的"]]])),
+      ]),
+    ], ["landed ai e1 迟到的 ⇐ assistant(-, 到 1, 工具 )"])
+  }
+
+  /// 被打断的一轮落盘：已说出的正文与「已打断」各出一条（同一条记录至多两条，编号带后缀），提示行只出条目。
+  @Test func aLandedInterruptedRecordCarriesItsTextAndItsNotice() {
+    let long = String(repeating: "字", count: 12)
+    let said = message([
+      "role": "assistant", "stopReason": "aborted", "errorMessage": "Interrupted by user", "errorId": .number(Double(0x0400_0000)),
+      "content": [["type": "text", "text": .string(long)]],
+    ])
+    let nothingSaid = message([
+      "role": "assistant", "stopReason": "aborted", "errorMessage": "Interrupted by user", "content": [],
+    ])
+    expectShapes(
+      [.rows(seq: 20, rows: [OmpLandedEntry(step: LiveStep(turn: "k3j9f2-1", index: 0), entry: said)])],
+      [
+        "landed ai e1 \(long) ⇐ assistant(k3j9f2-1#0, 到 1, 工具 )",
+        "landed notice e1#end interrupted ⇐ entryOnly",
+      ])
+    // 什么都没说出来就被打断：只有提示行，用记录自己的编号
+    expectShapes(
+      [.rows(seq: 21, rows: [OmpLandedEntry(entry: nothingSaid)])],
+      ["landed notice e1 interrupted ⇐ entryOnly"])
+  }
+
+  /// 你说的话、你调用的技能落盘：对得上同文的那句占位；工具结果、压缩记录只出条目；
+  /// 不出条目的记录（模型切换、后台任务的结果、空的 AI 记录）没有事件。
+  @Test func landedUserWordsToolResultsAndCompactionsCarryTheRightEffects() {
+    expectShapes([
+      .rows(seq: 30, rows: [OmpLandedEntry(entry: message([
+        "role": "user", "attribution": "user", "content": [["type": "text", "text": "帮我看一下"]],
+      ]))]),
+      .rows(seq: 31, rows: [OmpLandedEntry(entry: entry([
+        "type": "custom_message", "customType": "skill-prompt", "attribution": "user", "display": true,
+        "details": ["name": "tdd", "prompt": "/skill:tdd OmpRowDictionary"], "content": "…",
+      ]))]),
+      .rows(seq: 32, rows: [OmpLandedEntry(entry: message([
+        "role": "toolResult", "toolCallId": "t1", "isError": false, "content": [["type": "text", "text": "bench-ok"]],
+      ]))]),
+      .rows(seq: 33, rows: [OmpLandedEntry(entry: entry(["type": "compaction", "summary": "很长的摘要"]))]),
+      .rows(seq: 34, rows: [
+        OmpLandedEntry(entry: entry(["type": "model_change", "model": "fake/bench"])),
+        OmpLandedEntry(entry: entry([
+          "type": "custom_message", "customType": "async-result", "attribution": "agent", "display": true, "content": "完成了",
+        ])),
+        OmpLandedEntry(entry: message(["role": "assistant", "stopReason": "stop", "content": []])),
+      ]),
+    ], [
+      "landed user e1 帮我看一下 ⇐ user(帮我看一下)",
+      "landed user e1 /skill:tdd OmpRowDictionary ⇐ user(/skill:tdd OmpRowDictionary)",
+      "landed results e1 t1 ok:bench-ok ⇐ entryOnly",
+      "landed notice e1 compacted ⇐ entryOnly",
+    ])
+  }
 }

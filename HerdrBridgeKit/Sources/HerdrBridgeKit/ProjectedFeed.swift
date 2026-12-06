@@ -17,7 +17,8 @@ final class ProjectedFeed: @unchecked Sendable {
   private let continuation: AsyncStream<Bridge_V1_ProjectedEvent.OneOf_Kind>.Continuation
   /// nil = 文件还没读完（种子与事件先攒着）
   private var projection: TranscriptProjection?
-  private var seeds: [LiveSessions.RecentEvents] = []
+  /// 订阅那一拍交入的种子：还没写进文件的最近落盘的行。
+  private var seeds: [NeutralEvent] = []
   private var seedLive: ProjectedLiveArea?
   private var pending: [NeutralEvent] = []
   /// 手动压缩后补读会话文件尾部（message-model 06）；没有会话文件时为 nil。
@@ -32,8 +33,8 @@ final class ProjectedFeed: @unchecked Sendable {
     self.continuation = continuation
   }
 
-  /// 订阅那一拍由实时会话台同步交入的种子：还没写进文件的最近行 + 此刻进行中区域快照。
-  func seed(recent: [LiveSessions.RecentEvents], live: ProjectedLiveArea) {
+  /// 订阅那一拍交入的种子：还没写进文件的最近落盘的行 + 此刻进行中区域快照。
+  func seed(recent: [NeutralEvent], live: ProjectedLiveArea) {
     lock.lock()
     defer { lock.unlock() }
     seeds = recent
@@ -49,7 +50,7 @@ final class ProjectedFeed: @unchecked Sendable {
     self.tail = tail
     self.file = file
     var projection = read
-    var rest = feed(&projection, seeds.flatMap(\.events))
+    var rest = feed(&projection, seeds)
     seeds = []
     if let seedLive {
       projection.seedLive(seedLive)
@@ -64,17 +65,23 @@ final class ProjectedFeed: @unchecked Sendable {
     return projectedList(projection.entries, limit: limit, live: projection.liveSnapshot)
   }
 
-  /// 实时会话台转交的一个中立事件。
-  func receive(_ event: NeutralEvent) {
+  /// 实时会话台（或 omp 适配器）转交的一批中立事件：全部接上之后只发布一次——流是按上报发布的，一份上报只发一次，
+  /// 攒着几条一起来的那份不会在流上多出中间态。
+  func receive(_ events: [NeutralEvent]) {
+    guard !events.isEmpty else { return }
     lock.lock()
     defer { lock.unlock() }
     guard var projection, !catchingUp else {
-      pending.append(event)
+      pending.append(contentsOf: events)
       return
     }
-    pending = feed(&projection, [event])
+    pending = feed(&projection, events)
     publish(&projection)
     self.projection = projection
+  }
+
+  func receive(_ event: NeutralEvent) {
+    receive([event])
   }
 
   /// 往上翻页（message-model 07）：从这条流常驻的整投影里取编号 `id` 之前的至多 `limit` 条；文件还没读完或编号不在

@@ -1,0 +1,18 @@
+[
+  {"do": "prompt", "arg": "#scn:text 你好，介绍一下你自己"},
+  {"do": "wait", "arg": "agent_end"},
+  {"do": "prompt", "arg": "#scn:think 帮我想想这个问题"},
+  {"do": "wait", "arg": "agent_end"},
+  {"do": "prompt", "arg": "#scn:tool 看看当前目录里有什么"},
+  {"do": "wait", "arg": "agent_end"},
+  {"do": "prompt", "arg": "#scn:slow 慢慢讲一个很长的故事"},
+  {"do": "sleep", "arg": 1.2},
+  {"do": "abort"},
+  {"do": "wait", "arg": "agent_end"},
+  {"do": "prompt", "arg": "#scn:task 派一个子代理去查点东西"},
+  {"do": "wait", "arg": "agent_end", "timeout": 60},
+  {"do": "compact"},
+  {"do": "sleep", "arg": 5},
+  {"do": "prompt", "arg": "#scn:text 压缩之后再说一句"},
+  {"do": "wait", "arg": "agent_end"}
+]

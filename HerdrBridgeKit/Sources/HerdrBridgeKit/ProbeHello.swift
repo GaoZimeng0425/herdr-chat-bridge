@@ -5,16 +5,18 @@ import Foundation
 ///
 /// 线上格式（v1）——与 Mods 同一个上报入口、同一套口令，信封多一个 `agent`：
 /// ```
-/// {"v":1,"agent":"omp","ev":"hello","probe":{"name":"herdr-chat-bridge","version":"0.1.0"},"agentVersion":"19.4.3",
+/// {"v":1,"agent":"omp","ev":"hello","probe":{"name":"herdr-chat-bridge","version":"0.2.0"},"agentVersion":"19.4.4",
 ///  "term":"t1rk","pid":4711,"sid":"<会话号>","file":"/Users/…/….jsonl","why":"start","t":1764498300000}
 /// ```
 /// - `agent` 必填：hc `status.app` 的原值，上报入口按它分给对应适配器。Mods 的上报不带这个字段。
 /// - `ev` 只有 `hello`：会话启动时报一次，之后是心跳（同一份报到定时重发，所以 bridge 重启后开着的会话自己重新对上），
-///   换会话（`/new`、`/resume`、fork）时带着新的会话号再报。
+///   换会话（`/new`、`/resume`、fork）时带着新的会话号再报。实时内容另走 `ev: live`（``OmpLiveReport``）。
 /// - `sid` 必填。`term` = 探头所在 hc 终端的终端号（探头自己进程环境里的 `HC_TERMINAL_ID`；读不到就不带——bridge
 ///   丢弃这种报到）。`pid` = agent 进程的进程号。`file` = 会话文件路径。
+/// - `clear`（可省，省 = false）= true：这一声是因为你清了上下文（omp 的 `/clear`）——会话号没变，但手机上开着的流
+///   要照样结束、重开（agent-adapters 07）。
 /// - `probe`（探头的名字与版本）与 `agentVersion`（agent 自己的版本）只进日志：适配器核对过的版本之外不拦。
-/// - `why`：这一声为什么报（start / switch / branch / agent / heartbeat / retry），排查用；bridge 不据此判断。
+/// - `why`：这一声为什么报（start / switch / branch / clear / heartbeat / retry），排查用；bridge 不据此判断。
 /// - `t` 是探头的钟（毫秒）。
 public struct ProbeHello: Sendable, Equatable {
 
@@ -27,11 +29,13 @@ public struct ProbeHello: Sendable, Equatable {
   public var probe: String?
   public var agentVersion: String?
   public var why: String?
+  /// 这一声是因为清了上下文：会话号没变，开着的流也要结束。
+  public var clear: Bool
   public var time: Date
 
   public init(
     agent: String, sessionId: String, terminal: String? = nil, pid: Int32? = nil, sessionFile: String? = nil,
-    probe: String? = nil, agentVersion: String? = nil, why: String? = nil, time: Date = Date()
+    probe: String? = nil, agentVersion: String? = nil, why: String? = nil, clear: Bool = false, time: Date = Date()
   ) {
     self.agent = agent
     self.sessionId = sessionId
@@ -41,6 +45,7 @@ public struct ProbeHello: Sendable, Equatable {
     self.probe = probe
     self.agentVersion = agentVersion
     self.why = why
+    self.clear = clear
     self.time = time
   }
 }
@@ -70,6 +75,7 @@ extension ProbeHello {
       probe: name.map { $0 + (version.map { "@\($0)" } ?? "") },
       agentVersion: envelope["agentVersion"]?.string.flatMap { $0.isEmpty ? nil : $0 },
       why: envelope["why"]?.string.flatMap { $0.isEmpty ? nil : $0 },
+      clear: envelope["clear"]?.bool == true,
       time: time)
   }
 }

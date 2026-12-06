@@ -66,9 +66,12 @@ enum ProjectionFixture {
   }
 }
 
-/// omp 会话夹具（Tests/Fixtures/omp/，agent-adapters 06）：本机真实 omp 会话的脱敏录制（omp 19.4.1），每份怎么来的见
+/// omp 会话夹具（Tests/Fixtures/omp/，agent-adapters 06、07）：本机真实 omp 会话的脱敏录制（omp 19.4.1），每份怎么来的见
 /// `scripts/record-omp-fixtures.py`——四份是真实会话（整份、连续的一段或两段拼成），两份由真实记录行拼装（回退与打断、`/clear`）。
-/// 缺失 = 构建破损，大声死。
+/// 实时回放那一对（07）不是真实会话，是无头的 omp 接一个假模型跑出来的（正文、思考、bash、被打断的一轮、子代理、压缩之后
+/// 再说一句）：`live-session` 是它的会话文件，`live-reports` 是同一次运行里仓里这份探头发出的全部上报（按先后，一行一条），
+/// 两样由 `.scratch/agent-adapters/bench/record.py` 同时录下（omp 19.4.5）；omp 升级后重录一遍、跑 `OmpLiveReplayTests`
+/// 就是样本回归。缺失 = 构建破损，大声死。
 enum OmpFixture {
   /// /implement 调用、两次 API 401 出错、一句用户输入；树上有分支点（旁支的用量记录带 activeLeafId）。
   static let firstSteps = load("omp-session-first-steps")

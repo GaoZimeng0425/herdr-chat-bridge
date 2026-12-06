@@ -169,6 +169,8 @@ struct OmpProbeLoopbackTests {
     let omp = makeOmp?(hc, { log.record($0) }) ?? OmpAdapter(hc: hc, log: { log.record($0) })
     let adapters = AdapterRegistry([ClaudeAdapter(hc: hc, options: .init(claudeDir: claudeDir)), omp])
     let agents = HcAgentSource(hc: hc, adapters: adapters)
+    // 与宿主一样：omp 的角标数变了重推卡片（工具开始跑、跑完不改变 hc 的终端表）
+    await omp.setOnToolsChange { [agents] in await agents.refresh(terminal: $0) }
     let chat = HcChatSource(hc: hc, adapters: adapters)
     await agents.start()
     #expect(await awaitUntil { (try? await hc.request("hello", params: ["generation": 1])) != nil })

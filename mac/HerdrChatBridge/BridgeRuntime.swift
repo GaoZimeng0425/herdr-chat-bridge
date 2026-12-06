@@ -193,6 +193,8 @@ final class BridgeRuntime: ObservableObject {
       log.write("bridge 启动：\(started.host):\(started.port)（hc \(config.hcCommand.first ?? "")，herdr \(config.herdrAppCommand.first ?? "")）")
       dropApprovalsFollow = await approvals.follow(hc)
       await approvals.setOnPendingChange { [agents] in await agents.refresh(terminal: $0) }
+      // omp 的角标（正在跑的命令与子代理）由探头的上报算，变了要重推卡片——hc 的终端表不会因此变（agent-adapters 07）
+      await omp.setOnToolsChange { [agents] in await agents.refresh(terminal: $0) }
       await startHookEndpoint(hc: hc, approvals: approvals)
       // 暂存的上报重试、终端没了的条目清理都靠跟着 hc 的变化
       dropLiveFollow = await live.follow()
@@ -294,7 +296,7 @@ final class BridgeRuntime: ObservableObject {
       let endpoint = try await ModsIngestEndpoint.start(
         token: { token }, log: { LogSink.shared.write($0) },
         sink: ModsRouting.sink(usage: usage) { await live.ingest($0) },
-        probes: ["omp": { hello in await omp?.ingest(hello) ?? false }])
+        probes: ["omp": { json in await omp?.ingest(json) ?? .unrecognized }])
       modsEndpoint = endpoint
       try ModsEndpointConfig(port: endpoint.port, token: token).write(to: location.endpointConfigURL)
       log.write("mods 上报入口：\(endpoint.host):\(endpoint.port)（配置 \(location.endpointConfigURL.path)）")

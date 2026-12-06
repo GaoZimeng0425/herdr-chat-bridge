@@ -3,6 +3,8 @@ import Foundation
 /// omp 的词典（ADR 0001；GLOSSARY「词典」）：把 omp 会话文件的一条记录翻成中立行，只在这里认 omp 的格式。
 /// 历史侧（agent-adapters 06）：一条记录 → 中立行（至多两条：AI 的一轮连带它的结束提示）。记录是会话树上的节点
 /// （`id` / `parentId`），哪一条在当前分支上不归这里（``OmpSessionTree``）；不该显示的记录在这里丢弃。
+/// 实时侧（agent-adapters 07）：探头上报的一条 → 中立事件（`events(for:)`）；落盘的记录走与读文件同一个翻译，
+/// 所以实时出现的与重开后从文件里读到的是同一种中立行、同一个编号。
 ///
 /// omp 会话里一段对话 = 你的一份记录、AI 的一份记录（思考、正文、工具调用是同一份里的内容块，按先后）、每个工具调用的
 /// 结果各一份记录（靠调用号对上）。口径照 omp 自己读会话的算法（omp 19.4.1–19.4.4，`src/session/session-context.ts`、
@@ -148,5 +150,69 @@ struct OmpRowDictionary: RowDictionary {
     let args = details["args"]?.string ?? ""
     let draft = details["prompt"]?.string ?? (args.isEmpty ? "/skill:\(name)" : "/skill:\(name) \(args)")
     return spokenRows(draft, attribution: nil, id: id, ts: ts)
+  }
+
+  // MARK: - 实时侧（agent-adapters 07）：探头上报的一条 → 中立事件
+
+  /// 探头的一条上报翻成中立事件（按先后；可能没有）。工具的结束与后台调用的进度不动内容（角标归适配器数）。
+  static func events(for item: OmpLiveItem) -> [NeutralEvent] {
+    switch item {
+    case .delta(_, let run, let turn, let block, let kind, let text):
+      return [.delta(step: LiveStep(turn: run, index: turn), block: block, kind: kind, text: text)]
+    case .toolStart(_, let id, let name, let intent, let args):
+      // 摘要按落盘后那张卡同一套规则算（意图 → 命令 → 文件名 → 工具名）：拼成内容块的形状交给它
+      let block: Record = ["intent": intent.map(HcJSON.string) ?? .null, "arguments": args ?? .null]
+      return [.toolStarted(id: id, name: name, summary: toolSummary(name: name, block: .object(block)))]
+    case .rows(_, let landed):
+      return landed.flatMap(events(for:))
+    case .turnDone(_, let stop):
+      // 结束原因原样到词典：被打断的一轮 omp 记的是 aborted
+      return [.turnDone(aborted: stop == "aborted")]
+    case .toolEnd, .toolState:
+      return []
+    }
+  }
+
+  /// 一条刚落盘的 omp 记录：条目与读文件同一种中立行，另带它怎样动进行中区域（GLOSSARY「落盘取代」）——
+  /// AI 的记录取代同一次请求里写到那一种为止的进行中块与它调用的工具卡；你说的话对上同文的那句占位；
+  /// 工具结果与提示行只出条目。这一行不出条目（模型切换、系统注入、空的 AI 记录…）→ 没有事件。
+  private static func events(for landed: OmpLandedEntry) -> [NeutralEvent] {
+    let rows = rows(for: landed.entry)
+    guard let first = rows.first else { return [] }
+    let effect: LandedRow.Effect
+    switch first.kind {
+    case .assistant(_, let landedTools):
+      effect = .assistant(step: landed.step, frontier: frontier(of: landed.entry), toolIds: Set(landedTools))
+    case .user(let text, _, _):
+      effect = .user(spoken: text, compaction: false)
+    case .toolResults, .notice:
+      effect = .entryOnly
+    }
+    return ([LandedRow(id: first.id, row: first, effect: effect)]
+      + rows.dropFirst().map { LandedRow(id: $0.id, row: $0, effect: .entryOnly) }).map(NeutralEvent.landed)
+  }
+
+  /// 一条 AI 记录的内容块里最靠后的那一种（思考 0 / 正文 1 / 工具 2）；一块都没有 → -1。
+  private static func frontier(of entry: Record) -> Int {
+    (entry["message"]?["content"]?.array ?? []).compactMap { block -> LiveBlockKind? in
+      switch block["type"]?.string {
+      case "thinking": return .thinking
+      case "text": return .text
+      case "toolCall": return .tool
+      default: return nil
+      }
+    }.map(\.rank).max() ?? -1
+  }
+
+  /// 角标口径（GLOSSARY「tools」）：正在跑的命令（bash）与子代理（task）才算，一闪而过的读文件、改文件不算。
+  static func countsTowardsTools(_ name: String) -> Bool {
+    name == "bash" || name == "task"
+  }
+
+  /// 手机发的一句是不是「你说的话」（才出「发送中」占位）：omp 没有排队，占位只在那一行落盘时才撤得掉，而以 `/` 开头的
+  /// 命令多数不落成一句话（落成的是技能调用那样的别的记录），所以不出；只剩空白的也不出。
+  static func isSpeech(_ text: String) -> Bool {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return !trimmed.isEmpty && !trimmed.hasPrefix("/")
   }
 }

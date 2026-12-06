@@ -45,7 +45,7 @@ public actor ClaudeAdapter: AgentAdapter {
     let rowsId = UUID()
     let live = self.live
     let subscriber = LiveSessions.ProjectedSubscriber(
-      seed: { feed.seed(recent: $0, live: $1) },
+      seed: { feed.seed(recent: $0.flatMap(\.events), live: $1) },
       receive: { feed.receive($0) },
       switched: { failure.fail(RPCError(code: .unavailable, message: "session_switched: \(terminal)")) },
       page: { feed.page(before: $0, limit: $1) },

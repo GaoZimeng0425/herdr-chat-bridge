@@ -12,10 +12,10 @@ import NIOHTTP1
 /// 400 不是 JSON 对象、422 认不出（版本不对、事件不认识、缺必填字段）、404 路径或方法不对、200 收下。
 /// 认不出的只跳过这一条——不影响后面的事件——并把它的大致形状记进日志。
 ///
-/// 探头的报到（agent-adapters 05）也走这个入口：信封里带 `agent` 种类的按种类查 `probes`、交给对应适配器那一路；
-/// 没有这一种（没接的 agent）与 Mods 的上报（不带这个字段，照旧交给 `sink`）不同，按认不出处理（422）。
-/// 那一路回 false = 这一声没被认下（如认不出终端）：回 409，探头按「没送到」处理、早点再报——心跳本来就会重报，
-/// 这只是让对得上的那一拍来得更快。
+/// 探头的上报（agent-adapters 05 报到、07 实时内容）也走这个入口：信封里带 `agent` 种类的按种类查 `probes`、把整份信封交给
+/// 对应适配器那一路（是报到还是实时内容，由认得那种格式的它自己看）；没有这一种（没接的 agent）与 Mods 的上报
+/// （不带这个字段，照旧交给 `sink`）不同，按认不出处理（422）。那一路的回话见 ``ProbeAck``：
+/// 回「先不认」是 409，探头按「没送到」处理、早点再报——心跳本来就会重报，这只是让对得上的那一拍来得更快。
 public final class ModsIngestEndpoint: Sendable {
 
   public static let reportPath = "/report"
@@ -23,8 +23,8 @@ public final class ModsIngestEndpoint: Sendable {
   public static let maxBodyBytes = 4 * 1024 * 1024
 
   public typealias Sink = @Sendable (ModsReport) async -> Void
-  /// 收一声探头的报到；交出它有没有被认下。
-  public typealias ProbeSink = @Sendable (ProbeHello) async -> Bool
+  /// 收探头的上报（信封原样，口令已核过）；交出怎么回它。
+  public typealias ProbeSink = @Sendable (HcJSON) async -> ProbeAck
 
   private static let loopbackHost = "127.0.0.1"
 
@@ -66,18 +66,20 @@ public final class ModsIngestEndpoint: Sendable {
         log("mods: 拒绝一条上报：不是 JSON 对象（400）")
         return HTTP1Reply(status: 400)
       }
-      // 带 agent 种类的是探头的报到，不带的是 Mods 的上报（0.11.0 及更早都不带）
+      // 带 agent 种类的是探头的上报，不带的是 Mods 的上报（0.11.0 及更早都不带）
       if let agent = envelope["agent"]?.string {
         let shape = ModsReport.shape(json)
         guard let route = probes[agent] else {
-          log("mods: 认不出的报到已跳过（422）：agent \(agent.prefix(40)) 没有接，形状 \(shape)")
+          log("mods: 认不出的上报已跳过（422）：agent \(agent.prefix(40)) 没有接，形状 \(shape)")
           return HTTP1Reply(status: 422)
         }
-        guard let hello = ProbeHello.parse(json) else {
-          log("mods: 认不出的报到已跳过（422）：agent \(agent.prefix(40))，形状 \(shape)")
+        switch await route(json) {
+        case .accepted: return HTTP1Reply(status: 200)
+        case .notAccepted: return HTTP1Reply(status: 409)
+        case .unrecognized:
+          log("mods: 认不出的上报已跳过（422）：agent \(agent.prefix(40))，形状 \(shape)")
           return HTTP1Reply(status: 422)
         }
-        return HTTP1Reply(status: await route(hello) ? 200 : 409)
       }
       guard let report = ModsReport.parse(json) else {
         // 旧版 Mods 的落盘行每条都会到这儿（append 认不出）：按「会话 + 事件」限速，首条必记、之后每满 100 条
@@ -111,6 +113,16 @@ public final class ModsIngestEndpoint: Sendable {
   public func stop() async {
     await server.close()
   }
+}
+
+/// 探头那一路对一条上报的回话。
+public enum ProbeAck: Sendable, Equatable {
+  /// 认下了。
+  case accepted
+  /// 认得这种上报，但这一声先不认下（认不出终端、这条会话还没报到）：探头当它没送到、先报一声到再送。
+  case notAccepted
+  /// 认不出（不是这个 agent 的上报、缺必填字段）：探头不必再送它。
+  case unrecognized
 }
 
 /// 「认不出的上报」日志的限速账本：按「会话号 + 事件名」记账，首条必记、之后每满 100 条记一条。

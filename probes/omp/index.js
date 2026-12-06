@@ -1,28 +1,43 @@
-// herdr-chat-bridge omp 探头（agent-adapters 05）：向 Mac 上的 HerdrChatBridge 报「这个 hc 终端里现在是哪条 omp 会话」。
+// herdr-chat-bridge omp 探头（agent-adapters 05 报到、07 实时内容）：向 Mac 上的 HerdrChatBridge 报「这个 hc 终端里
+// 现在是哪条 omp 会话」（报到），并实时上报这条会话里刚发生的事（流式片段、工具调用开始、omp 会话管理器里新出现的记录、
+// 一次运行结束）。
 //
 // omp 把这个目录当扩展加载（~/.omp/agent/extensions/herdr-chat-bridge/index.js；omp 无条件扫描那个目录，不写 omp 的
-// 配置文件、不碰审批设置）。只上行、只往本机回环上报、带口令；只订阅会话事件，不改 omp 的任何行为、不注册任何界面上的东西。
-// 手机上看到的 omp 内容（历史、实时）不在这里报（06 / 07 票另加）。
+// 配置文件、不碰审批设置）。只上行、只往本机回环上报、带口令；只订阅事件，不改 omp 的任何行为、不注册任何界面上的东西。
 //
-// 报什么：一声报到（hello）——终端号（探头自己进程环境里的 HC_TERMINAL_ID：herdr 起终端时放进去的）、会话号与会话文件
-// 路径（omp 的会话管理器）、omp 进程的进程号、探头的名字与版本（同目录的 probe.json）、omp 自己的版本。
-// 线上格式与 bridge 那头的解析在 HerdrBridgeKit/Sources/HerdrBridgeKit/ProbeHello.swift 的头注释里。
+// 报什么（线上格式与 bridge 那头的解析在 HerdrBridgeKit/Sources/HerdrBridgeKit/ProbeHello.swift 与 OmpLiveReport.swift 的头注释里）：
+//   · 报到（hello）：终端号（探头自己进程环境里的 HC_TERMINAL_ID）、会话号与会话文件路径、omp 进程的进程号、
+//     探头的名字与版本（同目录的 probe.json）、omp 自己的版本。
+//   · 实时（live）：一批条目，按先后，每条带探头自己的序号 seq（没送到会原样重发，bridge 按序号只认第一次）：
+//     delta（进行中的一块接了一段）、rows（会话管理器里新出现的记录，带 omp 自己的编号、字段原样）、
+//     tool_start / tool_end / tool_state（工具调用的开始、返回，后台调用的进度）、turn_done（一次运行结束，带 omp 的结束原因）。
 //
 // 什么时候报：
-//   · 会话启动（session_start）报一次，之后每隔 HEARTBEAT_MS 报一次。心跳 = 同一份报到重发：bridge 重启后它那边是空的，
-//     开着的 omp 会话靠心跳自己重新对上，不用人管。
+//   · 会话启动（session_start）报一次报到，之后每隔 HEARTBEAT_MS 报一次心跳（同一份报到重发：bridge 重启后它那边是空的，
+//     开着的 omp 会话靠心跳自己重新对上，不用人管）。
 //   · 换会话（session_switch：/new、/resume、fork；session_branch）立刻报：bridge 以「会话换了」结束手机上开着的流。
-//   · 每一轮开始（agent_start）顺手报一声：报的永远是「现在」的会话，会话没变时它就是一次心跳。
-// omp 把只订阅事件的扩展推迟到界面起来之后才加载（启动后约 1 秒内），但会把错过的 session_start 补发给它，
-// 所以启动这一声不会丢。
+//     清上下文（session_clear）会话号不变，也报一声（带 clear）：手机照样重开。
+//   · 实时内容：每个事件一到就同步记下要报的内容、排进待发队列（不等网络），按先后成批发出。
+//   omp 把只订阅事件的扩展推迟到界面起来之后才加载，但会把错过的 session_start 补发给它，所以启动这一声报到不会丢。
+//
+// 只认主会话的事件：子代理会话（task 起的）、omp 自己的辅助会话，它们的事件也送到这个扩展，但带着它们自己的会话管理器
+// （ctx.sessionManager.getSessionId() 不一样）。探头见到的第一个 session_start 是主会话；之后的 session_start 都是别的会话的，不理。
 //
 // 几条硬规矩（沿用 Mods 的教训，见 mods/herdr-chat-bridge/hooks/register.js 的头注释）：
-//   · 事件回调里不等网络：报到排在后台发，回调立刻返回——等的话每一步都要晚一个往返；
-//   · 上报串行发出，每一条轮到时才读「现在」的会话、配置、终端号：先发出的永远是旧的，旧会话号不会比新的晚到；
-//   · 配置每次重读（bridge 重启会换端口并重写 endpoint.json）；
-//   · 心跳用 omp 给扩展的定时器（ctx.setTimeout）：回调里出不了进程级的异常，会话关掉时自动清；
-//   · 没送到（bridge 不在、409 没被认下、超时）就早点再试，间隔逐次加倍、封顶 HEARTBEAT_MS；没读到终端号
-//     （不在 hc 终端里）或 bridge 还没写配置时不报，按同样的节奏再试。
+//   · 事件回调里不等网络：回调立刻返回——等的话每一步都要晚一个往返；
+//   · 待发队列只有一个出口（先进先出）：先发生的先到，旧会话的条目不会比新会话的报到晚到；
+//   · 轮到发的时候才读「现在」的会话与配置（bridge 重启会换端口并重写 endpoint.json，所以配置每次重读）；
+//   · 没送到（连不上、超时、409 没被认下）就早点再试，间隔逐次加倍、封顶 HEARTBEAT_MS，重试前在队首补一声报到；
+//     bridge 那头还没对上时实时上报回 409——探头先报一声到，再把这批原样送一遍；
+//   · 413 / 422 是 bridge 收不了这份（太大、认不出）：丢掉这一批，不重发；
+//   · 定时器用 omp 给扩展的（ctx.setTimeout）：回调里出不了进程级的异常，会话关掉时自动清；
+//   · 没读到终端号（不在 hc 终端里）或 bridge 还没写配置时不报，按同样的节奏再试。
+//
+// 落盘的记录怎么取（07 的实验结论，omp 19.4.4）：omp 把一条记录记进会话管理器（ctx.sessionManager.getEntries() 里就有它、
+// 带编号）之后紧跟一个扩展事件——你说的话在 message_start / message_end、AI 的回答在 turn_end（带工具调用时在
+// tool_execution_start）、工具结果在 tool_execution_end、出错的那一轮在 session_stop、/clear 的边界在 session_clear、
+// 压缩在 session_compact，与最后写进会话文件的行逐字段相同。所以除了流式片段，每个事件上都把会话管理器里新出现的记录
+// 对一遍、新来的报上去——不盯会话文件。AI 的记录和它对应的请求按先后配（message_end 的先后 = 记录出现的先后）。
 
 import { readFileSync } from "node:fs";
 
@@ -34,153 +49,545 @@ const HEARTBEAT_MS = 15000;
 const RETRY_MS = 2000;
 // 等一条报送到回包的最长时间：探头的后台工作不能被 bridge 拖住
 const SEND_WAIT_MS = 2000;
+// 一份上报的 JSON 最多多大（bridge 的入口上限是 4 MiB）
+const BATCH_BYTES = 1 << 20;
+// 单个字段的上限（字符）：AI 的正文与思考、你说的话要完整显示，给得宽；其余字段（工具入参、结果、系统注入、摘要）
+// bridge 只用到开头一段。超了截断，被截的字段列在 cut 里；完整内容以会话文件为准
+const TEXT_CAP = 200_000;
+const FIELD_CAP = 8_192;
+// 一条记录压过字段之后还超过这个数（字节）：只留 bridge 读的那几个字段
+const ROW_CAP = 256 * 1024;
+// 只留那几个字段时内容块最多留几块
+const SLIM_BLOCKS = 16;
+// 待发的流式片段最多攒多少条：bridge 长时间不在时这一轮的片段会堆起来，超了丢最旧的（落盘的那行到时会取代它们）
+const DELTA_BACKLOG = 4000;
 
-// 这个 omp 进程里的这一份扩展的状态
-// 最近一次事件带来的 ctx：取会话身份、起定时器都用它
-let latestCtx = null;
+// 会话事件里认作「换 / 改了会话身份」的四种；值是这一声报到为什么报
+const PAIRING = { session_start: "start", session_switch: "switch", session_branch: "branch", session_clear: "clear" };
+// 其余订阅的事件（主会话的）
+const EVENTS = [
+	"agent_start", "agent_end", "turn_start", "turn_end", "message_update", "message_end",
+	"tool_execution_start", "tool_execution_update", "tool_execution_end",
+	"auto_compaction_end", "session_compact", "session_stop",
+];
+
+// 最近一次主会话事件带来的 ctx：取会话身份、起定时器都用它
+let ctx = null;
+// 这个终端里的会话（探头的身份）；null = 还没认出主会话，什么都不报
+let mainSid = null;
 // 下一次心跳 / 重试（ctx.setTimeout 的句柄）
 let timer = null;
 // 距下一次尝试隔多久：送到之后是 HEARTBEAT_MS；没送到从 RETRY_MS 起逐次加倍
 let delay = HEARTBEAT_MS;
-// 上报串行发出：上一条发完（送到或失败）才发下一条
-let queue = Promise.resolve();
 // omp 自己的版本：undefined = 还没取过，null = 取不到
 let ompVersion;
 
+// 待发队列（先进先出，只有一个出口）。hello = 一声报到（轮到它时才读「现在」的会话）；
+// live = 已经记下内容的一条实时条目（sid = 它属于哪条会话）
+const outbox = [];
+let queuedDeltas = 0;
+let draining = false;
+// 探头自己的序号：这个 omp 进程里只增不减
+let seq = 0;
+
+// 实时簿记（都只属于主会话；换会话时清）
+const runPrefix = Math.random().toString(36).slice(2, 8);
+// 第几次运行（agent_start 起）：与 runPrefix 拼成这一轮的号——omp 重启后也不会与旧的重名
+let runCount = 0;
+// 当前这次模型请求：[这一轮的号, omp 自己数的第几次]
+let step = null;
+// 已经 message_end、还没在会话管理器里见到的 AI 请求，按先后（给落盘的 AI 记录配对）。有界：会话管理器里一直见不到
+// AI 记录时不让它无限长
+const awaitingRow = [];
+const AWAITING_LIMIT = 64;
+// 已经落盘、报过的请求：迟到的片段不再报——否则它会在落盘的那条后面又接出一段
+const landedSteps = new Set();
+// 会话管理器里已经见过的记录（编号）：新出现的才报
+const seen = new Set();
+// 后台调用上次报过的进度（调用号 → 状态）
+const asyncState = new Map();
+
 function readConfig() {
-  try {
-    const parsed = JSON.parse(readFileSync(new URL("./endpoint.json", import.meta.url), "utf8"));
-    return parsed && typeof parsed.url === "string" && parsed.url ? parsed : null;
-  } catch (err) {
-    return null;
-  }
+	try {
+		const parsed = JSON.parse(readFileSync(new URL("./endpoint.json", import.meta.url), "utf8"));
+		return parsed && typeof parsed.url === "string" && parsed.url ? parsed : null;
+	} catch (err) {
+		return null;
+	}
 }
 
 // 探头的名字与版本（probe.json 里只上报这两样，其余键是给人看的）。只在加载时读一次——升级探头要重启 omp 才生效，
 // 那时模块也重新加载
 function readProbeInfo() {
-  try {
-    const parsed = JSON.parse(readFileSync(new URL("./probe.json", import.meta.url), "utf8"));
-    return parsed && typeof parsed.name === "string" && typeof parsed.version === "string"
-      ? { name: parsed.name, version: parsed.version }
-      : null;
-  } catch (err) {
-    return null;
-  }
+	try {
+		const parsed = JSON.parse(readFileSync(new URL("./probe.json", import.meta.url), "utf8"));
+		return parsed && typeof parsed.name === "string" && typeof parsed.version === "string"
+			? { name: parsed.name, version: parsed.version }
+			: null;
+	} catch (err) {
+		return null;
+	}
 }
 
 const probeInfo = readProbeInfo();
 
-// 现在这个终端里的会话：终端号取自探头自己进程的环境，会话号与文件取自 omp 的会话管理器。缺一样就报不了。
+// 现在这个终端里的会话：终端号取自探头自己进程的环境，会话号是探头认出的主会话，会话文件取自 omp 的会话管理器。缺一样就报不了。
 function identity() {
-  const terminal = process.env.HC_TERMINAL_ID;
-  const manager = latestCtx && latestCtx.sessionManager;
-  const sessionId = manager && typeof manager.getSessionId === "function" ? manager.getSessionId() : null;
-  if (typeof terminal !== "string" || !terminal || typeof sessionId !== "string" || !sessionId) return null;
-  let file = null;
-  try {
-    file = (manager.getSessionFile() ?? null) || null;
-  } catch (err) {
-    file = null;
-  }
-  return { terminal, sessionId, file };
+	const terminal = process.env.HC_TERMINAL_ID;
+	const manager = ctx && ctx.sessionManager;
+	if (typeof terminal !== "string" || !terminal || typeof mainSid !== "string" || !mainSid) return null;
+	let file = null;
+	try {
+		file = (manager.getSessionFile() ?? null) || null;
+	} catch (err) {
+		file = null;
+	}
+	return { terminal, sessionId: mainSid, file };
 }
 
-// omp 的版本：宿主把 @oh-my-pi/* 的导入改道到它自带的那份；取不到就当没有，不影响报到
+function managerOf(context) {
+	const manager = context && context.sessionManager;
+	return manager && typeof manager.getEntries === "function" ? manager : null;
+}
+
+function sidOf(context) {
+	const manager = context && context.sessionManager;
+	try {
+		const sid = manager && typeof manager.getSessionId === "function" ? manager.getSessionId() : null;
+		return typeof sid === "string" && sid ? sid : null;
+	} catch (err) {
+		return null;
+	}
+}
+
+// omp 的版本：宿主把 @oh-my-pi/* 的导入改道到它自带的那份；取不到就当没有，不影响上报
 async function hostVersion() {
-  if (ompVersion === undefined) {
-    try {
-      const host = await import("@oh-my-pi/pi-utils");
-      ompVersion = typeof host.VERSION === "string" && host.VERSION ? host.VERSION : null;
-    } catch (err) {
-      ompVersion = null;
-    }
-  }
-  return ompVersion;
+	if (ompVersion === undefined) {
+		try {
+			const host = await import("@oh-my-pi/pi-utils");
+			ompVersion = typeof host.VERSION === "string" && host.VERSION ? host.VERSION : null;
+		} catch (err) {
+			ompVersion = null;
+		}
+	}
+	return ompVersion;
 }
 
+// 送一条；交出 HTTP 状态（0 = 没发出去：bridge 不在、等太久、没读到配置）
 async function post(payload) {
-  // 每次重读：bridge 重启会换端口
-  const config = readConfig();
-  if (!config) return false;
-  try {
-    const response = await fetch(config.url, {
-      method: "POST",
-      headers: { "content-type": "application/json", [TOKEN_HEADER]: String(config.token ?? "") },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(SEND_WAIT_MS),
-    });
-    return response.status >= 200 && response.status < 300;
-  } catch (err) {
-    // bridge 不在（连接被拒）、等太久：这一声没送到，下一拍再来
-    return false;
-  }
+	// 每次重读：bridge 重启会换端口
+	const config = readConfig();
+	if (!config) return 0;
+	try {
+		const response = await fetch(config.url, {
+			method: "POST",
+			headers: { "content-type": "application/json", [TOKEN_HEADER]: String(config.token ?? "") },
+			body: JSON.stringify(payload),
+			signal: AbortSignal.timeout(SEND_WAIT_MS),
+		});
+		return response.status;
+	} catch (err) {
+		return 0;
+	}
+}
+
+// ============ 大小上限 ============
+
+// 截一个字段；没超限原样返回
+function clip(text, cap, path, cut) {
+	if (text.length <= cap) return text;
+	cut.push(path);
+	return text.slice(0, cap);
+}
+
+// 一个值里的每个字符串截到 cap；被截的记下路径
+function capStrings(value, cap, path, cut) {
+	if (typeof value === "string") return clip(value, cap, path, cut);
+	if (Array.isArray(value)) return value.map((item, index) => capStrings(item, cap, `${path}[${index}]`, cut));
+	if (value && typeof value === "object") {
+		const out = {};
+		for (const [key, item] of Object.entries(value)) out[key] = capStrings(item, cap, `${path}.${key}`, cut);
+		return out;
+	}
+	return value;
+}
+
+// 一条记录压到能发的大小。→ { entry, cut }：cut 是被截（或被丢）的字段路径，空 = 原样。
+function pruneEntry(entry) {
+	const cut = [];
+	const out = capStrings(entry, FIELD_CAP, "", cut);
+	// 显示全文的那几个字段给更宽的上限：AI 的思考与正文、你说的话（omp 的 AssistantMessage / UserMessage 的内容块）
+	const role = entry.message && entry.message.role;
+	if (role === "assistant" || role === "user") {
+		entry.message.content?.forEach((block, index) => {
+			const field = block && (block.type === "thinking" ? "thinking" : block.type === "text" ? "text" : null);
+			if (!field || typeof block[field] !== "string") return;
+			const path = `.message.content[${index}].${field}`;
+			if (block[field].length > FIELD_CAP) {
+				const kept = cut.indexOf(path);
+				if (kept >= 0) cut.splice(kept, 1);
+				out.message.content[index][field] = clip(block[field], TEXT_CAP, path, cut);
+			}
+		});
+	}
+	// 还太大（工具结果自带的大输出、压缩摘要…）：只留 bridge 的词典读的那几个字段，完整内容以会话文件为准
+	if (JSON.stringify(out).length > ROW_CAP) {
+		const slim = keepFields(out, ENTRY_FIELDS);
+		if (out.message !== undefined) slim.message = keepFields(out.message, MESSAGE_FIELDS);
+		// 内容块还很多（一份结果几百块）：只留前几块。整条都瘦过了，逐个字段的截断不再列
+		const content = slim.message && slim.message.content;
+		const trimmed = Array.isArray(content) && content.length > SLIM_BLOCKS;
+		if (trimmed) slim.message.content = content.slice(0, SLIM_BLOCKS);
+		return {
+			entry: slim,
+			cut: [
+				...(trimmed ? [`.message.content（只留了前 ${SLIM_BLOCKS} 块）`] : []),
+				"（整条太大，只留了会话内容的字段）",
+			],
+		};
+	}
+	return { entry: out, cut };
+}
+
+// bridge 的 omp 词典读的字段（`OmpRowDictionary`）：整条太大时只留这些
+const MESSAGE_FIELDS = [
+	"role", "content", "attribution", "command", "toolCallId", "isError", "stopReason", "errorMessage", "errorId",
+];
+const ENTRY_FIELDS = ["id", "parentId", "type", "timestamp", "customType", "display", "attribution", "details"];
+
+function keepFields(value, allowed) {
+	if (!value || typeof value !== "object") return value;
+	return Object.fromEntries(allowed.filter((key) => value[key] !== undefined).map((key) => [key, value[key]]));
+}
+
+// ============ 会话管理器里的新记录 ============
+
+// 把会话管理器里现有的记录都记成「见过的」（不报：它们在会话文件里，bridge 打开会话时自己读）
+function markSeen(context) {
+	const manager = managerOf(context);
+	if (!manager) return;
+	for (const entry of manager.getEntries()) {
+		if (entry && typeof entry.id === "string") seen.add(entry.id);
+	}
+}
+
+// 一次模型请求的键：这一轮的号、omp 自己数的第几次
+function requestKey(request) {
+	return `${request[0]}#${request[1]}`;
+}
+
+// 会话管理器里新出现的记录 → 一份 rows 条目（没有新的 → null）。AI 的记录带上给它配好的请求。
+function freshRows(manager) {
+	const rows = [];
+	for (const entry of manager.getEntries()) {
+		if (!entry || typeof entry.id !== "string" || seen.has(entry.id)) continue;
+		seen.add(entry.id);
+		const pruned = pruneEntry(entry);
+		const row = { entry: pruned.entry };
+		if (pruned.cut.length) row.cut = pruned.cut;
+		if (entry.type === "message" && entry.message && entry.message.role === "assistant") {
+			const request = awaitingRow.shift();
+			if (request) {
+				row.run = request[0];
+				row.turn = request[1];
+				landedSteps.add(requestKey(request));
+			}
+		}
+		rows.push(row);
+	}
+	return rows.length ? rows : null;
+}
+
+// ============ 队列 ============
+
+function nextSeq() {
+	seq += 1;
+	return seq;
+}
+
+function enqueue(item) {
+	outbox.push({ live: true, sid: mainSid, item });
+	if (item.ev === "delta") {
+		queuedDeltas += 1;
+		// 攒的片段太多（bridge 长时间不在）：丢最旧的，留最近的
+		while (queuedDeltas > DELTA_BACKLOG) {
+			const index = outbox.findIndex((entry) => entry.live && entry.item.ev === "delta");
+			if (index < 0) break;
+			outbox.splice(index, 1);
+			queuedDeltas -= 1;
+		}
+	}
+	kick();
+}
+
+// 一声报到排进队列。`front` = 插到队首（重试前先报一声到）；缺省排在队尾（换会话的报到排在旧会话的条目之后）。
+function enqueueHello(why, front = false, clear = false) {
+	if (front) {
+		// 队首已经是一声报到：换成这一回的理由就行，不重复排（它没送到过，得有人接着发）
+		if (outbox[0] && outbox[0].hello) {
+			outbox[0].why = why;
+			outbox[0].clear = outbox[0].clear || clear;
+			kick();
+			return;
+		}
+		outbox.unshift({ hello: true, why, clear });
+	} else {
+		outbox.push({ hello: true, why, clear });
+	}
+	kick();
+}
+
+function kick() {
+	if (draining) return;
+	draining = true;
+	void drain().catch(() => {
+		draining = false;
+	});
 }
 
 // 排下下一次尝试。定时器挂在 omp 给扩展的那套上：会话关掉时它自动清，这里不用管收尾。
 function schedule() {
-  const ctx = latestCtx;
-  if (!ctx || typeof ctx.setTimeout !== "function") return;
-  if (timer !== null) {
-    try {
-      ctx.clearTimer(timer);
-    } catch (err) {
-      // 句柄已经失效：无事
-    }
-  }
-  const wait = delay;
-  const why = wait === HEARTBEAT_MS ? "heartbeat" : "retry";
-  timer = ctx.setTimeout(() => {
-    timer = null;
-    report(why);
-  }, wait);
+	const context = ctx;
+	if (!context || typeof context.setTimeout !== "function") return;
+	cancelTimer();
+	const wait = delay;
+	timer = context.setTimeout(() => {
+		timer = null;
+		// 心跳 / 重试都是先补一声报到：bridge 重启后它那边是空的，开着的会话靠这一声重新对上
+		enqueueHello(wait === HEARTBEAT_MS ? "heartbeat" : "retry", true);
+	}, wait);
 }
 
-// 发一声（在串行队列里轮到它时才执行）：读「现在」的会话与配置，报到，再按结果排下一次。
-async function deliver(why) {
-  let delivered = false;
-  const who = identity();
-  if (who) {
-    delivered = await post({
-      v: REPORT_VERSION,
-      agent: AGENT_KIND,
-      ev: "hello",
-      probe: probeInfo,
-      agentVersion: await hostVersion(),
-      term: who.terminal,
-      pid: process.pid,
-      sid: who.sessionId,
-      file: who.file,
-      why: why,
-      t: Date.now(),
-    });
-  }
-  // 送到：隔一个心跳再来。没送到：从 RETRY_MS 起早点再试，逐次加倍、封顶一个心跳
-  delay = delivered ? HEARTBEAT_MS : Math.min(delay === HEARTBEAT_MS ? RETRY_MS : delay * 2, HEARTBEAT_MS);
-  schedule();
-  return delivered;
+function backOff() {
+	delay = delay === HEARTBEAT_MS ? RETRY_MS : Math.min(delay * 2, HEARTBEAT_MS);
 }
 
-// 报一声。立刻返回一个 promise，调用方（事件回调）不等它。
-function report(why) {
-  const run = queue.then(() => deliver(why));
-  queue = run.then(
-    () => {},
-    () => {}
-  );
-  return run;
+// 把队列里排着的都发出去。没送到就停下：隔一会儿（backoff）再从头来。
+async function drain() {
+	cancelTimer();
+	try {
+		while (outbox.length) {
+			if ((await sendHead()) === "failed") {
+				backOff();
+				schedule();
+				return;
+			}
+			delay = HEARTBEAT_MS;
+		}
+		schedule();
+	} catch (err) {
+		backOff();
+		schedule();
+	} finally {
+		// 在这里就放开发送的闸（不等 promise 链走完）：之后排进来的东西才有人接着发
+		draining = false;
+	}
+}
+
+function cancelTimer() {
+	const context = ctx;
+	if (context && typeof context.clearTimer === "function" && timer !== null) {
+		try {
+			context.clearTimer(timer);
+		} catch (err) {
+			// 句柄已经失效：无事
+		}
+	}
+	timer = null;
+}
+
+async function helloBody(who, entry) {
+	const body = {
+		v: REPORT_VERSION,
+		agent: AGENT_KIND,
+		ev: "hello",
+		probe: probeInfo,
+		agentVersion: await hostVersion(),
+		term: who.terminal,
+		pid: process.pid,
+		sid: who.sessionId,
+		file: who.file,
+		why: entry.why,
+		t: Date.now(),
+	};
+	if (entry.clear) body.clear = true;
+	return body;
+}
+
+// 发队首的那一件。交出 "sent"（它已出队，后面可能还有）或 "failed"（没送到：东西都还在队里，等一会儿再试）。
+async function sendHead() {
+	const head = outbox[0];
+	const terminal = process.env.HC_TERMINAL_ID;
+	// 没读到终端号（不在 hc 终端里）：什么都不发
+	if (typeof terminal !== "string" || !terminal) return "failed";
+	if (head.hello) {
+		const who = identity();
+		if (!who) return "failed";
+		if ((await post(await helloBody(who, head))) === 200) {
+			outbox.shift();
+			return "sent";
+		}
+		return "failed";
+	}
+	// 实时：队首连续的、同一条会话的条目凑成一批（最多 BATCH_BYTES）
+	const batch = [];
+	let bytes = 0;
+	for (const entry of outbox) {
+		if (!entry.live || entry.sid !== head.sid) break;
+		const size = JSON.stringify(entry.item).length;
+		if (batch.length && bytes + size > BATCH_BYTES) break;
+		batch.push(entry);
+		bytes += size;
+	}
+	const status = await post({
+		v: REPORT_VERSION,
+		agent: AGENT_KIND,
+		ev: "live",
+		term: terminal,
+		pid: process.pid,
+		sid: head.sid,
+		items: batch.map((entry) => entry.item),
+	});
+	// 200 收下；413 太大、422 认不出：bridge 收不了这一份，丢掉不重发
+	if (status === 200 || status === 413 || status === 422) {
+		outbox.splice(0, batch.length);
+		queuedDeltas -= batch.filter((entry) => entry.item.ev === "delta").length;
+		return "sent";
+	}
+	if (status === 409) {
+		// bridge 那头还没对上（它刚重启，报到的比这批晚到）：先报一声到，再把这批原样送一遍。
+		// 补过一次报到还是不认就不纠缠了：这一批丢掉（落盘的那行重开会话也看得到）
+		head.refused = (head.refused || 0) + 1;
+		if (head.refused >= 2) {
+			outbox.splice(0, batch.length);
+			queuedDeltas -= batch.filter((entry) => entry.item.ev === "delta").length;
+			return "sent";
+		}
+		enqueueHello("retry", true);
+		return "sent";
+	}
+	return "failed";
+}
+
+// ============ 事件 ============
+
+// 换会话时清掉的实时簿记（记录编号不清：同一条会话树上的记录还是那些）
+function resetLive() {
+	step = null;
+	awaitingRow.length = 0;
+	landedSteps.clear();
+	asyncState.clear();
+}
+
+function pair(name, context) {
+	const sid = sidOf(context);
+	if (!sid) return;
+	// 已经认出主会话了：之后的 session_start 是别的会话的（子代理、辅助会话）
+	if (name === "session_start" && mainSid !== null) return;
+	const switched = mainSid !== sid;
+	if (switched) {
+		// 记录编号只在内存里占地方：换会话时清掉，不让它越攒越多（紧接着 markSeen 会把新会话现有的重新记上，行为上不靠它）
+		seen.clear();
+		resetLive();
+	}
+	mainSid = sid;
+	ctx = context;
+	markSeen(context);
+	// 清上下文：会话没换，进行中的东西不算了；边界之后的记录是新出现的
+	if (name === "session_clear") resetLive();
+	enqueueHello(PAIRING[name], false, name === "session_clear");
+}
+
+// 后台调用（task 一类）的进度状态：omp 的 details.async.state（running / completed / failed）
+function asyncStateOf(value) {
+	const state = value && typeof value === "object" ? value.details : undefined;
+	const async = state && typeof state === "object" ? state.async : undefined;
+	return async && typeof async.state === "string" ? async.state : null;
+}
+
+// 这次运行的结束原因：omp 给最后一条 AI 记录的 stopReason（stop / toolUse / aborted / error…），原样带上去、由 bridge 的词典认；
+// 没有 AI 记录 = 空串
+function lastStop(messages) {
+	let stop = "";
+	for (const message of messages || []) {
+		if (message && message.role === "assistant") stop = message.stopReason;
+	}
+	return typeof stop === "string" ? stop : "";
+}
+
+function handle(name, event) {
+	switch (name) {
+		case "agent_start":
+			runCount += 1;
+			step = null;
+			break;
+		case "turn_start":
+			step = [`${runPrefix}-${runCount}`, Number(event.turnIndex) || 0];
+			break;
+		case "message_update": {
+			// 片段是热路径：只记片段，不看会话管理器
+			const update = event.assistantMessageEvent;
+			const kind = update && update.type === "text_delta" ? "text" : update && update.type === "thinking_delta" ? "thinking" : null;
+			if (!kind || typeof update.delta !== "string" || !update.delta || !step) return;
+			// 这一轮已经落盘了：迟到的片段不报（否则它会在落盘的那条后面又接出一段）
+			if (landedSteps.has(requestKey(step))) return;
+			enqueue({ seq: nextSeq(), ev: "delta", run: step[0], turn: step[1], block: update.contentIndex, kind, text: update.delta });
+			return;
+		}
+		case "message_end":
+			if (event.message && event.message.role === "assistant" && step) {
+				awaitingRow.push(step);
+				if (awaitingRow.length > AWAITING_LIMIT) awaitingRow.shift();
+			}
+			break;
+		case "tool_execution_start":
+			enqueue({
+				seq: nextSeq(), ev: "tool_start", id: event.toolCallId, name: event.toolName,
+				intent: typeof event.intent === "string" ? event.intent : null,
+				args: capStrings(event.args ?? null, FIELD_CAP, "", []),
+			});
+			break;
+		case "tool_execution_end":
+			enqueue({
+				seq: nextSeq(), ev: "tool_end", id: event.toolCallId, name: event.toolName,
+				background: asyncStateOf(event.result) === "running",
+			});
+			break;
+		case "tool_execution_update": {
+			const state = asyncStateOf(event.partialResult);
+			if (state && state !== "running" && asyncState.get(event.toolCallId) !== state) {
+				asyncState.set(event.toolCallId, state);
+				enqueue({ seq: nextSeq(), ev: "tool_state", id: event.toolCallId, name: event.toolName, state });
+			}
+			break;
+		}
+		case "agent_end":
+			enqueue({ seq: nextSeq(), ev: "turn_done", stop: lastStop(event.messages) });
+			break;
+		default:
+			break;
+	}
+	// 会话管理器里新出现的记录（流式片段之外，每个事件都对一遍）
+	const manager = managerOf(ctx);
+	if (!manager) return;
+	const rows = freshRows(manager);
+	if (rows) enqueue({ seq: nextSeq(), ev: "rows", rows });
+}
+
+function onEvent(name) {
+	return (event, context) => {
+		if (PAIRING[name]) {
+			pair(name, context);
+			return;
+		}
+		// 别的会话（子代理、omp 的辅助会话）的事件不理
+		if (mainSid === null || sidOf(context) !== mainSid) return;
+		ctx = context;
+		handle(name, event);
+	};
 }
 
 export default function (pi) {
-  const subscribe = (event, why) => {
-    pi.on(event, (_event, ctx) => {
-      latestCtx = ctx;
-      // 不等它：回调立刻返回，omp 不被网络的快慢拖住
-      report(why);
-    });
-  };
-  subscribe("session_start", "start");
-  subscribe("session_switch", "switch");
-  subscribe("session_branch", "branch");
-  subscribe("agent_start", "agent");
+	for (const name of Object.keys(PAIRING)) pi.on(name, onEvent(name));
+	for (const name of EVENTS) pi.on(name, onEvent(name));
 }

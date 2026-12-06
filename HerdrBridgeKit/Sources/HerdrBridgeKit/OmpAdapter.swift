@@ -2,23 +2,30 @@ import Foundation
 import GRPCCore
 import HerdrBridgeKitProto
 
-/// omp 的适配器（agent-adapters 05 对号、06 历史）：按探头（omp 的一个扩展）的报到认「这个 hc 终端里是哪条 omp 会话」，
-/// 对上之后打开会话就整读一次那条会话的文件。
+/// omp 的适配器（agent-adapters 05 对号、06 历史、07 实时）：靠探头（omp 的一个扩展）认「这个 hc 终端里是哪条 omp 会话」，
+/// 对上之后打开会话就整读一次那条会话的文件；之后新说的话、新的回复靠探头的实时上报接着长。
 ///
 /// - **没报到**：登记了这个适配器、但这个终端上还没有探头的报到（装了探头、这条 omp 会话还没重启）。打开会话得到一份
 ///   带「没报到」状态的空整串——手机据此显示「重启 omp 后自动接入」；这条流挂在终端上等。
 /// - **报到**：探头带着终端号与会话号报来（会话启动、换会话、心跳；上报入口按 `agent` 分过来，见 ``ProbeHello``）。
-///   认得出终端就记下「终端 → 会话」。会话号与原先记的不一样（第一次对上、`/new`、`/resume`、fork）时，这个终端上
-///   开着的流一律以「会话换了」结束——手机重开，重开拿到的整串说「正常」。心跳（会话号没变）什么都不动。
+///   认得出终端就记下「终端 → 会话」。会话号与原先记的不一样（第一次对上、`/new`、`/resume`、fork），或者你清了上下文
+///   （omp 的 `/clear`：会话号不变），这个终端上开着的流一律以「会话换了」结束——手机重开，重开拿到的整串说「正常」。
+///   心跳（会话号没变）什么都不动。
 /// - **认不出终端的报到丢弃并记日志**：没带终端号、终端不在 hc 表里或不 live、同一条终端上另有一个进程在报而它不是
 ///   前台进程（被挂起没退的前一个 omp）。同一件事只记一次，心跳再来不刷屏；不影响别的会话。
 ///   bridge 重启后这里空了：开着的 omp 会话靠心跳重新报到，第一次心跳就当「第一次对上」。
 /// - **历史（06）**：打开时把报到里那条会话文件整读一次，经 omp 词典翻成中立行、只取当前分支（`readOmpProjectionRead`），
 ///   整份投影跟着这条流留在内存；往上翻页从这份投影里取，不读文件。文件还没写出来 = 空会话；读不下去 → 抛给调用方
 ///   （`read_transcript_failed`），不给半截整串。读的期间换了会话，这条流照样以「会话换了」结束（先登记、后读）。
+/// - **实时（07）**：探头报这个终端上这条会话里刚发生的事（流式片段、工具调用开始、omp 会话管理器里新出现的记录、
+///   一次运行结束，见 ``OmpLiveReport``）。每个终端留一份小状态（``Live``：最近落盘的事件、进行中区域的快照、正在跑的
+///   工具），与 Claude 的实时会话台是同一份职责：上报经 omp 词典翻成中立事件后原样转交给开着这个终端的每条流，怎么画归
+///   投影层；新开的流先拿这份状态当种子再读文件（读的那一会儿到的上报不丢）。落盘的记录与读文件是同一种中立行、同一个
+///   编号，实时出现的与重开后从文件里读到的那一行只认一次。bridge 重启后实时上报比报到的心跳先到时回「先不认」（入口
+///   回 409），探头会先报一声到再送。
 ///
-/// 实时内容（07）还没接：打开之后新说的话、新的回复要重开才看得到。发话、打断、读屏与确认卡不在这里（各 agent 共用）。
-/// 没有任何定时器：终端结束时清掉它对上的会话，在「hc 表变了」时顺手做。
+/// 发话、打断、读屏与确认卡不在这里（各 agent 共用）。没有任何定时器：终端结束时清掉它对上的会话与实时状态，在
+/// 「hc 表变了」时顺手做。
 public actor OmpAdapter: AgentAdapter {
 
   public let kind = "omp"
@@ -34,10 +41,28 @@ public actor OmpAdapter: AgentAdapter {
     var ompVersion: String?
   }
 
+  /// 一个终端上的实时状态（与 Claude 的实时会话台是同一份职责，按终端记）。换会话、清上下文、终端结束时从头来。
+  struct Live: Sendable {
+    /// 最近落盘的事件（有界）：omp 的记录一进内存探头就报，写进文件可能晚一步——打开会话读文件时文件里还没有的那几行，
+    /// 新开的流先从这里补上（与文件里的同一行按编号只认一次）。
+    var recent: [NeutralEvent] = []
+    /// 进行中区域的当前快照（与投影层同一套值类型）：后来打开会话时据此带上正在说的那段全文与光标。
+    var live = ProjectedLiveArea()
+    /// 正在跑的命令与子代理（GLOSSARY「tools」），按调用号。
+    var running: Set<String> = []
+    /// 探头的上报序号记到哪了（没送到的那批会原样重发，按它只认第一次），连同报它的进程号——omp 重启后序号从头来。
+    /// nil = 这个终端上还没收到过。
+    var seqMark: (pid: Int32?, last: Int64)?
+  }
+
+  /// 最近落盘的事件最多留几条：盖住「记录已进内存、还没写进文件」的那一小段。
+  static let recentLimit = 32
+
   /// 这个终端上开着的一条 OpenProjected 流：对上了会话（或换了会话）时调 `switched`，这条流以「会话换了」结束；
-  /// 往上翻页问 `page`（还没读出历史的、挂着等报到的流没有）。
+  /// 中立事件交给 `receive`（还没读出历史的、挂着等报到的流没有东西可接）；往上翻页问 `page`。
   private struct OpenStream: Sendable {
     let switched: @Sendable () -> Void
+    let receive: @Sendable ([NeutralEvent]) -> Void
     let page: (@Sendable (_ before: String, _ limit: Int) -> Bridge_V1_ProjectedHistoryReply?)?
   }
 
@@ -47,6 +72,8 @@ public actor OmpAdapter: AgentAdapter {
   private let read: @Sendable (String) async throws -> TranscriptProjection
   /// 终端 → 眼下对上的会话。
   private var checkIns: [String: CheckIn] = [:]
+  /// 终端 → 它的实时状态（只有报过到的终端有）。
+  private var lives: [String: Live] = [:]
   /// 打开时还没对上、挂在终端上等的流。
   private var waiting: [String: [UUID: OpenStream]] = [:]
   /// 对上之后打开的流：等换会话。
@@ -54,6 +81,8 @@ public actor OmpAdapter: AgentAdapter {
   /// 已经记过日志的丢弃（终端号或「-」+ 会话号）：同一件事不反复记。
   private var dropped: Set<String> = []
   private var dropHcChange: (@Sendable () async -> Void)?
+  /// 角标数变了要重推卡片：宿主挂上（`HcAgentSource.refresh`），因为工具开始跑、跑完不改变 hc 的终端表。
+  private var onToolsChange: (@Sendable (String) async -> Void)?
 
   public init(hc: HcClient, log: @escaping @Sendable (String) -> Void = { _ in }) {
     self.init(hc: hc, log: log, read: { path in try readOmpProjectionRead(path: path) })
@@ -69,9 +98,23 @@ public actor OmpAdapter: AgentAdapter {
     self.read = read
   }
 
+  /// 挂上「角标数变了」（参数是终端号）。拆钩子传 nil。
+  public func setOnToolsChange(_ handler: (@Sendable (String) async -> Void)?) {
+    onToolsChange = handler
+  }
+
+  // MARK: - 上报
+
+  /// 探头的上报（上报入口按 `agent` 分过来）：是报到还是实时内容，在这里看。认不出的交出去，入口按 422 回。
+  public func ingest(_ json: HcJSON) async -> ProbeAck {
+    if let hello = ProbeHello.parse(json) { return await ingest(hello) ? .accepted : .notAccepted }
+    if let report = OmpLiveReport.parse(json) { return await ingest(report) ? .accepted : .notAccepted }
+    return .unrecognized
+  }
+
   // MARK: - 对号
 
-  /// 探头的一报道到（上报入口按 `agent` 分过来）。交出这一声有没有被认下——没有的理由记日志。
+  /// 探头的一报道到。交出这一声有没有被认下——没有的理由记日志。
   public func ingest(_ hello: ProbeHello) async -> Bool {
     let key = "\(hello.terminal ?? "-")|\(hello.sessionId)"
     guard let terminal = hello.terminal, !terminal.isEmpty else {
@@ -98,17 +141,26 @@ public actor OmpAdapter: AgentAdapter {
     {
       log("omp: omp \(version) 不在核对过的版本（\(Self.checkedVersionPrefix)x）里，按原样接")
     }
-    // 心跳：会话没换，只更新记下的那一笔
-    guard previous?.sessionId != hello.sessionId else { return true }
+    // 心跳：会话没换、也没清上下文，只更新记下的那一笔
+    guard previous?.sessionId != hello.sessionId || hello.clear else { return true }
     switch previous {
     case .none:
       let probe = hello.probe.map { "，探头 \($0)" } ?? ""
       let agent = hello.agentVersion.map { "，omp \($0)" } ?? ""
       log("omp: 终端 \(terminal) 对上了会话 \(hello.sessionId)\(probe)\(agent)")
+    case .some(let old) where old.sessionId == hello.sessionId:
+      log("omp: 终端 \(terminal) 的会话 \(hello.sessionId) 清了上下文")
     case .some(let old):
       log("omp: 终端 \(terminal) 的会话从 \(old.sessionId) 换成了 \(hello.sessionId)")
     }
-    // 第一次对上与换会话同一个动作：这个终端上开着的流都结束，手机重开
+    // 换会话、清上下文：实时状态从头来（旧会话进行中的内容、最近落盘的行、正在跑的工具都不算了；探头的序号接着记）
+    if previous != nil {
+      var fresh = Live()
+      fresh.seqMark = lives[terminal]?.seqMark
+      lives[terminal] = fresh
+    }
+    lives[terminal] = lives[terminal] ?? Live()
+    // 第一次对上、换会话、清上下文同一个动作：这个终端上开着的流都结束，手机重开
     for stream in waiting.removeValue(forKey: terminal)?.values ?? [:].values { stream.switched() }
     for stream in opened.removeValue(forKey: terminal)?.values ?? [:].values { stream.switched() }
     return true
@@ -117,6 +169,85 @@ public actor OmpAdapter: AgentAdapter {
   private func reject(_ key: String, _ line: String) -> Bool {
     if dropped.insert(key).inserted { log(line) }
     return false
+  }
+
+  // MARK: - 实时
+
+  /// 探头的一条实时上报。只认这个终端报到的正是这条会话的；别的（bridge 重启后这里还空着、换会话后旧会话迟到的）
+  /// 不认——入口回 409，探头先报一声到再送。
+  func ingest(_ report: OmpLiveReport) async -> Bool {
+    guard let terminal = report.terminal, let checkIn = checkIns[terminal],
+      checkIn.sessionId == report.sessionId
+    else { return false }
+    var live = lives[terminal] ?? Live()
+    // 没送到的会原样重发：按探头的序号只认第一次（换了进程就不比了，序号从头来）
+    var items = report.items
+    if let mark = live.seqMark, mark.pid == report.pid { items = items.filter { $0.seq > mark.last } }
+    if let last = items.last { live.seqMark = (report.pid, last.seq) }
+    guard !items.isEmpty else {
+      lives[terminal] = live
+      return true
+    }
+    // 探头截短过的落盘记录：记一行说有几条（手机上这一条是截过的，重开会话从文件读到的是全文）
+    let cut = items.flatMap { item -> [OmpLandedEntry] in
+      if case .rows(_, let landed) = item { return landed.filter { !$0.cut.isEmpty } }
+      return []
+    }
+    if !cut.isEmpty {
+      let fields = cut.prefix(3).flatMap(\.cut).joined(separator: "、")
+      log("omp: 终端 \(terminal) 的实时上报里有 \(cut.count) 条落盘记录太大、探头已截断（\(fields)）；完整内容以会话文件为准")
+    }
+    var toolsChanged = false
+    // 这份上报翻出来的全部事件：每条流一次交齐，投影层全部接上之后只发布一次
+    var batch: [NeutralEvent] = []
+    for item in items {
+      if applyTools(item, to: &live) { toolsChanged = true }
+      for event in OmpRowDictionary.events(for: item) {
+        if case .landed = event { remember(event, in: &live) }
+        live.live.apply(event)
+        batch.append(event)
+      }
+    }
+    for stream in opened[terminal]?.values ?? [:].values { stream.receive(batch) }
+    lives[terminal] = live
+    if toolsChanged, let onToolsChange { await onToolsChange(terminal) }
+    return true
+  }
+
+  /// 角标（GLOSSARY「tools」）：命令与子代理开始跑时记上、结束时去掉。后台调用（task 一类）调用先返回、事情还在跑，
+  /// 等它的进度说到结束（omp 的 `details.async.state` 不再是 running）才去掉。交出角标数有没有变（变了要重推卡片）。
+  private func applyTools(_ item: OmpLiveItem, to live: inout Live) -> Bool {
+    let before = live.running.count
+    switch item {
+    case .toolStart(_, let id, let name, _, _):
+      if OmpRowDictionary.countsTowardsTools(name) { live.running.insert(id) }
+    case .toolEnd(_, let id, _, let background):
+      if !background { live.running.remove(id) }
+    case .toolState(_, let id, _, let state):
+      if state != "running" { live.running.remove(id) }
+    case .delta, .rows, .turnDone:
+      break
+    }
+    return live.running.count != before
+  }
+
+  private func remember(_ event: NeutralEvent, in live: inout Live) {
+    live.recent.append(event)
+    if live.recent.count > Self.recentLimit { live.recent.removeFirst() }
+  }
+
+  /// 手机发了一句（message-model 05）：开着这条会话的每条流上出「发送中」占位，omp 把它写进会话时落盘的那行对上撤掉。
+  /// omp 没有排队，所以只有这一种占位。没报到的终端没有实时可等，不记；没送到终端的那句照常撤回。
+  /// 以 `/` 开头的命令不出占位（是不是你说的话由 omp 词典认）。
+  public func noteSend(_ row: HcTerminal, text: String, delivered: Bool) async {
+    let terminal = row.address
+    if delivered && !OmpRowDictionary.isSpeech(text) { return }
+    guard checkIns[terminal] != nil else { return }
+    var live = lives[terminal] ?? Live()
+    let event: NeutralEvent = delivered ? .phoneSent(text) : .phoneSendFailed(text)
+    live.live.apply(event)
+    lives[terminal] = live
+    for stream in opened[terminal]?.values ?? [:].values { stream.receive([event]) }
   }
 
   // MARK: - 打开会话
@@ -133,9 +264,12 @@ public actor OmpAdapter: AgentAdapter {
     }
     var list = Bridge_V1_ProjectedList()
     if let checkIn = checkIns[terminal] {
-      // 先登记、后读文件：读的那一会儿换了会话，这条流照样被结束
+      // 先登记、拿种子，后读文件：读的那一会儿到的上报攒在这条流里、读完按先后接上；读的那一会儿换了会话，这条流照样被结束
       let feed = ProjectedFeed(continuation: continuation)
-      opened[terminal, default: [:]][id] = OpenStream(switched: switched, page: { feed.page(before: $0, limit: $1) })
+      let live = lives[terminal] ?? Live()
+      feed.seed(recent: live.recent, live: live.live)
+      opened[terminal, default: [:]][id] = OpenStream(
+        switched: switched, receive: { feed.receive($0) }, page: { feed.page(before: $0, limit: $1) })
       continuation.onTermination = { _ in Task { await self.release(terminal: terminal, id: id) } }
       let projection: TranscriptProjection
       do {
@@ -153,7 +287,7 @@ public actor OmpAdapter: AgentAdapter {
       list.adapterState = .ok
     } else {
       list.adapterState = .notReported
-      waiting[terminal, default: [:]][id] = OpenStream(switched: switched, page: nil)
+      waiting[terminal, default: [:]][id] = OpenStream(switched: switched, receive: { _ in }, page: nil)
       continuation.onTermination = { _ in Task { await self.release(terminal: terminal, id: id) } }
     }
     return SessionContent(
@@ -179,15 +313,18 @@ public actor OmpAdapter: AgentAdapter {
 
   // MARK: - 卡片
 
-  /// 卡片上 omp 给的几项：计时取 hc 终端记录的状态时刻（与没有适配器时一致）；对上号了就有可打开的会话记录。
-  /// 角标按工具调用的起止事件数是 07 票的事，现在为 0。
+  /// 卡片上 omp 给的几项：计时取 hc 终端记录的状态时刻（与没有适配器时一致）；对上号了就有可打开的会话记录；
+  /// 角标是正在跑的命令与子代理数（按探头上报的工具调用起止算）。
   public func cardFacts(for terminal: HcTerminal) async -> CardFacts {
-    CardFacts(hasTranscript: checkIns[terminal.address] != nil, tail: TranscriptTail(stateSince: terminal.statusMs ?? 0))
+    CardFacts(
+      hasTranscript: checkIns[terminal.address] != nil,
+      tail: TranscriptTail(stateSince: terminal.statusMs ?? 0),
+      tools: Int32(lives[terminal.address]?.running.count ?? 0))
   }
 
   // MARK: - hc 表的变化
 
-  /// 挂上 hc 的变化：终端结束时清掉它对上的会话与开着的历史流。返回摘钩子。
+  /// 挂上 hc 的变化：终端结束时清掉它对上的会话、实时状态与开着的历史流。返回摘钩子。
   public func follow() async -> @Sendable () async -> Void {
     let drop = await hc.onChange { [weak self] changed, kind in
       await self?.hcChanged(changed, kind)
@@ -208,8 +345,10 @@ public actor OmpAdapter: AgentAdapter {
     for terminal in tracked where kind == .snapshot || changed.contains(terminal) {
       if let row = table[terminal], row.state == .live { continue }
       checkIns[terminal] = nil
+      lives[terminal] = nil
       waiting[terminal] = nil
-      opened[terminal] = nil
+      // 开着的流先收到「终端没了」（投影层撤掉进行中的块与占位、光标灭），不至于对着一条再也不会有事件的流干等
+      for stream in opened.removeValue(forKey: terminal)?.values ?? [:].values { stream.receive([.terminalGone]) }
     }
   }
 
