@@ -40,6 +40,10 @@
 // tool_execution_start）、工具结果在 tool_execution_end、出错的那一轮在 session_stop、/clear 的边界在 session_clear、
 // 压缩在 session_compact，与最后写进会话文件的行逐字段相同。所以除了流式片段，每个事件上都把会话管理器里新出现的记录
 // 对一遍、新来的报上去——不盯会话文件。AI 的记录和它对应的请求按先后配（message_end 的先后 = 记录出现的先后）。
+// 一条记录比它自己的 message_end 晚一步才进会话管理器（omp 19.4.5 的源码：落盘排在上一条的后面，不让扩展的通知拖住它）——
+// 所以在某个事件的回调里对账，看到的是这个事件之前记下的；一条消息的记录要到订着的「下一个事件」才对得出来。AI 的记录、
+// 工具结果后面都紧跟着别的事件；你那句话后面紧跟的只有回复的开始（message_start，在第一段片段之前）——所以「消息开始」
+// 必须订（2026-12-06 对着已部署的 bridge 真机核出来的：不订要等这一轮说完才看得到它，手机上的「发送中」占位挂了 7 秒）。
 
 import { readFileSync } from "node:fs";
 
@@ -74,9 +78,9 @@ const PAIRING = {
 	session_tree: "branch",
 	session_clear: "clear",
 };
-// 其余订阅的事件（主会话的）
+// 其余订阅的事件（主会话的）。消息的开始 / 结束也要订，理由见文件开头「落盘的记录怎么取」的最后一段
 const EVENTS = [
-	"agent_start", "agent_end", "turn_start", "turn_end", "message_update", "message_end",
+	"agent_start", "agent_end", "turn_start", "turn_end", "message_start", "message_update", "message_end",
 	"tool_execution_start", "tool_execution_update", "tool_execution_end",
 	"auto_compaction_end", "session_compact", "session_stop",
 ];

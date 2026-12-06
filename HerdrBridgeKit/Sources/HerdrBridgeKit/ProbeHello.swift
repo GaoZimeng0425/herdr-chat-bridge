@@ -5,7 +5,7 @@ import Foundation
 ///
 /// 线上格式（v1）——与 Mods 同一个上报入口、同一套口令，信封多一个 `agent`：
 /// ```
-/// {"v":1,"agent":"omp","ev":"hello","probe":{"name":"herdr-chat-bridge","version":"0.2.0"},"agentVersion":"19.4.4",
+/// {"v":1,"agent":"omp","ev":"hello","probe":{"name":"herdr-chat-bridge","version":"0.2.1"},"agentVersion":"19.4.4",
 ///  "term":"t1rk","pid":4711,"sid":"<会话号>","file":"/Users/…/….jsonl","why":"start","t":1764498300000}
 /// ```
 /// - `agent` 必填：hc `status.app` 的原值，上报入口按它分给对应适配器。Mods 的上报不带这个字段。

@@ -228,7 +228,7 @@ struct OmpProbeScriptTests {
       #expect(posted?["file"]?.string == "/tmp/s-a.jsonl")
       #expect(posted?["hasToken"]?.bool == true)
       #expect(posted?["probe"]?["name"]?.string == "herdr-chat-bridge")
-      #expect(posted?["probe"]?["version"]?.string == "0.2.0")
+      #expect(posted?["probe"]?["version"]?.string == "0.2.1")
       #expect(posted?["probe"]?.object?.count == 2, "probe 只报名字与版本，不把整份 probe.json 带上")
       #expect(posted?["agentVersion"]?.string == "19.4.3")
       #expect(posted?["pid"]?.int64 == Int64(harness.pid), "报的是 omp 进程自己的进程号")
@@ -436,6 +436,28 @@ struct OmpProbeScriptTests {
         ])
       _ = await postsAfterSettling(harness)
       expectEqual(liveItems(harness).count, 7, "同样的进度不重复报")
+    }
+  }
+
+  /// omp 里的先后（omp 19.4.5）：一条消息的记录比它自己的 message_end 晚一步才进会话管理器，探头在某个事件的回调里对账，
+  /// 看到的是这个事件之前记下的。你那句话的开始 / 结束紧挨着来、那时它还没进去；紧接着是回复的开始——要在这儿就报上去
+  /// （赶在第一段片段之前），手机上的「发送中」占位才撤得掉。真机核验抓到的：原先没订「消息开始」，片段那条热路径又不对
+  /// 会话管理器，这句话要等这一轮的 AI 记录落盘才看得到（实测占位挂了 7 秒）。
+  @Test func aSentMessageLandsBeforeTheFirstPieceOfTheReply() async throws {
+    try await withProbe { _, _, _, harness in
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+      live(harness, "agent_start")
+      live(harness, "turn_start", payload: ["turnIndex": .number(0)])
+      live(harness, "message_start", payload: message("user", [text("你好")]))
+      live(harness, "message_end", payload: message("user", [text("你好")]))
+      // 回复开始（第一段片段之前）：到这个事件才看得到你那句话的记录
+      live(
+        harness, "message_start", payload: message("assistant", []),
+        entries: [entry("e1", "message", parent: nil, message("user", [text("你好")]))])
+      live(harness, "message_update", payload: block("thinking", index: 0, "想想"))
+      let got = await items(harness, 2) ?? []
+      expectEqual(shapes(Array(got.prefix(2))), ["rows e1", "delta thinking 块0：想想"])
     }
   }
 

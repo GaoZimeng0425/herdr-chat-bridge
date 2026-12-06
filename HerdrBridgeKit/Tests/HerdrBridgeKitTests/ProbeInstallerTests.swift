@@ -61,10 +61,10 @@ struct ProbeInstallerTests {
       #expect(installed == bundled, "\(file) 应与打进 app 的那份逐字节相同")
     }
     let status = sandbox.installer.status()
-    #expect(status == ProbeInstaller.Status(installed: true, version: "0.2.0", filesStale: false, bundledVersion: "0.2.0"))
+    #expect(status == ProbeInstaller.Status(installed: true, version: "0.2.1", filesStale: false, bundledVersion: "0.2.1"))
     #expect(
       text(sandbox.ompAgentDir.appendingPathComponent("config.yml")) == "# 用户的 omp 配置\n", "不写 omp 的配置文件")
-    #expect(lines(sandbox, "omp 安装器：已装进 omp（探头 0.2.0）") == 1, "\(sandbox.log.lines)")
+    #expect(lines(sandbox, "omp 安装器：已装进 omp（探头 0.2.1）") == 1, "\(sandbox.log.lines)")
   }
 
   /// 上报配置（入口地址与口令）是 bridge 起上报入口时写进探头目录的：写对、只给本用户读；安装器自己不写它、也不动它。
@@ -105,7 +105,7 @@ struct ProbeInstallerTests {
     let sandbox = try ProbeSandbox()
     _ = try await sandbox.installer.ensureInstalled()
     let manifest = sandbox.source.appendingPathComponent("probe.json")
-    try text(manifest).replacingOccurrences(of: "0.2.0", with: "0.3.0")
+    try text(manifest).replacingOccurrences(of: "0.2.1", with: "0.3.0")
       .write(to: manifest, atomically: true, encoding: .utf8)
     let script = sandbox.source.appendingPathComponent("index.js")
     try ("// 0.3.0\n" + text(script)).write(to: script, atomically: true, encoding: .utf8)
@@ -156,7 +156,7 @@ struct ProbeInstallerTests {
 
     #expect(ProbeSandbox.files(in: sandbox.home) == Self.untouchedHome, "回到安装前的样子")
     #expect(
-      sandbox.installer.status() == ProbeInstaller.Status(installed: false, version: nil, filesStale: false, bundledVersion: "0.2.0"))
+      sandbox.installer.status() == ProbeInstaller.Status(installed: false, version: nil, filesStale: false, bundledVersion: "0.2.1"))
     #expect(lines(sandbox, "omp 安装器：已从 omp 卸载") == 1, "\(sandbox.log.lines)")
     let again = try await sandbox.installer.ensureInstalled()
     #expect(again == .installed)
