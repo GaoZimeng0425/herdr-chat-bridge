@@ -22,7 +22,7 @@ Tailscale 连 `<tailscale-ip>:7790`（明文 h2c）。（zcode 第二来源已�
 | `bridge/` | **（已删，cutover 08）** 能力全部迁入 `HerdrBridgeKit/`（hcClient/ChatHub/transcriptReader/normalize + zcode 全链路）；契约在 proto | 迁移 01-08 票记录在 `.scratch/swift-grpc-bridge/` |
 | 确认流程 | **stateless-bridge 10–12 全 done（2026-11-24）**：PermissionRequest hook 为主（工具权限、选择题 AskUserQuestion，手机/平板/电脑先答者生效），hook 覆盖不到的终端弹框（信任文件夹等）与 hook 失效时**读屏兜底**（屏幕原文 + 解析出的选项，作答服务端重读核对后按键）；`ReadScreen` 已实装；详见技术方案 §6 | 三票各自真机验收过（工单 `.scratch/stateless-bridge/issues/10–12`） |
 | `mac/` | **HerdrChatBridge.app**（SwiftUI MenuBarExtra，LSUIElement）：状态图标（**C·herd 自绘剪影三态** `StatusBarGlyph.swift`：素形=hc 通/感叹号角标=hc 未通/斜杠=未运行）、启停 bridge、SMAppService 登录项开关、打开日志、退出；**「显示配对二维码」小窗**（R9，2026-11-21：`PairQrView` + kit `PairPayload`/`QrCode`）；单进程（05 票收编，多进程体系下线）；`build.sh` 一键构建 | SwiftPM 构建 + 组包脚本 27 项行为测试；换构建链后的部署核对（2026-11-25：进程路径/签名者/登录项/7790 均对上）；菜单栏图标真机验证（2026-11-21）；QR golden+往返测试；**新构建链的真机眼验留用户**（图标三态、配对二维码、登录项开关、手机回连） |
-| `android/` | **UI v2（定稿 B·Grok 风）已装机**：底部三 Tab Inbox/Spaces/设置；Inbox=需要你→置顶→回复中→空闲→完成(折叠)（看板 chips 已于 2026-12-01 删除）；**会话卡片 v2（session-card-v2，2026-12-01）**：左中右三栏全部单行（头像 / 标题 · 空间 `#tab` · 模型 · effort / 时间 · 四态状态标记（兼未读）· 浅橘 tools 角标）+ 底部上下文用量进度条 + 圆角竖折的单层子会话（agent 与普通程序都挂在父卡下，普通程序点开是只读终端画面）；Spaces 一列+空间内列表；会话页 AI 无气泡（secondary 色文本流，弃 CLAUDE 标）+工具段跨消息合成一簇+markdown 样式（码块底/链接 tint）+确认面板覆盖 Composer+滑到顶加载更早（HistoryProjected）；**实时内容（message-model 09 起只走新路：照投影层的整串与四种操作画）**：逐段正文、思考中、工具卡开始就出现、你说的话的占位（发送中 / 等待中）、打字光标（投影层定位）、图片按引用取；**首启引导=扫码配对主按钮（手输兜底）+ 设置「重新配对」**（R9：CameraX+zxing，旋转/解码在 `net/QrDecode.kt` 带 6 测试；断开连接=解配对回引导页，两端同语义）；**C·herd 自定义 launcher 图标**；**搜索 / 跳转（parity-1-discover 04，2026-12-02）**：Inbox 标题下常驻搜索框，搜索页按标题 / 空间 / 标签页 / 目录末段 / 子会话名过滤，结果 = 会话卡片 + 空间行两组，pad 占左栏 | `testDebugUnitTest` 全绿（spotless+截图 verify 机器门槛）；扫码配对真机眼验过（2026-11-21） |
+| `android/` | **UI v2（定稿 B·Grok 风）已装机**：底部三 Tab Inbox/Spaces/设置；Inbox=需要你→置顶→回复中→空闲→完成(折叠)（看板 chips 已于 2026-12-01 删除）；**会话卡片 v2（session-card-v2，2026-12-01）**：左中右三栏全部单行（头像 / 标题 · 空间 `#tab` · 模型 · effort / 时间 · 四态状态标记（兼未读）· 浅橘 tools 角标）+ 底部上下文用量进度条 + 圆角竖折的单层子会话（agent 与普通程序都挂在父卡下，普通程序点开是只读终端画面）；Spaces 一列+空间内列表；会话页 AI 无气泡（secondary 色文本流，弃 CLAUDE 标）+工具段跨消息合成一簇+markdown 样式（码块底/链接 tint）+确认面板覆盖 Composer+滑到顶加载更早（HistoryProjected）；**实时内容（message-model 09 起只走新路：照投影层的整串与四种操作画）**：逐段正文、思考中、工具卡开始就出现、你说的话的占位（发送中 / 等待中）、打字光标（投影层定位）、图片按引用取；**首启引导=扫码配对主按钮（手输兜底）+ 设置「重新配对」**（R9：CameraX+zxing，旋转/解码在 `net/QrDecode.kt` 带 6 测试；断开连接=解配对回引导页，两端同语义）；**C·herd 自定义 launcher 图标**；**搜索 / 跳转（parity-1-discover 04，2026-12-02）**：Inbox 标题下常驻搜索框，搜索页按标题 / 空间 / 标签页 / 目录末段 / 子会话名过滤，结果 = 会话卡片 + 空间行两组，pad 占左栏；**新建会话（new-space-and-session，2026-12-06）**：列表页右下角浮动「+」→ 新建会话面板（放进哪 / 新空间的目录与名字 / 可选第一句），建完直接进会话；空间按身份寻址（`spaceKey`），标准件 `Fab` / `GhostField` / `CreateSessionEntry` | `testDebugUnitTest` 全绿（spotless+截图 verify 机器门槛）；扫码配对真机眼验过（2026-11-21） |
 | `ios/` | xcodegen 工程 + SwiftUI（07 票最小闭环：Inbox/聊天/设置）；**扫码配对 sheet**（R9：AVFoundation，引导/设置双入口；`NSCameraUsageDescription` 已声明；`DEVELOPMENT_TEAM` 收编 project.yml）；**message-model 09 起客户端库只走 OpenProjected**：发送成功即撤本地那句，而 iOS 不画进行中区域——那句话要等落盘才重新出现（回复中途说的会消失一整轮），按「iOS 暂缓」不修 | xcodebuild BUILD SUCCEEDED；扫码 sheet **真机眼验留用户**（Xcode 连机 Run） |
 | `protocol/` | **（已删，cutover 08）** WS fixtures 体系随旧层退役；Swift 测试输入在 `HerdrBridgeKit/Tests/Fixtures/` | — |
 
@@ -66,6 +66,16 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 本轮新踩的坑
 
+- **重录截图基线时只核了「差异是不是都来自新按钮」，没问「新按钮该不该出现在这一页」（2026-12-06）**：Pad 左栏的搜索页本来
+  不该有浮动「+」，我重录基线时看到按钮、只确认了「差异就是按钮」，规格轴评审员才在基线里看出它盖着搜索结果、还挡末行。
+  重录基线要逐张对着规格问一遍「这一页该有这个新元素吗」，别只做差分归因。
+- **评审员看的是分支的检出，看不到只提交在 main 上的文档**：spec 与术语表词条在 main（文档改动直接在 main），功能分支是从更早
+  的点拉出来的——规范轴评审员因此把「ADR 指向的术语表词条不存在」报成了 P2。派评审前先把 main 并进分支，或在说明里点明。
+- Swift 一次性子进程的超时只发 SIGTERM 不够：吞了它的子进程会让等它的线程一直挂着——温和终止后 2 秒仍不退要强杀
+  （`HerdrAppSessionCreator.runSync`，有用例钉）。给带口令的 gRPC 一元调用写辅助函数别写成泛型（`Message: Sendable` 约束不够，
+  编译器只说「failed to produce diagnostic」）；调用要带 `request:` 标签才走得到带元数据的那个重载。
+- 临时汇总脚本的参数单位写错（把秒标成分钟），差点把「0 条」当成测试结果——数字要有出处：结果文件的条数与新旧要一起看。
+
 - **Mac app 升级 Mods 后，开着的 Claude 会话带着旧版继续跑，而且是无声的半残（2026-12-05 用户报 bug 才发现，已存在两天）**：
   旧版的流式片段格式没变所以回复照常冒字，落盘行的上报（`append`）却被 422 拒掉——用户看到的是「自己发的话消失」，
   日志里是每条一行的 422 刷屏。排查口径：手机实时内容不对，先看 `~/Library/Logs/herdr-chat-bridge.log` 里的
@@ -98,6 +108,21 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **手机上新建空间和会话（new-space-and-session，2026-12-06 三票收官：快进合并 main `c9ec23f`，12:03 从 main 部署，APK 12:04
+  从 main 出、设备没连没装；部署租约归 main）**：列表页右下角多一个浮动「+」（手机 Inbox / Spaces、Pad 左栏、单栏的空间内页；
+  搜索页与手机设置页没有），点开是底部弹出的新建会话面板——先选「放进哪」（现有空间之一，或「新空间…」给目录与可选的名字），
+  可以顺手写第一句；建完直接进这条会话（Pad 开在右栏）。新建经 Mac 上的 Herdr 窗口程序（bridge 起一次性子进程
+  `herdr-app do tab.new|space.new '<一个 JSON 对象>'`，技术方案 §2.7、ADR 0002），Herdr.app 没开时手机报「没能新建」和原因，
+  不拉起、不换起法。空间从此有身份（协议 `Space.id` / `folder`，按终端的 `herdr.space` 标签聚合，重名的空间分得开；Android 按
+  id 寻址，旧 bridge 退回按名字）。记录在 `.scratch/new-space-and-session/`。
+  - 验证：Swift 全量 `--no-parallel` 518 绿、Android 全量 597 绿；对本机真 Herdr 走了两遍（真实实现直连、对已部署 bridge 走
+    网络入口）——建空间 → 加标签页 → 认不存在的空间拿到 Herdr 自己的报错 → 关空间清理干净，快照里空间都带 id 与目录；
+    两轴评审合并前一次（规范轴 COMMENT；规格轴一条 P1 = Pad 左栏开着搜索时「+」盖在搜索结果上，已返修并复审通过）。
+  - **待用户**：① 手机和 Pad 装 main 出的 APK（`android/app/build/outputs/apk/debug/app-debug.apk`，12:04:31 出；旧包配新 bridge
+    能用，只是没有「+」）；② 真机眼验清单在票 03「待用户」；③ 端到端（第一句随启动发出、回复逐段出现）要 Claude 还在登录态——
+    12-05 晚这台 Mac 上登录已到期（`/login`）；④ 眼验完 `zsh mac/build.sh --release`。
+  - 已知边界（都记在票面）：旧 APK 配新 bridge 时出现同名空间，旧包的 Spaces 页会因 key 重复崩（现有空间无重名，装新包即了）；
+    app 被系统恢复时带回旧的钻入状态，那一页点返回再进即可；建完立刻打开可能先看到失败态，点重试。
 - **agent-adapters 06「omp 历史」已合并部署（2026-12-05，ff 到 `c0c7a04`：`8093a9a` + `a6dcc00` + 文档 `8fd2e55` + 评审返修 `c0c7a04`；18:04 从 main 部署；
   纯 bridge，不用换 APK；部署租约归 main）**：点开报过到的 omp 会话，bridge 整读一次它的会话文件、经 omp 词典（`OmpRowDictionary`）翻成中立行，
   当前分支照 omp 自己的读法（`OmpSessionTree`：末条记录带的叶子 → 顺 `parentId` 往上 → `/clear` 边界之后），整份投影跟着 OpenProjected 流留在内存、
@@ -309,8 +334,10 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   （`AppViewModel.openChat` 只在打开下一条时取消旧的），所以手机停在列表页时 Mac 上仍有一个约 0.7% CPU 的
   监听（跟随器；已随 mods-live-channel 票 08 删除；票 09 实测开着一条空闲会话的流 30 秒 CPU 与不开流相同，见技术方案 §4.5）——既有行为，不是这次的
   bug。曾建议「返回列表即关流」，用户否了（2026-11-29），不改。
-- **未排查**：bridge 日志自 11-27 起偶发「hc 事件解析失败已跳过」（`HcClient.processNotification` 收到的
-  `event` 缺 `seq` / `terminal` / `type` 之一；原始事件没落日志，所以还不知道 hc 发来的是什么形状）。
+- **已查明并修掉（2026-12-06，new-space-and-session 01）**：bridge 日志自 11-27 起偶发「hc 事件解析失败已跳过」——那是 Herdr 的
+  布局事件 `doc`（`{data:{name:"herdr-app",version:N}, seq, type:"doc"}`，没有 terminal），`HcClient.processNotification` 原先把它当成
+  缺字段的事件记了下来；现在先看 `seq` / `type`（缺了才记「解析失败」），没有 terminal 的静默跳过。部署后建了又关空间（布局变过）
+  没有再出这条日志。
 - **新 feature 线（2026-11-28 拍板）：对标 Moshi × Herdr 官方手机 app 的功能补齐**——PRD `.scratch/mobile-parity/prd.md`
   （五步路线图：发现 → 发送 → 通知 → 洞察 → 多机；功能差集与编排借鉴），线稿 `prototype/parity-wireframe.png`，竞品画廊
   `prototype/refs-gallery-v2.html`。**步 1「看得见、找得到」已 grill 三轮定稿并拆票**：spec 与七张票在
