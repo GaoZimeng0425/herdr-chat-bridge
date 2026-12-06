@@ -11,7 +11,6 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,8 +36,7 @@ import androidx.navigation.toRoute
 import dev.local.herdrchat.ui.AppViewModel
 import dev.local.herdrchat.ui.ChatScreen
 import dev.local.herdrchat.ui.ChatVisibility
-import dev.local.herdrchat.ui.CreateSessionSheet
-import dev.local.herdrchat.ui.Fab
+import dev.local.herdrchat.ui.CreateSessionEntry
 import dev.local.herdrchat.ui.MainShell
 import dev.local.herdrchat.ui.OnboardingScreen
 import dev.local.herdrchat.ui.PadLayoutMode
@@ -304,13 +302,13 @@ fun RootNav(
                             nav.navigate(agentRoute(agent))
                         })
                         // 空间内页的浮动「+」：默认就建在这个空间里
-                        Fab(
-                            onClick = { vm.openCreateSheet(space.key) },
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = S.fabEnd, bottom = S.fabBottom),
+                        CreateSessionEntry(
+                            createSheet,
+                            snapshot.spaces,
+                            onOpen = { vm.openCreateSheet(space.key) },
+                            onDismiss = vm::closeCreateSheet,
+                            onCreate = vm::createSession,
                         )
-                        CreateSessionSheet(createSheet, snapshot.spaces, onDismiss = vm::closeCreateSheet, onCreate = vm::createSession)
                     }
                 }
                 composable<Chat> { entry ->

@@ -24,7 +24,6 @@ import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.FontScale
 import dev.local.herdrchat.ui.theme.HerdrTheme
-import dev.local.herdrchat.ui.theme.S
 
 /** 主 Tab（页序即 pager 下标）。手机三 Tab；pad 双栏只有 Inbox/Spaces 两 tab + ⚙。 */
 internal enum class MainTab(val label: String) {
@@ -219,15 +218,14 @@ private fun PhoneTabs(
             }
         }
         // 浮动「+」与新建面板（new-space-and-session 03）：Inbox / Spaces 页有，设置页不放
-        if (tab != MainTab.Settings.ordinal) {
-            Fab(
-                onClick = onOpenCreate,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = S.fabEnd, bottom = S.fabBottom),
-            )
-        }
-        CreateSessionSheet(ui = createSheet, spaces = snapshot.spaces, onDismiss = onDismissCreate, onCreate = onCreateSession)
+        CreateSessionEntry(
+            ui = createSheet,
+            spaces = snapshot.spaces,
+            onOpen = onOpenCreate,
+            onDismiss = onDismissCreate,
+            onCreate = onCreateSession,
+            showFab = tab != MainTab.Settings.ordinal,
+        )
         FloatingTabBar(
             tabs = MainTab.entries.map { tab ->
                 if (tab == MainTab.Inbox) inboxTabSpec(snapshot.agents) else TabSpec(tab.label, tab.icon)

@@ -33,7 +33,6 @@ import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.Space
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
-import dev.local.herdrchat.ui.theme.S
 
 /**
  * pad 双栏 shell（android-pad 02 票，Expanded ≥840dp）：ListDetailPaneScaffold——
@@ -69,7 +68,7 @@ fun PadShell(
     hazeState: HazeState? = null,
     autoFocusSearch: Boolean = true,
     onOpenUsage: () -> Unit = {},
-    /** 新建面板（new-space-and-session 03）：左栏任何列表页都能点「+」。 */
+    /** 新建面板（new-space-and-session 03）：左栏的列表页都能点「+」。 */
     createSheet: CreateSheetUi = CreateSheetUi(),
     onOpenCreate: () -> Unit = {},
     onCreateSession: (NewSessionDraft) -> Unit = {},
@@ -181,14 +180,16 @@ private fun PadListPane(
                 }
             }
         }
-        // 浮动「+」与新建面板（new-space-and-session 03）：左栏任何列表页都能新建
-        Fab(
-            onClick = onOpenCreate,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = S.fabEnd, bottom = S.fabBottom),
+        // 浮动「+」与新建面板（new-space-and-session 03）：左栏的列表页都能新建；搜索占左栏时不放按钮
+        // （搜索列表没给它留位，放了会挡住末行）
+        CreateSessionEntry(
+            ui = createSheet,
+            spaces = snapshot.spaces,
+            onOpen = onOpenCreate,
+            onDismiss = onDismissCreate,
+            onCreate = onCreateSession,
+            showFab = !searchShowing,
         )
-        CreateSessionSheet(ui = createSheet, spaces = snapshot.spaces, onDismiss = onDismissCreate, onCreate = onCreateSession)
         FloatingTabBar(
             tabs = listOf(
                 inboxTabSpec(snapshot.agents),

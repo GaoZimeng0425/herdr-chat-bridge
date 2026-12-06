@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -83,6 +84,30 @@ fun CreateSessionSheet(
     ) {
         CreateSessionContent(spaces, preset = ui.preset, submitting = ui.submitting, onCreate = onCreate)
     }
+}
+
+/**
+ * 列表页右下角的浮动「+」连同它呼出的新建面板：三处列表页（手机的 Tab 页、pad 左栏、单栏的空间内页）
+ * 是同一种装配。面板开着时页面切不走，所以 [showFab] 为假的页面（搜索页不放按钮）上面面板必然是关着的。
+ */
+@Composable
+fun BoxScope.CreateSessionEntry(
+    ui: CreateSheetUi,
+    spaces: List<Space>,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    onCreate: (NewSessionDraft) -> Unit,
+    showFab: Boolean = true,
+) {
+    if (showFab) {
+        Fab(
+            onClick = onOpen,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = S.fabEnd, bottom = S.fabBottom),
+        )
+    }
+    CreateSessionSheet(ui, spaces, onDismiss, onCreate)
 }
 
 /** 面板正文：放进哪 → （新空间才有）目录与名字 → 第一句 → 创建。空间多时整张面板内滚。 */
