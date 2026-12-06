@@ -189,6 +189,16 @@ struct SessionCreatorLoopbackTests {
     }
   }
 
+  /// 选了现有空间但身份是空的：不合法（空的身份往下传，Herdr 可能当成「当前选中的空间」）。
+  @Test func emptySpaceIdIsInvalidArgument() async throws {
+    let fake = FakeCreator()
+    try await withServer(creator: fake) { server, _ in
+      let error = try await createSessionError(server) { $0.space = "" }
+      #expect(error.code == .invalidArgument)
+      #expect(await fake.calls.isEmpty, "空的身份不打到下游")
+    }
+  }
+
   /// 新空间目录：空、或不以 / 与 ~ 开头都不合法。
   @Test func folderMustBeEmptyOnlyAsAbsolutePathOrTilde() async throws {
     let fake = FakeCreator()

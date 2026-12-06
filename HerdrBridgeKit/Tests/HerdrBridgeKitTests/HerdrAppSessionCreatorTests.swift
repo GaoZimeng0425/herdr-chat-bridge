@@ -257,4 +257,38 @@ struct HerdrAppSessionCreatorTests {
     #expect(pid > 0, "记账里应带 pid")
     #expect(await awaitUntil { kill(pid, 0) != 0 }, "pid \(pid) 应已退出")
   }
+
+  /// 子进程不理温和终止信号（吞了 SIGTERM）：到点照样判超时，稍后被强杀，不留孤儿。
+  @Test func hangThatIgnoresTermIsStillTimedOutAndKilled() async throws {
+    let log = FileManager.default.temporaryDirectory
+      .appendingPathComponent("herdr-argv-\(UUID().uuidString).log")
+    let exe = try makeExecutable(mode: "hang_ignore_term", argvLog: log)
+    defer { try? FileManager.default.removeItem(at: exe) }
+    let creator = makeCreator(executable: exe, socketPath: silentSocket, timeout: .milliseconds(400))
+    // create() 自己若挂住不返回，6 秒后判失败——不让一条用例卡住整个测试运行
+    let verdict = await withTaskGroup(of: String.self) { group in
+      group.addTask {
+        do {
+          _ = try await creator.create(.inSpace(id: "sp9", firstMessage: nil))
+          return "没报错"
+        } catch let error as SessionCreatorError {
+          return "\(error)"
+        } catch {
+          return "别的错误：\(error)"
+        }
+      }
+      group.addTask {
+        try? await Task.sleep(for: .seconds(6))
+        return "挂住没返回"
+      }
+      let first = await group.next() ?? "?"
+      group.cancelAll()
+      return first
+    }
+    #expect(verdict.contains("超时"), "吞 SIGTERM 的子进程也应判超时，实际：\(verdict)")
+    let pid = try recordedArgv(log).1
+    #expect(pid > 0, "记账里应带 pid")
+    let gone = await awaitUntil { kill(pid, 0) != 0 }
+    #expect(gone, "pid \(pid) 应已被强杀")
+  }
 }

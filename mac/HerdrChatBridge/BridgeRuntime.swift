@@ -149,9 +149,7 @@ final class BridgeRuntime: ObservableObject {
       let usage = AccountUsageBoard()
       // 新建会话的下游（new-space-and-session 01）：调 Herdr 窗口程序的一次性子进程；
       // 可执行文件定位在配置加载时已解析（GUI 进程的 PATH 很短）
-      let sessionCreator = HerdrAppSessionCreator(
-        executable: config.herdrAppCommand.first ?? "herdr-app",
-        log: { LogSink.shared.write($0) })
+      let sessionCreator = HerdrAppSessionCreator(executable: config.herdrAppCommand.first ?? "herdr-app")
 
       // 状态回流：hc up/down + 终端计数（回调在 HcClient 的执行上下文，跳回主演员）
       dropHcState = await hc.onHcState { [weak self] state in

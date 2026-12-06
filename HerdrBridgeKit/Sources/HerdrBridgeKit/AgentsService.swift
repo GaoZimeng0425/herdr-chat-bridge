@@ -115,6 +115,8 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
     let firstMessage = trimmed(request.firstMessage)
     switch request.place {
     case .space(let id):
+      // 空的身份不能往下传：Herdr 可能把「没给」当成 Mac 上当前选中的空间
+      guard !id.isEmpty else { throw invalid("要选放进哪：现有空间的身份是空的") }
       guard (firstMessage?.count ?? 0) <= 20_000 else {
         throw invalid("第一句太长（> 20000 字）")
       }

@@ -62,18 +62,15 @@ public struct HerdrAppSessionCreator: SessionCreator {
   public let socketPath: String
   /// 子进程限时（实测 55–153 毫秒返回；超时把子进程杀掉）。
   public let timeout: Duration
-  public let log: @Sendable (String) -> Void
 
   public init(
     executable: String,
     socketPath: String = NSString(string: "~/.config/herdr-app/herdr-app.sock").expandingTildeInPath,
-    timeout: Duration = .seconds(10),
-    log: @escaping @Sendable (String) -> Void = { _ in }
+    timeout: Duration = .seconds(10)
   ) {
     self.executable = executable
     self.socketPath = socketPath
     self.timeout = timeout
-    self.log = log
   }
 
   public func create(_ session: NewSession) async throws -> CreatedSession {
@@ -98,10 +95,8 @@ public struct HerdrAppSessionCreator: SessionCreator {
     let outcome = await Self.run([executable, "do", commandName, json], timeout: timeout)
     switch outcome {
     case .spawnFailed(let reason):
-      log("新建会话失败：herdr-app 起不来（\(reason)）")
       throw SessionCreatorError.notInstalled
     case .timedOut:
-      log("新建会话失败：herdr-app 超时没回复，子进程已杀掉")
       throw SessionCreatorError.timedOut
     case .succeeded(let stdout, let stderr):
       guard let created = Self.readReply(stdout) else {
@@ -193,9 +188,14 @@ public struct HerdrAppSessionCreator: SessionCreator {
     }
     let killed = KillFlag()
     let watchdog = DispatchWorkItem {
-      if process.isRunning {
-        killed.set()
-        process.terminate()
+      guard process.isRunning else { return }
+      killed.set()
+      process.terminate()
+      // 子进程可能不理温和终止（吞了 SIGTERM）：再等一小会儿强杀，别让等它的线程陪它挂到天荒地老
+      DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(2)) {
+        if process.isRunning, process.processIdentifier > 0 {
+          kill(process.processIdentifier, SIGKILL)
+        }
       }
     }
     let milliseconds = Int(

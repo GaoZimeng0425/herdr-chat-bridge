@@ -693,7 +693,8 @@ public nonisolated struct Bridge_V1_CreateSessionRequest: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// 放进哪：现有空间（Space.id，目录跟随该空间）或新空间；两者必选其一，都不给 → INVALID_ARGUMENT
+  /// 放进哪：现有空间（Space.id，目录跟随该空间）或新空间；两者必选其一，都不给、或 space 给了空串
+  /// → INVALID_ARGUMENT（空的身份不往下传：Herdr 可能把它当成 Mac 上当前选中的空间）
   public var place: Bridge_V1_CreateSessionRequest.OneOf_Place? = nil
 
   public var space: String {
@@ -717,7 +718,8 @@ public nonisolated struct Bridge_V1_CreateSessionRequest: Sendable {
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
-  /// 放进哪：现有空间（Space.id，目录跟随该空间）或新空间；两者必选其一，都不给 → INVALID_ARGUMENT
+  /// 放进哪：现有空间（Space.id，目录跟随该空间）或新空间；两者必选其一，都不给、或 space 给了空串
+  /// → INVALID_ARGUMENT（空的身份不往下传：Herdr 可能把它当成 Mac 上当前选中的空间）
   public nonisolated enum OneOf_Place: Equatable, Sendable {
     case space(String)
     case newSpace(Bridge_V1_NewSpace)

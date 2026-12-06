@@ -267,7 +267,8 @@ message LabelRequest {
 
 // 新建会话的请求（new-space-and-session 01）。名字、目录、第一句都原样交给 Herdr，不经 shell。
 message CreateSessionRequest {
-  // 放进哪：现有空间（Space.id，目录跟随该空间）或新空间；两者必选其一，都不给 → INVALID_ARGUMENT
+  // 放进哪：现有空间（Space.id，目录跟随该空间）或新空间；两者必选其一，都不给、或 space 给了空串
+  // → INVALID_ARGUMENT（空的身份不往下传：Herdr 可能把它当成 Mac 上当前选中的空间）
   oneof place {
     string space = 1;
     NewSpace new_space = 2;

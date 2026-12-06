@@ -8,10 +8,12 @@
   exit1           stderr 吐一行、stdout 空，退出 1（输出不是成功 JSON）
   missing_fields  退出 0 但回复缺 tab / terminal
   hang            睡 60 秒（等超时被杀）
+  hang_ignore_term  吞掉 SIGTERM 后睡 60 秒（温和终止对它无效，只有强杀能结束它）
 argv 逐次记进 FAKE_HERDR_ARGV_LOG（JSON 数组一行，末尾带自己的 pid）。
 """
 import json
 import os
+import signal
 import sys
 import time
 
@@ -24,6 +26,10 @@ if path:
         f.write(json.dumps(args[1:] + [os.getpid()]) + "\n")
 
 if mode == "hang":
+    time.sleep(60)
+    sys.exit(0)
+if mode == "hang_ignore_term":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
     time.sleep(60)
     sys.exit(0)
 if mode == "error":
