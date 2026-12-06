@@ -210,6 +210,24 @@ struct OmpApprovalLoopbackTests {
     }
   }
 
+  /// 卡上的时刻是探头挂起这条审批时记的那个（请求体重挂时不变，卡的时刻也就不变），不是 bridge 收到它的时刻。
+  @Test func theCardKeepsTheMomentTheProbeHeldIt() async throws {
+    try await base.withWorld { world, _ in
+      try await base.client(world) { chat, _ in
+        #expect(await base.posted(world, base.hello(sid: "s-a")) == 200)
+        let stream = open(world, chat)
+        _ = await stream.shapes(1)
+        _ = hold(world, approval())
+        _ = hold(world, approval())
+        let stamps = await stream.events(3).compactMap { event -> Int64? in
+          if case .prompt(let prompt) = event.kind { return prompt.createdAt }
+          return nil
+        }
+        expectEqual(stamps, [1_764_498_300_000, 1_764_498_300_000])
+      }
+    }
+  }
+
   /// 手机拒绝 → 那条挂着的请求拿到「拒绝」（omp 拿到的是这次调用被拒绝，不是整轮被打断），卡以「已作答」撤掉。
   @Test func thePhonesDenyIsHandedToTheHeldRequestAsDeny() async throws {
     try await base.withWorld { world, _ in

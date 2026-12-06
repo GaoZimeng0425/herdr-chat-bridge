@@ -81,6 +81,18 @@ public actor PendingApprovals {
       case probe
     }
 
+    /// hook 送来的才有的原始入参（选择题作答要原样带回）；探头送来的没有。
+    var hookRequest: PermissionHookRequest? {
+      if case .hook(let request) = origin { return request }
+      return nil
+    }
+
+    /// 是探头挂着的请求送来的（omp 的审批）。
+    var fromProbe: Bool {
+      if case .probe = origin { return true }
+      return false
+    }
+
     let terminal: String
     let prompt: Bridge_V1_ChatPrompt
     let origin: Origin
@@ -175,7 +187,7 @@ public actor PendingApprovals {
     )
     // 只有 hook 有这两条结束信号：超时、会话文件里出现这次调用的结果。探头送来的没有（omp 的原生框等多久它就等多久，
     // omp 那头结不结束由探头报）
-    if case .hook(let request) = origin {
+    if let request = entry.hookRequest {
       let timeout = options.timeout
       entry.watchers.append(Task { [weak self] in
         try? await Task.sleep(for: timeout)
@@ -202,9 +214,10 @@ public actor PendingApprovals {
     notifyPendingChange(terminal)
     if Task.isCancelled {
       // hook 的任务被取消 = 它的连接关了（打断时 Claude 给 hook 发 SIGTERM）；探头的请求被取消 = 它走了，作答从此交不回去
-      switch origin {
-      case .hook: resolve(requestId, .cancelled)
-      case .probe: carrierLost(terminal: terminal, requestId: requestId)
+      if entry.fromProbe {
+        carrierLost(terminal: terminal, requestId: requestId)
+      } else {
+        resolve(requestId, .cancelled)
       }
     }
   }
@@ -287,7 +300,7 @@ public actor PendingApprovals {
       return permission.allow ? .allow : .deny(message: PermissionDecision.deviceDenyMessage)
     case (.question(let questions)?, .question(let response)?):
       // 选择题只有 hook 送来的（Claude 的 AskUserQuestion）
-      guard case .hook(let request) = entry.origin else {
+      guard let request = entry.hookRequest else {
         throw RPCError(code: .invalidArgument, message: "bad_request: 缺少工具权限的作答（批准或拒绝）")
       }
       return .allowWithInput(
@@ -313,7 +326,7 @@ public actor PendingApprovals {
 
   /// 探头挂着的请求走了（omp 退出、连接断开、探头自己收走）：这条确认还挂着的话，从此手机的作答交不回去。
   public func carrierLost(terminal: String, requestId: String) {
-    guard var entry = pending[requestId], entry.terminal == terminal, case .probe = entry.origin else { return }
+    guard var entry = pending[requestId], entry.terminal == terminal, entry.fromProbe else { return }
     entry.carrierLost = true
     pending[requestId] = entry
     options.log?("approval: \(terminal) \(requestId.prefix(8)) 的探头请求走了，手机的作答交不回去")
@@ -322,14 +335,14 @@ public actor PendingApprovals {
   /// 探头送来的确认在 agent 那头结束了：按 `outcome` 结束这一条。不是探头送来的（hook 的有它自己的结束信号）、
   /// 已结束或未知 → 什么都不做。
   public func end(terminal: String, requestId: String, outcome: Bridge_V1_PromptOutcome) {
-    guard let entry = pending[requestId], entry.terminal == terminal, case .probe = entry.origin else { return }
+    guard let entry = pending[requestId], entry.terminal == terminal, entry.fromProbe else { return }
     resolve(requestId, outcome)
   }
 
   /// 探头送来的确认跟着会话走了（换会话、清上下文、切换分支）或终端没了：这个终端上它们全部按「被打断」结束。
   public func endAll(terminal: String, outcome: Bridge_V1_PromptOutcome) {
     for (id, entry) in pending where entry.terminal == terminal {
-      guard case .probe = entry.origin else { continue }
+      guard entry.fromProbe else { continue }
       resolve(id, outcome)
     }
   }

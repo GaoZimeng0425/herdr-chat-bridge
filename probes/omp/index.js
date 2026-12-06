@@ -634,9 +634,10 @@ function syncApprovals() {
 	for (const [id, held] of holding) {
 		if (present.has(id)) continue;
 		holding.delete(id);
-		held.controller.abort();
 		const signal = held.event && held.event.signal;
+		// 先报「结束了」、再收走请求：反过来的话，两头之间 bridge 那头是「卡还在、手机的作答却送不到」，正好这时作答会白报一次没送达
 		void post(approvalBody("approval_gone", id, { aborted: signal && signal.aborted === true }));
+		held.controller.abort();
 	}
 	for (const id of refused) if (!present.has(id)) refused.delete(id);
 	// 一轮已经结束、也没有挂着等手机的审批了：不用再看了

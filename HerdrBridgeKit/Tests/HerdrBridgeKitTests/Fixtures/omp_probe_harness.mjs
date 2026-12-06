@@ -31,6 +31,8 @@
 //   held（字段同 posted，但没有 status：一条审批请求刚挂出去——手机的作答到了之前它一直没有回话，所以 posted / replied
 //        都要等）
 //   replied（ev、id、body：bridge 给一条挂着的审批请求回的话）/ resolved（id、answer、ok：它替手机答了 omp 的哪条审批）
+//   sending（ev、id、n：一条 approval_gone 上报刚交给网络）/ aborted（id、n：探头收走了它挂着的哪条审批请求）——
+//        这两种的先后用同一个自增的 n 比
 import readline from "node:readline";
 import { pathToFileURL } from "node:url";
 
@@ -70,6 +72,8 @@ function managedClearInterval(handle) {
 let gate = null;
 let answer = null;
 let answerFor = null;
+// sending / abort 两种观察共用的序号（比先后用）
+let traceSeq = 0;
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
   let body = null;
@@ -103,10 +107,17 @@ globalThis.fetch = async (url, init) => {
     bytes: typeof (init && init.body) === "string" ? init.body.length : 0,
   };
   const started = performance.now();
-  // 挂着的审批请求：挂出去的那一刻记一笔（它要等手机的作答，回话可能很久以后才来）
-  if (body && body.ev === "approval") emit({ ...base, out: "held" });
-  // 探头自己收走的请求（审批在 omp 那头结束了）：真 fetch 会就此断开，这里也断
   const signal = init && init.signal;
+  // 挂着的审批请求：挂出去的那一刻记一笔（它要等手机的作答，回话可能很久以后才来）
+  if (body && body.ev === "approval") {
+    emit({ ...base, out: "held" });
+    // 探头收走这条请求的那一刻（审批在 omp 那头结束了）。真 fetch 会就此断开，这里也断
+    const noteRetracted = () => emit({ out: "aborted", id: body.id, n: ++traceSeq });
+    if (signal && signal.aborted) noteRetracted();
+    else signal?.addEventListener("abort", noteRetracted, { once: true });
+  }
+  // 「报结束信号」与「收走挂着的请求」谁先谁后要比得出：这两种观察（sending / aborted）各带一个自增的序号
+  if (body && body.ev === "approval_gone") emit({ out: "sending", ev: body.ev, id: body.id, n: ++traceSeq });
   const abortedError = () => Object.assign(new Error("This operation was aborted"), { name: "AbortError" });
   try {
     if (signal && signal.aborted) throw abortedError();

@@ -68,20 +68,11 @@ extension OmpLiveReport {
   /// 信封认得、且至少有一条认得的条目才给出对象；版本不对、事件不是 live、没有会话号 → nil（调用方按认不出回）。
   /// 认不出的条目跳过（新探头多报了一种、旧 bridge 不认的那条丢掉就是，别的照收）。
   static func parse(_ json: HcJSON) -> OmpLiveReport? {
-    guard
-      let envelope = json.object,
-      envelope["v"]?.int64 == Int64(ModsReport.version),
-      envelope["agent"]?.string == "omp",
-      envelope["ev"]?.string == "live",
-      let sid = envelope["sid"]?.string, !sid.isEmpty
-    else { return nil }
-    let items = (envelope["items"]?.array ?? []).compactMap(Self.parse(item:))
+    guard let envelope = OmpEnvelope.parse(json, ev: "live") else { return nil }
+    let items = (envelope.fields["items"]?.array ?? []).compactMap(Self.parse(item:))
     guard !items.isEmpty else { return nil }
     return OmpLiveReport(
-      terminal: envelope["term"]?.string.flatMap { $0.isEmpty ? nil : $0 },
-      pid: envelope["pid"]?.int64.flatMap { Int32(exactly: $0) },
-      sessionId: sid,
-      items: items)
+      terminal: envelope.terminal, pid: envelope.pid, sessionId: envelope.sessionId, items: items)
   }
 
   private static func parse(item: HcJSON) -> OmpLiveItem? {

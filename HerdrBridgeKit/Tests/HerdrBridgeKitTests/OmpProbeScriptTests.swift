@@ -903,8 +903,8 @@ struct OmpProbeScriptTests {
     }
   }
 
-  /// 在 Mac 上答了（omp 的待审批清单里这条没了）：探头把挂着的请求收走、报一声「这条审批在 omp 那头结束了」；没替手机答过 omp。
-  /// 这一轮被打断带走的，报的时候带上 aborted。
+  /// 在 Mac 上答了（omp 的待审批清单里这条没了）：探头报一声「这条审批在 omp 那头结束了」、把挂着的请求收走——**先报后收**，
+  /// 两头之间不留「卡还在、手机的作答却送不到」的空档；没替手机答过 omp。这一轮被打断带走的，报的时候带上 aborted。
   @Test func anApprovalEndedInOmpIsReportedAsGone() async throws {
     for aborted in [false, true] {
       try await withProbe { _, _, _, harness in
@@ -925,6 +925,13 @@ struct OmpProbeScriptTests {
         #expect(gone?.first?["sid"]?.string == "s-a")
         #expect(gone?.first?["hasToken"]?.bool == true)
         #expect(await count(harness, "resolved") == 0, "没替手机答过 omp")
+
+        let leaving = await harness.nth("sending", 1)
+        let retracted = await harness.nth("aborted", 1)
+        #expect(leaving?["ev"]?.string == "approval_gone", "\(String(describing: leaving))")
+        #expect(
+          (leaving?["n"]?.intValue ?? 0) < (retracted?["n"]?.intValue ?? 0),
+          "先报结束、后收请求：\(String(describing: leaving)) / \(String(describing: retracted))")
       }
     }
   }

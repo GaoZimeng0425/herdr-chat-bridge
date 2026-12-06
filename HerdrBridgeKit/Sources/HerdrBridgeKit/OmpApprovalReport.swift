@@ -18,7 +18,8 @@ import HerdrBridgeKitProto
 ///   回 `200 {}` = 这条审批没经手机就结束了，探头什么都不用做。
 /// - `approval_gone`：这条审批在 omp 那头结束了、没经手机（在 Mac 上答了、按 Esc 拒绝了）。`aborted` = 是这一轮被打断带走的。
 /// - `approval_result`：手机的作答 omp 收下了没有（`ok`；没收下 = omp 那头这次审批已经不在了）。
-/// - `term` / `pid` / `sid` 与实时上报同义（``OmpLiveReport``）；`t` 是探头的钟（毫秒）。
+/// - `term` / `pid` / `sid` 与实时上报同义（``OmpLiveReport``）；`t` 是探头的钟（毫秒），`approval` 的 `t` 是探头挂起这条审批的
+///   那一刻（这条请求重挂时不变，卡上的时刻也就不变）。
 struct OmpApprovalOpen: Sendable, Equatable {
   var terminal: String?
   var pid: Int32?
@@ -30,6 +31,8 @@ struct OmpApprovalOpen: Sendable, Equatable {
   var tool: String
   /// omp 给这次审批渲染的提示。
   var prompt: String
+  /// 探头挂起这条审批的时刻；没带 = 现算。
+  var heldAt: Date?
 }
 
 /// 探头后来报的、关于一条挂过的审批的两件事之一。
@@ -53,46 +56,23 @@ extension OmpApprovalOpen {
 
   /// 信封与字段都认得才给出对象；缺必填字段、版本不对、事件不是 approval 都是 nil。
   static func parse(_ json: HcJSON) -> OmpApprovalOpen? {
-    guard let envelope = envelope(json, ev: "approval"),
-      let id = envelope["id"]?.string, !id.isEmpty,
-      let tool = envelope["tool"]?.string, !tool.isEmpty,
-      let prompt = envelope["prompt"]?.string
+    guard let envelope = OmpEnvelope.parse(json, ev: "approval"),
+      let id = envelope.id,
+      let tool = envelope.fields["tool"]?.string, !tool.isEmpty,
+      let prompt = envelope.fields["prompt"]?.string
     else { return nil }
     return OmpApprovalOpen(
-      terminal: terminal(of: envelope), pid: pid(of: envelope), sessionId: sid(of: envelope),
-      id: id, call: envelope["call"]?.string.flatMap { $0.isEmpty ? nil : $0 }, tool: tool, prompt: prompt)
-  }
-
-  /// 信封认得（版本、agent 种类、事件名、非空的会话号）才给出它。
-  static func envelope(_ json: HcJSON, ev: String) -> [String: HcJSON]? {
-    guard
-      let envelope = json.object,
-      envelope["v"]?.int64 == Int64(ModsReport.version),
-      envelope["agent"]?.string == "omp",
-      envelope["ev"]?.string == ev,
-      let sid = envelope["sid"]?.string, !sid.isEmpty
-    else { return nil }
-    return envelope
-  }
-
-  static func terminal(of envelope: [String: HcJSON]) -> String? {
-    envelope["term"]?.string.flatMap { $0.isEmpty ? nil : $0 }
-  }
-
-  static func pid(of envelope: [String: HcJSON]) -> Int32? {
-    envelope["pid"]?.int64.flatMap { Int32(exactly: $0) }
-  }
-
-  private static func sid(of envelope: [String: HcJSON]) -> String {
-    envelope["sid"]?.string ?? ""
+      terminal: envelope.terminal, pid: envelope.pid, sessionId: envelope.sessionId, id: id,
+      call: envelope.fields["call"]?.string.flatMap { $0.isEmpty ? nil : $0 }, tool: tool, prompt: prompt,
+      heldAt: envelope.fields["t"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) })
   }
 
   /// 确认卡：工具名 + omp 给这次审批写的提示。omp 的提示第一行是「Allow tool: bash」——卡上标题已经写了工具名，
-  /// 这一行不重复，只留后面它要执行的内容；不是这个形状的提示整段照给。
+  /// 这一行不重复，只留后面它要执行的内容；不是这个形状的提示整段照给。卡上的时刻是探头挂起这条审批的那一刻。
   func chatPrompt(now: Date = Date()) -> Bridge_V1_ChatPrompt {
     .with {
       $0.requestID = id
-      $0.createdAt = Int64((now.timeIntervalSince1970 * 1000).rounded())
+      $0.createdAt = Int64(((heldAt ?? now).timeIntervalSince1970 * 1000).rounded())
       $0.content = .permission(.with {
         $0.toolName = tool
         $0.summary = Self.summary(of: prompt, tool: tool)
@@ -120,20 +100,14 @@ extension OmpApprovalOpen {
 extension OmpApprovalSignal {
 
   static func parse(_ json: HcJSON) -> OmpApprovalSignal? {
-    guard let envelope = OmpApprovalOpen.envelope(json, ev: "approval_gone"),
-      let id = envelope["id"]?.string, !id.isEmpty
-    else { return parseResult(json) }
+    if let envelope = OmpEnvelope.parse(json, ev: "approval_gone"), let id = envelope.id {
+      return OmpApprovalSignal(
+        terminal: envelope.terminal, pid: envelope.pid, sessionId: envelope.sessionId, id: id,
+        kind: .gone(aborted: envelope.fields["aborted"]?.bool == true))
+    }
+    guard let envelope = OmpEnvelope.parse(json, ev: "approval_result"), let id = envelope.id else { return nil }
     return OmpApprovalSignal(
-      terminal: OmpApprovalOpen.terminal(of: envelope), pid: OmpApprovalOpen.pid(of: envelope),
-      sessionId: envelope["sid"]?.string ?? "", id: id, kind: .gone(aborted: envelope["aborted"]?.bool == true))
-  }
-
-  private static func parseResult(_ json: HcJSON) -> OmpApprovalSignal? {
-    guard let envelope = OmpApprovalOpen.envelope(json, ev: "approval_result"),
-      let id = envelope["id"]?.string, !id.isEmpty
-    else { return nil }
-    return OmpApprovalSignal(
-      terminal: OmpApprovalOpen.terminal(of: envelope), pid: OmpApprovalOpen.pid(of: envelope),
-      sessionId: envelope["sid"]?.string ?? "", id: id, kind: .result(ok: envelope["ok"]?.bool == true))
+      terminal: envelope.terminal, pid: envelope.pid, sessionId: envelope.sessionId, id: id,
+      kind: .result(ok: envelope.fields["ok"]?.bool == true))
   }
 }
