@@ -9,7 +9,7 @@ import Testing
 /// HistoryProjected 的几页、这条流怎么结束。整读一次、只取当前分支、`/clear` 边界、加载更早从内存里取、没落盘与读不了、
 /// 读的时候换会话——都在这一条缝上看。
 @Suite
-struct OmpHistoryLoopbackTests {
+final class OmpHistoryLoopbackTests {
 
   let base = OmpProbeLoopbackTests()
   let dispatch = AdapterDispatchLoopbackTests()
@@ -17,11 +17,17 @@ struct OmpHistoryLoopbackTests {
   typealias Chat = OmpProbeLoopbackTests.Chat
   typealias Seen = OmpProbeLoopbackTests.Seen
 
+  /// 这条用例写出来的临时文件 / 目录，用例收尾时删掉（Swift Testing 的套件没有收尾钩子，所以这个缝是 class：靠 deinit）。
+  private var written: [URL] = []
+
+  deinit { written.forEach { try? FileManager.default.removeItem(at: $0) } }
+
   /// 把几行写成一个会话文件，交出路径。
   func sessionFile(_ lines: [String]) throws -> String {
     let url = FileManager.default.temporaryDirectory
       .appendingPathComponent("omp-history-\(UUID().uuidString).jsonl")
     try (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+    written.append(url)
     return url.path
   }
 
@@ -169,6 +175,7 @@ struct OmpHistoryLoopbackTests {
   @Test func anUnreadableSessionFileFailsTheOpen() async throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("omp-history-dir-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    written.append(dir)
     try await base.withWorld { world, _ in
       try await base.client(world) { chat, _ in
         _ = await base.posted(world, hello(sid: "s-a", file: dir.path))

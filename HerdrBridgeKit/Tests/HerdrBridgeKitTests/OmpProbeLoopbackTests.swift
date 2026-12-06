@@ -146,6 +146,11 @@ struct OmpProbeLoopbackTests {
     let claudeDir = FileManager.default.temporaryDirectory
       .appendingPathComponent("omp-loopback-claude-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: claudeDir, withIntermediateDirectories: true)
+    // 这条用例建出来的临时目录与闸门文件，走的时候删掉（原先每跑一遍漏一个空目录、一个闸门文件）
+    defer {
+      try? FileManager.default.removeItem(at: claudeDir)
+      try? FileManager.default.removeItem(atPath: gate.path)
+    }
     var env = ProcessInfo.processInfo.environment.merging([
       "FAKE_SNAPSHOT": String(
         decoding: HcJSON.object([
