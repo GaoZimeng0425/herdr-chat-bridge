@@ -79,10 +79,10 @@ public struct HerdrAppSessionCreator: SessionCreator {
     let commandName: String
     var fields: [String: HcJSON] = ["argv": .array([.string("claude")]), "focus": false]
     switch session {
-    case .inSpace(let id, let firstMessage):
+    case .inSpace(let id, _):
       commandName = "tab.new"
       fields["space"] = .string(id)
-    case .newSpace(let folder, let name, let firstMessage):
+    case .newSpace(let folder, let name, _):
       commandName = "space.new"
       fields["folder"] = .string(folder)
       if !name.isEmpty { fields["name"] = .string(name) }
@@ -103,7 +103,7 @@ public struct HerdrAppSessionCreator: SessionCreator {
         throw await classify(reported: nil, stderr: stderr)
       }
       return created
-    case .exited(_, let stdout, let stderr):
+    case .exited(let stdout, let stderr):
       // 它自己报了错（{"error": …}）优先；没有就 stderr 最后一行。定因走套接字探测
       let reported = HcJSON.parse(Data(stdout.utf8))?["error"]?.string
       throw await classify(reported: reported, stderr: stderr)
@@ -130,7 +130,7 @@ public struct HerdrAppSessionCreator: SessionCreator {
   /// 不靠匹配命令的输出文本）：连不上 = 窗口进程不在；连得上 = Herdr 在，但没把会话建出来。
   private func classify(reported: String?, stderr: String) async -> SessionCreatorError {
     guard await Self.socketReachable(socketPath) else {
-      return .herdrNotRunning(detail: "herdr-app 的套接字没人听（\(socketPath)）")
+      return .herdrNotRunning(detail: "herdr-app 的套接字没人听：\(socketPath)")
     }
     let lastStderr = stderr
       .split(separator: "\n", omittingEmptySubsequences: true).last
@@ -145,7 +145,7 @@ public struct HerdrAppSessionCreator: SessionCreator {
     case succeeded(stdout: String, stderr: String)
     case spawnFailed(String)
     case timedOut
-    case exited(code: Int32, stdout: String, stderr: String)
+    case exited(stdout: String, stderr: String)
   }
 
   /// 跑一个一次性子进程拿两路输出；超过限时把子进程杀掉（不留孤儿）。
@@ -209,7 +209,7 @@ public struct HerdrAppSessionCreator: SessionCreator {
     let stdout = String(decoding: data, as: UTF8.self)
     return process.terminationStatus == 0
       ? .succeeded(stdout: stdout, stderr: stderr)
-      : .exited(code: process.terminationStatus, stdout: stdout, stderr: stderr)
+      : .exited(stdout: stdout, stderr: stderr)
   }
 
   /// 超时杀进程的标志（watchdog 线程置位、等待线程读）。

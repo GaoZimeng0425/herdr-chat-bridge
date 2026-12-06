@@ -113,13 +113,13 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
       RPCError(code: .invalidArgument, message: "bad_request: \(reason)")
     }
     let firstMessage = trimmed(request.firstMessage)
+    guard (firstMessage?.count ?? 0) <= 20_000 else {
+      throw invalid("第一句太长（> 20000 字）")
+    }
     switch request.place {
     case .space(let id):
       // 空的身份不能往下传：Herdr 可能把「没给」当成 Mac 上当前选中的空间
-      guard !id.isEmpty else { throw invalid("要选放进哪：现有空间的身份是空的") }
-      guard (firstMessage?.count ?? 0) <= 20_000 else {
-        throw invalid("第一句太长（> 20000 字）")
-      }
+      guard let id = trimmed(id) else { throw invalid("要选放进哪：现有空间的身份是空的") }
       return .inSpace(id: id, firstMessage: firstMessage)
     case .newSpace(let newSpace):
       let folder = trimmed(newSpace.folder) ?? ""
@@ -130,9 +130,6 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
       }
       guard folder.count <= 4096 else { throw invalid("目录太长（> 4096 字）") }
       guard name.count <= 200 else { throw invalid("空间名太长（> 200 字）") }
-      guard (firstMessage?.count ?? 0) <= 20_000 else {
-        throw invalid("第一句太长（> 20000 字）")
-      }
       let expanded = folder.hasPrefix("~") ? (folder as NSString).expandingTildeInPath : folder
       return .newSpace(folder: expanded, name: name, firstMessage: firstMessage)
     case nil:

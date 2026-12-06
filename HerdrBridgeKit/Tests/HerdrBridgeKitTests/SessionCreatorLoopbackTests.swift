@@ -189,12 +189,14 @@ struct SessionCreatorLoopbackTests {
     }
   }
 
-  /// 选了现有空间但身份是空的：不合法（空的身份往下传，Herdr 可能当成「当前选中的空间」）。
+  /// 选了现有空间但身份是空的（或只有空白）：不合法（空的身份往下传，Herdr 可能当成「当前选中的空间」）。
   @Test func emptySpaceIdIsInvalidArgument() async throws {
     let fake = FakeCreator()
     try await withServer(creator: fake) { server, _ in
-      let error = try await createSessionError(server) { $0.space = "" }
-      #expect(error.code == .invalidArgument)
+      for id in ["", "  "] {
+        let error = try await createSessionError(server) { $0.space = id }
+        #expect(error.code == .invalidArgument, "身份 \(id.debugDescription) → 实际 \(error.code)")
+      }
       #expect(await fake.calls.isEmpty, "空的身份不打到下游")
     }
   }
@@ -226,9 +228,14 @@ struct SessionCreatorLoopbackTests {
         $0.newSpace = .with { $0.folder = "/" + String(repeating: "d", count: 4096) }
       }
       #expect(error.code == .invalidArgument)
-      // 第一句 > 20000
+      // 第一句 > 20000（两种放置都拒）
       error = try await createSessionError(server) {
         $0.space = "sp9"
+        $0.firstMessage = String(repeating: "说", count: 20_001)
+      }
+      #expect(error.code == .invalidArgument)
+      error = try await createSessionError(server) {
+        $0.newSpace = .with { $0.folder = "/tmp" }
         $0.firstMessage = String(repeating: "说", count: 20_001)
       }
       #expect(error.code == .invalidArgument)
