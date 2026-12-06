@@ -2,10 +2,10 @@ import Foundation
 import Testing
 @testable import HerdrBridgeKit
 
-/// agent-adapters 05、07：仓里这份 omp 探头的真脚本——走真安装器装进沙箱、按 omp 的方式加载（实验台 `omp_probe_harness.mjs`
-/// 用假的 pi 驱动），它发出的上报打到真的上报入口、落到 omp 适配器。输入 = omp 的扩展事件（连同会话管理器里新出现的记录）
-/// 与「定时器什么时候响」；输出 = 它发出的每一条请求（送到哪、带了什么）与 bridge 那头对上的会话。需要本机的 bun
-/// （omp 自己的运行时）。
+/// agent-adapters 05、07、08：仓里这份 omp 探头的真脚本——走真安装器装进沙箱、按 omp 的方式加载（实验台 `omp_probe_harness.mjs`
+/// 用假的 pi 驱动），它发出的上报打到真的上报入口、落到 omp 适配器。输入 = omp 的扩展事件（连同会话管理器里新出现的记录）、
+/// omp 的待审批清单与「定时器什么时候响」；输出 = 它发出的每一条请求（送到哪、带了什么）、它替手机答了 omp 的哪条审批，
+/// 以及 bridge 那头对上的会话与挂着的确认卡。需要本机的 bun（omp 自己的运行时）。
 @Suite(.enabled(if: JSRuntime.bun != nil, "本机没有 bun（omp 的运行时）"))
 struct OmpProbeScriptTests {
 
@@ -26,10 +26,11 @@ struct OmpProbeScriptTests {
     ]
   }
 
-  /// 一套「bridge」：上报入口 + omp 适配器。
+  /// 一套「bridge」：上报入口 + omp 适配器 + 挂起审批表（omp 的审批挂在这里等手机的作答）。
   struct Bridge {
     let endpoint: ModsIngestEndpoint
     let omp: OmpAdapter
+    let approvals: PendingApprovals
   }
 
   /// fake hc（t2 是 omp 终端）。
@@ -56,12 +57,15 @@ struct OmpProbeScriptTests {
   /// 起「bridge」的上报入口，并把入口配置写进装好的探头目录（宿主每次起入口都这么写）。
   func startBridge(hc: HcClient, sandbox: ProbeSandbox) async throws -> Bridge {
     let omp = OmpAdapter(hc: hc, log: { [log = sandbox.log] in log.record($0) })
+    // 与宿主一样：omp 的审批挂到挂起审批表上（手机作答经它交回）
+    let approvals = PendingApprovals(options: .init(log: { [log = sandbox.log] in log.record($0) }))
+    await omp.setApprovals(approvals)
     let token = self.token
     let endpoint = try await ModsIngestEndpoint.start(
       token: { token }, log: { [log = sandbox.log] in log.record($0) }, sink: { _ in },
       probes: ["omp": { await omp.ingest($0) }])
     try sandbox.writeEndpoint(port: endpoint.port, token: token)
-    return Bridge(endpoint: endpoint, omp: omp)
+    return Bridge(endpoint: endpoint, omp: omp, approvals: approvals)
   }
 
   /// 装好探头、起 bridge、起实验台。
@@ -228,7 +232,7 @@ struct OmpProbeScriptTests {
       #expect(posted?["file"]?.string == "/tmp/s-a.jsonl")
       #expect(posted?["hasToken"]?.bool == true)
       #expect(posted?["probe"]?["name"]?.string == "herdr-chat-bridge")
-      #expect(posted?["probe"]?["version"]?.string == "0.2.1")
+      #expect(posted?["probe"]?["version"]?.string == "0.3.0")
       #expect(posted?["probe"]?.object?.count == 2, "probe 只报名字与版本，不把整份 probe.json 带上")
       #expect(posted?["agentVersion"]?.string == "19.4.3")
       #expect(posted?["pid"]?.int64 == Int64(harness.pid), "报的是 omp 进程自己的进程号")
@@ -756,6 +760,336 @@ struct OmpProbeScriptTests {
       let matched = await awaitUntil { await second.omp.session(for: "t2")?.sessionId == "s-a" }
       #expect(matched, "bridge 重启后靠这一声重新对上")
       await second.endpoint.stop()
+    }
+  }
+
+  // MARK: - 审批（agent-adapters 08）
+
+  /// omp 的待审批清单里的一条（照 omp 19.4.5 的 `tool_approval_requested` 事件）。`aborted` = 这次调用的打断信号已经触发。
+  func pendingApproval(
+    id: String, tool: String = "bash", answerable: Bool = true, aborted: Bool = false
+  ) -> [String: HcJSON] {
+    [
+      "type": .string("tool_approval_requested"), "approvalId": .string(id), "toolCallId": .string("toolu_bench_1"),
+      "toolName": .string(tool), "approvalMode": .string("always-ask"),
+      "prompt": .object([
+        "full": .string("Allow tool: \(tool)\nCommand: echo bench-ok"),
+        "compact": .string("Allow tool: \(tool)\nCommand: echo bench-ok"),
+        "session": .string("Approve bash for this session"),
+      ]),
+      "safetyChecks": .bool(false), "answerable": .bool(answerable), "aborted": .bool(aborted),
+    ]
+  }
+
+  /// omp 的待审批清单换成这些（探头下次看时看到的就是它们）。
+  func approvals(_ harness: Harness, _ list: [[String: HcJSON]]) {
+    harness.send(["cmd": .string("approvals"), "list": .array(list.map(HcJSON.object))])
+  }
+
+  /// 让探头「看一眼待审批清单」的间隔定时器现在响一次。
+  func tick(_ harness: Harness) { harness.send(["cmd": .string("tick")]) }
+
+  /// 等一小会儿（让迟到的请求有机会发出来）再数某种观察有几条。
+  func count(_ harness: Harness, _ out: String, after milliseconds: Int = 400) async -> Int {
+    try? await Task.sleep(for: .milliseconds(milliseconds))
+    return harness.all(out).count
+  }
+
+  /// 手机批准（allow = true）或拒绝这条审批：照 bridge 里的路子答挂起审批表。
+  func answer(_ bridge: Bridge, _ id: String, allow: Bool) async throws {
+    try await bridge.approvals.answer(
+      terminal: "t2", requestId: id, answer: .permission(.with { $0.allow = allow }))
+  }
+
+  /// 它发出的某种上报（按 ev）的全部观察（有了回话才记的那一种），按先后。
+  func posts(_ harness: Harness, ev: String) -> [[String: HcJSON]] {
+    harness.all("posted").filter { $0["ev"]?.string == ev }
+  }
+
+  /// 等到它发出的某种上报（按 ev）至少有一条，交出这些观察；一直不来 = nil。
+  func posted(_ harness: Harness, ev: String) async -> [[String: HcJSON]]? {
+    let enough = await awaitUntil { !self.posts(harness, ev: ev).isEmpty }
+    return enough ? posts(harness, ev: ev) : nil
+  }
+
+  /// 等一小会儿再交出它到现在发出的每种上报各几条（按 ev 数）。
+  func postedEvs(_ harness: Harness) async -> [String: Int] {
+    try? await Task.sleep(for: .milliseconds(400))
+    var counts: [String: Int] = [:]
+    for post in harness.all("posted") { counts[post["ev"]?.string ?? "?", default: 0] += 1 }
+    return counts
+  }
+
+  let firstApproval = "c497f86c-97f3-435f-8655-5be8e4529edf"
+
+  /// 一轮运行期间 omp 要审批一次工具调用：探头把这条审批挂在上报入口上（终端、会话、审批号、工具调用号、工具名、omp 写的提示），
+  /// 请求一直挂着等；手机批准 → bridge 回话，探头替手机告诉 omp「批准这一次」，再回报 omp 收下了。
+  /// 看待审批清单这件事一轮开始才开始、一轮结束就停（空闲时探头不看）。
+  @Test func anApprovalDuringARunIsHeldUntilThePhoneAnswers() async throws {
+    try await withProbe { _, _, bridge, harness in
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+      #expect(await count(harness, "watch") == 0, "空闲时不看 omp 的待审批清单")
+
+      live(harness, "agent_start")
+      expectEqual(await harness.nth("watch", 1)?["delay"]?.intValue, 250, "一轮开始：开始看")
+
+      approvals(harness, [pendingApproval(id: firstApproval)])
+      tick(harness)
+      let held = await harness.nth("held", 1)
+      #expect(held?["ev"]?.string == "approval")
+      #expect(held?["term"]?.string == "t2")
+      #expect(held?["sid"]?.string == "s-a")
+      #expect(held?["pid"]?.int64 == Int64(harness.pid))
+      #expect(held?["id"]?.string == firstApproval)
+      #expect(held?["call"]?.string == "toolu_bench_1")
+      #expect(held?["tool"]?.string == "bash")
+      #expect(held?["prompt"]?.string == "Allow tool: bash\nCommand: echo bench-ok")
+      #expect(held?["hasToken"]?.bool == true)
+      #expect(await count(harness, "replied") == 0, "手机的作答还没到：请求一直挂着")
+      #expect(await count(harness, "resolved", after: 200) == 0, "没答过 omp")
+      #expect(await bridge.approvals.pendingSince(terminal: "t2") != nil, "bridge 那头挂着一张确认卡")
+
+      try await answer(bridge, firstApproval, allow: true)
+      let resolved = await harness.nth("resolved", 1)
+      #expect(resolved?["id"]?.string == firstApproval)
+      #expect(resolved?["answer"]?.string == "once", "手机批准 = 批准这一次")
+      #expect(resolved?["ok"]?.bool == true)
+      // posted 是有了回话才记：第 1 条报到、第 2 条是那条挂着的审批请求自己（回了话）、第 3 条是回报
+      let result = await harness.nth("posted", 3)
+      #expect(result?["ev"]?.string == "approval_result")
+      #expect(result?["ok"]?.bool == true, "回报 omp 收下了")
+
+      runEnd(harness)
+      #expect(await harness.nth("unwatch", 1) != nil, "一轮结束：不看了")
+    }
+  }
+
+  /// 手机拒绝 → 探头告诉 omp「拒绝」：这次调用被拒绝，不是整轮被打断。
+  @Test func thePhonesDenyIsPassedToOmpAsDeny() async throws {
+    try await withProbe { _, _, bridge, harness in
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+      live(harness, "agent_start")
+      approvals(harness, [pendingApproval(id: firstApproval)])
+      tick(harness)
+      #expect(await harness.nth("held", 1) != nil)
+
+      try await answer(bridge, firstApproval, allow: false)
+      let resolved = await harness.nth("resolved", 1)
+      #expect(resolved?["answer"]?.string == "deny")
+      #expect(resolved?["ok"]?.bool == true)
+    }
+  }
+
+  /// omp 说手机的作答没生效（这次审批已经不在了——两头同时答、Mac 那边先到一步）：如实回报，不替 omp 认下别的。
+  @Test func anAnswerOmpRefusesIsReportedAsNotTaken() async throws {
+    try await withProbe { _, _, bridge, harness in
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+      live(harness, "agent_start")
+      approvals(harness, [pendingApproval(id: firstApproval)])
+      tick(harness)
+      #expect(await harness.nth("held", 1) != nil)
+      // Mac 那边恰好在同一刻答了：omp 的清单里这条没了，但探头还没来得及看（下一次看在 250 毫秒之后），手机的作答已经到了
+      approvals(harness, [])
+
+      try await answer(bridge, firstApproval, allow: true)
+      let resolved = await harness.nth("resolved", 1)
+      #expect(resolved?["answer"]?.string == "once")
+      #expect(resolved?["ok"]?.bool == false, "omp 说这次审批已经不在了")
+      let result = await posted(harness, ev: "approval_result")
+      #expect(result?.first?["ok"]?.bool == false, "如实回报：没生效")
+    }
+  }
+
+  /// 在 Mac 上答了（omp 的待审批清单里这条没了）：探头把挂着的请求收走、报一声「这条审批在 omp 那头结束了」；没替手机答过 omp。
+  /// 这一轮被打断带走的，报的时候带上 aborted。
+  @Test func anApprovalEndedInOmpIsReportedAsGone() async throws {
+    for aborted in [false, true] {
+      try await withProbe { _, _, _, harness in
+        start(harness)
+        #expect(await harness.nth("posted", 1) != nil)
+        live(harness, "agent_start")
+        approvals(harness, [pendingApproval(id: firstApproval)])
+        tick(harness)
+        #expect(await harness.nth("held", 1) != nil)
+        if aborted { harness.send(["cmd": .string("abort"), "id": .string(firstApproval)]) }
+
+        approvals(harness, [])
+        tick(harness)
+        let gone = await posted(harness, ev: "approval_gone")
+        #expect(gone?.count == 1, "aborted=\(aborted)")
+        #expect(gone?.first?["id"]?.string == firstApproval)
+        #expect(gone?.first?["aborted"]?.bool == aborted, "aborted=\(aborted)：是不是这一轮被打断带走的")
+        #expect(gone?.first?["sid"]?.string == "s-a")
+        #expect(gone?.first?["hasToken"]?.bool == true)
+        #expect(await count(harness, "resolved") == 0, "没替手机答过 omp")
+      }
+    }
+  }
+
+  /// bridge 那头先把卡撤了（没经手机：hc 说离开了「需要你」）、omp 其实还在等：bridge 回一份空话，探头什么都不告诉 omp；
+  /// 下次看清单它还挂着，就再挂一次——手机上卡重新出现。
+  @Test func anEmptyReplyMakesTheProbeDoNothingAndAHeldRequestComesBack() async throws {
+    try await withProbe { _, _, bridge, harness in
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+      live(harness, "agent_start")
+      approvals(harness, [pendingApproval(id: firstApproval)])
+      tick(harness)
+      #expect(await harness.nth("held", 1) != nil)
+      #expect(await bridge.approvals.pendingSince(terminal: "t2") != nil)
+
+      await bridge.approvals.end(terminal: "t2", requestId: firstApproval, outcome: .answeredElsewhere)
+      #expect(await harness.nth("replied", 1) != nil)
+      let counts = await postedEvs(harness)
+      #expect(await count(harness, "resolved") == 0, "空话：不替手机答 omp")
+      #expect(counts["approval_result"] == nil, "也没有回报")
+      #expect(await bridge.approvals.pendingSince(terminal: "t2") == nil)
+
+      tick(harness)
+      #expect(await harness.nth("held", 2) != nil, "omp 那头还在等：再挂一次")
+      _ = await awaitUntil { await bridge.approvals.pendingSince(terminal: "t2") != nil }
+      try await answer(bridge, firstApproval, allow: true)
+      #expect(await harness.nth("resolved", 1)?["answer"]?.string == "once")
+    }
+  }
+
+  /// 只有宿主能答的审批（带安全检查的、受限目录触发的）：不报，手机上不出卡。
+  @Test func anApprovalOnlyTheHostCanAnswerIsNotReported() async throws {
+    try await withProbe { _, _, bridge, harness in
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+      live(harness, "agent_start")
+      approvals(harness, [pendingApproval(id: firstApproval, answerable: false)])
+      tick(harness)
+      tick(harness)
+      #expect(await count(harness, "held") == 0)
+      #expect(await bridge.approvals.pendingSince(terminal: "t2") == nil)
+    }
+  }
+
+  /// omp 是 yolo（不问审批）：一整轮下来这一路什么都不发；一轮结束就不再看待审批清单，空闲时零开销。
+  @Test func aRunWithoutApprovalsSendsNothingOnThisPath() async throws {
+    try await withProbe { _, _, bridge, harness in
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+      live(harness, "agent_start")
+      #expect(await harness.nth("watch", 1) != nil)
+      tick(harness)
+      runEnd(harness)
+      #expect(await harness.nth("unwatch", 1) != nil, "一轮结束：不看了")
+
+      let counts = await postedEvs(harness)
+      #expect(counts["approval"] == nil, "\(counts)")
+      #expect(counts["approval_gone"] == nil, "\(counts)")
+      #expect(counts["approval_result"] == nil, "\(counts)")
+      #expect(await count(harness, "held") == 0)
+      #expect(await bridge.approvals.pendingSince(terminal: "t2") == nil)
+    }
+  }
+
+  /// 换会话时还挂着等手机的审批：omp 把它作废了——探头把请求收走，不报结束信号（bridge 在换会话时同样结束这些卡）；
+  /// 新会话里一轮开始，重新看待审批清单。
+  @Test func switchingTheSessionDropsTheHeldRequest() async throws {
+    try await withProbe { _, _, bridge, harness in
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+      live(harness, "agent_start")
+      approvals(harness, [pendingApproval(id: firstApproval)])
+      tick(harness)
+      #expect(await harness.nth("held", 1) != nil)
+      _ = await awaitUntil { await bridge.approvals.pendingSince(terminal: "t2") != nil }
+
+      live(harness, "session_switch", sid: "s-b")
+      #expect(await harness.nth("unwatch", 1) != nil)
+      let counts = await postedEvs(harness)
+      #expect(counts["approval_gone"] == nil, "换会话不报结束信号：\(counts)")
+      #expect(await count(harness, "resolved") == 0)
+      _ = await awaitUntil { await bridge.omp.session(for: "t2")?.sessionId == "s-b" }
+      #expect(await bridge.approvals.pendingSince(terminal: "t2") == nil, "bridge 那头：卡以「被打断」结束")
+
+      live(harness, "agent_start")
+      #expect(await harness.nth("watch", 2) != nil, "新会话的一轮开始：重新看")
+    }
+  }
+
+  /// bridge 刚重启、报到的比这条审批晚到（409）：先报一声到，隔一会儿把同一条审批再挂上——手机上照常出卡。
+  @Test func anApprovalTheBridgeHasNotMatchedYetIsHeldAgainAfterACheckIn() async throws {
+    try await withProbe { _, _, bridge, harness in
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+      live(harness, "agent_start")
+      harness.send(["cmd": .string("answer"), "ev": .string("approval"), "status": .number(409)])
+      approvals(harness, [pendingApproval(id: firstApproval)])
+      tick(harness)
+      #expect(await harness.nth("held", 1) != nil)
+      let refused = await posted(harness, ev: "approval")
+      #expect(refused?.first?["status"]?.intValue == 409)
+      let hello = await harness.nth("posted", 3)
+      #expect(hello?["ev"]?.string == "hello", "先报一声到")
+      #expect(hello?["why"]?.string == "retry")
+      #expect(await bridge.approvals.pendingSince(terminal: "t2") == nil, "这时还没有卡")
+      _ = await count(harness, "held", after: 200)
+      #expect(
+        harness.all("timer").contains { $0["delay"]?.intValue == 2000 }, "隔 2 秒再挂：\(harness.all("timer"))")
+
+      harness.send(["cmd": .string("answer")])
+      fire(harness)
+      #expect(await harness.nth("held", 2) != nil)
+      _ = await awaitUntil { await bridge.approvals.pendingSince(terminal: "t2") != nil }
+      try await answer(bridge, firstApproval, allow: true)
+      #expect(await harness.nth("resolved", 1)?["answer"]?.string == "once")
+    }
+  }
+
+  /// bridge 连不上：这条审批没挂上，隔 2 秒、4 秒、8 秒…再挂（封顶一个心跳）——只要 omp 那头还挂着它就一直试。
+  @Test func anApprovalIsHeldAgainWithBackoffWhileTheBridgeIsAway() async throws {
+    try await withProbe { _, _, _, harness in
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+      live(harness, "agent_start")
+      harness.send(["cmd": .string("answer"), "ev": .string("approval"), "status": .number(0)])
+      approvals(harness, [pendingApproval(id: firstApproval)])
+      tick(harness)
+      #expect(await harness.nth("held", 1) != nil)
+      _ = await harness.nth("timer", 2)
+      let timers = harness.all("timer").count
+
+      fire(harness)
+      #expect(await harness.nth("held", 2) != nil)
+      expectEqual(await harness.nth("timer", timers + 1)?["delay"]?.intValue, 4000, "第二次隔 4 秒")
+      fire(harness)
+      #expect(await harness.nth("held", 3) != nil)
+      expectEqual(await harness.nth("timer", timers + 2)?["delay"]?.intValue, 8000, "第三次隔 8 秒")
+      fire(harness)
+      #expect(await harness.nth("held", 4) != nil)
+      expectEqual(await harness.nth("timer", timers + 3)?["delay"]?.intValue, 15000, "封顶一个心跳")
+
+      let attempts = await posted(harness, ev: "approval")
+      #expect(attempts?.count == 4, "每次都没送到：\(attempts?.count ?? -1)")
+      #expect(attempts?.allSatisfy { $0["status"]?.intValue == 0 } == true)
+    }
+  }
+
+  /// bridge 收不了这条（太大、认不出）：不再挂它——清单里它还在也不重试，等它在 omp 那头结束。
+  @Test func anApprovalTheBridgeCannotTakeIsNotHeldAgain() async throws {
+    try await withProbe { _, _, _, harness in
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+      live(harness, "agent_start")
+      harness.send(["cmd": .string("answer"), "ev": .string("approval"), "status": .number(422)])
+      approvals(harness, [pendingApproval(id: firstApproval)])
+      tick(harness)
+      #expect(await harness.nth("held", 1) != nil)
+      #expect(await posted(harness, ev: "approval")?.first?["status"]?.intValue == 422)
+
+      tick(harness)
+      tick(harness)
+      #expect(await count(harness, "held") == 1, "不重试")
+      #expect(
+        !harness.all("timer").contains { $0["delay"]?.intValue == 2000 }, "没有排重试：\(harness.all("timer"))")
     }
   }
 }

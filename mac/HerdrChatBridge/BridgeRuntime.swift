@@ -195,6 +195,8 @@ final class BridgeRuntime: ObservableObject {
       await approvals.setOnPendingChange { [agents] in await agents.refresh(terminal: $0) }
       // omp 的角标（正在跑的命令与子代理）由探头的上报算，变了要重推卡片——hc 的终端表不会因此变（agent-adapters 07）
       await omp.setOnToolsChange { [agents] in await agents.refresh(terminal: $0) }
+      // omp 的审批（探头的请求挂在上报入口上送来）挂到同一张挂起审批表上：手机出确认卡、作答经它交回（agent-adapters 08）
+      await omp.setApprovals(approvals)
       await startHookEndpoint(hc: hc, approvals: approvals)
       // 暂存的上报重试、终端没了的条目清理都靠跟着 hc 的变化
       dropLiveFollow = await live.follow()

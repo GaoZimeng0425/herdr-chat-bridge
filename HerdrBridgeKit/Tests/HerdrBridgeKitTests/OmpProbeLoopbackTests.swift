@@ -177,6 +177,9 @@ struct OmpProbeLoopbackTests {
     // 与宿主一样：omp 的角标数变了重推卡片（工具开始跑、跑完不改变 hc 的终端表）
     await omp.setOnToolsChange { [agents] in await agents.refresh(terminal: $0) }
     let chat = HcChatSource(hc: hc, adapters: adapters)
+    // 与宿主一样：omp 的审批挂到会话流用的那张挂起审批表上（agent-adapters 08）
+    await omp.setApprovals(chat.approvals)
+    let dropApprovalsFollow = await chat.approvals.follow(hc)
     await agents.start()
     #expect(await awaitUntil { (try? await hc.request("hello", params: ["generation": 1])) != nil })
     let server = try await BridgeServer.start(agents: agents, chat: chat)
@@ -195,12 +198,14 @@ struct OmpProbeLoopbackTests {
     } catch {
       await endpoint.stop()
       await dropFollow()
+      await dropApprovalsFollow()
       server.stop()
       await agents.stop()
       throw error
     }
     await endpoint.stop()
     await dropFollow()
+    await dropApprovalsFollow()
     server.stop()
     await agents.stop()
     if let framesFile { try? FileManager.default.removeItem(at: framesFile) }

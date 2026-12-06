@@ -1,16 +1,21 @@
-// herdr-chat-bridge omp 探头（agent-adapters 05 报到、07 实时内容）：向 Mac 上的 HerdrChatBridge 报「这个 hc 终端里
-// 现在是哪条 omp 会话」（报到），并实时上报这条会话里刚发生的事（流式片段、工具调用开始、omp 会话管理器里新出现的记录、
-// 一次运行结束）。
+// herdr-chat-bridge omp 探头（agent-adapters 05 报到、07 实时内容、08 审批）：向 Mac 上的 HerdrChatBridge 报「这个 hc 终端里
+// 现在是哪条 omp 会话」（报到），实时上报这条会话里刚发生的事（流式片段、工具调用开始、omp 会话管理器里新出现的记录、
+// 一次运行结束），并把 omp 等你审批的工具调用交给手机（手机批准或拒绝，这里替你告诉 omp）。
 //
 // omp 把这个目录当扩展加载（~/.omp/agent/extensions/herdr-chat-bridge/index.js；omp 无条件扫描那个目录，不写 omp 的
-// 配置文件、不碰审批设置）。只上行、只往本机回环上报、带口令；只订阅事件，不改 omp 的任何行为、不往 omp 的界面上加任何东西。
+// 配置文件、不碰审批设置）。只往本机回环上报、带口令；除了手机批准或拒绝时替你回答审批（08，调 omp 的代答接口）之外，
+// 不改 omp 的任何行为、不往 omp 的界面上加任何东西。
 //
-// 报什么（线上格式与 bridge 那头的解析在 HerdrBridgeKit/Sources/HerdrBridgeKit/ProbeHello.swift 与 OmpLiveReport.swift 的头注释里）：
+// 报什么（线上格式与 bridge 那头的解析在 HerdrBridgeKit/Sources/HerdrBridgeKit/ProbeHello.swift、OmpLiveReport.swift 与
+// OmpApprovalReport.swift 的头注释里）：
 //   · 报到（hello）：终端号（探头自己进程环境里的 HC_TERMINAL_ID）、会话号与会话文件路径、omp 进程的进程号、
 //     探头的名字与版本（同目录的 probe.json）、omp 自己的版本。
 //   · 实时（live）：一批条目，按先后，每条带探头自己的序号 seq（没送到会原样重发，bridge 按序号只认第一次）：
 //     delta（进行中的一块接了一段）、rows（会话管理器里新出现的记录，带 omp 自己的编号、字段原样，每条最多带几条记录）、
 //     tool_start / tool_end / tool_state（工具调用的开始、返回，后台调用的进度）、turn_done（一次运行结束，带 omp 的结束原因）。
+//   · 审批（approval）：omp 等你审批一次工具调用时，把这条审批挂在上报入口上等手机的作答（请求一直不回）；bridge 回
+//     once / deny 就替手机告诉 omp。之后报 approval_gone（这条审批在 omp 那头结束了、没经手机）与 approval_result（手机的作答
+//     omp 收下了没有）。omp 是 yolo（不问审批）时清单里什么都没有，这一路什么都不发。
 //
 // 什么时候报：
 //   · 会话启动（session_start）报一次报到，之后每隔 HEARTBEAT_MS 报一次心跳（同一份报到重发：bridge 重启后它那边是空的，
@@ -19,6 +24,9 @@
 //     「会话换了」结束手机上开着的流。在会话树里换节点（session_tree：/tree）与清上下文（session_clear）会话号不变，也各报一声
 //     （清上下文带 clear）：omp 现在显示的是另一串对话，手机照样重开。
 //   · 实时内容：每个事件一到就同步记下要报的内容、排进待发队列（不等网络），按先后成批发出。
+//   · 审批：一轮运行期间（agent_start 到 agent_end）每隔 APPROVAL_POLL_MS 看一眼 omp 自己的待审批清单。为什么看清单而不订
+//     omp 的审批事件：订了 tool_approval_requested / tool_approval_resolved，omp 就不再提前启动子代理（它把「有扩展盯着审批」
+//     当成可能拦下调用来处理，task.speculativeLaunch 默认开）——你的 omp 是 yolo 时根本没有审批，不该为此变慢。空闲时不看。
 //   omp 把只订阅事件的扩展推迟到界面起来之后才加载，但会把错过的 session_start 补发给它，所以启动这一声报到不会丢。
 //
 // 只认主会话的事件：子代理会话（task 起的）、omp 自己的辅助会话，它们的事件也送到这个扩展，但带着它们自己的会话管理器
@@ -44,6 +52,11 @@
 // 所以在某个事件的回调里对账，看到的是这个事件之前记下的；一条消息的记录要到订着的「下一个事件」才对得出来。AI 的记录、
 // 工具结果后面都紧跟着别的事件；你那句话后面紧跟的只有回复的开始（message_start，在第一段片段之前）——所以「消息开始」
 // 必须订（2026-12-06 对着已部署的 bridge 真机核出来的：不订要等这一轮说完才看得到它，手机上的「发送中」占位挂了 7 秒）。
+//
+// 审批怎么代答（08，omp 19.4.4 起，19.4.5 真机核过）：omp 的待审批清单里每条带审批号、工具名、它自己渲染的提示；
+// ctx.resolveToolApproval(审批号, "once" | "deny") 一调，Mac 上的原生框随之收掉、这一轮照常往下走（拒绝 = 这次调用被拒绝，
+// 不是整轮被打断）；谁先答谁算——在 Mac 上答了清单里这条就没了。只有 answerable 的才报：带安全检查的、受限目录触发的审批
+// 只有宿主能答，手机上不出卡。「本次会话都批准」手机上不做。
 
 import { readFileSync } from "node:fs";
 
@@ -53,6 +66,8 @@ const AGENT_KIND = "omp";
 const TOKEN_HEADER = "X-Herdr-Mods-Token";
 const HEARTBEAT_MS = 15000;
 const RETRY_MS = 2000;
+// 一轮运行里隔多久看一眼 omp 的待审批清单（毫秒）：确认卡最多晚这么多出现在手机上
+const APPROVAL_POLL_MS = 250;
 // 等一条报送到回包的最长时间：探头的后台工作不能被 bridge 拖住
 const SEND_WAIT_MS = 2000;
 // 一份上报的 JSON 最多多大（bridge 的入口上限是 4 MiB）
@@ -119,6 +134,15 @@ const landedSteps = new Set();
 const seen = new Set();
 // 后台调用上次报过的进度（调用号 → 状态）
 const asyncState = new Map();
+
+// 审批簿记（只属于主会话；换会话时清）。omp 的待审批清单本身在 omp 那里，这里只记「哪些已经挂着请求等手机」
+const holding = new Map(); // 审批号 → { event, controller }
+// bridge 收不了的审批（太大、认不出）：不再挂，等它在 omp 那头结束
+const refused = new Set();
+// 看待审批清单的间隔定时器（ctx.setInterval 的句柄）；null = 没在看
+let approvalWatch = null;
+// 主会话这一轮还在运行（agent_start 起、agent_end 止）
+let running = false;
 
 function readConfig() {
 	try {
@@ -487,6 +511,160 @@ function takeOut(batch) {
 	return "sent";
 }
 
+// ============ 审批 ============
+
+function approvalBody(ev, id, extra) {
+	return {
+		v: REPORT_VERSION,
+		agent: AGENT_KIND,
+		ev,
+		term: process.env.HC_TERMINAL_ID,
+		pid: process.pid,
+		sid: mainSid,
+		id,
+		t: Date.now(),
+		...extra,
+	};
+}
+
+// 隔一会儿再试（omp 给扩展的定时器）；这期间请求被收走了就不等了
+function pause(context, ms, signal) {
+	return new Promise((resolve) => {
+		const finish = () => {
+			context.clearTimer(timer);
+			signal.removeEventListener("abort", onAbort);
+			resolve();
+		};
+		const onAbort = () => finish();
+		const timer = context.setTimeout(finish, ms);
+		if (signal.aborted) finish();
+		else signal.addEventListener("abort", onAbort, { once: true });
+	});
+}
+
+// 把一条审批挂在上报入口上等手机的作答。bridge 回话带 answer（once / deny）= 手机的作答 → 替手机告诉 omp；不带 = 这条审批
+// 没经手机就结束了，什么都不做。没送到（连不上、409 没被认下）隔一会儿把同一条再挂一次，期间这条审批在 omp 那头结束了
+// （syncApprovals 收走它）就不再挂。
+async function holdApproval(event) {
+	const id = event.approvalId;
+	const context = ctx;
+	const controller = new AbortController();
+	holding.set(id, { event, controller });
+	const body = approvalBody("approval", id, {
+		call: typeof event.toolCallId === "string" ? event.toolCallId : null,
+		tool: event.toolName,
+		prompt: clip(String(event.prompt?.full ?? ""), FIELD_CAP),
+	});
+	let wait = RETRY_MS;
+	// 这条审批还挂着、且还是这一次挂的，才接着等 / 再挂
+	const current = () => holding.get(id)?.controller === controller;
+	while (current()) {
+		let status = 0;
+		let answer = null;
+		try {
+			const config = readConfig();
+			if (config) {
+				const response = await fetch(config.url, {
+					method: "POST",
+					headers: { "content-type": "application/json", [TOKEN_HEADER]: String(config.token ?? "") },
+					body: JSON.stringify(body),
+					// 不设时限：手机多久答它就挂多久。这条审批在 omp 那头结束了由 syncApprovals 收走
+					signal: controller.signal,
+				});
+				status = response.status;
+				if (status === 200) {
+					const reply = await response.json().catch(() => null);
+					answer = reply && typeof reply.answer === "string" ? reply.answer : null;
+				}
+			}
+		} catch (err) {
+			status = 0;
+		}
+		if (!current()) return;
+		if (status === 200) {
+			holding.delete(id);
+			if (answer === "once" || answer === "deny") answerApproval(context, id, answer);
+			return;
+		}
+		if (status === 413 || status === 422) {
+			// 太大、认不出：bridge 收不了这条，不纠缠
+			refused.add(id);
+			holding.delete(id);
+			return;
+		}
+		// 409 = bridge 那头还没对上（它刚重启）：先报一声到，再把这条挂上
+		if (status === 409) enqueueHello("retry", true);
+		await pause(context, wait, controller.signal);
+		wait = Math.min(wait * 2, HEARTBEAT_MS);
+	}
+}
+
+// 替手机把作答告诉 omp。omp 回 false = 这次审批已经不在了（两头同时答、Mac 那头先到一步）：如实回报，bridge 记一笔。
+function answerApproval(context, id, answer) {
+	let ok = false;
+	try {
+		ok = context.resolveToolApproval(id, answer) === true;
+	} catch (err) {
+		ok = false;
+	}
+	void post(approvalBody("approval_result", id, { ok }));
+}
+
+// 看一眼 omp 的待审批清单：新出现的挂一条请求等手机的作答；不见了的是在 omp 那头结束了、没经手机——收走请求、报一声
+// （aborted = 是这一轮被打断带走的）。只有可代答的才报。
+function syncApprovals() {
+	const context = ctx;
+	if (typeof process.env.HC_TERMINAL_ID !== "string" || !process.env.HC_TERMINAL_ID) return;
+	if (!context || typeof context.getPendingToolApprovals !== "function") return;
+	if (typeof context.resolveToolApproval !== "function") return;
+	let list;
+	try {
+		list = context.getPendingToolApprovals() || [];
+	} catch (err) {
+		return;
+	}
+	const present = new Set();
+	for (const item of list) {
+		const id = item && item.approvalId;
+		if (typeof id !== "string" || !id) continue;
+		present.add(id);
+		if (item.answerable === false || refused.has(id)) continue;
+		if (!holding.has(id)) void holdApproval(item);
+	}
+	for (const [id, held] of holding) {
+		if (present.has(id)) continue;
+		holding.delete(id);
+		held.controller.abort();
+		const signal = held.event && held.event.signal;
+		void post(approvalBody("approval_gone", id, { aborted: signal && signal.aborted === true }));
+	}
+	for (const id of refused) if (!present.has(id)) refused.delete(id);
+	// 一轮已经结束、也没有挂着等手机的审批了：不用再看了
+	if (!running && holding.size === 0) stopApprovalWatch();
+}
+
+function startApprovalWatch() {
+	running = true;
+	if (approvalWatch !== null || !ctx || typeof ctx.setInterval !== "function") return;
+	approvalWatch = ctx.setInterval(syncApprovals, APPROVAL_POLL_MS);
+	syncApprovals();
+}
+
+function stopApprovalWatch() {
+	if (approvalWatch === null || !ctx || typeof ctx.clearInterval !== "function") return;
+	ctx.clearInterval(approvalWatch);
+	approvalWatch = null;
+}
+
+// 换会话、清上下文、切换分支：旧会话里的审批 omp 都作废了，挂着的请求收走（不用报 bridge，它同样结束这些卡）
+function dropApprovals() {
+	stopApprovalWatch();
+	running = false;
+	for (const held of holding.values()) held.controller.abort();
+	holding.clear();
+	refused.clear();
+}
+
 // ============ 事件 ============
 
 // 换会话时清掉的实时簿记（记录编号不清：同一条会话树上的记录还是那些）
@@ -503,6 +681,8 @@ function pair(name, context) {
 	// 已经认出主会话了：之后的 session_start 是别的会话的（子代理、辅助会话）
 	if (name === "session_start" && mainSid !== null) return;
 	const switched = mainSid !== sid;
+	// 用旧会话的 ctx 收走旧会话里挂着等手机的审批
+	if (switched || name === "session_clear" || name === "session_tree") dropApprovals();
 	if (switched) {
 		// 记录编号只在内存里占地方：换会话时清掉，不让它越攒越多（紧接着 markSeen 会把新会话现有的重新记上，行为上不靠它）
 		seen.clear();
@@ -538,6 +718,8 @@ function handle(name, event) {
 		case "agent_start":
 			runCount += 1;
 			step = null;
+			// 一轮开始：看待审批清单（omp 要审批时手机上才出得了卡）
+			startApprovalWatch();
 			break;
 		case "turn_start":
 			step = [`${runPrefix}-${runCount}`, Number(event.turnIndex) || 0];
@@ -581,6 +763,9 @@ function handle(name, event) {
 		}
 		case "agent_end":
 			enqueue({ seq: nextSeq(), ev: "turn_done", stop: lastStop(event.messages) });
+			// 一轮结束：再看一眼清单；没有挂着等手机的审批就不看了（空闲时探头零开销）
+			running = false;
+			syncApprovals();
 			break;
 		default:
 			break;

@@ -1,6 +1,6 @@
 {
   "name": "herdr-chat-bridge",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "agent": "omp",
-  "description": "HerdrChatBridge 的 omp 探头：向 Mac 上的 HerdrChatBridge 菜单栏 app 报告这个 hc 终端里现在是哪条 omp 会话，并实时上报这条会话里新说的话、新的回复与工具调用（手机端由此看得到这条会话的内容）。只订阅事件、只往本机上报，不改 omp 的任何行为。"
+  "description": "HerdrChatBridge 的 omp 探头：向 Mac 上的 HerdrChatBridge 菜单栏 app 报告这个 hc 终端里现在是哪条 omp 会话，并实时上报这条会话里新说的话、新的回复与工具调用（手机端由此看得到这条会话的内容）；omp 等你审批工具调用时交给手机，手机批准或拒绝后替你告诉 omp。只订阅事件、只往本机上报，不改 omp 的任何行为。"
 }

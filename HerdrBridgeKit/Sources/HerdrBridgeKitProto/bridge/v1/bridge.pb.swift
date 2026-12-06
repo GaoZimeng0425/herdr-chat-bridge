@@ -26,6 +26,8 @@
 ///   bad_request       → INVALID_ARGUMENT（03 票：会话未打开等）
 ///   screen.read       → NOT_FOUND / UNAVAILABLE（对非 agent 终端放开，session-card-v2）
 ///   prompt_resolved   → ABORTED（stateless-bridge 10：确认已被处理或 request_id 未知）
+///   answer_undelivered → UNAVAILABLE（agent-adapters 08：手机的作答交不到 agent 那头——探头挂着等作答的那条请求已经断了，
+///                                   而确认还挂着；不是「已被处理」，客户端提示重试、卡不撤）
 ///   stream_cancelled  → UNAVAILABLE（Open/Watch 流因 RPC 被取消而收尾：客户端断开，或 bridge
 ///                                  优雅停机；只有停机时客户端收得到，应退避重开）
 ///   read_transcript_failed → UNAVAILABLE（mods-live-channel 08 票起 bridge 在发、同线 01 票补进这张表：
@@ -116,13 +118,13 @@ public nonisolated enum Bridge_V1_PromptOutcome: SwiftProtobuf.Enum, Swift.CaseI
   /// 某台设备经 AnswerPrompt 作答
   case answered // = 1
 
-  /// 在电脑终端里作答（jsonl 出现 tool_result 或 hc 离开 blocked）
+  /// 在电脑终端里作答（jsonl 出现 tool_result 或 hc 离开 blocked；omp：探头报这条审批在 omp 那头结束了）
   case answeredElsewhere // = 2
 
-  /// 挂起超时，交回终端提问框
+  /// 挂起超时，交回终端提问框（只有 Claude 的 hook 有超时）
   case timedOut // = 3
 
-  /// 被打断（hook 连接关闭）
+  /// 被打断（hook 连接关闭；omp：这一轮被打断带走、会话换了或终端没了）
   case cancelled // = 4
   case UNRECOGNIZED(Int)
 
@@ -862,19 +864,19 @@ public nonisolated struct Bridge_V1_ChatPrompt: Sendable {
   public init() {}
 }
 
-/// 工具权限：Claude 要执行某个工具，等批准。
+/// 工具权限：agent（Claude、omp）要执行某个工具，等批准。
 public nonisolated struct Bridge_V1_ToolPermission: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// 如 "Bash"、"Edit"
+  /// 如 "Bash"、"Edit"；omp 照它的原样（小写，如 "bash"）
   public var toolName: String = String()
 
-  /// 入参摘要（服务端算好：Bash=命令，文件类=路径，其余=入参 JSON 截断）
+  /// 入参摘要（服务端算好：Claude 的 Bash=命令，文件类=路径，其余=入参 JSON 截断；
   public var summary: String = String()
 
-  /// 入参自带的说明（Bash 的 description），可空
+  /// omp=它给这次审批写的提示，去掉第一行的工具名）
   public var description_p: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()

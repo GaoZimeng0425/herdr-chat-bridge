@@ -24,7 +24,8 @@ public struct TranscriptOptions: Sendable {
 public actor HcChatSource: ChatSource {
 
   private let hc: HcClient
-  private let approvals: PendingApprovals
+  /// 挂起审批表（各 agent 共用）。靠探头的适配器要把自己的审批挂上来，所以 internal（宿主 / 测试经 `OmpAdapter.setApprovals` 挂）。
+  let approvals: PendingApprovals
   private let adapters: AdapterRegistry
   /// Claude 的实时会话台：没给登记处时自建的 Claude 适配器用它。宿主（mac app）自己建一台、同时交给上报入口。
   let live: LiveSessions

@@ -12,10 +12,11 @@ import NIOHTTP1
 /// 400 不是 JSON 对象、422 认不出（版本不对、事件不认识、缺必填字段）、404 路径或方法不对、200 收下。
 /// 认不出的只跳过这一条——不影响后面的事件——并把它的大致形状记进日志。
 ///
-/// 探头的上报（agent-adapters 05 报到、07 实时内容）也走这个入口：信封里带 `agent` 种类的按种类查 `probes`、把整份信封交给
-/// 对应适配器那一路（是报到还是实时内容，由认得那种格式的它自己看）；没有这一种（没接的 agent）与 Mods 的上报
+/// 探头的上报（agent-adapters 05 报到、07 实时内容、08 审批）也走这个入口：信封里带 `agent` 种类的按种类查 `probes`、把整份信封交给
+/// 对应适配器那一路（是报到、实时内容还是审批，由认得那种格式的它自己看）；没有这一种（没接的 agent）与 Mods 的上报
 /// （不带这个字段，照旧交给 `sink`）不同，按认不出处理（422）。那一路的回话见 ``ProbeAck``：
 /// 回「先不认」是 409，探头按「没送到」处理、早点再报——心跳本来就会重报，这只是让对得上的那一拍来得更快。
+/// 回「带着这句话」是 200 加一份回话（08：探头挂着等手机的审批作答），这一条请求在适配器里等到有话才回。
 public final class ModsIngestEndpoint: Sendable {
 
   public static let reportPath = "/report"
@@ -79,6 +80,7 @@ public final class ModsIngestEndpoint: Sendable {
         case .unrecognized:
           log("mods: 认不出的上报已跳过（422）：agent \(agent.prefix(40))，形状 \(shape)")
           return HTTP1Reply(status: 422)
+        case .answered(let body): return HTTP1Reply(status: 200, body: body)
         }
       }
       guard let report = ModsReport.parse(json) else {
@@ -123,6 +125,8 @@ public enum ProbeAck: Sendable, Equatable {
   case notAccepted
   /// 认不出（不是这个 agent 的上报、缺必填字段）：探头不必再送它。
   case unrecognized
+  /// 挂着的那条请求等到了手机的作答（omp 的审批，agent-adapters 08）：`body` 是回给探头的作答；空 = 没经手机就结束了。
+  case answered(Data)
 }
 
 /// 「认不出的上报」日志的限速账本：按「会话号 + 事件名」记账，首条必记、之后每满 100 条记一条。

@@ -2,7 +2,7 @@ import Foundation
 import GRPCCore
 import HerdrBridgeKitProto
 
-/// omp 的适配器（agent-adapters 05 对号、06 历史、07 实时）：靠探头（omp 的一个扩展）认「这个 hc 终端里是哪条 omp 会话」，
+/// omp 的适配器（agent-adapters 05 对号、06 历史、07 实时、08 审批）：靠探头（omp 的一个扩展）认「这个 hc 终端里是哪条 omp 会话」，
 /// 对上之后打开会话就整读一次那条会话的文件；之后新说的话、新的回复靠探头的实时上报接着长。
 ///
 /// - **没报到**：登记了这个适配器、但这个终端上还没有探头的报到（装了探头、这条 omp 会话还没重启）。打开会话得到一份
@@ -23,9 +23,13 @@ import HerdrBridgeKitProto
 ///   投影层；新开的流先拿这份状态当种子再读文件（读的那一会儿到的上报不丢）。落盘的记录与读文件是同一种中立行、同一个
 ///   编号，实时出现的与重开后从文件里读到的那一行只认一次。bridge 重启后实时上报比报到的心跳先到时回「先不认」（入口
 ///   回 409），探头会先报一声到再送。
+/// - **审批（08）**：omp 要审批一次工具调用，探头把这条审批挂在上报入口上送来（``OmpApprovalOpen``）。这里把它挂上挂起审批表
+///   （与 Claude 的 hook 同一张表，``PendingApprovals``）——开着这个终端的流上出确认卡；手机批准或拒绝，作答经那条挂着的请求
+///   回给探头、由它交回 omp。结束信号是 omp 自己的：探头报这条审批在 omp 那头结束了（在 Mac 上答了 → 「在别处答了」，
+///   这一轮被打断 → 「被打断」），换会话 / 清上下文 / 切换分支 / 终端没了 → 「被打断」；hc 离开 blocked 仍然兜底。
 ///
-/// 发话、打断、读屏与确认卡不在这里（各 agent 共用）。没有任何定时器：终端结束时清掉它对上的会话与实时状态，在
-/// 「hc 表变了」时顺手做。
+/// 发话、打断、读屏不在这里（各 agent 共用）；确认卡的挂起与作答在挂起审批表（各 agent 共用），这里只管把 omp 的审批送上去、
+/// 把 omp 那头的结束信号报给它。没有任何定时器：终端结束时清掉它对上的会话、实时状态与挂着等手机的审批，在「hc 表变了」时顺手做。
 public actor OmpAdapter: AgentAdapter {
 
   public let kind = "omp"
@@ -83,6 +87,8 @@ public actor OmpAdapter: AgentAdapter {
   private var dropHcChange: (@Sendable () async -> Void)?
   /// 角标数变了要重推卡片：宿主挂上（`HcAgentSource.refresh`），因为工具开始跑、跑完不改变 hc 的终端表。
   private var onToolsChange: (@Sendable (String) async -> Void)?
+  /// 挂起审批表（各 agent 共用）：omp 的审批在这里挂成确认卡、手机的作答经这里交回。宿主挂上（`setApprovals`）。
+  private var approvals: PendingApprovals?
 
   public init(hc: HcClient, log: @escaping @Sendable (String) -> Void = { _ in }) {
     self.init(hc: hc, log: log, read: { path in try readOmpProjectionRead(path: path) })
@@ -103,12 +109,19 @@ public actor OmpAdapter: AgentAdapter {
     onToolsChange = handler
   }
 
+  /// 挂上挂起审批表（omp 的审批挂成确认卡、手机的作答经它交回，agent-adapters 08）。没挂上时探头的审批上报先不认（409）。
+  public func setApprovals(_ approvals: PendingApprovals?) {
+    self.approvals = approvals
+  }
+
   // MARK: - 上报
 
-  /// 探头的上报（上报入口按 `agent` 分过来）：是报到还是实时内容，在这里看。认不出的交出去，入口按 422 回。
+  /// 探头的上报（上报入口按 `agent` 分过来）：是报到、实时内容还是审批，在这里看。认不出的交出去，入口按 422 回。
   public func ingest(_ json: HcJSON) async -> ProbeAck {
     if let hello = ProbeHello.parse(json) { return await ingest(hello) ? .accepted : .notAccepted }
     if let report = OmpLiveReport.parse(json) { return await ingest(report) ? .accepted : .notAccepted }
+    if let open = OmpApprovalOpen.parse(json) { return await ingest(open) }
+    if let signal = OmpApprovalSignal.parse(json) { return await ingest(signal) ? .accepted : .notAccepted }
     return .unrecognized
   }
 
@@ -144,6 +157,10 @@ public actor OmpAdapter: AgentAdapter {
     // 在会话树里换节点（omp 的 /tree）：会话号没变，但 omp 现在显示的是另一串对话——同样结束开着的流，重开读到的才是当前分支
     // （/rewind 与分叉在 omp 里是另建一份会话文件、换会话号，走上面换会话那条路）
     let branched = hello.why == "branch"
+    // 同一条会话换了一个进程在跑（omp 退出后又接着它）：前一个进程挂着等手机的审批随它一起没了
+    if let old = previous, let pid = hello.pid, old.pid != pid {
+      await approvals?.endAll(terminal: terminal, outcome: .cancelled)
+    }
     // 心跳：会话没换、没清上下文、没在会话树里换节点，只更新记下的那一笔
     guard previous?.sessionId != hello.sessionId || hello.clear || branched else { return true }
     switch previous {
@@ -158,11 +175,13 @@ public actor OmpAdapter: AgentAdapter {
     case .some(let old):
       log("omp: 终端 \(terminal) 的会话从 \(old.sessionId) 换成了 \(hello.sessionId)")
     }
-    // 换会话、清上下文、切换分支：实时状态从头来（旧会话进行中的内容、最近落盘的行、正在跑的工具都不算了；探头的序号接着记）
+    // 换会话、清上下文、切换分支：实时状态从头来（旧会话进行中的内容、最近落盘的行、正在跑的工具都不算了；探头的序号接着记）；
+    // 旧会话里挂着等手机的审批同样不算了（omp 换会话时把它们全部作废，探头也把请求收走）
     if previous != nil {
       var fresh = Live()
       fresh.seqMark = lives[terminal]?.seqMark
       lives[terminal] = fresh
+      await approvals?.endAll(terminal: terminal, outcome: .cancelled)
     }
     lives[terminal] = lives[terminal] ?? Live()
     // 第一次对上、换会话、清上下文同一个动作：这个终端上开着的流都结束，手机重开
@@ -239,6 +258,37 @@ public actor OmpAdapter: AgentAdapter {
     guard !cut.isEmpty else { return }
     let fields = cut.prefix(3).flatMap(\.cut).joined(separator: "、")
     log("omp: 终端 \(terminal) 的实时上报里有 \(cut.count) 条落盘记录太大、探头已截断（\(fields)）；完整内容以会话文件为准")
+  }
+
+  // MARK: - 审批
+
+  /// 探头挂着的审批请求（agent-adapters 08）：只认这个终端报到的正是这条会话的（与实时上报同一个规矩）；还没挂上挂起审批表
+  /// 同理先不认（409：探头先报一声到再来）。认下了就把它挂上挂起审批表——开着这个终端的流上出确认卡——一直等到手机的作答
+  /// （回给探头，由它交回 omp）或这条审批没经手机就结束（回一份空话）。
+  private func ingest(_ open: OmpApprovalOpen) async -> ProbeAck {
+    guard let terminal = open.terminal, let checkIn = checkIns[terminal], checkIn.sessionId == open.sessionId,
+      let approvals
+    else { return .notAccepted }
+    return .answered(OmpApprovalOpen.answerBody(await approvals.hold(open.chatPrompt(), terminal: terminal)))
+  }
+
+  /// 探头后来报的（`approval_gone` / `approval_result`，线上格式见 ``OmpApprovalOpen`` 的头注释）。只认这个终端报到的正是这条会话的。
+  /// 交出认没认下。
+  private func ingest(_ signal: OmpApprovalSignal) async -> Bool {
+    guard let terminal = signal.terminal, let checkIn = checkIns[terminal], checkIn.sessionId == signal.sessionId,
+      let approvals
+    else { return false }
+    switch signal.kind {
+    case .gone(let aborted):
+      // 在 Mac 上答了、按 Esc 拒绝了 = 在别处答了；这一轮被打断带走的 = 被打断
+      await approvals.end(terminal: terminal, requestId: signal.id, outcome: aborted ? .cancelled : .answeredElsewhere)
+    case .result(let ok) where !ok:
+      // 先答者生效：omp 回 false = 这条审批已经不在了（多半是两头同时答、Mac 那头先到一步）。手机那边已经按成功收场，这里只记一笔
+      log("omp: 手机对终端 \(terminal) 审批 \(signal.id.prefix(8)) 的作答没生效：omp 那头这次审批已经不在了")
+    case .result:
+      break
+    }
+    return true
   }
 
   private func remember(_ event: NeutralEvent, in live: inout Live) {
@@ -357,6 +407,8 @@ public actor OmpAdapter: AgentAdapter {
       checkIns[terminal] = nil
       lives[terminal] = nil
       waiting[terminal] = nil
+      // omp 都不在了：挂着等它那头作答的审批一起结束
+      await approvals?.endAll(terminal: terminal, outcome: .cancelled)
       // 开着的流先收到「终端没了」（投影层撤掉进行中的块与占位、光标灭），不至于对着一条再也不会有事件的流干等
       for stream in opened.removeValue(forKey: terminal)?.values ?? [:].values { stream.receive([.terminalGone]) }
     }
