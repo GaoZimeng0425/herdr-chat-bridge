@@ -160,6 +160,10 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
     源码是所有模式一样——解释不了的现象先读源码再落注释；③ 对已部署的 bridge 做核验，临时空间 `--focus false` 开、`space.close`
     关、假模型接上，整套不抢用户画面、不花额度（照 `$TMPDIR` 里那个一次性驱动的做法，已删）。
   - **下一步 = 票 08（omp 审批）**，票面与 spec 现成；worktree `herdr-agent-adapters` 留着（与 main 同点）。建议新开会话。
+- **候补（2026-12-06 发现，未立票）：测试缝往 `$TMPDIR` 漏临时文件**——全仓累计一万五千多个（`mods-installer` 3321、`claude-hook` 2429、
+  `hc-client` 2160、`frame-gate` 1247…），每跑一遍全量多几十个；系统会定期清，不致命，但该治。omp 这条票线的两处已修（`ab30ed3`）：
+  `OmpHistoryLoopbackTests`（套件改成 class，写出来的文件记一笔、`deinit` 删）与 `OmpProbeLoopbackTests.withWorld`（临时目录与闸门文件
+  `defer` 删）；别的缝要治照这两个做。
 - **agent-adapters 06「omp 历史」已合并部署（2026-12-05，ff 到 `c0c7a04`：`8093a9a` + `a6dcc00` + 文档 `8fd2e55` + 评审返修 `c0c7a04`；18:04 从 main 部署；
   纯 bridge，不用换 APK；部署租约归 main）**：点开报过到的 omp 会话，bridge 整读一次它的会话文件、经 omp 词典（`OmpRowDictionary`）翻成中立行，
   当前分支照 omp 自己的读法（`OmpSessionTree`：末条记录带的叶子 → 顺 `parentId` 往上 → `/clear` 边界之后），整份投影跟着 OpenProjected 流留在内存、
