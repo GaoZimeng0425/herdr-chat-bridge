@@ -612,6 +612,72 @@ struct OmpProbeScriptTests {
     }
   }
 
+  /// 一次事件上落了很多条记录：分开几份 rows 条目报（每份最多 4 条），一份上报不会太大。
+  @Test func manyNewRowsAreReportedInSeveralItems() async throws {
+    try await withProbe { _, _, _, harness in
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+      let rows = (1...9).map { index in
+        entry(
+          "e\(index)", "message", parent: index == 1 ? nil : "e\(index - 1)",
+          message("toolResult", [text("结果 \(index)")], ["toolCallId": .string("c\(index)")]))
+      }
+      live(harness, "turn_end", entries: rows)
+      let got = await items(harness, 3)
+      expectEqual(shapes(got ?? []), ["rows e1 e2 e3 e4", "rows e5 e6 e7 e8", "rows e9"])
+    }
+  }
+
+  /// 一次运行的结束原因取 omp 给最后一条 AI 记录的；后面没给的那条不算。
+  @Test func theStopReasonOfARunIsTheLastOneOmpWrote() async throws {
+    try await withProbe { _, _, _, harness in
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+      live(harness, "agent_end", payload: ["messages": .array([
+        .object(["role": .string("assistant"), "stopReason": .string("aborted")]),
+        .object(["role": .string("assistant")]),
+      ])])
+      let got = await items(harness, 1)
+      expectEqual(shapes(got ?? []), ["turn_done 结束=aborted"])
+    }
+  }
+
+  /// bridge 长时间不在：攒的片段超过上限（4000）后丢最旧的；之后落盘的记录、一轮结束照常报上去，不会因为丢片段被连带丢掉
+  /// （发完一批按身份从队列里摘，不按条数——发送的途中队列被动过）。路上那一条照常送到。
+  @Test func aLongOutageTrimsOldPiecesWithoutLosingLandedRows() async throws {
+    try await withProbe { _, _, _, harness in
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+      harness.send(["cmd": .string("hold")])
+      live(harness, "agent_start")
+      live(harness, "turn_start", payload: ["turnIndex": .number(0)])
+      // 这一条在路上（被攥着）；后面攒过上限
+      live(harness, "message_update", payload: block("text", index: 1, "路上"))
+      for _ in 0..<(4000 + 5) { live(harness, "message_update", payload: block("text", index: 1, "字")) }
+      live(harness, "message_end", payload: message("assistant", []))
+      live(
+        harness, "turn_end",
+        entries: [entry("e2", "message", parent: nil, message("assistant", [text("落盘的那句")]))])
+      runEnd(harness)
+      let fed = await awaitUntil { harness.all("fired").count >= 4000 + 11 }
+      #expect(fed, "实验台把这些事件都发给了探头：\(harness.all("fired").count)")
+
+      harness.send(["cmd": .string("release")])
+      #expect(await harness.nth("posted", 3) != nil)
+      _ = await postsAfterSettling(harness)
+      let sent = harness.all("posted").filter { $0["ev"]?.string == "live" }
+      expectEqual(sent.count, 2, "路上那一条一份，其余的凑成一份")
+      guard sent.count == 2 else { return }
+      expectEqual(shapes(postedItems(sent[0])), ["delta text 块1：路上"])
+      let rest = postedItems(sent[1])
+      expectEqual(shapes(Array(rest.suffix(2))), ["rows e2@1/0", "turn_done 结束=stop"], "落盘的记录与一轮结束没被连带丢掉")
+      let delivered = sent.flatMap(postedItems)
+      expectEqual(delivered.filter { $0["ev"]?.string == "delta" }.count, 4000 + 1, "路上那一条 + 留下的最近 4000 条")
+      let seqs = delivered.compactMap { $0["seq"]?.int64 }
+      #expect(seqs == seqs.sorted() && Set(seqs).count == seqs.count, "按先后、没有重发：首 \(seqs.first ?? -1) 末 \(seqs.last ?? -1)")
+    }
+  }
+
   /// 不在 hc 终端里（环境里没有终端号）：什么都不发，按「没送到」的节奏再看（间隔逐次加倍）。
   @Test func withoutATerminalIdNothingIsSent() async throws {
     try await withProbe { _, _, bridge, harness in

@@ -535,4 +535,31 @@ struct OmpLiveLoopbackTests {
       }
     }
   }
+
+  // MARK: - 切分支
+
+  /// omp 里回退 / 切分支（`/rewind` 一类）不换会话号，但 omp 显示的是另一串对话：探头报一声 branch，开着的流照样以「会话换了」
+  /// 结束、实时状态从头来——重开的流只带文件里读到的（当前分支），切走的那一支上进行中的字不再出现。
+  @Test func aBranchReportEndsTheOpenStreamThoughTheSessionIdIsTheSame() async throws {
+    try await base.withWorld() { world, _ in
+      try await base.client(world) { chat, _ in
+        #expect(await base.posted(world, base.hello(sid: "s-a")) == 200)
+        let before = open(world, chat, "t2")
+        expectEqual(await before.shapes(1), ["list[]"])
+        #expect(await base.posted(world, live(sid: "s-a", [delta(1, block: 0, kind: "text", "旧分支的话")])) == 200)
+        expectEqual(await before.shapes(2).last, "live[b1:text(旧分支的话)]@reply@live:b1")
+
+        #expect(await base.posted(world, base.hello(sid: "s-a", why: "branch")) == 200)
+        expectEqual(world.log.lines.filter { $0.contains("会话 s-a 切换了分支") }.count, 1)
+
+        let after = open(world, chat, "t2")
+        expectEqual(screen(await after.view(1)), "[] + [] @idle")
+        #expect(await base.posted(world, live(sid: "s-a", [delta(2, run: "k3j9f2-2", block: 0, kind: "text", "新分支的话")])) == 200)
+        expectEqual(await after.shapes(2).last, "live[b1:text(新分支的话)]@reply@live:b1")
+        // 旧的那条流已经结束了：之后的事件到不了它
+        try await Task.sleep(for: .milliseconds(200))
+        expectEqual(await before.shapes(2).count, 2)
+      }
+    }
+  }
 }

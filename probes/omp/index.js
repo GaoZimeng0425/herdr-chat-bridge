@@ -3,13 +3,13 @@
 // 一次运行结束）。
 //
 // omp 把这个目录当扩展加载（~/.omp/agent/extensions/herdr-chat-bridge/index.js；omp 无条件扫描那个目录，不写 omp 的
-// 配置文件、不碰审批设置）。只上行、只往本机回环上报、带口令；只订阅事件，不改 omp 的任何行为、不注册任何界面上的东西。
+// 配置文件、不碰审批设置）。只上行、只往本机回环上报、带口令；只订阅事件，不改 omp 的任何行为、不往 omp 的界面上加任何东西。
 //
 // 报什么（线上格式与 bridge 那头的解析在 HerdrBridgeKit/Sources/HerdrBridgeKit/ProbeHello.swift 与 OmpLiveReport.swift 的头注释里）：
 //   · 报到（hello）：终端号（探头自己进程环境里的 HC_TERMINAL_ID）、会话号与会话文件路径、omp 进程的进程号、
 //     探头的名字与版本（同目录的 probe.json）、omp 自己的版本。
 //   · 实时（live）：一批条目，按先后，每条带探头自己的序号 seq（没送到会原样重发，bridge 按序号只认第一次）：
-//     delta（进行中的一块接了一段）、rows（会话管理器里新出现的记录，带 omp 自己的编号、字段原样）、
+//     delta（进行中的一块接了一段）、rows（会话管理器里新出现的记录，带 omp 自己的编号、字段原样，每条最多带几条记录）、
 //     tool_start / tool_end / tool_state（工具调用的开始、返回，后台调用的进度）、turn_done（一次运行结束，带 omp 的结束原因）。
 //
 // 什么时候报：
@@ -30,6 +30,7 @@
 //   · 没送到（连不上、超时、409 没被认下）就早点再试，间隔逐次加倍、封顶 HEARTBEAT_MS，重试前在队首补一声报到；
 //     bridge 那头还没对上时实时上报回 409——探头先报一声到，再把这批原样送一遍；
 //   · 413 / 422 是 bridge 收不了这份（太大、认不出）：丢掉这一批，不重发；
+//   · 发完一批按身份把它们从队列里摘掉，不按条数：发送的途中队列可能被动过（队首补了一声报到、攒的片段被挤掉）；
 //   · 定时器用 omp 给扩展的（ctx.setTimeout）：回调里出不了进程级的异常，会话关掉时自动清；
 //   · 没读到终端号（不在 hc 终端里）或 bridge 还没写配置时不报，按同样的节奏再试。
 //
@@ -61,6 +62,8 @@ const ROW_CAP = 256 * 1024;
 const SLIM_BLOCKS = 16;
 // 待发的流式片段最多攒多少条：bridge 长时间不在时这一轮的片段会堆起来，超了丢最旧的（落盘的那行到时会取代它们）
 const DELTA_BACKLOG = 4000;
+// 一份 rows 条目最多带几条记录：一条记录瘦过身还可能有几百 KB，分开报，一份上报不会超过 bridge 的上限（4 MiB）
+const ROWS_PER_ITEM = 4;
 
 // 会话事件里认作「换 / 改了会话身份」的四种；值是这一声报到为什么报
 const PAIRING = { session_start: "start", session_switch: "switch", session_branch: "branch", session_clear: "clear" };
@@ -85,7 +88,6 @@ let ompVersion;
 // 待发队列（先进先出，只有一个出口）。hello = 一声报到（轮到它时才读「现在」的会话）；
 // live = 已经记下内容的一条实时条目（sid = 它属于哪条会话）
 const outbox = [];
-let queuedDeltas = 0;
 let draining = false;
 // 探头自己的序号：这个 omp 进程里只增不减
 let seq = 0;
@@ -307,17 +309,20 @@ function nextSeq() {
 
 function enqueue(item) {
 	outbox.push({ live: true, sid: mainSid, item });
-	if (item.ev === "delta") {
-		queuedDeltas += 1;
-		// 攒的片段太多（bridge 长时间不在）：丢最旧的，留最近的
-		while (queuedDeltas > DELTA_BACKLOG) {
-			const index = outbox.findIndex((entry) => entry.live && entry.item.ev === "delta");
-			if (index < 0) break;
-			outbox.splice(index, 1);
-			queuedDeltas -= 1;
-		}
-	}
+	// 攒的片段太多（bridge 长时间不在）：丢最旧的，留最近的
+	if (item.ev === "delta") trimDeltas();
 	kick();
+}
+
+// 待发的片段只留最近的 DELTA_BACKLOG 条。正在路上的那几条可能已经被挤出队列了：它们的内容早随请求发出去了，无事
+function trimDeltas() {
+	let kept = 0;
+	for (let index = outbox.length - 1; index >= 0; index--) {
+		const entry = outbox[index];
+		if (!entry.live || entry.item.ev !== "delta") continue;
+		kept += 1;
+		if (kept > DELTA_BACKLOG) outbox.splice(index, 1);
+	}
 }
 
 // 一声报到排进队列。`front` = 插到队首（重试前先报一声到）；缺省排在队尾（换会话的报到排在旧会话的条目之后）。
@@ -449,24 +454,26 @@ async function sendHead() {
 		items: batch.map((entry) => entry.item),
 	});
 	// 200 收下；413 太大、422 认不出：bridge 收不了这一份，丢掉不重发
-	if (status === 200 || status === 413 || status === 422) {
-		outbox.splice(0, batch.length);
-		queuedDeltas -= batch.filter((entry) => entry.item.ev === "delta").length;
-		return "sent";
-	}
+	if (status === 200 || status === 413 || status === 422) return takeOut(batch);
 	if (status === 409) {
 		// bridge 那头还没对上（它刚重启，报到的比这批晚到）：先报一声到，再把这批原样送一遍。
 		// 补过一次报到还是不认就不纠缠了：这一批丢掉（落盘的那行重开会话也看得到）
 		head.refused = (head.refused || 0) + 1;
-		if (head.refused >= 2) {
-			outbox.splice(0, batch.length);
-			queuedDeltas -= batch.filter((entry) => entry.item.ev === "delta").length;
-			return "sent";
-		}
+		if (head.refused >= 2) return takeOut(batch);
 		enqueueHello("retry", true);
 		return "sent";
 	}
 	return "failed";
+}
+
+// 这一批发完了（收下了，或者 bridge 收不了、丢掉）：把它们从队列里摘掉。按身份摘、不按条数——发送的途中队列可能被动过
+// （队首补了一声报到、攒的片段被挤掉几条），按条数会摘到没发过的
+function takeOut(batch) {
+	for (const entry of batch) {
+		const index = outbox.indexOf(entry);
+		if (index >= 0) outbox.splice(index, 1);
+	}
+	return "sent";
 }
 
 // ============ 事件 ============
@@ -510,9 +517,9 @@ function asyncStateOf(value) {
 function lastStop(messages) {
 	let stop = "";
 	for (const message of messages || []) {
-		if (message && message.role === "assistant") stop = message.stopReason;
+		if (message && message.role === "assistant" && typeof message.stopReason === "string") stop = message.stopReason;
 	}
-	return typeof stop === "string" ? stop : "";
+	return stop;
 }
 
 function handle(name, event) {
@@ -571,7 +578,9 @@ function handle(name, event) {
 	const manager = managerOf(ctx);
 	if (!manager) return;
 	const rows = freshRows(manager);
-	if (rows) enqueue({ seq: nextSeq(), ev: "rows", rows });
+	for (let start = 0; rows && start < rows.length; start += ROWS_PER_ITEM) {
+		enqueue({ seq: nextSeq(), ev: "rows", rows: rows.slice(start, start + ROWS_PER_ITEM) });
+	}
 }
 
 function onEvent(name) {

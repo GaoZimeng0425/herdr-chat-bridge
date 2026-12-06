@@ -92,7 +92,7 @@ public actor LiveSessions {
   /// 一条开着的 OpenProjected 流。`switched`：这条流该结束、让手机重开（重开 = 重发整串）——终端换了会话，
   /// 或这条会话的 Mods 报到的版本与 bridge 不配套（开着的流是按「正常」发过整串的，重开才带「版本旧」）。
   struct ProjectedSubscriber: Sendable {
-    let seed: @Sendable ([RecentEvents], ProjectedLiveArea) -> Void
+    let seed: @Sendable ([NeutralEvent], ProjectedLiveArea) -> Void
     let receive: @Sendable (NeutralEvent) -> Void
     let switched: @Sendable () -> Void
     /// 往上翻页（message-model 07）：从这条流常驻的整投影取编号之前的几条；编号不在它的整串里 → nil。
@@ -358,7 +358,7 @@ public actor LiveSessions {
   func subscribe(sessionId: String, terminal: String, id: UUID, _ subscriber: ProjectedSubscriber) {
     let key = Key(sessionId: sessionId, terminal: terminal)
     var entry = sessions[key] ?? Entry()
-    subscriber.seed(entry.recent, entry.live)
+    subscriber.seed(entry.recent.flatMap(\.events), entry.live)
     entry.subscribers[id] = subscriber
     sessions[key] = entry
   }

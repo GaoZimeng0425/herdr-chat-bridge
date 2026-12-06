@@ -16,7 +16,8 @@ import Foundation
 /// - `clear`（可省，省 = false）= true：这一声是因为你清了上下文（omp 的 `/clear`）——会话号没变，但手机上开着的流
 ///   要照样结束、重开（agent-adapters 07）。
 /// - `probe`（探头的名字与版本）与 `agentVersion`（agent 自己的版本）只进日志：适配器核对过的版本之外不拦。
-/// - `why`：这一声为什么报（start / switch / branch / clear / heartbeat / retry），排查用；bridge 不据此判断。
+/// - `why`：这一声为什么报（start / switch / branch / clear / heartbeat / retry）。bridge 只认得出 `branch`：切分支不换会话号，
+///   也要结束开着的流；其余只排查用。
 /// - `t` 是探头的钟（毫秒）。
 public struct ProbeHello: Sendable, Equatable {
 

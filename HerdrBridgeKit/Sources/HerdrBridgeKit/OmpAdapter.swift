@@ -9,8 +9,8 @@ import HerdrBridgeKitProto
 ///   带「没报到」状态的空整串——手机据此显示「重启 omp 后自动接入」；这条流挂在终端上等。
 /// - **报到**：探头带着终端号与会话号报来（会话启动、换会话、心跳；上报入口按 `agent` 分过来，见 ``ProbeHello``）。
 ///   认得出终端就记下「终端 → 会话」。会话号与原先记的不一样（第一次对上、`/new`、`/resume`、fork），或者你清了上下文
-///   （omp 的 `/clear`：会话号不变），这个终端上开着的流一律以「会话换了」结束——手机重开，重开拿到的整串说「正常」。
-///   心跳（会话号没变）什么都不动。
+///   （omp 的 `/clear`）、切了分支（`/rewind` 一类：会话号都不变），这个终端上开着的流一律以「会话换了」结束——手机重开，
+///   重开拿到的整串说「正常」。心跳什么都不动。
 /// - **认不出终端的报到丢弃并记日志**：没带终端号、终端不在 hc 表里或不 live、同一条终端上另有一个进程在报而它不是
 ///   前台进程（被挂起没退的前一个 omp）。同一件事只记一次，心跳再来不刷屏；不影响别的会话。
 ///   bridge 重启后这里空了：开着的 omp 会话靠心跳重新报到，第一次心跳就当「第一次对上」。
@@ -141,19 +141,23 @@ public actor OmpAdapter: AgentAdapter {
     {
       log("omp: omp \(version) 不在核对过的版本（\(Self.checkedVersionPrefix)x）里，按原样接")
     }
-    // 心跳：会话没换、也没清上下文，只更新记下的那一笔
-    guard previous?.sessionId != hello.sessionId || hello.clear else { return true }
+    // 切分支（omp 的 /rewind、从树上分叉）：会话号没变，但 omp 现在显示的是另一串对话——同样结束开着的流，重开读到的才是当前分支
+    let branched = hello.why == "branch"
+    // 心跳：会话没换、没清上下文、没切分支，只更新记下的那一笔
+    guard previous?.sessionId != hello.sessionId || hello.clear || branched else { return true }
     switch previous {
     case .none:
       let probe = hello.probe.map { "，探头 \($0)" } ?? ""
       let agent = hello.agentVersion.map { "，omp \($0)" } ?? ""
       log("omp: 终端 \(terminal) 对上了会话 \(hello.sessionId)\(probe)\(agent)")
     case .some(let old) where old.sessionId == hello.sessionId:
-      log("omp: 终端 \(terminal) 的会话 \(hello.sessionId) 清了上下文")
+      // 会话号没变的两种：带 clear 是清了上下文，否则是切了分支
+      let what = hello.clear ? "清了上下文" : "切换了分支"
+      log("omp: 终端 \(terminal) 的会话 \(hello.sessionId) \(what)")
     case .some(let old):
       log("omp: 终端 \(terminal) 的会话从 \(old.sessionId) 换成了 \(hello.sessionId)")
     }
-    // 换会话、清上下文：实时状态从头来（旧会话进行中的内容、最近落盘的行、正在跑的工具都不算了；探头的序号接着记）
+    // 换会话、清上下文、切分支：实时状态从头来（旧会话进行中的内容、最近落盘的行、正在跑的工具都不算了；探头的序号接着记）
     if previous != nil {
       var fresh = Live()
       fresh.seqMark = lives[terminal]?.seqMark
@@ -180,23 +184,17 @@ public actor OmpAdapter: AgentAdapter {
       checkIn.sessionId == report.sessionId
     else { return false }
     var live = lives[terminal] ?? Live()
-    // 没送到的会原样重发：按探头的序号只认第一次（换了进程就不比了，序号从头来）
+    // 没送到的会原样重发：按探头的序号只认第一次（换了进程就不比了，序号从头来；没带进程号的也不比——分不清是不是同一个进程）
     var items = report.items
-    if let mark = live.seqMark, mark.pid == report.pid { items = items.filter { $0.seq > mark.last } }
+    if let mark = live.seqMark, let pid = report.pid, mark.pid == pid {
+      items = items.filter { $0.seq > mark.last }
+    }
     if let last = items.last { live.seqMark = (report.pid, last.seq) }
     guard !items.isEmpty else {
       lives[terminal] = live
       return true
     }
-    // 探头截短过的落盘记录：记一行说有几条（手机上这一条是截过的，重开会话从文件读到的是全文）
-    let cut = items.flatMap { item -> [OmpLandedEntry] in
-      if case .rows(_, let landed) = item { return landed.filter { !$0.cut.isEmpty } }
-      return []
-    }
-    if !cut.isEmpty {
-      let fields = cut.prefix(3).flatMap(\.cut).joined(separator: "、")
-      log("omp: 终端 \(terminal) 的实时上报里有 \(cut.count) 条落盘记录太大、探头已截断（\(fields)）；完整内容以会话文件为准")
-    }
+    noteCut(items, on: terminal)
     var toolsChanged = false
     // 这份上报翻出来的全部事件：每条流一次交齐，投影层全部接上之后只发布一次
     var batch: [NeutralEvent] = []
@@ -229,6 +227,17 @@ public actor OmpAdapter: AgentAdapter {
       break
     }
     return live.running.count != before
+  }
+
+  /// 探头截短过的落盘记录：记一行说有几条（手机上这一条是截过的，重开会话从文件读到的是全文）。
+  private func noteCut(_ items: [OmpLiveItem], on terminal: String) {
+    let cut = items.flatMap { item -> [OmpLandedEntry] in
+      if case .rows(_, let landed) = item { return landed.filter { !$0.cut.isEmpty } }
+      return []
+    }
+    guard !cut.isEmpty else { return }
+    let fields = cut.prefix(3).flatMap(\.cut).joined(separator: "、")
+    log("omp: 终端 \(terminal) 的实时上报里有 \(cut.count) 条落盘记录太大、探头已截断（\(fields)）；完整内容以会话文件为准")
   }
 
   private func remember(_ event: NeutralEvent, in live: inout Live) {
