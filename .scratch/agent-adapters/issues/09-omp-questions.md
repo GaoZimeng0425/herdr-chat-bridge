@@ -10,17 +10,19 @@
 **Touches:** omp 探头的提问信号转发（ask 的执行前调用）；表单解析；omp 适配器的提问作答（单选、多选、填空三种按键序列）；
 提问卡的原文兜底展示。
 
-**Status:** ready-for-agent
+**Status:** done（2026-12-07 合并部署：ff 到 `af7c240`（代码 `e51ac65` + `2c378b7` + `e955954` + `2a25446` + 文档 `b90c674` + 评审返修
+`af7c240`），探头 0.4.0；bridge 19:05 从 main 部署，APK 19:03 从 main 出（当时手机被别的会话占着、没装）；部署租约归 main。
+真手机上的点按留用户；实施、评审、真机核验与收尾验证的记录见 Comments）
 
-- [ ] 表单解析：旧的提问列表，或 HTML 表单里的单选、多选、单行文本 → 提问卡；解析不了或多道题 → 卡上显示原文并提示去 Mac，
+- [x] 表单解析：旧的提问列表，或 HTML 表单里的单选、多选、单行文本 → 提问卡；解析不了或多道题 → 卡上显示原文并提示去 Mac，
       不提供作答控件
-- [ ] 单选 = 移到那一项按回车（回车即选中并提交）；多选 = 空格勾选、移到「提交」按回车（选项上按回车只提交这一项）；
+- [x] 单选 = 移到那一项按回车（回车即选中并提交）；多选 = 空格勾选、移到「提交」按回车（选项上按回车只提交这一项）；
       填空 = 停在「Other」上打字、再移到「提交」按回车
-- [ ] 原生框自动多出的「Other: type your own」算进位次
-- [ ] 填空只接受英文、数字、常用符号；其他字符在手机上被拦下并说明原因
-- [ ] 结束信号（这次工具调用的结果，或 hc 离开「需要你」）→ 撤卡；Mac 上先答 →「在别处答了」；没生效 → 与 08 同样的反馈
-- [ ] 回环用例：三种形态的按键序列、Other 的位次、解析失败、撞车
-- [ ] 真机：对着真实 omp 会话从手机上答单选、多选、填空各一次，模型收到的答案与所选一致
+- [x] 原生框自动多出的「Other: type your own」算进位次
+- [x] 填空只接受英文、数字、常用符号；其他字符在手机上被拦下并说明原因
+- [x] 结束信号（这次工具调用的结果，或 hc 离开「需要你」）→ 撤卡；Mac 上先答 →「在别处答了」；没生效 → 与 08 同样的反馈
+- [x] 回环用例：三种形态的按键序列、Other 的位次、解析失败、撞车
+- [ ] 真机：对着真实 omp 会话从手机上答单选、多选、填空各一次，模型收到的答案与所选一致（对着真 omp 验过六个场景，「手机」是临时的 gRPC 探针；真手机上的点按留用户，见 Comments「真机核验」）
 
 ## Out of scope
 
@@ -150,3 +152,46 @@
 （`aLongOutage…`、`oversizedFields…`、08 的 `anEmptyReply…`），单独跑都绿。确定性实验：在放开之前人为等 3 秒——改前必红（被攥的
 请求在 2000 毫秒整 `AbortError`），实验台里让这个时限不走真实时间之后必绿。机器负载再高时（80 上下）剩下的是 Swift 那头按真实时间
 等的断言（5 秒）会漂，这一层没动。
+
+### 真机核验（2026-12-07 19:18–19:27，合并部署之后；探针是临时的，用完已删）
+
+- **做法**：照票 08 的那一套——Herdr 里不抢画面地开临时空间（`--focus false`，核完 `space.close`；`hc ls` 里已无临时终端），起交互模式的
+  真 omp 19.4.7（`--model fake/bench`、`OMP_SKIP_SETUP=1`、临时配置目录里放 bridge 装好的 0.4.0 探头），模型是本地假模型（`#scn:<剧本>`
+  让它按剧本调 `ask`）；临时 gRPC 探针对**已部署的** bridge 走手机的路子（`OpenProjected` 看提问卡、`AnswerPrompt` 作答），Mac 那一侧用
+  `hc keys`。每个剧本一份日志（探针打印的事件流 + bridge 日志），模型收到的答案取自录下的 `tool_execution_end` 事件。
+- **成立的六个场景**：
+
+  | 场景 | 看到的 |
+  |---|---|
+  | 单选（`Which color?`，Red / Green / Blue） | 出卡（三个选项、非多选）→ 作答成功、卡撤 → omp 收到 `"color": "green"`；bridge 日志「手机的作答对上了」 |
+  | 多选（`Which fruits?`，Apple / Banana / Cherry） | 出卡（`multi=true`）→ 作答成功、卡撤 → `"fruit": ["apple", "cherry"]` |
+  | 填空（`City:`，没有选项） | 出卡（`options=[]`）→ 作答成功、卡撤 → `"city": "oslo 42"` |
+  | 同一批里连着两个提问 | 两个 `ask` 同一秒开始；第一张卡出 → 答 → 撤，**第二张卡直接是能答的** → 答 → 撤；两条都是「手机的作答对上了」（复盘修掉的那条路在真 omp 上成立） |
+  | 多选、预选 Banana、只在 Other 里填 mango | 出卡 → 作答成功、卡撤 → `"fruit": ["mango"]`（预选的被取消——复盘补的那一步在真 omp 上成立） |
+  | Mac 上先答（`hc keys <终端> down enter`） | 探针不出手；卡出 → Mac 答完 → 卡撤，bridge 日志「没经手机就答了」→ omp 收到 `"color": "green"` |
+
+- bridge 算出的提示文字与 hc 报的 `msg` 一致：整个核验里没有一条「对不上」。
+- **omp 给模型的 `answers[].answer` 写法**（评审规格轴的 P2：要在真 omp 上核）：多选是选项文字用 `, ` 连起来、按选项顺序；Other 是
+  `Other: <文字>`；填空是原文。
+- **没验的**：真手机上点按（当时手机被别的会话的 `am instrument` 占着，APK 也没装上）；Esc 取消、发键出岔子这几条真机路径只有回环用例覆盖。
+- 临时件在 `/tmp/omp-ask-exp/`（假模型 `fake_model_ask.py`、起停 `verify/setup.sh|teardown.sh`、探针 `OmpQuestionLiveVerifyTests.swift`；
+  argv 的 PATH 要带 `~/.bun/bin`，否则 `env: omp: No such file`）——`/tmp` 重启就没。
+
+### 收尾验证（2026-12-08 凌晨，定稿代码 `af7c240` 上）
+
+12-07 晚合并部署之后收尾没做完（全量与变异跑了个头就停了），第二天凌晨在 worktree（与 main 同点）上补完；票面、HANDOFF、spec 的账
+也是这时记的。跑完 worktree 干净（没有留下被改坏的源码）。
+
+- **Swift 全量** `swift test --no-parallel`：75 + 626 = **701 条全绿**（`exit=0`）。12-07 13:59 那一次（返修前的代码、机器负载 40–80）
+  红过一条与本票无关的旧用例 `ServerTransportTests.oversizedSnapshotAndSendPassWithRaisedLimits`（`deadlineExceeded`），这次没再红——
+  忙出来的假红，不是回归。
+- **Android 全量**：12-07 16:22 `BUILD SUCCESSFUL`（`exit=0`）；此后 Android 没再改过（`af7c240` 只动了 Swift、测试夹具与文档）。
+- **变异 31 条全部被杀**：表单 6、适配器 17、挂起审批表 2、探头 3、Android 3。
+  - 两条在返修之后编不过（变异文本是照返修前的代码形状写的），重写后才在定稿代码上被杀：「hc 没说是提问也挂卡」改成不看种类、
+    hc 报需要你就挂卡（被 `noCardWhileAnApprovalIsUp` 杀）；「答不了的表单也当能在手机上发键」改成去掉 `held(hcReportsIt:)` 的
+    第一个分支（被 `howAQuestionIsAnsweredOnlyLoosensOnceKeysHaveFailed` 杀）。
+  - 「卡已经被别的信号撤了还重挂」在 12-07 18:04 那一轮（三态 `held(hcReportsIt:)` 之前）活过一次，按定稿代码重写后被
+    `aCardTakenAwayByHcWhileWaitingForTheConfirmationIsNotHeldAgain` 杀。
+  - Android 三条每条只用 2–3 秒，看着可疑，复核过：不带变异跑同一个过滤 3 秒通过（rc=0），带变异各红 1 条
+    （17 / 10 / 17 条里失败 1 条），是真被测试抓住的。
+- 日志在 `/tmp/omp-ask-exp/final/`（`swift-full.log`、`mut-a.log`–`mut-e.log`；`/tmp` 重启就没）。
