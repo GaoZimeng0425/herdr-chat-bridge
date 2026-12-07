@@ -15,7 +15,6 @@ final class OmpHistoryLoopbackTests {
   let dispatch = AdapterDispatchLoopbackTests()
 
   typealias Chat = OmpProbeLoopbackTests.Chat
-  typealias Seen = OmpProbeLoopbackTests.Seen
 
   /// 这条用例写出来的临时文件 / 目录，用例收尾时删掉（Swift Testing 的套件没有收尾钩子，所以这个缝是 class：靠 deinit）。
   private var written: [URL] = []

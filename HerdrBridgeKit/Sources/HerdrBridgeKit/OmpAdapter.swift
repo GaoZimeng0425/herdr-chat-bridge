@@ -42,13 +42,8 @@ public actor OmpAdapter: AgentAdapter {
   /// 核对过的 omp 版本（spec「探头与上报通道」）：报到带的是别的大版本时不拦，只在第一次对上时提一句。
   static let checkedVersionPrefix = "19."
 
-  struct CheckIn: Sendable, Equatable {
-    var sessionId: String
-    var sessionFile: String?
-    var pid: Int32?
-    var probe: String?
-    var ompVersion: String?
-  }
+  /// 一个终端上对上的会话（对号簿记里的那一笔；omp 的会话都带会话文件）。
+  typealias CheckIn = CheckInBook<OpenStream>.Bound
 
   /// 一个终端上的实时状态（与 Claude 的实时会话台是同一份职责，按终端记）。换会话、清上下文、终端结束时从头来。
   struct Live: Sendable {
@@ -67,10 +62,9 @@ public actor OmpAdapter: AgentAdapter {
   /// 最近落盘的事件最多留几条：盖住「记录已进内存、还没写进文件」的那一小段。
   static let recentLimit = 32
 
-  /// 这个终端上开着的一条 OpenProjected 流：对上了会话（或换了会话）时调 `switched`，这条流以「会话换了」结束；
-  /// 中立事件交给 `receive`（还没读出历史的、挂着等报到的流没有东西可接）；往上翻页问 `page`。
-  private struct OpenStream: Sendable {
-    let switched: @Sendable () -> Void
+  /// 这个终端上开着的一条 OpenProjected 流手上的东西：中立事件交给 `receive`（还没读出历史的、挂着等报到的流没有东西可接）；
+  /// 往上翻页问 `page`。对上了会话（或换了会话）时让它以「会话换了」结束，由对号簿记管（``CheckInBook``）。
+  struct OpenStream: Sendable {
     let receive: @Sendable ([NeutralEvent]) -> Void
     let page: (@Sendable (_ before: String, _ limit: Int) -> Bridge_V1_ProjectedHistoryReply?)?
   }
@@ -83,16 +77,10 @@ public actor OmpAdapter: AgentAdapter {
   private let confirmWait: Duration
   /// hc 的状态与开着的提问都稳了这么久，还是对不上 hc 报的是哪道题在等人：按「去 Mac」挂最老的那个。
   private let settleWait: Duration
-  /// 终端 → 眼下对上的会话。
-  private var checkIns: [String: CheckIn] = [:]
+  /// 对号簿记（规则与 opencode 的适配器共用一份）：终端 → 眼下对上的会话，加这个终端上开着的流。
+  private var book = CheckInBook<OpenStream>()
   /// 终端 → 它的实时状态（只有报过到的终端有）。
   private var lives: [String: Live] = [:]
-  /// 打开时还没对上、挂在终端上等的流。
-  private var waiting: [String: [UUID: OpenStream]] = [:]
-  /// 对上之后打开的流：等换会话。
-  private var opened: [String: [UUID: OpenStream]] = [:]
-  /// 已经记过日志的丢弃（终端号或「-」+ 会话号）：同一件事不反复记。
-  private var dropped: Set<String> = []
   private var dropHcChange: (@Sendable () async -> Void)?
   /// 角标数变了要重推卡片：宿主挂上（`HcAgentSource.refresh`），因为工具开始跑、跑完不改变 hc 的终端表。
   private var onToolsChange: (@Sendable (String) async -> Void)?
@@ -136,7 +124,11 @@ public actor OmpAdapter: AgentAdapter {
 
   /// 探头的上报（上报入口按 `agent` 分过来）：是报到、实时内容还是审批，在这里看。认不出的交出去，入口按 422 回。
   public func ingest(_ json: HcJSON) async -> ProbeAck {
-    if let hello = ProbeHello.parse(json) { return await ingest(hello) ? .accepted : .notAccepted }
+    // omp 的会话一启动就有号：空会话号（opencode 刚 /new 时才有的情形）在这里是认不出
+    if let hello = ProbeHello.parse(json) {
+      guard !hello.sessionId.isEmpty else { return .unrecognized }
+      return await ingest(hello) ? .accepted : .notAccepted
+    }
     if let report = OmpLiveReport.parse(json) { return await ingest(report) ? .accepted : .notAccepted }
     if let open = OmpApprovalOpen.parse(json) { return await ingest(open) }
     if let signal = OmpApprovalSignal.parse(json) { return await ingest(signal) ? .accepted : .notAccepted }
@@ -145,74 +137,34 @@ public actor OmpAdapter: AgentAdapter {
 
   // MARK: - 对号
 
-  /// 探头的一报道到。交出这一声有没有被认下——没有的理由记日志。
+  /// 探头的一报道到。交出这一声有没有被认下——没有的理由记日志。哪一声认、算「第一次对上 / 换了会话 / 心跳」在
+  /// ``CheckInBook`` 里（与 opencode 共用）；这里只是把 omp 换了进程、换了会话要收拾的东西接上。
   public func ingest(_ hello: ProbeHello) async -> Bool {
-    let key = "\(hello.terminal ?? "-")|\(hello.sessionId)"
-    guard let terminal = hello.terminal, !terminal.isEmpty else {
-      return reject(key, "omp: 探头的报到没带终端号，已丢弃（会话 \(hello.sessionId)）")
-    }
-    guard let row = await hc.get(terminal), row.state == .live else {
-      return reject(key, "omp: 认不出终端 \(terminal)，报到已丢弃（会话 \(hello.sessionId)）")
-    }
-    // 同一条终端上另有一个进程在报（被挂起没退的前一个 omp）：hc 给了前台进程号时以前台为准；没给分不出，以最近的为准
-    if let known = checkIns[terminal], let pid = hello.pid, known.pid != pid,
-      let foreground = row.foreground?.pid, foreground != pid
-    {
-      return reject(
-        key, "omp: 终端 \(terminal) 的前台进程是 \(foreground)，报到的进程 \(pid) 不是前台进程，已丢弃（会话 \(hello.sessionId)）")
-    }
-    dropped.remove(key)
-    let checkIn = CheckIn(
-      sessionId: hello.sessionId, sessionFile: hello.sessionFile, pid: hello.pid, probe: hello.probe,
-      ompVersion: hello.agentVersion)
-    let previous = checkIns.updateValue(checkIn, forKey: terminal)
-    // 核对过的版本之外的不拦：第一次对上、或换了一个没核对过的版本时提一句，心跳不重复
-    if let version = hello.agentVersion, !version.hasPrefix(Self.checkedVersionPrefix),
-      previous?.ompVersion != version
-    {
-      log("omp: omp \(version) 不在核对过的版本（\(Self.checkedVersionPrefix)x）里，按原样接")
-    }
-    // 在会话树里换节点（omp 的 /tree）：会话号没变，但 omp 现在显示的是另一串对话——同样结束开着的流，重开读到的才是当前分支
-    // （/rewind 与分叉在 omp 里是另建一份会话文件、换会话号，走上面换会话那条路）
-    let branched = hello.why == "branch"
-    // 同一条会话换了一个进程在跑（omp 退出后又接着它）：前一个进程挂着等手机的审批随它一起没了
-    if let old = previous, let pid = hello.pid, old.pid != pid {
+    var row: HcTerminal?
+    if let terminal = hello.terminal, !terminal.isEmpty { row = await hc.get(terminal) }
+    guard
+      let admission = book.admit(
+        hello, row: row, name: kind, probeNoun: "探头", checkedVersion: Self.checkedVersionPrefix, log: log)
+    else { return false }
+    let terminal = hello.terminal ?? ""
+    if admission.processChanged {
+      // 同一条会话换了一个进程在跑（omp 退出后又接着它）：前一个进程挂着等手机的审批随它一起没了
       dropQuestions(on: terminal)
       await approvals?.endAll(terminal: terminal, outcome: .cancelled)
     }
-    // 心跳：会话没换、没清上下文、没在会话树里换节点，只更新记下的那一笔
-    guard previous?.sessionId != hello.sessionId || hello.clear || branched else { return true }
-    switch previous {
-    case .none:
-      let probe = hello.probe.map { "，探头 \($0)" } ?? ""
-      let agent = hello.agentVersion.map { "，omp \($0)" } ?? ""
-      log("omp: 终端 \(terminal) 对上了会话 \(hello.sessionId)\(probe)\(agent)")
-    case .some(let old) where old.sessionId == hello.sessionId:
-      // 会话号没变的两种：带 clear 是清了上下文，否则是切了分支
-      let what = hello.clear ? "清了上下文" : "切换了分支"
-      log("omp: 终端 \(terminal) 的会话 \(hello.sessionId) \(what)")
-    case .some(let old):
-      log("omp: 终端 \(terminal) 的会话从 \(old.sessionId) 换成了 \(hello.sessionId)")
-    }
-    // 换会话、清上下文、切换分支：实时状态从头来（旧会话进行中的内容、最近落盘的行、正在跑的工具都不算了；探头的序号接着记）；
-    // 旧会话里挂着等手机的审批同样不算了（omp 换会话时把它们全部作废，探头也把请求收走）
-    if previous != nil {
+    if admission.sessionChanged {
+      // 换会话、清上下文、切换分支：实时状态从头来（旧会话进行中的内容、最近落盘的行、正在跑的工具都不算了；探头的序号接着记）；
+      // 旧会话里挂着等手机的审批同样不算了（omp 换会话时把它们全部作废，探头也把请求收走）
       var fresh = Live()
       fresh.seqMark = lives[terminal]?.seqMark
       lives[terminal] = fresh
       dropQuestions(on: terminal)
       await approvals?.endAll(terminal: terminal, outcome: .cancelled)
     }
-    lives[terminal] = lives[terminal] ?? Live()
-    // 第一次对上、换会话、清上下文同一个动作：这个终端上开着的流都结束，手机重开
-    for stream in waiting.removeValue(forKey: terminal)?.values ?? [:].values { stream.switched() }
-    for stream in opened.removeValue(forKey: terminal)?.values ?? [:].values { stream.switched() }
+    // 第一次对上、换会话、清上下文、切换分支：这个终端上开着的流都结束，手机重开
+    for end in admission.ends { end() }
+    if admission.change != .again { lives[terminal] = lives[terminal] ?? Live() }
     return true
-  }
-
-  private func reject(_ key: String, _ line: String) -> Bool {
-    if dropped.insert(key).inserted { log(line) }
-    return false
   }
 
   // MARK: - 实时
@@ -220,7 +172,7 @@ public actor OmpAdapter: AgentAdapter {
   /// 探头的一条实时上报。只认这个终端报到的正是这条会话的；别的（bridge 重启后这里还空着、换会话后旧会话迟到的）
   /// 不认——入口回 409，探头先报一声到再送。
   func ingest(_ report: OmpLiveReport) async -> Bool {
-    guard let terminal = report.terminal, let checkIn = checkIns[terminal],
+    guard let terminal = report.terminal, let checkIn = book[terminal],
       checkIn.sessionId == report.sessionId
     else { return false }
     var live = lives[terminal] ?? Live()
@@ -255,7 +207,7 @@ public actor OmpAdapter: AgentAdapter {
         batch.append(event)
       }
     }
-    for stream in opened[terminal]?.values ?? [:].values { stream.receive(batch) }
+    for stream in book.opened(on: terminal) { stream.receive(batch) }
     lives[terminal] = live
     if toolsChanged, let onToolsChange { await onToolsChange(terminal) }
     for (id, change) in questions { await applyQuestion(change, id: id, on: terminal) }
@@ -296,7 +248,7 @@ public actor OmpAdapter: AgentAdapter {
   /// 同理先不认（409：探头先报一声到再来）。认下了就把它挂上挂起审批表——开着这个终端的流上出确认卡——一直等到手机的作答
   /// （回给探头，由它交回 omp）或这条审批没经手机就结束（回一份空话）。
   private func ingest(_ open: OmpApprovalOpen) async -> ProbeAck {
-    guard let terminal = open.terminal, let checkIn = checkIns[terminal], checkIn.sessionId == open.sessionId,
+    guard let terminal = open.terminal, let checkIn = book[terminal], checkIn.sessionId == open.sessionId,
       let approvals
     else { return .notAccepted }
     return .answered(OmpApprovalOpen.answerBody(await approvals.hold(open.chatPrompt(), terminal: terminal)))
@@ -305,7 +257,7 @@ public actor OmpAdapter: AgentAdapter {
   /// 探头后来报的（`approval_gone` / `approval_result`，线上格式见 ``OmpApprovalOpen`` 的头注释）。只认这个终端报到的正是这条会话的。
   /// 交出认没认下。
   private func ingest(_ signal: OmpApprovalSignal) async -> Bool {
-    guard let terminal = signal.terminal, let checkIn = checkIns[terminal], checkIn.sessionId == signal.sessionId,
+    guard let terminal = signal.terminal, let checkIn = book[terminal], checkIn.sessionId == signal.sessionId,
       let approvals
     else { return false }
     switch signal.kind {
@@ -332,12 +284,12 @@ public actor OmpAdapter: AgentAdapter {
   public func noteSend(_ row: HcTerminal, text: String, delivered: Bool) async {
     let terminal = row.address
     if delivered && !OmpRowDictionary.isSpeech(text) { return }
-    guard checkIns[terminal] != nil else { return }
+    guard book[terminal] != nil else { return }
     var live = lives[terminal] ?? Live()
     let event: NeutralEvent = delivered ? .phoneSent(text) : .phoneSendFailed(text)
     live.live.apply(event)
     lives[terminal] = live
-    for stream in opened[terminal]?.values ?? [:].values { stream.receive([event]) }
+    for stream in book.opened(on: terminal) { stream.receive([event]) }
   }
 
   // MARK: - 打开会话
@@ -353,13 +305,14 @@ public actor OmpAdapter: AgentAdapter {
       failure.fail(RPCError(code: .unavailable, message: "session_switched: \(terminal)"))
     }
     var list = Bridge_V1_ProjectedList()
-    if let checkIn = checkIns[terminal] {
+    if let checkIn = book[terminal] {
       // 先登记、拿种子，后读文件：读的那一会儿到的上报攒在这条流里、读完按先后接上；读的那一会儿换了会话，这条流照样被结束
       let feed = ProjectedFeed(continuation: continuation)
       let live = lives[terminal] ?? Live()
       feed.seed(recent: live.recent, live: live.live)
-      opened[terminal, default: [:]][id] = OpenStream(
-        switched: switched, receive: { feed.receive($0) }, page: { feed.page(before: $0, limit: $1) })
+      book.hold(
+        terminal, id: id, bound: true, end: switched,
+        stream: OpenStream(receive: { feed.receive($0) }, page: { feed.page(before: $0, limit: $1) }))
       continuation.onTermination = { _ in Task { await self.release(terminal: terminal, id: id) } }
       let projection: TranscriptProjection
       do {
@@ -377,7 +330,7 @@ public actor OmpAdapter: AgentAdapter {
       list.adapterState = .ok
     } else {
       list.adapterState = .notReported
-      waiting[terminal, default: [:]][id] = OpenStream(switched: switched, receive: { _ in }, page: nil)
+      book.hold(terminal, id: id, bound: false, end: switched)
       continuation.onTermination = { _ in Task { await self.release(terminal: terminal, id: id) } }
     }
     return SessionContent(
@@ -386,16 +339,13 @@ public actor OmpAdapter: AgentAdapter {
   }
 
   private func release(terminal: String, id: UUID) {
-    waiting[terminal]?[id] = nil
-    if waiting[terminal]?.isEmpty == true { waiting[terminal] = nil }
-    opened[terminal]?[id] = nil
-    if opened[terminal]?.isEmpty == true { opened[terminal] = nil }
+    book.release(terminal, id: id)
   }
 
   /// 往上翻页（message-model 07）：问这个终端上开着的历史流（会话换号时旧会话的流已结束），谁的整串里有这个编号就由谁切。
   /// 没有开着的历史流、或都不认这个编号 → nil（调用方按游标失效回）。取自内存里的整份投影，不读文件。
   public func page(_ row: HcTerminal, before: String, limit: Int) async -> Bridge_V1_ProjectedHistoryReply? {
-    for stream in opened[row.address]?.values ?? [:].values {
+    for stream in book.opened(on: row.address) {
       if let page = stream.page?(before, limit) { return page }
     }
     return nil
@@ -407,7 +357,7 @@ public actor OmpAdapter: AgentAdapter {
   /// 角标是正在跑的命令与子代理数（按探头上报的工具调用起止算）。
   public func cardFacts(for terminal: HcTerminal) async -> CardFacts {
     CardFacts(
-      hasTranscript: checkIns[terminal.address] != nil,
+      hasTranscript: book[terminal.address] != nil,
       tail: TranscriptTail(stateSince: terminal.statusMs ?? 0),
       tools: Int32(lives[terminal.address]?.running.count ?? 0))
   }
@@ -429,7 +379,7 @@ public actor OmpAdapter: AgentAdapter {
   }
 
   private func hcChanged(_ changed: [String], _ kind: HcClient.ChangeKind) async {
-    let tracked = Set(checkIns.keys).union(waiting.keys).union(opened.keys).union(asking.keys)
+    let tracked = book.tracked.union(asking.keys)
     guard !tracked.isEmpty else { return }
     let table = Dictionary(await hc.terminals().map { ($0.address, $0) }, uniquingKeysWith: { _, new in new })
     var finished: [String] = []
@@ -454,14 +404,13 @@ public actor OmpAdapter: AgentAdapter {
   /// 终端结束了（omp 不在了）：清掉它对上的会话、实时状态与开着的提问，挂着等它那头作答的审批、提问一起结束；开着的流先收到
   /// 「终端没了」（投影层撤掉进行中的块与占位、光标灭），不至于对着一条再也不会有事件的流干等。
   private func finishTerminal(_ terminal: String) async {
-    checkIns[terminal] = nil
+    let streams = book.forget(terminal)
     lives[terminal] = nil
-    waiting[terminal] = nil
     lastStatus[terminal] = nil
     dropQuestions(on: terminal)
     await approvals?.endAll(terminal: terminal, outcome: .cancelled)
     // 开着的流先收到「终端没了」（投影层撤掉进行中的块与占位、光标灭），不至于对着一条再也不会有事件的流干等
-    for stream in opened.removeValue(forKey: terminal)?.values ?? [:].values { stream.receive([.terminalGone]) }
+    for stream in streams { stream.receive([.terminalGone]) }
   }
 
   // MARK: - 提问（agent-adapters 09）
@@ -618,7 +567,7 @@ public actor OmpAdapter: AgentAdapter {
   /// 这里某道提问在等人。
   private func refreshQuestionCard(on terminal: String) async {
     settleChecks.removeValue(forKey: terminal)?.cancel()
-    guard let approvals, checkIns[terminal] != nil else { return }
+    guard let approvals, book[terminal] != nil else { return }
     let status = await status(of: terminal)
     if let held = asking[terminal]?.held {
       if await approvals.isHeld(requestId: held) {
@@ -806,7 +755,7 @@ public actor OmpAdapter: AgentAdapter {
   // MARK: - 给测试看的（业务逻辑不读）
 
   func session(for terminal: String) -> CheckIn? {
-    checkIns[terminal]
+    book[terminal]
   }
 }
 
