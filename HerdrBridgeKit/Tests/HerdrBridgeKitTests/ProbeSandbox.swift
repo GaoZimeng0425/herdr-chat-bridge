@@ -8,43 +8,95 @@ enum JSRuntime {
   ].first { FileManager.default.isExecutableFile(atPath: $0) }
 }
 
-/// omp 探头用例的沙箱（agent-adapters 05）：假的 home（`~/.omp/agent/` 在里面）、打进 app 的那份探头（仓里的副本，可以改）、
-/// 给探头用的假的宿主包 `@oh-my-pi/pi-utils`（真 omp 把这个导入改道到它自带的那份；这里放一份假的让它解析得到）、
-/// 公用的日志盒。
+/// 沙箱里装的是哪个 agent 的探头：各自的发现目录、入口文件、用户自己的配置文件（agent-adapters 05 omp、10 opencode）。
+enum ProbeAgent {
+  case omp
+  case opencode
+
+  var kind: String {
+    switch self {
+    case .omp: "omp"
+    case .opencode: "opencode"
+    }
+  }
+
+  /// 仓里与打进 app 的那份的目录名（`probes/<agent>`）。
+  var bundled: String { kind }
+
+  /// 探头自己的文件（打进 app 的那几份）。
+  var files: [String] {
+    switch self {
+    case .omp: ["index.js", "probe.json"]
+    case .opencode: ["index.js", "probe.json", "tui.js"]
+    }
+  }
+
+  /// 用户自己的配置文件（安装器不许碰）：假 home 里的位置与内容。
+  var userConfig: (path: String, content: String) {
+    switch self {
+    case .omp: (".omp/agent/config.yml", "# 用户的 omp 配置\n")
+    case .opencode: (".config/opencode/opencode.json", "{\n  \"model\": \"用户的模型\"\n}\n")
+    }
+  }
+
+  /// 落点：agent 的发现目录 + 探头名（与真安装器的 `.omp` / `.opencode` 同一个相对位置）。
+  func destination(home: URL) -> URL {
+    let discovery: String
+    switch self {
+    case .omp: discovery = ".omp/agent/extensions"
+    case .opencode: discovery = ".config/opencode/plugins"
+    }
+    return home.appendingPathComponent("\(discovery)/\(ProbeInstaller.probeName)")
+  }
+
+  /// 这个 agent 的安装器（落点换进沙箱；运行时与日志由沙箱给）。
+  func installer(source: URL, home: URL, runtime: String, log: @escaping @Sendable (String) -> Void) -> ProbeInstaller {
+    switch self {
+    case .omp: .omp(source: source, runtime: runtime, log: log).relocated(to: destination(home: home))
+    case .opencode: .opencode(source: source, runtime: runtime, log: log).relocated(to: destination(home: home))
+    }
+  }
+}
+
+/// 探头用例的沙箱（agent-adapters 05、10）：假的 home（agent 的发现目录在里面）、打进 app 的那份探头（仓里的副本，可以改）、
+/// 给 omp 探头用的假的宿主包 `@oh-my-pi/pi-utils`（真 omp 把这个导入改道到它自带的那份；这里放一份假的让它解析得到）、
+/// 公用的日志盒。缺省是 omp 的；opencode 的用例传 `agent: .opencode`。
 final class ProbeSandbox: @unchecked Sendable {
 
   static let testsDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
   static let harness = testsDir.appendingPathComponent("Fixtures/omp_probe_harness.mjs")
-  static let repoProbe = URL(
+  static let repoProbes = URL(
     fileURLWithPath: "/" + URL(fileURLWithPath: #filePath).pathComponents
-      .dropFirst().prefix(while: { $0 != "HerdrBridgeKit" }).joined(separator: "/") + "/probes/omp")
-  /// 探头自己的文件（打进 app 的那几份）。
+      .dropFirst().prefix(while: { $0 != "HerdrBridgeKit" }).joined(separator: "/") + "/probes")
+  /// omp 探头自己的文件（打进 app 的那几份）。
   static let probeFiles = ["index.js", "probe.json"]
 
+  let agent: ProbeAgent
   let root = FileManager.default.temporaryDirectory.appendingPathComponent("probe-sandbox-\(UUID().uuidString)")
   let log = LogBox()
   private var harnessCount = 0
 
-  var source: URL { root.appendingPathComponent("bundled/omp") }
+  var source: URL { root.appendingPathComponent("bundled/\(agent.bundled)") }
   var home: URL { root.appendingPathComponent("home") }
   var ompAgentDir: URL { home.appendingPathComponent(".omp/agent") }
-  var destination: URL { ompAgentDir.appendingPathComponent("extensions/\(ProbeInstaller.probeName)") }
+  var destination: URL { agent.destination(home: home) }
   var installer: ProbeInstaller {
-    ProbeInstaller(
-      kind: "omp", source: source, destination: destination, runtime: JSRuntime.bun ?? "/nonexistent/bun",
-      log: { [log] in log.record($0) })
+    agent.installer(
+      source: source, home: home, runtime: JSRuntime.bun ?? "/nonexistent/bun", log: { [log] in log.record($0) })
   }
 
-  init() throws {
+  init(agent: ProbeAgent = .omp) throws {
+    self.agent = agent
     let fm = FileManager.default
     try fm.createDirectory(at: source, withIntermediateDirectories: true)
-    for file in Self.probeFiles {
-      try fm.copyItem(at: Self.repoProbe.appendingPathComponent(file), to: source.appendingPathComponent(file))
+    for file in agent.files {
+      try fm.copyItem(at: Self.repoProbes.appendingPathComponent("\(agent.bundled)/\(file)"), to: source.appendingPathComponent(file))
     }
-    // omp 的配置文件原样放一份：安装器不许碰它
-    try fm.createDirectory(at: ompAgentDir, withIntermediateDirectories: true)
-    try "# 用户的 omp 配置\n".write(
-      to: ompAgentDir.appendingPathComponent("config.yml"), atomically: true, encoding: .utf8)
+    // agent 的配置文件原样放一份：安装器不许碰它
+    let config = home.appendingPathComponent(agent.userConfig.path)
+    try fm.createDirectory(at: config.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try agent.userConfig.content.write(to: config, atomically: true, encoding: .utf8)
+    guard agent == .omp else { return }
     // 假的宿主包：探头的动态导入从这里解析得到（从探头文件所在目录往上找 node_modules）
     let host = root.appendingPathComponent("node_modules/@oh-my-pi/pi-utils")
     try fm.createDirectory(at: host, withIntermediateDirectories: true)
@@ -74,11 +126,11 @@ final class ProbeSandbox: @unchecked Sendable {
     return result.sorted()
   }
 
-  /// 起实验台：把装好的探头当 omp 那样加载、用假的 pi 驱动。
-  func makeHarness() throws -> Harness {
+  /// 起实验台（缺省是 omp 探头的那个：把装好的探头当 omp 那样加载、用假的 pi 驱动；opencode 的用例传它自己的实验台脚本）。
+  func makeHarness(script: URL = ProbeSandbox.harness) throws -> Harness {
     harnessCount += 1
     return try Harness(
-      bun: JSRuntime.bun ?? "", script: Self.harness, probeDir: destination,
+      bun: JSRuntime.bun ?? "", script: script, probeDir: destination,
       stderr: root.appendingPathComponent("harness-stderr-\(harnessCount).txt"))
   }
 }

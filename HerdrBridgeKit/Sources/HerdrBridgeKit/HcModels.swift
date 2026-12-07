@@ -288,6 +288,9 @@ public struct HcTerminal: Sendable, Equatable, Codable {
   public var foreground: HcForeground?
   /// 正在并行的事（status 事件 records 的键数：subagent 与正在跑的命令）。
   public var tools: Int?
+  /// hc `records` 的键（照字典序）：根状态之外的 7501 子记录各是谁。各 agent 语义不同——Claude 的是正在并行的事（只数得出条数，
+  /// 见 `tools`），opencode 的是在忙 / 等人的会话的会话号（agent-adapters 10 拿它核对插件的对号）。没有子记录为空。
+  public var recordIds: [String] = []
   /// 父终端地址（这个终端是哪个终端起的；hc 的 parent，启动时定一次，之后不变）。
   /// 空串 = 没有父终端（顶层终端，或 hc 没给）。
   public var parent: String
@@ -310,6 +313,7 @@ public struct HcTerminal: Sendable, Equatable, Codable {
     foreground: HcForeground? = nil,
     tools: Int? = nil,
     parent: String = "",
+    recordIds: [String] = [],
     exitCode: Int? = nil,
     finishedMs: Int64? = nil,
     reason: String? = nil,
@@ -327,6 +331,7 @@ public struct HcTerminal: Sendable, Equatable, Codable {
     self.foreground = foreground
     self.tools = tools
     self.parent = parent
+    self.recordIds = recordIds
     self.exitCode = exitCode
     self.finishedMs = finishedMs
     self.reason = reason
@@ -356,7 +361,9 @@ public struct HcTerminal: Sendable, Equatable, Codable {
       name: json["name"]?.string,
       foreground: json["foreground"].map(HcForeground.init(json:)),
       // parent 实测是字符串或 null（hc schema: set once at start）；缺失 / null 都归空串
-      parent: json["parent"]?.string ?? ""
+      parent: json["parent"]?.string ?? "",
+      // records 是终端对象上的一份（hc schema：Terminal.records）
+      recordIds: json["records"]?.object?.keys.sorted() ?? []
     )
   }
 }

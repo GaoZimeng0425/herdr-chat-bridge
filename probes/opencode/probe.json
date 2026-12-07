@@ -1,0 +1,6 @@
+{
+  "name": "herdr-chat-bridge",
+  "version": "0.1.0",
+  "agent": "opencode",
+  "description": "HerdrChatBridge 的 opencode 插件：向 Mac 上的 HerdrChatBridge 菜单栏 app 报告这个 hc 终端里现在是哪条 opencode 会话（手机端由此认得出这条会话；换会话时再报）。装上即生效，已开着的 opencode 不用重启。只往本机上报；不改 opencode 的任何行为、不往它的界面上加任何东西。"
+}

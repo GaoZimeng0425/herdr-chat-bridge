@@ -67,6 +67,7 @@ let package = Package(
         .copy("Fixtures/fake_hc.py"),
         .copy("Fixtures/fake_tailscale.sh"),
         .copy("Fixtures/omp_probe_harness.mjs"),
+        .copy("Fixtures/opencode_probe_harness.mjs"),
       ]
     ),
     .testTarget(

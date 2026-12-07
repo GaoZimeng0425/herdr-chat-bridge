@@ -62,8 +62,9 @@ public struct TerminalTable: Sendable, Equatable {
       if let status = ev.data["status"].flatMap(HcStatus.init(json:)) {
         row.status = status
       }
-      // records = 正在并行的事（subagent 与正在跑的命令，键即个数）；没有就是 0
+      // records = 正在并行的事（subagent 与正在跑的命令，键即个数）；没有就是 0。键也留下（opencode 的适配器拿它核对对号）
       row.tools = ev.data["records"]?.object?.count ?? 0
+      row.recordIds = ev.data["records"]?.object?.keys.sorted() ?? []
       // 事件自己带了 status_ms 就以它为准；没带、词也没换，就留着原来的
       if let reported = ev.data["status_ms"]?.int64 {
         row.statusMs = reported

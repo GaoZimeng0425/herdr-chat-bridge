@@ -180,6 +180,45 @@ struct TerminalTableTests {
     #expect(table.get("t47")?.tools == 0)
   }
 
+  // MARK: - 子记录的编号（hc records 的键；agent-adapters 10）
+
+  /// hc 的 records 除了数得出条数（tools），键也留下：Claude 的是正在并行的事，opencode 的是在忙 / 等人的会话的会话号——
+  /// opencode 的适配器拿它核对插件的对号。没有子记录（空闲）就是空。
+  @Test func statusRecordsKeepTheirIds() {
+    var table = TerminalTable()
+    table.applySnapshot(seq: 200, terminals: [snapTerm])
+    _ = table.applyEvent(
+      .init(
+        seq: 201, terminal: "t47", type: "status",
+        data: [
+          "status": ["app": "opencode", "state": "working"],
+          "records": [
+            "ses_zz": ["app": "opencode", "state": "working"],
+            "ses_aa": ["app": "opencode", "state": "blocked"],
+          ],
+        ]
+      )
+    )
+    #expect(table.get("t47")?.recordIds == ["ses_aa", "ses_zz"])
+    _ = table.applyEvent(.init(seq: 202, terminal: "t47", type: "status", data: ["status": ["app": "opencode", "state": "idle"]]))
+    #expect(table.get("t47")?.recordIds == [])
+  }
+
+  /// 快照行里 records 是终端对象上的一份（hc schema：Terminal.records）：重连后拿到的整表同样带着编号。
+  @Test func snapshotRowsDecodeRecordIds() {
+    let snapshot = HcSnapshot(json: [
+      "seq": 300,
+      "terminals": [
+        [
+          "address": "t9", "state": "live", "status": ["app": "opencode", "state": "working"],
+          "records": ["ses_one": ["app": "opencode", "state": "working"]],
+        ],
+        ["address": "t8", "state": "live", "status": ["app": "opencode", "state": "idle"]],
+      ],
+    ])
+    #expect(snapshot.terminals.map(\.recordIds) == [["ses_one"], []])
+  }
+
   // MARK: - status_ms（状态词最后一次变了的时刻；agent-adapters 01）
 
   func statusEvent(_ seq: Int64, _ state: String, records: Int = 0) -> HcEvent {
