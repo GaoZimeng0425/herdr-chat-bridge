@@ -34,8 +34,9 @@ transcript/session 要点：
 - **投影层**（`Projection.swift` `TranscriptProjection`，message-model；agent-adapters 03 起只吃中立行）：画法规矩唯一的一处、所有 agent 共用——中立行 → 整串：相邻 AI 块成一条、用户消息 / 结果行 / 提示行断开，工具结果回填到卡，同一句只出一次（`spokenId`），同一编号只认一次。这一行算什么、显不显示归各 agent 的词典（中立行 `NeutralRow` + `ClaudeRowDictionary`，ADR 0001）：Claude 会话文件的行分类（用户输入 / 斜杠命令 / 排队附件 / 工具结果 / AI 内容块 / 压缩边界 / 打断 / API 出错）、工具摘要、任务变更、图片引用、只取当前分支（`ProjectedBranch` 是它的会话树）都在词典里，不该显示的行词典丢弃。实时一侧（agent-adapters 04）：Claude 词典的实时侧把 Mods 的上报翻成中立事件（`NeutralEvent`），投影的实时路径、进行中区域、落盘取代、光标只认中立事件；落盘的行就是同一种中立行、走同一个 `apply`（一致性性质测试钉）；排队的那几句记在词典里（实时会话台每份会话状态一本）。按行类别转换的旧归一化（`normalizeRecords` / `TranscriptNormalizer`）已随 message-model 09 删除，`Normalize.swift` 只剩几样共用读法（工具摘要、结果预览、「你说的话」口径、正文文本、模型 / effort / 上下文用量）。规则见 `docs/技术方案.md` §4.2。
 - **会话文件只在打开会话时整读一次**：`readProjectionRead` 按 1MB 分块、一块一池逐行经 Claude 词典翻成中立行、喂投影层，整份投影跟着这条 OpenProjected 流留在内存（`ProjectedFeed`）；翻页（`HistoryProjected`）从这份投影里取、不读文件，取图（`ImageProjected`）只按记下的偏移读那一行，手动压缩后补读文件尾部（`CompactionTailReader`，有限几次）。倒读翻页器 `TranscriptPager` 与不透明游标已随 message-model 09 删除。会话路径上没有任何定时器。解析前按字节预筛行类型（`TranscriptLinePeek`）。设计见 `docs/技术方案.md` §4.3 / §4.4。
 - **实时内容**：Claude Code 里的 Mods（`mods/herdr-chat-bridge/`，0.11.0，Mac app 启动时自动安装）把每一行会话记录原样转发（`row`），另报流式正文与思考（`delta`）、工具开始（`tool`）、你发的一句（`prompt`）、一轮结束（`turn_done`）、报到心跳（`hello`）与命令清单 / 用量；实时会话台（`LiveSessions`）自己不判断内容：每份上报先经那份状态上的 Claude 词典翻成中立事件（agent-adapters 04），再原样转交给开着那条会话的 OpenProjected 流，由流手上的投影层算出「末尾加一条 / 按编号改一条 / 进行中接字 / 进行中整段重设」。没有任何定时器。已经开着、装（或升级）Mods 之前起的会话要用户自己 `/reload-plugins`。设计、口令与配置文件位置见 `docs/技术方案.md` §4.5 / §7.3 / §7.7。
-- **omp 的对号（agent-adapters 05）**：omp 的探头（`probes/omp/`，0.2.1，Mac app 启动时自动装进 `~/.omp/agent/extensions/herdr-chat-bridge/`，
-  菜单能卸载）报「这个 hc 终端里是哪条 omp 会话」（报到：启动一次、每 15 秒心跳、换会话与清上下文立刻报）与实时内容（07），走与 Mods
+- **omp 的对号（agent-adapters 05）**：omp 的探头（`probes/omp/`，0.3.1，Mac app 启动时自动装进 `~/.omp/agent/extensions/herdr-chat-bridge/`，
+  菜单能卸载）报「这个 hc 终端里是哪条 omp 会话」（报到：启动一次、每 15 秒心跳、换会话与清上下文立刻报）与实时内容（07）、审批（08），
+  走与 Mods
   同一个上报入口、按信封里的 `agent` 分给 `OmpAdapter`；它记「终端 → 会话」，没报到的终端在手机上提示重启 omp，一报到开着的流以
   `session_switched` 结束、Android 自动重开（这一步 05 才补：gRPC 迁移后两端客户端都没做）。
 - **omp 的历史（agent-adapters 06）**：对上号后打开会话，bridge 把报到里那条会话文件整读一次，经 omp 词典
@@ -48,6 +49,13 @@ transcript/session 要点：
   中立事件后整批转交给开着这个终端的流；新开的流先拿它当种子再读文件；手机发的那句出「发送中」占位、omp 记进会话后落到原位
   （回复的第一段到来时撤）；omp 的 `/clear` 与在会话树里换节点（`/tree`）同样以 `session_switched` 结束流；角标数 bash 与 task。
   bridge 侧没有任何定时器。设计见 `docs/技术方案.md` §7.10。
+- **omp 的审批（agent-adapters 08，2026-12-07 合并部署）**：omp 要审批一次工具调用时，探头把这条审批作为一个**一直不回的请求**挂在
+  上报入口上（一轮运行期间每 250 毫秒看一眼 omp 的待审批清单——不订 omp 的审批事件，订了 omp 就不再提前启动子代理）；bridge 把它放进
+  与 Claude 的 hook **同一张挂起审批表**（`PendingApprovals.hold`），手机上出确认卡（工具名 + omp 给的提示）；手机批准 / 拒绝 →
+  作答经那条挂着的请求回给探头 → 探头调 omp 的代答接口（`ctx.resolveToolApproval`，omp 19.4.4 起），Mac 上的原生框随之收掉，
+  **谁先答谁算**。结束信号：Mac 上答了（在别处答了）、被打断带走（被打断）、换会话 / 清上下文 / 换节点 / 换进程 / 终端没了（被打断）、
+  hc 离开「需要你」兜底；没有超时。作答送不到 omp（探头的请求真丢了）→ `answer_undelivered`，手机现成的「作答没送达，请重试」、
+  卡不撤。omp 是 yolo（不问审批）时没有卡。手机端没改。bridge 侧没有任何定时器。设计见 `docs/技术方案.md` §7.11。
 - **2026-11-29 修掉「客户端取消流后服务端不清理」**（merge `bca0b30`）：Open / Watch 流被取消（手机断开、
   或 bridge 停机）即退订，并以 `UNAVAILABLE`（`stream_cancelled`）收尾——两端客户端都把会话流的
   「正常结束」当终态，按 OK 收尾会让 bridge 停机后会话流不再重开。转发与收尾在 `CancellableEventStream.relay`，
@@ -114,6 +122,37 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **agent-adapters 08「omp 审批」已合并部署（2026-12-07，ff 到 `699111b`：代码 `a9c9e4f` + 文档 `beefcca` + 评审返修 `7dd0520` +
+  真机核验后的修复 `699111b`；10:27 与 10:52 两次从 main 部署；纯 bridge + 探头，手机不用换 APK；部署租约归 main）**：
+  omp 要审批工具调用时手机上出确认卡，批准 / 拒绝由探头替你告诉 omp（omp 19.4.4 起的代答接口），Mac 上照常在原生框里答、谁先答谁算。
+  **做法与票面原先写的不同**：票面写的是「bridge 往 omp 的原生框里发按键」，动手前在 omp 源码与真 omp 上核实后发现扩展能直接代答，
+  比发键稳，于是改了；偏离逐条记在票面「有意的决定」。探头 0.2.1 → 0.3.1。口径在技术方案 §7.11，评审与真机核验的完整记录在票面
+  （`.scratch/agent-adapters/issues/08-omp-approvals.md`）。
+  - 验证：Swift 全量 `--no-parallel` 657 条绿（75 + 582）；回环缝 16 条 + 脚本缝新增 12 条；变异验证探头 14 个、bridge 15 个全被杀
+    （抓到一条没绷紧的用例：把「没生效不记日志」反过来它不红，断言补实后被杀）；两轴评审合并前一次，各 APPROVE-WITH-NITS、没有
+    P0 / P1（规范轴 1 条 P2 + 3 条 P3、规格轴 1 条 P2 + 2 条 P3，全部返修，没另开复审）。
+  - **部署后对真实 bridge 核验**（交互模式的真 omp，`--approval-mode always-ask` + 假模型；临时 gRPC 探针走手机的路子）六个场景
+    全部成立：手机批准（omp 真跑了那条命令）、手机拒绝（omp 记「Tool call denied by extension」、这一轮接着走）、Mac 上先批准
+    （卡约 85 毫秒后「在别处答了」撤、迟到的手机作答得到 `prompt_resolved`）、Mac 上打断（= Esc = 拒绝这一次）、审批挂着时终端没了
+    （「被打断」撤）、omp 在审批挂着时退出（卡留着、作答得到 `answer_undelivered`）。**omp 已自动升到 19.4.7**，对着源码核过审批
+    接口没变，核验都是在它上面做的。
+    **抓到并修掉一个**：Mac 上先答时 bridge 误记一笔「探头的请求走了，手机的作答交不回去」（探头原先一发现审批结束就自己收走
+    挂着的请求；连接断开比报备先被 bridge 看到）。改成报备之后由 bridge 放走那条请求、bridge 一直不放才 2 秒后兜底收走（0.3.1）。
+    评审建议的「先报后收」第一版照做了，真机日志证明没用——**评审员的修法也要在真机上验，不能看逻辑通顺就算修好**。
+    临时空间已关、探针已删。
+  - **待用户**：① **已开着的 omp 会话要重启才加载 0.3.1 的探头**（bridge 日志报到行里 `@0.3.1` 才是新的；`@0.2.x` = 那条会话没有
+    审批卡）；② 你的 omp 现在是 yolo（不问审批），所以**平时看不到审批卡**——哪天把 omp 调成会问的模式，手机上自动就有；想在
+    手机上眼验：起一条会问的 omp 会话（`omp --approval-mode always-ask`），让它跑一条命令，手机上出卡 → 点批准 / 拒绝；③ 眼验完
+    `zsh mac/build.sh --release`。
+  - 已知边界（都在票面与技术方案 §9 第 12 条）：卡最多比 omp 的原生框晚 250 毫秒；等审批期间手机上没有工具卡与角标（工具调用要
+    批准后才开始跑）；手机与 Mac 几乎同时答时 omp 认先到的、手机后到一步时卡片照常消失不另提示；这一轮正在被打断时给出的作答
+    omp 丢弃了也回「收下了」；「本次会话都批准」「总是允许」手机上不做；只有宿主能答的审批（子代理里的、带安全检查的、受限目录
+    触发的）手机上不出卡；装着 19.4.3 及更早的 omp 没有代答接口、不出卡。
+  - 教训：① 这一组「脚本缝」用例（每条起一个 bun 夹具）在机器高负载下并发跑会超时（load 23 时十几条报「夹具没起来」）——串行
+    （`--no-parallel`，全量本来就是串行的）或负载下来就对，不是回归，别去追。② 给临时探针写断言前先看一眼事件实际长什么样
+    （outcome 打印成 `answered` 不是枚举全名），并且让它在失败时也打印事件流——这次两样都多花了一轮。③ 在标签页的 shell 里起 omp
+    比「omp 直接当终端程序」更接近真实用法（omp 退了终端还在）；`hc send <终端> '<命令>'` 就能做到。
+  - **下一步 = 票 09（omp 提问）**，票面与 spec 现成；worktree `herdr-agent-adapters` 留着（与 main 同点）。建议新开会话。
 - **手机上新建空间和会话（new-space-and-session，2026-12-06 三票收官：快进合并 main `c9ec23f`，12:03 从 main 部署，APK 12:04
   从 main 出、设备没连没装；部署租约归 main）**：列表页右下角多一个浮动「+」（手机 Inbox / Spaces、Pad 左栏、单栏的空间内页；
   搜索页与手机设置页没有），点开是底部弹出的新建会话面板——先选「放进哪」（现有空间之一，或「新空间…」给目录与可选的名字），
@@ -150,7 +189,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
     占位撤得晚；`@0.1.0` 或没有报到行 = 没有实时内容）；② 真机：手机 / Pad 上打开一条 omp 会话发一句话，看占位 → 自己的气泡 →
     回复逐段出现，再看工具卡回填、打断、角标；③ 眼验完 `zsh mac/build.sh --release`。
   - 已知边界（都在技术方案 §9 第 12 条）：占位到回复的第一段到来才撤（回复开头慢会多挂一会儿）；以 `/` 开头的发送不出占位；
-    等审批期间工具卡与角标还不出现（留给 08）；bridge 重启后正在说的那一段要等这一轮落盘才补齐全文；`/tree`、fork、暂停后续跑
+    等审批期间工具卡与角标还不出现（08 核过：工具调用要批准后才开始跑，这是 omp 的次序）；bridge 重启后正在说的那一段要等这一轮落盘才补齐全文；`/tree`、fork、暂停后续跑
     只有回环 / 脚本用例，没在真 omp 上走过。
   - **两处失误（当天已告知用户）**：① 第一轮核验起 omp 时没传 `--model`，它用了用户的缺省模型、发了 4 句话（约十来次小请求），
     **花了用户的额度**——以后给 omp 做任何验证一律显式 `--model fake/bench`；② 全新的 omp 配置目录要先设 `OMP_SKIP_SETUP=1`，
@@ -159,7 +198,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
     紧跟着别的事件、顺带把你那句话报了上来，交互模式里就慢了整整一轮；② 我以为是「交互模式特有的差别」并照这个写了注释，查
     源码是所有模式一样——解释不了的现象先读源码再落注释；③ 对已部署的 bridge 做核验，临时空间 `--focus false` 开、`space.close`
     关、假模型接上，整套不抢用户画面、不花额度（照 `$TMPDIR` 里那个一次性驱动的做法，已删）。
-  - **下一步 = 票 08（omp 审批）**，票面与 spec 现成；worktree `herdr-agent-adapters` 留着（与 main 同点）。建议新开会话。
+  - （下一步原为票 08，已于 2026-12-07 收官，见本节开头。）
 - **候补（2026-12-06 发现，未立票）：测试缝往 `$TMPDIR` 漏临时文件**——全仓累计一万五千多个（`mods-installer` 3321、`claude-hook` 2429、
   `hc-client` 2160、`frame-gate` 1247…），每跑一遍全量多几十个；系统会定期清，不致命，但该治。omp 这条票线的两处已修（`ab30ed3`）：
   `OmpHistoryLoopbackTests`（套件改成 class，写出来的文件记一笔、`deinit` 删）与 `OmpProbeLoopbackTests.withWorld`（临时目录与闸门文件
