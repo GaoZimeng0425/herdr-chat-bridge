@@ -56,6 +56,12 @@ transcript/session 要点：
   **谁先答谁算**。结束信号：Mac 上答了（在别处答了）、被打断带走（被打断）、换会话 / 清上下文 / 换节点 / 换进程 / 终端没了（被打断）、
   hc 离开「需要你」兜底；没有超时。作答送不到 omp（探头的请求真丢了）→ `answer_undelivered`，手机现成的「作答没送达，请重试」、
   卡不撤。omp 是 yolo（不问审批）时没有卡。手机端没改。bridge 侧没有任何定时器。设计见 `docs/技术方案.md` §7.11。
+- **opencode 的对号（agent-adapters 10，2026-12-08 合并部署）**：空闲的 opencode 会话也认得出了。Mac app 启动时装一个很小的 opencode
+  界面插件（`probes/opencode/`，0.1.0，落 `~/.config/opencode/plugins/herdr-chat-bridge/`，菜单能卸载），它报「这个 hc 终端里现在是
+  哪条 opencode 会话」（加载时、每 15 秒心跳、换会话后至多 300 毫秒——换会话没有事件，插件轮询界面路由），走与 Mods、omp 同一个
+  上报入口、按 `agent` 分给 `OpencodeAdapter`；对号规则与 omp 共用 `CheckInBook`。**opencode 会热重载插件**：装上、升级之后已开着
+  的 opencode 不用重启，一秒内就报到（omp 要重启）。`/new` 之后没有会话号，报空串 = 对上了、还没有内容。hc 状态里的会话号只作核对。
+  历史在 11、实时在 12，所以现在手机上打开是一条空会话。设计见 `docs/技术方案.md` §7.13。
 - **2026-11-29 修掉「客户端取消流后服务端不清理」**（merge `bca0b30`）：Open / Watch 流被取消（手机断开、
   或 bridge 停机）即退订，并以 `UNAVAILABLE`（`stream_cancelled`）收尾——两端客户端都把会话流的
   「正常结束」当终态，按 OK 收尾会让 bridge 停机后会话流不再重开。转发与收尾在 `CancellableEventStream.relay`，
@@ -122,6 +128,28 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **agent-adapters 10「opencode 对号插件」已合并部署（2026-12-08，代码 ff 到 `cbd9088`：`c2cda9f` + `2c9c970` + `7e4eda9` + 评审返修
+  `50056ee` + Android 文案 `350444d` + 评审补修 `cbd9088`；文档随后提交；bridge 02:06 与 02:21 两次从 main 部署；插件 0.1.0；
+  APK 02:10 从 main 出、设备没连没装；部署租约归 main）**：空闲的 opencode 会话也认得出了。Mac app 启动时装一个很小的 opencode
+  界面插件，它报「这个 hc 终端里现在是哪条 opencode 会话」，`OpencodeAdapter` 据此对号。**opencode 会热重载插件**：装上、升级
+  之后已开着的 opencode 不用重启，一秒内就报到——真机上两条 12 月初就开着、一直没重启的 opencode，装上时与升级时都在同一秒里对上。
+  口径在技术方案 §7.13，实验、评审、真机核验与收尾验证在票面（`.scratch/agent-adapters/issues/10-opencode-binding-plugin.md`）。
+  - 验证：Swift 全量 `--no-parallel` 740 条绿（75 + 665，定稿代码 `cbd9088` 上）；Android 只改了一句提示文案（Kotlin 编译过、APK 出了），没跑 Android 全量；评审补修的四条新用例各做了一次
+    变异、全部被杀；两轴评审合并前一次，没有 P0 / P1（规范轴 1 条 P2 + 3 条 P3、规格轴 3 条 P3；P2 与一条 P3 在合并前修，其余在
+    部署后修）。
+  - **部署后核验**（02:06–02:25）：装上、升级各一次，都是同一秒里两条重新对上（bridge 日志「opencode: 终端 t1sy / t1rm 对上了
+    会话 …」）；以手机的身份经临时 gRPC 探针打开两条都是「正常」、流开 40 秒跨过心跳不结束；opencode 的后台服务加载插件里的服务端
+    空壳累计 9 次 0 失败。探针已删。
+  - **待用户**：① 手机 / Pad 连上后装 main 出的 APK（`android/app/build/outputs/apk/debug/app-debug.apk`，12-08 02:10 出；
+    不装也能用——Android 没有功能改动，只是 opencode「没接上」那句提示改了）；② 真机眼验：手机上打开你那两条 opencode
+    （`t1rm`、`t1sy`）——之前是「还没接上」的提示，现在应能打开、是一条空会话（历史在票 11 才有）；在其中一条里 `/new` 或发一句，
+    看手机上跟着换；③ 看一眼 opencode 界面上有没有因这个插件弹提示（屏幕我看不到）；④ 顺带看到的、与 bridge 无关：你自己的插件
+    `~/.config/opencode/plugin/nemonotch-notify.ts` 从 11-04 起每次加载都失败（没有导出 opencode 要的默认定义）；⑤ 眼验完
+    `zsh mac/build.sh --release`。
+  - 已知边界（技术方案 §9 第 15 条）：对上号之后手机上是空会话（11 之前）；落点不看 `XDG_CONFIG_HOME` / `OPENCODE_CONFIG_DIR`；
+    不在 hc 终端里开的 opencode 不报到；换会话后至多 300 毫秒报到。
+  - **下一步 = 票 11（opencode 历史）**，票面与 spec 现成；历史在 `OpencodeAdapter.open` 里做（适配器自己知道对上的会话号）。
+    worktree `herdr-agent-adapters` 留着（停在 `af7c240`，比 main 落后，开工前先快进到 main）。建议新开会话。
 - **agent-adapters 09「omp 提问」已合并部署（2026-12-07，ff 到 `af7c240`：代码 `e51ac65` + `2c378b7` + `e955954` + `2a25446` + 文档 `b90c674` +
   评审返修 `af7c240`；bridge 19:05 从 main 部署、APK 19:03 从 main 出；探头 0.3.1 → 0.4.0；部署租约归 main。部署后的收尾——票面、这一条、
   定稿代码上的全量与变异——是 2026-12-08 凌晨补的）**：omp 问你一道题（`ask` 工具）时手机上出提问卡，你选了什么 omp 就收到什么。
@@ -145,7 +173,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
     `kind` 时不出提问卡；发键前一刻在 Mac 上答了，已经排进 hc 的那一步收不回来（回车落进 omp 的输入框，有草稿就把草稿发出去）；
     用户改过 omp 的键位时按默认键位发、会发错；连着两个提问时第二张卡可能先以「去 Mac」出现、hc 报对后换回；子代理会话里的提问不出卡；
     Esc 取消与发键出岔子这几条只有回环用例、没在真 omp 上走过。
-  - **下一步 = 票 10（opencode 对号插件）**，票面与 spec 现成；worktree `herdr-agent-adapters` 留着（与 main 同点）。建议新开会话。
+  - （下一步原为票 10，已于 2026-12-08 收官，见上。）
 - **agent-adapters 08「omp 审批」已合并部署（2026-12-07，ff 到 `699111b`：代码 `a9c9e4f` + 文档 `beefcca` + 评审返修 `7dd0520` +
   真机核验后的修复 `699111b`；10:27 与 10:52 两次从 main 部署；纯 bridge + 探头，手机不用换 APK；部署租约归 main）**：
   omp 要审批工具调用时手机上出确认卡，批准 / 拒绝由探头替你告诉 omp（omp 19.4.4 起的代答接口），Mac 上照常在原生框里答、谁先答谁算。
