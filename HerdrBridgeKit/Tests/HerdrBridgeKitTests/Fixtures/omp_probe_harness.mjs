@@ -1,7 +1,8 @@
 // omp 探头的实验台（agent-adapters 05 的测试夹具）：把装好的探头按 omp 的方式加载——原生 import 它的模块、调它的
 // 工厂——再用一个假的 pi / ctx 驱动它。真 omp 的四样东西在这里是假件：会话事件（听 stdin 的命令发）、omp 给扩展的
 // 定时器（它要隔多久照记，什么时候响由测试说）、会话管理器（命令给什么会话、什么记录就是什么）、网络（缺省照常发出去，
-// 也能攥住不回、或不走网络直接回一个状态）。它发出的每一条请求都记下送到哪、带了什么（口令只记带没带，不记值）。
+// 也能攥住不回、或不走网络直接回一个状态；它每条上报自带的等待时限不走真实时间，攥多久都不会自己作废）。
+// 它发出的每一条请求都记下送到哪、带了什么（口令只记带没带，不记值）。
 //
 // 用法：bun omp_probe_harness.mjs <装好的探头目录>
 // stdin 每行一条 JSON 命令：
@@ -71,6 +72,15 @@ function managedClearInterval(handle) {
 let gate = null;
 let answer = null;
 let answerFor = null;
+// 探头每条上报自带一个时限（AbortSignal.timeout：等回包等太久就当没送到）。这个时限不走真实时间：实验台和探头挤在同一个
+// 进程里，机器忙的时候这个进程被饿住，时限会赶在「bridge 回话」之前到点——攥着的请求被作废，后面的凑批跟着乱。那是机器的忙，
+// 不是探头的行为。要一条上报失败用 answer。
+Object.defineProperty(AbortSignal, "timeout", {
+  value: () => new AbortController().signal,
+  configurable: true,
+  writable: true,
+});
+
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
   let body = null;

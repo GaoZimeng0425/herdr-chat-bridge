@@ -6,7 +6,7 @@ struct Built {
   enum Kind {
     /// `select` = `<select>`；`other` = omp 自动加的「Other」行（两个及以上选项、且没有以 other 开头的选项）。
     case choice(options: [OmpQuestionField.Option], multi: Bool, select: Bool, other: Bool)
-    case text(value: String, multiline: Bool)
+    case text(value: String)
   }
 
   struct Field {
@@ -17,8 +17,8 @@ struct Built {
   }
 
   enum Block {
-    /// 一段行内文字；`heading` = 是小标题（`<h1>`–`<h6>`、`<legend>`）。
-    case text(String, heading: Bool)
+    /// 一段行内文字。
+    case text(String)
     /// 列表 / 代码块 / 表格收成的纯文字。
     case prose(String)
     case field(Int)
@@ -48,7 +48,7 @@ struct Built {
       title = HtmlLite.flatten(candidate.title)
       for block in candidate.blocks {
         if case .field = block { break }
-        if case .text(let text, _) = block { caption = text } else { caption = "" }
+        if case .text(let text) = block { caption = text } else { caption = "" }
       }
       break
     }
@@ -66,7 +66,7 @@ struct Built {
       if !title.isEmpty, title != question { parts.append(title) }
       for block in section.blocks {
         switch block {
-        case .text(let text, _):
+        case .text(let text):
           let flat = HtmlLite.flatten(text)
           if !flat.isEmpty, flat != question { parts.append(flat) }
         case .prose(let text):
@@ -107,7 +107,7 @@ enum FormBuilder {
       }
     }
     walker.children(root.children)
-    walker.flush(false)
+    walker.flush()
     var built = walker.built
     for index in built.fields.indices {
       guard case .choice(let options, _, let select, _) = built.fields[index].kind, !select, options.count >= 2 else { continue }
@@ -155,35 +155,35 @@ enum FormBuilder {
         if FormBuilder.skipped.contains(name) { return }
         switch name {
         case "br": inline += "\n"
-        case "hr": flush(false)
+        case "hr": flush()
         case "input", "select", "textarea": control(element, wrapping: nil)
         case "label": label(element)
         case "fieldset": fieldset(element)
         case "booldeck": built.cards = true
         case "legend":
-          flush(false)
+          flush()
           children(element.children)
-          flush(true)
+          flush()
         case "ul", "ol": list(element, ordered: name == "ol")
         case "pre":
-          flush(false)
+          flush()
           append(.prose(String(dropLeadingNewline(element.textContent).reversed().drop(while: { $0.isWhitespace }).reversed())))
         case "table": table(element)
         case "img":
           if let src = element.attr("src")?.trimmingCharacters(in: .whitespacesAndNewlines), !src.isEmpty {
-            flush(false)
+            flush()
             append(.prose((element.attr("alt") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)))
           }
-        case "svg": flush(false)
+        case "svg": flush()
         default:
           if FormBuilder.headings.contains(name) {
-            flush(false)
+            flush()
             children(element.children)
-            flush(true)
+            flush()
           } else if FormBuilder.block.contains(name) || name == "fieldset" {
-            flush(false)
+            flush()
             children(element.children)
-            flush(false)
+            flush()
           } else {
             children(element.children)
           }
@@ -198,10 +198,10 @@ enum FormBuilder {
     }
 
     /// 把攒着的行内文字收成一块。
-    func flush(_ heading: Bool) {
+    func flush() {
       let text = HtmlLite.normalizeSpans(inline)
       inline = ""
-      if !text.isEmpty { append(.text(text, heading: heading)) }
+      if !text.isEmpty { append(.text(text)) }
     }
 
     /// 一个 `<label>` 里的文字（跳过里面的控件）。
@@ -231,13 +231,13 @@ enum FormBuilder {
         children(element.children)
         return
       }
-      flush(false)
+      flush()
       let spans = spansOf(element)
       for control in inside { self.control(control, wrapping: spans) }
     }
 
     private func fieldset(_ element: HtmlLite.Element) {
-      flush(false)
+      flush()
       let legendIndex = element.children.firstIndex {
         if case .element(let child) = $0 { return child.name == "legend" }
         return false
@@ -253,7 +253,7 @@ enum FormBuilder {
       }
       fieldsetDepth += 1
       for (index, child) in element.children.enumerated() where index != legendIndex { walk(child) }
-      flush(false)
+      flush()
       fieldsetDepth -= 1
       if fieldsetDepth == 0 { startSection(title: "") }
     }
@@ -267,11 +267,11 @@ enum FormBuilder {
     }
 
     private func list(_ element: HtmlLite.Element, ordered: Bool) {
-      flush(false)
+      flush()
       // 一列控件只是排版：当普通内容往下读
       if FormBuilder.controls.contains(where: { !element.all($0).isEmpty }) {
         children(element.children)
-        flush(false)
+        flush()
         return
       }
       var items: [String] = []
@@ -287,7 +287,7 @@ enum FormBuilder {
     }
 
     private func table(_ element: HtmlLite.Element) {
-      flush(false)
+      flush()
       let rows = element.all("tr")
       if !FormBuilder.controls.contains(where: { !element.all($0).isEmpty }) {
         var lines: [String] = []
@@ -321,12 +321,10 @@ enum FormBuilder {
     }
 
     private func control(_ element: HtmlLite.Element, wrapping: String?) {
-      flush(false)
+      flush()
       // 标签收成一行（omp 显示与回报答案时都是这样收的：`flattenLine`）
       let own = HtmlLite.flatten((wrapping?.isEmpty == false) ? wrapping! : (detachedLabel(element) ?? ""))
       let name = element.attr("name") ?? ""
-      let required = element.has("required")
-      _ = required
       switch element.name {
       case "select":
         let multi = element.has("multiple")
@@ -345,7 +343,7 @@ enum FormBuilder {
         addField(
           Built.Field(
             name: name, label: own.isEmpty ? nameLabel(name) : own,
-            kind: .text(value: String(dropLeadingNewline(element.textContent)), multiline: true)))
+            kind: .text(value: String(dropLeadingNewline(element.textContent)))))
       default:
         let type = (element.attr("type") ?? "text").lowercased()
         if FormBuilder.ignoredInputs.contains(type) || type == "hidden" { return }
@@ -371,7 +369,7 @@ enum FormBuilder {
         addField(
           Built.Field(
             name: name, label: own.isEmpty ? nameLabel(name) : own,
-            kind: .text(value: value ?? "", multiline: false)))
+            kind: .text(value: value ?? "")))
       }
     }
   }

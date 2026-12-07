@@ -49,22 +49,6 @@ enum HtmlLite {
       return out
     }
 
-    /// 任意一个后代是这几个名字之一。
-    func contains(anyOf names: Set<String>) -> Bool {
-      children.contains { child in
-        guard case .element(let element) = child else { return false }
-        return names.contains(element.name) || element.contains(anyOf: names)
-      }
-    }
-
-    /// 第一个不是空白文字的孩子元素。
-    var firstElement: Element? {
-      for child in children {
-        if case .element(let element) = child { return element }
-      }
-      return nil
-    }
-
     /// 后代文字节点拼起来（实体已解），不带任何分隔。
     var textContent: String {
       var out = ""

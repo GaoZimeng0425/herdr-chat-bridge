@@ -102,7 +102,7 @@ enum OmpQuestionForm: Sendable, Equatable {
     let question = built.question(ofFieldAt: 0)
     let context = clip(built.context(excluding: question))
     switch field.kind {
-    case .text(let value, _):
+    case .text(let value):
       return .answerable(Answerable(question: question, context: context, field: .text(prefilled: value)))
     case .choice(let options, let multi, let select, let other):
       guard !options.isEmpty else { return no("这道题一个选项都没有") }
@@ -299,9 +299,20 @@ enum OmpQuestionField: Sendable, Equatable {
     let initial = multi ? (checked.first ?? 0) : (checked.last ?? 0)
     // omp 把填的文字当一个值：正好等于某个选项的 value 时显示那个选项的文字，否则是「Other: <文字>」
     let expected = options.first(where: { $0.value == typed })?.label ?? "Other: \(typed)"
-    let moves = Self.moves(from: initial, to: row)
+    var step = [String]()
+    var at = initial
+    // 多选时在 Other 行打字不取消预选的选项（omp 的规矩；单选会自己取消）。手机上答的是「只填了文字」：先把预选的从上到下逐个取消，
+    // 不然 omp 把预选的也一起收下
+    if multi {
+      for index in checked {
+        step += Self.moves(from: at, to: index)
+        step.append("space")
+        at = index
+      }
+    }
+    step += Self.moves(from: at, to: row)
     var steps = [[String]]()
-    if !moves.isEmpty { steps.append(moves) }
+    if !step.isEmpty { steps.append(step) }
     steps.append(keys)
     // 单选：在 Other 行上回车就是选中并提交（实测）；多选：Tab 到提交行再回车（实测）
     steps.append(contentsOf: multi ? [["tab"], ["enter"]] : [["enter"]])

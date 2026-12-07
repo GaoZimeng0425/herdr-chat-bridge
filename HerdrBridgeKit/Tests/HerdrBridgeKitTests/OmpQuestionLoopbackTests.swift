@@ -399,6 +399,39 @@ struct OmpQuestionLoopbackTests {
     }
   }
 
+  /// 作答发出去了、没等到 omp 那头的确认；这期间 hc 报 omp 不在等人了、过了宽限期，卡已经按「在别处答了」撤掉。这时不再把它当
+  /// 「去 Mac」的卡挂回来——挂回来 = 一张撤掉的卡又冒出来。（等确认的时限这里放到 2.5 秒，让 hc 那头的宽限期先到。）
+  @Test func aCardTakenAwayByHcWhileWaitingForTheConfirmationIsNotHeldAgain() async throws {
+    let frames = [status(101, "working")]
+    try await base.withWorld(
+      terminals: [waitingTerm(kind: "question", msg: "Which color?")], frames: frames,
+      makeOmp: { hc, log in
+        OmpAdapter(
+          hc: hc, log: log, read: { _ in TranscriptProjection() }, confirmWait: .milliseconds(2500),
+          settleWait: .milliseconds(150))
+      }
+    ) { world, gate in
+      try await base.client(world) { chat, _ in
+        #expect(await base.posted(world, base.hello(sid: "s-a")) == 200)
+        let stream = open(world, chat)
+        _ = await stream.shapes(1)
+        #expect(await base.posted(world, live([question(1)])) == 200)
+        _ = await stream.shapes(2)
+
+        let answer = answering(chat, labels: ["Green"])
+        _ = await waitKeys(world, ["down", "enter"])
+        // 键都发出去了，omp 那头的结束信号不来；hc 报 omp 不在等人了，宽限期过了卡被撤
+        gate.open()
+        expectEqual(await stream.shapes(3).last, "resolved(\(askId) answeredElsewhere)")
+        expectEqual(
+          await answer.value,
+          "error unavailable answer_unconfirmed: 作答已经发给 omp，但没等到它收下的确认；请到电脑上看 omp 还问不问")
+        try await Task.sleep(for: .milliseconds(300))
+        expectEqual(await stream.shapes(3).count, 3, "撤掉的卡不挂回来")
+      }
+    }
+  }
+
   /// 发键发到一半 hc 报了错：这道题的位次从此数不准（不知道哪一步落下去了）——回执里说明白，卡换成「去 Mac」的，不再发键。
   @Test func aKeyStepThatFailsHandsTheQuestionToTheMac() async throws {
     try await base.withWorld(
@@ -555,6 +588,143 @@ struct OmpQuestionLoopbackTests {
     }
   }
 
+  /// 第一道题开着的时候 hc 的状态变过一回，人看了好一会儿才答；答完第一道、第二道接上时 hc 还报着第一道的问题。
+  /// 这时「hc 的状态上次变化」早过了等待的时限，照样要等 hc 换成第二道题的问题：不等就按「去 Mac」挂，第二道题在手机上答不了。
+  /// （等待的时限这里放到 2 秒：判的是等不等，不是等多久。）
+  @Test func theNextQuestionIsWaitedForEvenThoughHcsLastChangeIsOld() async throws {
+    let first = "<form><fieldset><legend>Color?</legend><label><input type=\"radio\" name=\"color\" value=\"red\"> Red</label>"
+      + "<label><input type=\"radio\" name=\"color\" value=\"green\"> Green</label></fieldset></form>"
+    let second = "<form><fieldset><legend>Size?</legend><label><input type=\"radio\" name=\"size\" value=\"s\"> Small</label>"
+      + "<label><input type=\"radio\" name=\"size\" value=\"l\"> Large</label></fieldset></form>"
+    let frames = [status(101, "working"), status(102, "blocked", kind: "question", msg: "Color?")]
+    try await base.withWorld(
+      terminals: [waitingTerm(kind: "question", msg: "Color?")], frames: frames,
+      makeOmp: { hc, log in
+        OmpAdapter(
+          hc: hc, log: log, read: { _ in TranscriptProjection() }, confirmWait: .milliseconds(400),
+          settleWait: .seconds(2))
+      }
+    ) { world, gate in
+      try await base.client(world) { chat, _ in
+        #expect(await base.posted(world, base.hello(sid: "s-a")) == 200)
+        let stream = open(world, chat)
+        expectEqual(await stream.shapes(1), ["list[]"])
+        // 两个 ask 同一批开始：第二个的原生框要等第一个答完才开
+        #expect(
+          await base.posted(world, live([question(1, html: first), question(2, id: "toolu_ask_2", html: second)])) == 200)
+        expectEqual(await stream.shapes(2).last, "prompt(\(askId) question｜Color?｜Red / Green｜)")
+        // hc 的状态变了一回（离开「需要你」，一转眼又回来）
+        gate.open()
+        // 人看了两秒多才答：hc 的状态上次变化早过了等待的时限
+        try await Task.sleep(for: .milliseconds(2300))
+
+        let answer = answering(chat, labels: ["Green"])
+        _ = await waitKeys(world, ["down", "enter"])
+        // 第一道结束；hc 还报着第一道题的问题
+        #expect(await base.posted(world, live([questionEnd(3)])) == 200)
+        expectEqual(await answer.value, nil)
+        expectEqual(await stream.shapes(3).last, "resolved(\(askId) answered)")
+        try await Task.sleep(for: .milliseconds(300))
+        expectEqual(await stream.shapes(3).count, 3, "hc 还报着第一道题的问题：第二张不挂，等它换过来（不按去 Mac 挂）")
+      }
+    }
+  }
+
+  /// hc 换成下一道题的问题晚了、过了等待的时限：第二道题先按「去 Mac」挂出来；hc 一报对，同一张卡（同一个编号、不出结束事件）
+  /// 换回能答的——不然第二道题在手机上一直答不了。
+  @Test func aCardHeldAsMacOnlyWhileHcLaggedBecomesAnswerableWhenHcCatchesUp() async throws {
+    let first = "<form><fieldset><legend>Color?</legend><label><input type=\"radio\" name=\"color\" value=\"red\"> Red</label>"
+      + "<label><input type=\"radio\" name=\"color\" value=\"green\"> Green</label></fieldset></form>"
+    let second = "<form><fieldset><legend>Size?</legend><label><input type=\"radio\" name=\"size\" value=\"s\"> Small</label>"
+      + "<label><input type=\"radio\" name=\"size\" value=\"l\"> Large</label></fieldset></form>"
+    let frames = [status(101, "blocked", kind: "question", msg: "Size?")]
+    try await base.withWorld(terminals: [waitingTerm(kind: "question", msg: "Color?")], frames: frames, makeOmp: quickOmp) {
+      world, gate in
+      try await base.client(world) { chat, _ in
+        #expect(await base.posted(world, base.hello(sid: "s-a")) == 200)
+        let stream = open(world, chat)
+        expectEqual(await stream.shapes(1), ["list[]"])
+        #expect(
+          await base.posted(world, live([question(1, html: first), question(2, id: "toolu_ask_2", html: second)])) == 200)
+        expectEqual(await stream.shapes(2).last, "prompt(\(askId) question｜Color?｜Red / Green｜)")
+        let answer = answering(chat, labels: ["Green"])
+        _ = await waitKeys(world, ["down", "enter"])
+        // 第一道结束，hc 还报着第一道题的问题；等过了时限也没换 → 第二道题先按「去 Mac」挂
+        #expect(await base.posted(world, live([questionEnd(3)])) == 200)
+        expectEqual(await answer.value, nil)
+        expectEqual(await stream.shapes(3).last, "resolved(\(askId) answered)")
+        let lagged = await stream.shapes(4).last
+        #expect(lagged?.hasPrefix("prompt(toolu_ask_2 mac-only｜Size?") == true, "hc 一直不换：先按去 Mac 挂，实际：\(lagged ?? "没有")")
+
+        // hc 这才换成第二道题的问题
+        gate.open()
+        expectEqual(await stream.shapes(5).last, "prompt(toolu_ask_2 question｜Size?｜Small / Large｜)")
+        let soFar = await stream.log.all
+        let endedSecond = soFar.contains { event in
+          if case .resolved(let resolved) = event.kind { return resolved.requestID == "toolu_ask_2" }
+          return false
+        }
+        #expect(!endedSecond, "换回能答的不出结束事件：\(soFar.map(stream.shape))")
+        let second_ = answering(chat, id: "toolu_ask_2", labels: ["Large"])
+        _ = await waitKeys(world, ["down", "enter", "down", "enter"])
+        #expect(await base.posted(world, live([questionEnd(4, id: "toolu_ask_2", answers: [("size", "Large")])])) == 200)
+        expectEqual(await second_.value, nil)
+        expectEqual(await stream.shapes(6).last, "resolved(toolu_ask_2 answered)")
+      }
+    }
+  }
+
+  /// 发键出了岔子换成「去 Mac」的卡（位次已经数不准）：hc 把这道题的问题再报一遍，也不换回能答的。
+  @Test func aCardHeldAsMacOnlyBecauseKeysFailedStaysThatWayWhenHcReportsAgain() async throws {
+    let frames = [status(101, "working"), status(102, "blocked", kind: "question", msg: "Which color?")]
+    try await base.withWorld(
+      terminals: [waitingTerm(kind: "question", msg: "Which color?")], frames: frames,
+      env: ["FAKE_FAIL_METHODS": "terminal.keys#2"], makeOmp: quickOmp
+    ) { world, gate in
+      try await base.client(world) { chat, _ in
+        #expect(await base.posted(world, base.hello(sid: "s-a")) == 200)
+        let stream = open(world, chat)
+        _ = await stream.shapes(1)
+        #expect(await base.posted(world, live([question(1)])) == 200)
+        _ = await stream.shapes(2)
+
+        let failure = await answering(chat, labels: ["Green"]).value
+        #expect(failure?.hasPrefix("error unavailable answer_unconfirmed: 发键发到一半 hc 报了错") == true, "\(failure ?? "nil")")
+        expectEqual(await stream.shapes(3).last, "prompt(\(askId) mac-only｜Pick a color for the button. ⏎ Which color? ⏎ ○ Red ⏎ ○ Green ⏎ ○ Blue)")
+        // hc 先说 omp 不在等人，又说在等这道题（宽限期之内回来，卡没被撤）
+        gate.open()
+        try await Task.sleep(for: .milliseconds(200))
+        gate.open()
+        try await Task.sleep(for: .milliseconds(300))
+        expectEqual(await stream.shapes(3).count, 3, "不换回能答的")
+        expectEqual(
+          await answering(chat, labels: ["Green"]).value,
+          "error invalidArgument bad_request: 这道题手机上答不了，请在电脑上回答")
+        expectEqual(world.keyBatches(), [["down"], ["enter"]], "不再发键")
+      }
+    }
+  }
+
+  /// 手机上怎么答一道题，这几种状态之间怎么走（卡被别的信号撤了又重挂时会再走一遍）：答不了的表单不发键；hc 没报上这道题的问题时
+  /// 先按「去 Mac」挂，报上了就换回发键；标了「不再发键」的（发键出过岔子）怎么绕都不换回去。
+  @Test func howAQuestionIsAnsweredOnlyLoosensOnceKeysHaveFailed() throws {
+    let answerable = try #require(OmpQuestion.read(args: .object(["html": .string(Forms.radio)])))
+    let twoQuestions = "<form><fieldset><legend>Color?</legend><label><input type=\"radio\" name=\"color\" value=\"red\"> Red</label>"
+      + "</fieldset><fieldset><legend>Size?</legend><label><input type=\"radio\" name=\"size\" value=\"s\"> Small</label>"
+      + "</fieldset></form>"
+    let macOnly = try #require(OmpQuestion.read(args: .object(["html": .string(twoQuestions)])))
+    #expect(macOnly.form.isAnswerable == false, "两道题的表单手机上答不了")
+    func entry(_ question: OmpQuestion) -> OmpAdapter.OpenQuestion { .init(question: question, at: 0) }
+
+    expectEqual(entry(answerable).held(hcReportsIt: false).answering, .waitingForHc, "答得了的、hc 还没报上：先按去 Mac 挂，等 hc")
+    expectEqual(
+      entry(answerable).held(hcReportsIt: false).held(hcReportsIt: true).answering, .byKeys, "hc 报上了：换回发键")
+    expectEqual(entry(macOnly).held(hcReportsIt: true).answering, .refused, "答不了的表单不发键")
+    let failedOnce = entry(answerable).refusingKeys()
+    expectEqual(failedOnce.held(hcReportsIt: false).answering, .refused, "发键出过岔子的不会被重新标成「等 hc」")
+    expectEqual(failedOnce.held(hcReportsIt: true).answering, .refused, "hc 报上了也不换回")
+  }
+
   /// 探头把同一道题又报一遍（心跳重发、没送到的重发）：卡不重复。
   @Test func aResentQuestionDoesNotDuplicateTheCard() async throws {
     try await base.withWorld(terminals: [waitingTerm(kind: "question", msg: "Which color?")], makeOmp: quickOmp) { world, _ in
@@ -588,10 +758,12 @@ struct OmpQuestionLoopbackTests {
     }
   }
 
-  /// 卡挂着的时候 omp 的原生框换了一个（这道题还没结束，hc 报的提示文字变了 / 等的换成审批了）：对着它发键就是替人答别的题——
-  /// 一个键都不发，这道题手机上不再答（卡换成「去 Mac」的）。
+  /// 卡挂着的时候 omp 的原生框换了一个（这道题还没结束：hc 报的提示文字变了，或者等的换成了审批——哪怕提示文字碰巧一样）：
+  /// 对着它发键就是替人答别的题——一个键都不发，这道题手机上不再答（卡换成「去 Mac」的）。
   @Test func anAnswerIsWithheldOnceOmpShowsADifferentDialog() async throws {
-    let other: [(String, String)] = [("question", "Hook: enter your token"), ("permission", "Allow tool: bash")]
+    let other: [(String, String)] = [
+      ("question", "Hook: enter your token"), ("permission", "Allow tool: bash"), ("permission", "Which color?"),
+    ]
     for (kind, msg) in other {
       let frames = [status(101, "blocked", kind: kind, msg: msg)]
       try await base.withWorld(
@@ -605,7 +777,7 @@ struct OmpQuestionLoopbackTests {
           _ = await stream.shapes(2)
 
           gate.open()
-          _ = await awaitUntil { await world.hc.get("t2")?.status?.msg == msg }
+          _ = await awaitUntil { await world.hc.get("t2")?.status.map { $0.kind == kind && $0.msg == msg } == true }
           expectEqual(
             await answering(chat, labels: ["Green"]).value,
             "error unavailable answer_unconfirmed: 没把作答发完——认不准 omp 的原生框还开着；请到电脑上看", "\(kind)")

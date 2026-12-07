@@ -117,6 +117,17 @@ struct OmpQuestionFormTests {
       args: ["html": .string(Forms.multi)], text: "mango",
       keys: ["down", "down", "down", "m", "a", "n", "g", "o", "tab", "enter"], received: "Other: mango"),
     Case(
+      // 源码核实（omp 在多选的 Other 行打字不取消预选的选项；单选会取消）：手机上答的是「只填了文字」，先把预选的逐个取消
+      name: "填空：多选的 Other 行、第二项预选，只填文字（先取消预选）",
+      args: ["html": .string(Forms.multi(preselect: "banana"))], text: "mango",
+      keys: ["space", "down", "down", "m", "a", "n", "g", "o", "tab", "enter"], received: "Other: mango", fromSource: true),
+    Case(
+      name: "填空：多选的 Other 行、第一和第三项预选，只填文字（从上到下逐个取消）",
+      args: ["html": .string(Forms.multi(preselect: "apple").replacingOccurrences(of: "value=\"cherry\"", with: "value=\"cherry\" checked"))],
+      text: "kiwi",
+      keys: ["space", "down", "down", "space", "down", "k", "i", "w", "i", "tab", "enter"], received: "Other: kiwi",
+      fromSource: true),
+    Case(
       name: "单个复选框（没有 Other 行），勾上",
       args: ["html": .string(
         "<form><label><input type=\"checkbox\" name=\"ok\" value=\"yes\"> Proceed with the migration?</label></form>")],
