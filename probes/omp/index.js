@@ -1,7 +1,7 @@
 // herdr-chat-bridge omp 探头（agent-adapters 05 报到、07 实时内容、08 审批、09 提问）：向 Mac 上的 HerdrChatBridge 报「这个 hc
 // 终端里现在是哪条 omp 会话」（报到），实时上报这条会话里刚发生的事（流式片段、工具调用开始、omp 会话管理器里新出现的记录、
 // 一次运行结束），把 omp 等你审批的工具调用交给手机（手机批准或拒绝，这里替你告诉 omp），也把 omp 问你的题报上去
-// （手机上出提问卡；手机的作答由 bridge 往 omp 的原生框里发键，这个探头只报开始与结束，不碰 omp 的提问框）。
+// （手机上出提问卡；手机的作答由 bridge 往 omp 的原生框里发键，这个探头只报开始与结束，不碰 omp 的原生框）。
 //
 // omp 把这个目录当扩展加载（~/.omp/agent/extensions/herdr-chat-bridge/index.js；omp 无条件扫描那个目录，不写 omp 的
 // 配置文件、不碰审批设置）。只往本机回环上报、带口令；除了手机批准或拒绝时替你回答审批（08，调 omp 的代答接口）之外，
@@ -66,7 +66,7 @@
 //
 // 提问怎么报（09，omp 19.4.7 真机核过）：ask 开跑（tool_execution_start）时报 question，它比 omp 的原生框弹出早一刻——同一批里
 // 排在审批框后面的、或者前一个提问后面的，都要等前面的答完才轮到。所以 bridge 那头不是见了 question 就挂卡，是等 hc 报
-// 「需要你 + 是提问 + 这道题的问题」才挂（omp 开着提问框时经 OSC 7501 报的就是这道题的问题）。ask 返回（tool_execution_end）
+// 「需要你 + 是提问 + 这道题的问题」才挂（omp 开着原生框时经 OSC 7501 报的就是这道题的问题）。ask 返回（tool_execution_end）
 // 时报 question_end：result.details.answers 是每个有名字的控件一条（answer 是选项的文字、`Other: <文字>` 或填的文字）；
 // 没答就关了（在 Mac 上按 Esc、这一轮被打断）omp 记的是 isError。
 

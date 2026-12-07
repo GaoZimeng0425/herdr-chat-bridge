@@ -604,7 +604,7 @@ public actor OmpAdapter: AgentAdapter {
       scheduleSettleCheck(on: terminal, after: settleWait - waited)
       return
     }
-    // 稳了还是对不上（这里算出的问题与 omp 报的不一样，或者开着的是别的提问框）：不猜，最老的那个按「去 Mac」挂
+    // 稳了还是对不上（这里算出的问题与 omp 报的不一样，或者开着的是别的原生框）：不猜，最老的那个按「去 Mac」挂
     guard let (id, oldest) = open.first else { return }
     log("omp: 终端 \(terminal) 的提问 \(id) 与 hc 报的提示对不上（hc：「\(msg.prefix(80))」），手机上按去 Mac 处理")
     await holdCard(oldest.degradedToMacOnly, id: id, on: terminal)
@@ -670,7 +670,7 @@ public actor OmpAdapter: AgentAdapter {
         throw PendingApprovals.alreadyResolved(id)
       }
       guard await dialogIsUp(terminal, asking: statusMessage) else {
-        throw await handToMac(id: id, on: terminal, reason: "没把作答发完——认不准 omp 的提问框还开着；请到电脑上看")
+        throw await handToMac(id: id, on: terminal, reason: "没把作答发完——认不准 omp 的原生框还开着；请到电脑上看")
       }
       if index == plan.steps.count - 1 {
         // 回车发出去就是交卷了：先把「 omp 应当收到什么」记下、把等结束信号的位子占上——框一关结束信号就可能到

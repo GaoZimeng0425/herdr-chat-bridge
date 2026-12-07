@@ -423,6 +423,36 @@ struct OmpQuestionLoopbackTests {
     }
   }
 
+  /// 第一步发到一半卡被 hc 离开「需要你」的兜底撤了（探头的结束信号没来）：回车不再发，回执是「已被处理」。
+  @Test func anAnswerStopsBeforeEnterOnceTheCardIsTakenAwayByHc() async throws {
+    let hold = FileManager.default.temporaryDirectory.appendingPathComponent("omp-keys-hold-\(UUID().uuidString)")
+    try Data().write(to: hold)
+    defer { try? FileManager.default.removeItem(at: hold) }
+    let frames = [status(101, "working")]
+    try await base.withWorld(
+      terminals: [waitingTerm(kind: "question", msg: "Which color?")], frames: frames, env: ["FAKE_KEYS_HOLD": hold.path],
+      makeOmp: quickOmp
+    ) { world, gate in
+      try await base.client(world) { chat, _ in
+        #expect(await base.posted(world, base.hello(sid: "s-a")) == 200)
+        let stream = open(world, chat)
+        _ = await stream.shapes(1)
+        #expect(await base.posted(world, live([question(1)])) == 200)
+        _ = await stream.shapes(2)
+
+        let answer = answering(chat, labels: ["Green"])
+        _ = await awaitUntil { world.keyBatches() == [["down"]] }
+        // hc 报 omp 不在等人了，宽限期（1.5 秒）过了还没回来：卡按「在别处答了」撤
+        gate.open()
+        expectEqual(await stream.shapes(3).last, "resolved(\(askId) answeredElsewhere)")
+        try FileManager.default.removeItem(at: hold)
+        expectEqual(await answer.value, "error aborted prompt_resolved: 该确认已被处理（\(askId)）")
+        try await Task.sleep(for: .milliseconds(200))
+        expectEqual(world.keyBatches(), [["down"]], "回车不再发")
+      }
+    }
+  }
+
   // MARK: - 卡什么时候挂
 
   /// 提问的开始事件比原生框早：同一批里先一个要审批的 bash、再一个 ask，这时开着的是审批框——不出提问卡（现在发键 = 批准 bash）。
@@ -465,7 +495,7 @@ struct OmpQuestionLoopbackTests {
     }
   }
 
-  /// hc 说的提问文字与这道题对不上、稳了一会儿还是对不上（这里算出的与 omp 报的不一样，或者开着的是别的提问框）：不猜，
+  /// hc 说的提问文字与这道题对不上、稳了一会儿还是对不上（这里算出的与 omp 报的不一样，或者开着的是别的原生框）：不猜，
   /// 按「去 Mac」挂出来，不发键。
   @Test func aQuestionThatDoesNotMatchWhatHcReportsIsMacOnly() async throws {
     try await base.withWorld(terminals: [waitingTerm(kind: "question", msg: "Pick *a* colour?")], makeOmp: quickOmp) { world, _ in
@@ -554,6 +584,65 @@ struct OmpQuestionLoopbackTests {
         ])])) == 200)
         try await Task.sleep(for: .milliseconds(300))
         expectEqual(await stream.shapes(1).count, 1)
+      }
+    }
+  }
+
+  /// 卡挂着的时候 omp 的原生框换了一个（这道题还没结束，hc 报的提示文字变了 / 等的换成审批了）：对着它发键就是替人答别的题——
+  /// 一个键都不发，这道题手机上不再答（卡换成「去 Mac」的）。
+  @Test func anAnswerIsWithheldOnceOmpShowsADifferentDialog() async throws {
+    let other: [(String, String)] = [("question", "Hook: enter your token"), ("permission", "Allow tool: bash")]
+    for (kind, msg) in other {
+      let frames = [status(101, "blocked", kind: kind, msg: msg)]
+      try await base.withWorld(
+        terminals: [waitingTerm(kind: "question", msg: "Which color?")], frames: frames, makeOmp: quickOmp
+      ) { world, gate in
+        try await base.client(world) { chat, _ in
+          #expect(await base.posted(world, base.hello(sid: "s-a")) == 200)
+          let stream = open(world, chat)
+          _ = await stream.shapes(1)
+          #expect(await base.posted(world, live([question(1)])) == 200)
+          _ = await stream.shapes(2)
+
+          gate.open()
+          _ = await awaitUntil { await world.hc.get("t2")?.status?.msg == msg }
+          expectEqual(
+            await answering(chat, labels: ["Green"]).value,
+            "error unavailable answer_unconfirmed: 没把作答发完——认不准 omp 的原生框还开着；请到电脑上看", "\(kind)")
+          expectEqual(world.keyBatches(), [], "\(kind)")
+          expectEqual(
+            await stream.shapes(3).last, "prompt(\(askId) mac-only｜\(Self.radioRaw))", "\(kind)")
+        }
+      }
+    }
+  }
+
+  /// 卡被 hc 离开「需要你」的兜底撤了（探头的结束信号没来），可这道题其实还开着：hc 再报 omp 在等这道题，卡要回来、照常能答。
+  @Test func aCardTakenAwayByHcComesBackWhileTheQuestionIsStillOpen() async throws {
+    let frames = [status(101, "working"), status(102, "blocked", kind: "question", msg: "Which color?")]
+    try await base.withWorld(
+      terminals: [waitingTerm(kind: "question", msg: "Which color?")], frames: frames, env: ["FAKE_FRAME_GAP_MS": "2500"],
+      makeOmp: quickOmp
+    ) { world, gate in
+      try await base.client(world) { chat, _ in
+        #expect(await base.posted(world, base.hello(sid: "s-a")) == 200)
+        let stream = open(world, chat)
+        _ = await stream.shapes(1)
+        #expect(await base.posted(world, live([question(1)])) == 200)
+        _ = await stream.shapes(2)
+
+        // omp 那头报的状态短了一截（宽限期 1.5 秒）：卡按「在别处答了」撤
+        gate.open()
+        expectEqual(await stream.shapes(3).last, "resolved(\(askId) answeredElsewhere)")
+        // 宽限期过了 hc 又报 omp 在等这道题：卡回来
+        expectEqual(
+          await stream.shapes(4).last, "prompt(\(askId) question｜Which color?｜Red / Green / Blue｜Pick a color for the button.)")
+
+        let answer = answering(chat, labels: ["Green"])
+        _ = await waitKeys(world, ["down", "enter"])
+        #expect(await base.posted(world, live([questionEnd(2)])) == 200)
+        expectEqual(await answer.value, nil)
+        expectEqual(await stream.shapes(5).last, "resolved(\(askId) answered)")
       }
     }
   }
