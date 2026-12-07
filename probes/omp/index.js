@@ -68,6 +68,8 @@ const HEARTBEAT_MS = 15000;
 const RETRY_MS = 2000;
 // 一轮运行里隔多久看一眼 omp 的待审批清单（毫秒）：确认卡最多晚这么多出现在手机上
 const APPROVAL_POLL_MS = 250;
+// 报过「这条审批在 omp 那头结束了」之后，bridge 一直没把挂着的那条请求放走时，隔这么久探头自己收走（毫秒）
+const GONE_RELEASE_WAIT_MS = 2000;
 // 等一条报送到回包的最长时间：探头的后台工作不能被 bridge 拖住
 const SEND_WAIT_MS = 2000;
 // 一份上报的 JSON 最多多大（bridge 的入口上限是 4 MiB）
@@ -544,7 +546,7 @@ function pause(context, ms, signal) {
 
 // 把一条审批挂在上报入口上等手机的作答。bridge 回话带 answer（once / deny）= 手机的作答 → 替手机告诉 omp；不带 = 这条审批
 // 没经手机就结束了，什么都不做。没送到（连不上、409 没被认下）隔一会儿把同一条再挂一次，期间这条审批在 omp 那头结束了
-// （syncApprovals 收走它）就不再挂。
+// （syncApprovals 报备一声，bridge 放走这条请求；它不放才由兜底的定时器收走）就不再挂。
 async function holdApproval(event) {
 	const id = event.approvalId;
 	const context = ctx;
@@ -568,7 +570,7 @@ async function holdApproval(event) {
 					method: "POST",
 					headers: { "content-type": "application/json", [TOKEN_HEADER]: String(config.token ?? "") },
 					body: JSON.stringify(body),
-					// 不设时限：手机多久答它就挂多久。这条审批在 omp 那头结束了由 syncApprovals 收走
+					// 不设时限：手机多久答它就挂多久。这条审批在 omp 那头结束了由 bridge 放走（syncApprovals 报备）
 					signal: controller.signal,
 				});
 				status = response.status;
@@ -610,8 +612,8 @@ function answerApproval(context, id, answer) {
 	void post(approvalBody("approval_result", id, { ok }));
 }
 
-// 看一眼 omp 的待审批清单：新出现的挂一条请求等手机的作答；不见了的是在 omp 那头结束了、没经手机——收走请求、报一声
-// （aborted = 是这一轮被打断带走的）。只有可代答的才报。
+// 看一眼 omp 的待审批清单：新出现的挂一条请求等手机的作答；不见了的是在 omp 那头结束了、没经手机——报一声，挂着的那条请求
+// 由 bridge 放走（aborted = 是这一轮被打断带走的）。只有可代答的才报。
 function syncApprovals() {
 	const context = ctx;
 	if (typeof process.env.HC_TERMINAL_ID !== "string" || !process.env.HC_TERMINAL_ID) return;
@@ -635,9 +637,10 @@ function syncApprovals() {
 		if (present.has(id)) continue;
 		holding.delete(id);
 		const signal = held.event && held.event.signal;
-		// 先报「结束了」、再收走请求：反过来的话，两头之间 bridge 那头是「卡还在、手机的作答却送不到」，正好这时作答会白报一次没送达
+		// 这条请求不马上自己收走：报备到了 bridge 会把它放走（回一份空话）。自己先收走的话 bridge 那头看到的是「探头走了、作答
+		// 交不回去」，卡要等报备到了才撤，正好这时手机的作答会白报一次没送达。bridge 一直不放（它不在、报备没送到）才兜底收走
 		void post(approvalBody("approval_gone", id, { aborted: signal && signal.aborted === true }));
-		held.controller.abort();
+		context.setTimeout(() => held.controller.abort(), GONE_RELEASE_WAIT_MS);
 	}
 	for (const id of refused) if (!present.has(id)) refused.delete(id);
 	// 一轮已经结束、也没有挂着等手机的审批了：不用再看了

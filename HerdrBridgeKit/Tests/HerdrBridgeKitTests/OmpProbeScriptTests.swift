@@ -232,7 +232,7 @@ struct OmpProbeScriptTests {
       #expect(posted?["file"]?.string == "/tmp/s-a.jsonl")
       #expect(posted?["hasToken"]?.bool == true)
       #expect(posted?["probe"]?["name"]?.string == "herdr-chat-bridge")
-      #expect(posted?["probe"]?["version"]?.string == "0.3.0")
+      #expect(posted?["probe"]?["version"]?.string == "0.3.1")
       #expect(posted?["probe"]?.object?.count == 2, "probe 只报名字与版本，不把整份 probe.json 带上")
       #expect(posted?["agentVersion"]?.string == "19.4.3")
       #expect(posted?["pid"]?.int64 == Int64(harness.pid), "报的是 omp 进程自己的进程号")
@@ -903,8 +903,9 @@ struct OmpProbeScriptTests {
     }
   }
 
-  /// 在 Mac 上答了（omp 的待审批清单里这条没了）：探头报一声「这条审批在 omp 那头结束了」、把挂着的请求收走——**先报后收**，
-  /// 两头之间不留「卡还在、手机的作答却送不到」的空档；没替手机答过 omp。这一轮被打断带走的，报的时候带上 aborted。
+  /// 在 Mac 上答了（omp 的待审批清单里这条没了）：探头报一声「这条审批在 omp 那头结束了」；挂着的那条请求**由 bridge 放走**
+  /// （它认下时报备时回一份空话），探头不自己先收——先收的话 bridge 那头看到的是「探头走了、作答交不回去」，卡要等报备到了
+  /// 才撤，中间手机的作答会白报一次没送达。没替手机答过 omp。这一轮被打断带走的，报的时候带上 aborted。
   @Test func anApprovalEndedInOmpIsReportedAsGone() async throws {
     for aborted in [false, true] {
       try await withProbe { _, _, _, harness in
@@ -926,13 +927,35 @@ struct OmpProbeScriptTests {
         #expect(gone?.first?["hasToken"]?.bool == true)
         #expect(await count(harness, "resolved") == 0, "没替手机答过 omp")
 
-        let leaving = await harness.nth("sending", 1)
-        let retracted = await harness.nth("aborted", 1)
-        #expect(leaving?["ev"]?.string == "approval_gone", "\(String(describing: leaving))")
-        #expect(
-          (leaving?["n"]?.intValue ?? 0) < (retracted?["n"]?.intValue ?? 0),
-          "先报结束、后收请求：\(String(describing: leaving)) / \(String(describing: retracted))")
+        let released = await harness.nth("replied", 1)
+        #expect(released?["id"]?.string == firstApproval, "\(String(describing: released))")
+        #expect(released?["body"]?.object?.isEmpty == true, "放走时回的是空话：\(String(describing: released))")
+        #expect(await count(harness, "aborted", after: 800) == 0, "bridge 放走了，探头不自己收：\(harness.all("aborted"))")
       }
+    }
+  }
+
+  /// 报备没送到 bridge（它不在）：挂着的那条请求它放不了，探头先等一下（2 秒的兜底定时器），到点自己收走——不然这条请求一直挂着。
+  @Test func aHeldRequestTheBridgeNeverLetsGoIsTakenBackLater() async throws {
+    try await withProbe { _, _, _, harness in
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+      live(harness, "agent_start")
+      approvals(harness, [pendingApproval(id: firstApproval)])
+      tick(harness)
+      #expect(await harness.nth("held", 1) != nil)
+
+      // 这条审批在 omp 那头结束了，但报备发不出去
+      harness.send(["cmd": .string("answer"), "ev": .string("approval_gone"), "status": .number(0)])
+      approvals(harness, [])
+      tick(harness)
+      #expect(await posted(harness, ev: "approval_gone")?.first?["status"]?.intValue == 0)
+      #expect(harness.all("timer").contains { $0["delay"]?.intValue == 2000 }, "排了 2 秒后自己收走的兜底：\(harness.all("timer"))")
+      #expect(await count(harness, "aborted", after: 800) == 0, "先等 bridge 放：\(harness.all("aborted"))")
+
+      harness.send(["cmd": .string("fire")])
+      let retracted = await harness.nth("aborted", 1)
+      #expect(retracted?["id"]?.string == firstApproval, "到点自己收走：\(String(describing: retracted))")
     }
   }
 
