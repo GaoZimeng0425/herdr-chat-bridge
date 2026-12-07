@@ -42,6 +42,10 @@ public enum PermissionDecision: Sendable, Equatable {
 /// （在 Mac 上答了 → answeredElsewhere，这一轮被打断 → cancelled）、会话换了或终端没了（cancelled）、hc 离开 blocked；
 /// 没有超时（omp 的原生框等多久它就等多久）。探头的请求走了（omp 退出、连接断开）而卡还挂着时，手机的作答交不回去：
 /// 作答接口报错、卡不撤，不让人以为已经批了。
+///
+/// omp 的提问（agent-adapters 09）也挂在这张表上，作答走按键（``hold(_:terminal:answer:)``）：没有挂着等回话的请求，手机的作答
+/// 交给 omp 适配器发进 omp 的原生框、等它那头的确认（回不回得了、怎么回都由它定，可能要几秒）；结束信号同样由适配器报，
+/// 同一条确认同时答两次不认（UNAVAILABLE `answer_in_progress`）。
 public actor PendingApprovals {
 
   public struct Options: Sendable {
@@ -75,10 +79,12 @@ public actor PendingApprovals {
 
   private struct Entry {
     /// 这条确认从哪来。Claude 的 hook 进程送来的带着原始入参（选择题作答要原样带回），并有它自己的两条结束信号
-    /// （超时、会话文件里出现这次调用的结果）；omp 的探头挂着的请求（agent-adapters 08）都没有。
+    /// （超时、会话文件里出现这次调用的结果）；omp 的探头挂着的请求（agent-adapters 08）都没有；omp 的提问（agent-adapters 09）
+    /// 是按键作答——没有等回话的请求，手机的作答交给 `answer` 这条路去发（发键进 omp 的原生框、等它那头的确认）。
     enum Origin {
       case hook(PermissionHookRequest)
       case probe
+      case keys(@Sendable (Bridge_V1_AnswerPromptRequest.OneOf_Answer?) async throws -> Void)
     }
 
     /// hook 送来的才有的原始入参（选择题作答要原样带回）；探头送来的没有。
@@ -93,11 +99,24 @@ public actor PendingApprovals {
       return false
     }
 
+    /// 结束信号由 agent 那头报（探头的、按键作答的）：不是 hook 送来的。
+    var endedByAgent: Bool { hookRequest == nil }
+
+    /// 按键作答的：手机的作答交给它去发。
+    var answerSender: (@Sendable (Bridge_V1_AnswerPromptRequest.OneOf_Answer?) async throws -> Void)? {
+      if case .keys(let sender) = origin { return sender }
+      return nil
+    }
+
+    /// 这条确认的身份：同一个编号重挂一遍（omp 的提问换成「去 Mac」的卡）之后就不是同一条了。
+    let token = UUID()
     let terminal: String
     let prompt: Bridge_V1_ChatPrompt
     let origin: Origin
-    /// 送来这条确认的请求（hook 的连接、探头的请求）阻塞中，结束时把 decision（或 nil）交回它。
-    let continuation: CheckedContinuation<PermissionDecision?, Never>
+    /// 送来这条确认的请求（hook 的连接、探头的请求）阻塞中，结束时把 decision（或 nil）交回它；按键作答的没有。
+    let continuation: CheckedContinuation<PermissionDecision?, Never>?
+    /// 这条确认的作答正在路上（按键要一步一步发）：这时候再答不认。
+    var answering = false
     /// 探头的请求已经走了（omp 退出、连接断开、探头自己收走）：卡还挂着，但手机的作答交不回去。
     var carrierLost = false
     /// 挂起期间见过 hc 报 blocked（离开 blocked 这个信号只对它们算数）。
@@ -162,6 +181,16 @@ public actor PendingApprovals {
     }
   }
 
+  /// 按键作答的确认挂在这里（omp 的提问，agent-adapters 09）：挂一条 pending、广播 `prompt` 就回，不等。手机的作答交给 `answer`
+  /// 去发（它决定报什么错；成功时由它调 ``end(terminal:requestId:outcome:)`` 撤卡）。结束信号由调用方报（`end` / `endAll`），
+  /// hc 离开 blocked 仍然兜底。同一个编号已经在表里 = 这条确认换一种形态重挂（答得了的换成了「去 Mac」的）：卡重发、不出结束事件。
+  public func hold(
+    _ prompt: Bridge_V1_ChatPrompt, terminal: String,
+    answer: @escaping @Sendable (Bridge_V1_AnswerPromptRequest.OneOf_Answer?) async throws -> Void
+  ) {
+    insert(prompt.requestID, terminal: terminal, origin: .keys(answer), prompt: prompt, continuation: nil)
+  }
+
   /// 卡片内容：AskUserQuestion = 选择题（认不出 = nil，不挂卡），其余 = 工具权限。
   private static func content(for request: PermissionHookRequest) -> Bridge_V1_ChatPrompt.OneOf_Content? {
     guard request.toolName != AskUserQuestion.toolName else {
@@ -176,7 +205,7 @@ public actor PendingApprovals {
 
   private func insert(
     _ requestId: String, terminal: String, origin: Entry.Origin, prompt: Bridge_V1_ChatPrompt,
-    continuation: CheckedContinuation<PermissionDecision?, Never>
+    continuation: CheckedContinuation<PermissionDecision?, Never>?
   ) {
     // 插入时 hc 已报 blocked 就算见过：hook 在终端弹框之后才 POST，hc 的 blocked 往往先到，
     // 一律从 false 起会让最常见的情况失去这个信号。继承上一条请求残留的 blocked 时，
@@ -204,7 +233,7 @@ public actor PendingApprovals {
       // 同一个编号又挂了一遍——探头的请求在路上断了、隔一会儿重试，bridge 这头旧的那条还没收走时会这样。
       // 旧的那条请求已经没人接了：放它走（回一份空话），不然它一直挂着
       stale.watchers.forEach { $0.cancel() }
-      stale.continuation.resume(returning: nil)
+      stale.continuation?.resume(returning: nil)
       options.log?("approval: \(terminal) \(requestId.prefix(8)) 又挂了一遍，之前挂着的那条请求放走")
     }
     pending[requestId] = entry
@@ -216,7 +245,7 @@ public actor PendingApprovals {
       // hook 的任务被取消 = 它的连接关了（打断时 Claude 给 hook 发 SIGTERM）；探头的请求被取消 = 它走了，作答从此交不回去
       if entry.fromProbe {
         carrierLost(terminal: terminal, requestId: requestId)
-      } else {
+      } else if entry.hookRequest != nil {
         resolve(requestId, .cancelled)
       }
     }
@@ -286,6 +315,17 @@ public actor PendingApprovals {
     guard let entry = pending[requestId], entry.terminal == terminal else {
       throw Self.alreadyResolved(requestId)
     }
+    // 按键作答的：整件事交给它（发键、等确认、撤卡、报错）；它跑的这一会儿这条确认不再收第二次作答
+    if let sender = entry.answerSender {
+      guard !entry.answering else { throw Self.answerInProgress(requestId) }
+      pending[requestId]?.answering = true
+      let token = entry.token
+      defer {
+        if pending[requestId]?.token == token { pending[requestId]?.answering = false }
+      }
+      try await sender(answer)
+      return
+    }
     let decision = try decision(for: entry, answer: answer)
     if entry.carrierLost { throw Self.undeliverable(requestId) }
     resolve(requestId, .answered, decision: decision)
@@ -313,8 +353,13 @@ public actor PendingApprovals {
     }
   }
 
-  private static func alreadyResolved(_ requestId: String) -> RPCError {
+  static func alreadyResolved(_ requestId: String) -> RPCError {
     RPCError(code: .aborted, message: "prompt_resolved: 该确认已被处理（\(requestId)）")
+  }
+
+  /// 不是「已被处理」：这条确认还挂着，前一次作答还在路上（按键要一步一步发）。
+  private static func answerInProgress(_ requestId: String) -> RPCError {
+    RPCError(code: .unavailable, message: "answer_in_progress: 这条确认的作答正在路上，请稍等")
   }
 
   /// 不是「已被处理」：确认还挂着，只是作答交不到 agent 那头，可以再试。
@@ -332,19 +377,24 @@ public actor PendingApprovals {
     options.log?("approval: \(terminal) \(requestId.prefix(8)) 的探头请求走了，手机的作答交不回去")
   }
 
-  /// 探头送来的确认在 agent 那头结束了：按 `outcome` 结束这一条。不是探头送来的（hook 的有它自己的结束信号）、
+  /// 探头送来的、按键作答的确认在 agent 那头结束了：按 `outcome` 结束这一条。不是它们（hook 的有它自己的结束信号）、
   /// 已结束或未知 → 什么都不做。
   public func end(terminal: String, requestId: String, outcome: Bridge_V1_PromptOutcome) {
-    guard let entry = pending[requestId], entry.terminal == terminal, entry.fromProbe else { return }
+    guard let entry = pending[requestId], entry.terminal == terminal, entry.endedByAgent else { return }
     resolve(requestId, outcome)
   }
 
-  /// 探头送来的确认跟着会话走了（换会话、清上下文、切换分支）或终端没了：这个终端上它们全部按「被打断」结束。
+  /// 探头送来的、按键作答的确认跟着会话走了（换会话、清上下文、切换分支）或终端没了：这个终端上它们全部按同一个结局结束。
   public func endAll(terminal: String, outcome: Bridge_V1_PromptOutcome) {
     for (id, entry) in pending where entry.terminal == terminal {
-      guard entry.fromProbe else { continue }
+      guard entry.endedByAgent else { continue }
       resolve(id, outcome)
     }
+  }
+
+  /// 这条确认还挂着吗。按键作答的每一步之前都要问：别的结束信号（在 Mac 上答了、被打断、终端没了）随时可能先到。
+  public func isHeld(requestId: String) -> Bool {
+    pending[requestId] != nil
   }
 
   /// 还开着的确认卡订阅数。internal，只为让测试断言「客户端取消流后这条流的订阅确实退了」；业务逻辑不读。
@@ -420,7 +470,7 @@ public actor PendingApprovals {
     if !pending.values.contains(where: { $0.terminal == entry.terminal }) {
       leaveTimers.removeValue(forKey: entry.terminal)?.cancel()
     }
-    entry.continuation.resume(returning: decision)
+    entry.continuation?.resume(returning: decision)
     options.log?("approval: \(entry.terminal) \(requestId.prefix(8)) 结束：\(outcome)")
     broadcast(entry.terminal, .resolved(.with {
       $0.requestID = requestId

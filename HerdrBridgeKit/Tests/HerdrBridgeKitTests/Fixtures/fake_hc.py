@@ -9,7 +9,8 @@ stdin 收 NDJSON 请求，stdout 吐 NDJSON。行为由环境变量编排：
   FAKE_DIE_AFTER_SUBSCRIBE  =1 写完快照立刻退出（模拟子进程死亡）
   FAKE_LOG                  连接事件日志文件（追加 connect/hello/subscribe 行）
   FAKE_REQ_LOG              terminal.* 请求账本（每行 {method, params} JSON；04 票断言透传用）
-  FAKE_FAIL_METHODS         逗号分隔的方法名，命中即回 JSON-RPC 错误（编排「hc 报错」）
+  FAKE_FAIL_METHODS         逗号分隔的方法名，命中即回 JSON-RPC 错误（编排「hc 报错」）；写成「方法#N」= 只在第 N 次调用时失败
+  FAKE_KEYS_HOLD            该文件在时扣住 terminal.keys 的请求（先记账，文件删掉才回）：编排「发键发到一半 omp 那头变了」
   FAKE_SCREEN_FILE          terminal.read 每次现读该文件作屏幕 text（缺省/文件不存在 = method not found）
 """
 import json
@@ -78,8 +79,26 @@ def req_log(method, params):
             f.write(json.dumps({"method": method, "params": params}) + "\n")
 
 
+fail_counts = {}
+
+
 def is_fail_method(method):
-    return method in set(filter(None, os.environ.get("FAKE_FAIL_METHODS", "").split(",")))
+    for spec in filter(None, os.environ.get("FAKE_FAIL_METHODS", "").split(",")):
+        name, _, nth = spec.partition("#")
+        if name != method:
+            continue
+        if not nth:
+            return True
+        fail_counts[name] = fail_counts.get(name, 0) + 1
+        if fail_counts[name] == int(nth):
+            return True
+    return False
+
+
+def hold_keys():
+    path = os.environ.get("FAKE_KEYS_HOLD")
+    while path and os.path.exists(path):
+        time.sleep(0.02)
 
 
 def handle_line(line):
@@ -106,7 +125,9 @@ def handle_line(line):
     elif method == "terminal.list":
         write({"id": mid, "jsonrpc": "2.0", "result": {"terminals": snapshot["terminals"]}})
     elif method in ("terminal.send", "terminal.interrupt", "terminal.keys", "terminal.label"):
-        req_log(method, msg.get("params") or {})
+        req_log(method, msg.get("params") or {})  # 先记账再扣住：测试看得到「这一步已经发到 hc」
+        if method == "terminal.keys":
+            hold_keys()
         if is_fail_method(method):
             write({"id": mid, "jsonrpc": "2.0", "error": {"code": -32050, "message": f"fake fail: {method}"}})
             return

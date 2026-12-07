@@ -25,3 +25,63 @@
 ## Out of scope
 
 一张表单里问多道题时的手机作答；中文和非常用符号的按键输入。
+
+## Comments
+
+### 实验结论（先做的，2026-12-07；omp 19.4.7，交互模式的真 omp，假模型；读源码 + 在 Herdr 里不抢画面的临时空间上逐个实测）
+
+**提问没有「扩展代答」口子，票面的按键路线成立。** omp 给扩展的口子只有两种：审批（`ctx.resolveToolApproval`，票 08 用的）与计划评审
+（`ctx.resolvePlanReview`）。`ask` 工具在交互模式里走 `ui.formDialog(html)`，扩展事件里没有提问的请求 / 结束事件（19.4.7 扩展能订的
+事件全表里没有 `ask_*`、`dialog_*`），也没有挂着等答的提问清单。所以手机作答 = bridge 经 `hc keys` 往 omp 的原生框里发键。
+
+**探头怎么知道 omp 在提问（与票面不同）**：票面写「转发 `ask` 的执行前调用」，那是 `tool_call` 事件——订了它 omp 就不再提前启动子代理
+（与票 08 同一个坑，`speculation/host.ts` 里写死的四个事件）。改用探头本来就订着的两个：`tool_execution_start`（`toolName == "ask"`，
+带 `args`，在对话框弹出之前一刻发出）与 `tool_execution_end`（带这次调用的结果，对话框一关就发）。
+
+**omp 19.4.7 提问框的按键模型**（源码 `ui/forms/html-form/model.ts`，下面每一条都在真 omp 上按过、模型收到的答案核对过）：
+
+| 形态 | 高亮起点 | 按键 | 模型收到 |
+|---|---|---|---|
+| 单选（没有预选） | 第一项 | `down enter` | `green` |
+| 单选、预选第二项（`checked` / 旧格式的 `recommended`） | **预选的那一项**（不是第一项） | `down enter` → 第三项；`up up enter` → 第一项 | `blue` / `red` |
+| 25 行上下文 + 8 个选项、第 6 个预选（卡片滚动） | 预选的那一项 | `down enter` → 第 7 项；`up×5 enter` → 第 1 项 | `o7` / `o1`（滚动不改变上下键的计数） |
+| 多选 | 第一项（有预选 = 第一个预选项） | `space down down space tab enter` | `["apple","cherry"]` |
+| 多选、预选 Apple，改成 Banana + Cherry | Apple | `space down space down space tab enter`（先取消预选） | `["banana","cherry"]` |
+| `<select multiple>`、单个复选框 | 第一项 / 那一项 | 同多选：`space … tab enter` | `["B"]` / `yes` |
+| `<select>` 下拉 | 预选项，没有预选 = 第一项 | `right right enter` → 第三项；`left enter`（到头停住） | `Large` / `Small` |
+| 单行文本框 | 光标在开头 | 逐字 `enter` | `oslo`（大写要 `shift+字母`） |
+| 预填 `value="30"` 的文本框 | 光标在**预填文字的开头** | 直接打字 = 插在最前面（`4530`）；`delete` 逐个往后删 | — |
+| `<textarea>` | 同文本框 | 逐字 `enter`（回车是提交，不是换行） | `helloworld` |
+| 单选的 Other 行 | 最后一行 | `down×3` 到 Other、逐字、`enter` | `a b` |
+| 多选的 Other 行 | 同上 | `down×3`、逐字、`tab enter` | `["mango"]` |
+| 选项后面还有一大段文字 | 第一项 | `space tab enter` | `["apple"]` |
+
+- 「Other: type your own」是 omp 自动加在单选 / 复选组（两个及以上选项、且没有以 other 开头的选项）**最后一行**的，下拉没有。
+- **到「提交」用 Tab 不用 ↓**：Tab 一步跳到提交行；↓ 在选项下面还有没显示出来的文字时会先滚动卡片，按几次才到提交说不准。
+- **回车要单独发、发之前再核一遍**（撞车实测）：Mac 上先答了之后，手机晚到的 `down down enter` 会落进 omp 的输入框——`down` 在空输入框
+  里没事，但 `up` 会翻出一条历史、`enter` 把它当新消息发出去（真起了一轮）；打字的键会留成草稿、`enter` 再把草稿发出去。
+  空输入框里单独一个 `enter` 什么都不做。所以每一步是「一批移动 / 勾选 / 打字 → 核对提问还开着 → 下一批」，回车永远是最后一批。
+- **`hc keys` 能打进去的字**（逐个试过）：小写字母、大写（`shift+字母`）、数字、`space`、`` ` `` `-` `=` `[` `]` `;` `'` `,` `.` `/` 与
+  `backslash`。**打不进去**：`_ : @ # ! ? ( ) * + ~ |` 等带 shift 的符号（hc 没有键名，`shift+1` 打出来还是 `1`）和所有非 ASCII。
+  一次 `hc keys` 调用 40–300 毫秒；hc 没有撤回已排队的键的办法。
+- **结束信号**：`tool_execution_end` 带 `details.answers`（`[{name, question, answer}]`，`answer` 是选项的文字、`Other: <文字>` 或填的文字）
+  与给模型的正文（`User answers:\n{…}`）。在 Mac 上按 Esc：第一下只是把按键交还输入框（对话框还开着、hc 仍报需要你），第二下才取消
+  ——结果 `isError: true`、正文 `Ask input was cancelled`。hc 状态在提问框开着时是 `blocked` + `kind: "question"`，`msg` 是这道题的问题。
+- **提问的开始事件比对话框早**（两处实测，决定了卡片什么时候挂）：① 同一批里「先一个要审批的 bash、再一个 ask」——两个 `tool_execution_start`
+  几乎同时发出，这时开着的是**审批框**（`kind: "permission"`）；此刻答提问，`down enter` 落在审批框上 = 「本次会话都批准」。
+  ② 同一批里连着两个 ask——两个开始事件相差 1 毫秒，第二个的对话框要等第一个答完才弹（hc 直接从 `blocked/question` 的第一题
+  变成第二题，中间不离开 blocked）。所以：**一个终端同时只挂一张提问卡，且等 hc 报「需要你 + kind 是 question」才挂**。
+- hc 的 `terminal.keys` 说明里写着「等约 3 秒没人按键后才发」，没法在没有人敲键盘的情况下实测它等不等；按它可能等来设计（发完一步
+  再核对一次）。
+- omp 给模型的 `ask` 说明里写着：几个选项共用一个 `name`、用 `checked` 预选推荐项、决策依据写进表单（`<p>` / `<ul>` / `<table>` / `<pre>`）、
+  「几个问题、每个 2–5 个选项」——所以**预选是常态、多道题也是常态**；`<booldeck>` 卡片、`<textarea>`、`type="number"` 的预填都有。
+- 扩展在事件回调里拿不到 omp 的键位表（`ctx.keybindings` 不在；只有命令处理器里有）——探头核对不了「用户有没有改键位」。
+
+### 设计（据上面的结论定；实现细节见技术方案 §7.12）
+
+- 探头 0.3.1 → 0.4.0：`ask` 开始 / 结束各报一条实时条目（`question` / `question_end`，走现成的 `live` 通道：按序、没送到重发、bridge 按
+  序号只认第一次）；提问还开着时每次心跳把 `question` 再报一遍（bridge 重启后卡自己回来）。
+- bridge 解析表单（只收保守的一小部分）：恰好一道题（一个控件组）的单选 / 多选 / 下拉 / 文本框；其余一律「原文 + 去 Mac」。卡片内容沿用
+  现成的选择题卡（选项 + 「或者直接输入…」= omp 的 Other 行）。
+- 作答 = 分步发键，每步之前核对「卡还挂着、hc 报 blocked 且 kind 是 question」；发完回车等 omp 那头的结束信号（3 秒），拿 omp 实际
+  收到的答案与手机上选的核对：对上 → 已作答；对不上 → 报错并撤卡；没等到 → 报错、卡不撤。

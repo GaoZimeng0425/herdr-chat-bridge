@@ -86,6 +86,19 @@ struct OmpProbeLoopbackTests {
     let mods: ModsBox
     let hc: HcClient
     let streams: StreamBag
+    /// fake hc 收到的 terminal.* 请求账本（每行 `{method, params}`）。
+    let reqLog: URL
+
+    /// fake hc 收到的发键（一次 `terminal.keys` 一批），照先后。
+    func keyBatches() -> [[String]] {
+      let lines = (try? String(contentsOf: reqLog, encoding: .utf8))?.split(separator: "\n") ?? []
+      return lines.compactMap { line -> [String]? in
+        guard let entry = HcJSON.parse(Data(line.utf8))?.object, entry["method"]?.string == "terminal.keys",
+          let keys = entry["params"]?["keys"]?.array
+        else { return nil }
+        return keys.compactMap(\.string)
+      }
+    }
   }
 
   /// 开着的流的后台任务：用例收尾时先把它们停掉（不然关客户端要等这些流的调用超时，每条 15 秒）。
@@ -136,9 +149,11 @@ struct OmpProbeLoopbackTests {
 
   /// 起全套：fake hc（快照里 t2、t3 是 omp 终端）+ 登记了 Claude 与 omp 的适配器 + BridgeServer + 上报入口。
   /// `makeOmp` 缺省建一个读真实会话文件的 omp 适配器（06 的用例另有注入读法的）。
+  /// `env` 并进 fake hc 的环境（09 的用例编排「扣住发键」「第 N 次发键失败」）。
   func withWorld(
     terminals: [HcJSON]? = nil,
     frames: [HcJSON] = [],
+    env extra: [String: String] = [:],
     makeOmp: ((HcClient, @escaping @Sendable (String) -> Void) -> OmpAdapter)? = nil,
     _ body: (World, FrameGate) async throws -> Void
   ) async throws {
@@ -146,10 +161,12 @@ struct OmpProbeLoopbackTests {
     let claudeDir = FileManager.default.temporaryDirectory
       .appendingPathComponent("omp-loopback-claude-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: claudeDir, withIntermediateDirectories: true)
+    let reqLog = FileManager.default.temporaryDirectory.appendingPathComponent("omp-loopback-req-\(UUID().uuidString)")
     // 这条用例建出来的临时目录与闸门文件，走的时候删掉（原先每跑一遍漏一个空目录、一个闸门文件）
     defer {
       try? FileManager.default.removeItem(at: claudeDir)
       try? FileManager.default.removeItem(atPath: gate.path)
+      try? FileManager.default.removeItem(at: reqLog)
     }
     var env = ProcessInfo.processInfo.environment.merging([
       "FAKE_SNAPSHOT": String(
@@ -157,7 +174,8 @@ struct OmpProbeLoopbackTests {
           "seq": .number(100),
           "terminals": .array(terminals ?? [ompTerm("t2", pid: ompPid), ompTerm("t3", pid: 2003)]),
         ]).encoded(), as: UTF8.self),
-    ]) { _, new in new }
+      "FAKE_REQ_LOG": reqLog.path,
+    ]) { _, new in new }.merging(extra) { _, new in new }
     var framesFile: URL?
     if !frames.isEmpty {
       let url = FileManager.default.temporaryDirectory
@@ -194,7 +212,8 @@ struct OmpProbeLoopbackTests {
     do {
       try await body(
         World(
-          server: server, endpoint: endpoint, log: log, omp: omp, mods: mods, hc: hc, streams: streams), gate)
+          server: server, endpoint: endpoint, log: log, omp: omp, mods: mods, hc: hc, streams: streams, reqLog: reqLog),
+        gate)
     } catch {
       await endpoint.stop()
       await dropFollow()

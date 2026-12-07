@@ -1,6 +1,6 @@
 import Foundation
 
-/// omp 探头的实时上报（agent-adapters 07）：解析后的形态——这个终端上这条会话里刚发生的事，按先后。
+/// omp 探头的实时上报（agent-adapters 07、09）：解析后的形态——这个终端上这条会话里刚发生的事，按先后。
 /// 一条上报带一批条目（bridge 不在时探头攒着、连上后一起送），每个条目带探头自己的序号 `seq`（同一个 omp 进程里只增不减）：
 /// 没送到的那一批会原样重发，bridge 按序号只认第一次。
 ///
@@ -12,7 +12,9 @@ import Foundation
 ///  {"seq":14,"ev":"tool_start","id":"toolu_1","name":"bash","intent":"看一眼","args":{"command":"ls"}},
 ///  {"seq":15,"ev":"tool_end","id":"toolu_1","name":"bash","background":false},
 ///  {"seq":16,"ev":"tool_state","id":"toolu_1","state":"completed"},
-///  {"seq":17,"ev":"turn_done","stop":"stop"}]}
+///  {"seq":17,"ev":"turn_done","stop":"stop"},
+///  {"seq":18,"ev":"question","id":"toolu_ask_1","args":{"html":"<form>…</form>"},"t":1764498400000},
+///  {"seq":19,"ev":"question_end","id":"toolu_ask_1","cancelled":false,"answers":[{"name":"color","answer":"Green"}],"text":"User answers:\n{…}"}]}
 /// ```
 /// - `delta`：进行中的一块接了一段——`run` 是这一次运行（一次 `agent_start` 到 `agent_end`）、`turn` 是 omp 自己数的
 ///   第几次模型请求、`block` 是回复里的第几块、`kind` 是正文还是思考。
@@ -22,6 +24,11 @@ import Foundation
 /// - `tool_end`：这次调用返回了。`background` = 它是后台调用（task 一类）：调用返回了、事情还在跑。
 /// - `tool_state`：后台调用的进度，`state` 是 omp 的 `details.async.state`（completed / failed）。
 /// - `turn_done`：一次运行结束，`stop` 是 omp 给这一轮的结束原因（最后一条 AI 记录的 `stopReason`，原样；怎么认归词典）。
+/// - `question`（09）：omp 开始问你一道题（`ask` 工具开跑，在它的原生框弹出之前一刻；这个事件比框早）。`id` 是这次调用的号
+///   （确认卡的 `request_id` 就是它）；`args` 是 `ask` 的入参（表单在里面）；`t` 是探头见到它开始的时刻；表单太大带不上时
+///   没有 `args`、带 `big`。提问还开着时每次心跳把它再报一遍（bridge 重启后卡自己回来），`id` / `t` 不变。
+/// - `question_end`（09）：这道题在 omp 那头结束了（原生框一关就发）。`answers` 是 omp 这次收到的答案（每个有名字的控件一条：
+///   `name` + `answer`，answer 是选项的文字、`Other: <文字>` 或填的文字）；`cancelled` = 没答就关了（在 Mac 上按 Esc、被打断）。
 struct OmpLiveReport: Sendable, Equatable {
   var terminal: String?
   var pid: Int32?
@@ -36,6 +43,8 @@ enum OmpLiveItem: Sendable, Equatable {
   case toolEnd(seq: Int64, id: String, name: String, background: Bool)
   case toolState(seq: Int64, id: String, name: String, state: String)
   case turnDone(seq: Int64, stop: String)
+  case question(seq: Int64, id: String, args: HcJSON?, at: Int64?, big: Bool)
+  case questionEnd(seq: Int64, id: String, cancelled: Bool, answers: [OmpQuestionAnswer])
 
   var seq: Int64 {
     switch self {
@@ -45,8 +54,16 @@ enum OmpLiveItem: Sendable, Equatable {
     case .toolEnd(let seq, _, _, _): return seq
     case .toolState(let seq, _, _, _): return seq
     case .turnDone(let seq, _): return seq
+    case .question(let seq, _, _, _, _): return seq
+    case .questionEnd(let seq, _, _, _): return seq
     }
   }
+}
+
+/// omp 这次提问收到的答案里，一个有名字的控件的（`answerText`：选项的文字、`Other: <文字>` 或填的文字）。
+struct OmpQuestionAnswer: Sendable, Equatable {
+  var name: String
+  var answer: String
 }
 
 /// 一条刚落盘的 omp 记录：`step` 是它对应的模型请求（AI 的记录才有；配不上为 nil）。
@@ -101,6 +118,16 @@ extension OmpLiveReport {
       return .toolState(seq: seq, id: id, name: item["name"]?.string ?? "", state: state)
     case "turn_done":
       return .turnDone(seq: seq, stop: item["stop"]?.string ?? "")
+    case "question":
+      guard let id else { return nil }
+      return .question(seq: seq, id: id, args: item["args"], at: item["t"]?.int64, big: item["big"]?.bool == true)
+    case "question_end":
+      guard let id else { return nil }
+      let answers = (item["answers"]?.array ?? []).compactMap { answer -> OmpQuestionAnswer? in
+        guard let name = answer["name"]?.string, let text = answer["answer"]?.string else { return nil }
+        return OmpQuestionAnswer(name: name, answer: text)
+      }
+      return .questionEnd(seq: seq, id: id, cancelled: item["cancelled"]?.bool == true, answers: answers)
     default:
       return nil
     }

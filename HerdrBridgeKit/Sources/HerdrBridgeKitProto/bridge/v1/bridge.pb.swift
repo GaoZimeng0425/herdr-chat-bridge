@@ -28,6 +28,11 @@
 ///   prompt_resolved   → ABORTED（stateless-bridge 10：确认已被处理或 request_id 未知）
 ///   answer_undelivered → UNAVAILABLE（agent-adapters 08：手机的作答交不到 agent 那头——探头挂着等作答的那条请求已经断了，
 ///                                   而确认还挂着；不是「已被处理」，客户端提示重试、卡不撤）
+///   answer_unconfirmed → UNAVAILABLE（agent-adapters 09：omp 的提问，手机的作答已经发进 omp 的原生框却没等到它收下的确认，
+///                                   或者发到一半出了岔子——原因跟在 message 里；确认还在，但已换成「去电脑上答」的形态）
+///   answer_mismatch   → FAILED_PRECONDITION（agent-adapters 09：omp 的提问，那头这次提问收到的答案与手机上选的不一样，
+///                                   多半是两头同时答、电脑那头先到一步；确认已按「在别处答了」撤掉，omp 实际收到的答案跟在 message 里）
+///   answer_in_progress → UNAVAILABLE（agent-adapters 09：这条确认的作答正在路上（按键要一步一步发），稍后再试；确认仍挂着）
 ///   stream_cancelled  → UNAVAILABLE（Open/Watch 流因 RPC 被取消而收尾：客户端断开，或 bridge
 ///                                  优雅停机；只有停机时客户端收得到，应退避重开）
 ///   read_transcript_failed → UNAVAILABLE（mods-live-channel 08 票起 bridge 在发、同线 01 票补进这张表：
@@ -891,6 +896,12 @@ public nonisolated struct Bridge_V1_QuestionPrompt: Sendable {
 
   public var questions: [Bridge_V1_Question] = []
 
+  /// 手机上答不了的提问（agent-adapters 09）：omp 的提问是一张表单，服务端只收恰好一道题的单选 / 多选 / 下拉 / 填空，
+  /// 其余（多道题、卡片、带控件的表格、认不准开的是哪一道……）交这段原文（表单的纯文字）。非空 = questions 一定为空：
+  /// 卡上只读显示原文并提示去电脑上答，不给作答控件（作答接口回 INVALID_ARGUMENT）。结束信号与别的确认卡一样
+  /// （在别处答了 / 被打断）。
+  public var macOnly: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -908,6 +919,10 @@ public nonisolated struct Bridge_V1_Question: Sendable {
   public var options: [Bridge_V1_QuestionOption] = []
 
   public var multiSelect: Bool = false
+
+  /// 问题之外的说明（agent-adapters 09：omp 让模型把决策依据写进表单——段落 / 列表 / 表格 / 代码块，服务端收成纯文字，
+  /// 段落之间空一行；没有 = 空）。Claude 的选择题没有。
+  public var context: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -3038,7 +3053,7 @@ nonisolated extension Bridge_V1_ToolPermission: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Bridge_V1_QuestionPrompt: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".QuestionPrompt"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}questions\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}questions\0\u{3}mac_only\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3047,6 +3062,7 @@ nonisolated extension Bridge_V1_QuestionPrompt: SwiftProtobuf.Message, SwiftProt
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeRepeatedMessageField(value: &self.questions) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.macOnly) }()
       default: break
       }
     }
@@ -3056,11 +3072,15 @@ nonisolated extension Bridge_V1_QuestionPrompt: SwiftProtobuf.Message, SwiftProt
     if !self.questions.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.questions, fieldNumber: 1)
     }
+    if !self.macOnly.isEmpty {
+      try visitor.visitSingularStringField(value: self.macOnly, fieldNumber: 2)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Bridge_V1_QuestionPrompt, rhs: Bridge_V1_QuestionPrompt) -> Bool {
     if lhs.questions != rhs.questions {return false}
+    if lhs.macOnly != rhs.macOnly {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -3068,7 +3088,7 @@ nonisolated extension Bridge_V1_QuestionPrompt: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Bridge_V1_Question: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Question"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}question\0\u{1}header\0\u{1}options\0\u{3}multi_select\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}question\0\u{1}header\0\u{1}options\0\u{3}multi_select\0\u{1}context\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3080,6 +3100,7 @@ nonisolated extension Bridge_V1_Question: SwiftProtobuf.Message, SwiftProtobuf._
       case 2: try { try decoder.decodeSingularStringField(value: &self.header) }()
       case 3: try { try decoder.decodeRepeatedMessageField(value: &self.options) }()
       case 4: try { try decoder.decodeSingularBoolField(value: &self.multiSelect) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.context) }()
       default: break
       }
     }
@@ -3098,6 +3119,9 @@ nonisolated extension Bridge_V1_Question: SwiftProtobuf.Message, SwiftProtobuf._
     if self.multiSelect != false {
       try visitor.visitSingularBoolField(value: self.multiSelect, fieldNumber: 4)
     }
+    if !self.context.isEmpty {
+      try visitor.visitSingularStringField(value: self.context, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3106,6 +3130,7 @@ nonisolated extension Bridge_V1_Question: SwiftProtobuf.Message, SwiftProtobuf._
     if lhs.header != rhs.header {return false}
     if lhs.options != rhs.options {return false}
     if lhs.multiSelect != rhs.multiSelect {return false}
+    if lhs.context != rhs.context {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

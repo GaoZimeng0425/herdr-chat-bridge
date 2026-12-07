@@ -223,21 +223,25 @@ public enum HcTerminalState: HcStringEnum {
   }
 }
 
-/// agent 上报状态（实测形状：{app, state, msg?}）。
+/// agent 上报状态（实测形状：{app, state, msg?, kind?}）。
 public struct HcStatus: Sendable, Equatable, Codable {
   public var app: String
   public var state: HcAgentState
   public var msg: String?
+  /// blocked 时等的是哪一类（agent-adapters 09；omp 经 OSC 7501 报，实测 `permission` = 审批、`question` = 提问）。
+  /// 没有 = 这个 agent 不分（不是 blocked，或它不报这一项）。
+  public var kind: String?
 
-  public init(app: String, state: HcAgentState, msg: String? = nil) {
+  public init(app: String, state: HcAgentState, msg: String? = nil, kind: String? = nil) {
     self.app = app
     self.state = state
     self.msg = msg
+    self.kind = kind
   }
 
   init?(json: HcJSON) {
     guard let app = json["app"]?.string, let state = json["state"]?.string else { return nil }
-    self.init(app: app, state: HcAgentState(raw: state), msg: json["msg"]?.string)
+    self.init(app: app, state: HcAgentState(raw: state), msg: json["msg"]?.string, kind: json["kind"]?.string)
   }
 }
 

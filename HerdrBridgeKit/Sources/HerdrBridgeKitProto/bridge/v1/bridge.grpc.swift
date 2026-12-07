@@ -18,6 +18,11 @@
 ///   prompt_resolved   → ABORTED（stateless-bridge 10：确认已被处理或 request_id 未知）
 ///   answer_undelivered → UNAVAILABLE（agent-adapters 08：手机的作答交不到 agent 那头——探头挂着等作答的那条请求已经断了，
 ///                                   而确认还挂着；不是「已被处理」，客户端提示重试、卡不撤）
+///   answer_unconfirmed → UNAVAILABLE（agent-adapters 09：omp 的提问，手机的作答已经发进 omp 的原生框却没等到它收下的确认，
+///                                   或者发到一半出了岔子——原因跟在 message 里；确认还在，但已换成「去电脑上答」的形态）
+///   answer_mismatch   → FAILED_PRECONDITION（agent-adapters 09：omp 的提问，那头这次提问收到的答案与手机上选的不一样，
+///                                   多半是两头同时答、电脑那头先到一步；确认已按「在别处答了」撤掉，omp 实际收到的答案跟在 message 里）
+///   answer_in_progress → UNAVAILABLE（agent-adapters 09：这条确认的作答正在路上（按键要一步一步发），稍后再试；确认仍挂着）
 ///   stream_cancelled  → UNAVAILABLE（Open/Watch 流因 RPC 被取消而收尾：客户端断开，或 bridge
 ///                                  优雅停机；只有停机时客户端收得到，应退避重开）
 ///   read_transcript_failed → UNAVAILABLE（mods-live-channel 08 票起 bridge 在发、同线 01 票补进这张表：
@@ -354,8 +359,10 @@ extension Bridge_V1_ChatService {
         /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
         /// > （读屏兜底已于 2026-12-02 移除；omp 的审批经它的探头交回 omp，agent-adapters 08）。先答者生效：该确认已结束
         /// > （别的设备或电脑上先答、超时、被打断）或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
-        /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT；
-        /// > 作答交不到 agent 那头（omp：探头的请求已经断了而确认还挂着）→ UNAVAILABLE（answer_undelivered），确认仍挂着。
+        /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT（omp 的提问：答不了的形态、打不进原生框的字，原因在 message 里）；
+        /// > 作答交不到 agent 那头（omp：探头的请求已经断了而确认还挂着）→ UNAVAILABLE（answer_undelivered），确认仍挂着；
+        /// > omp 的提问是把按键一步一步发进它的原生框（agent-adapters 09）：这次调用要等到 omp 那头收下才回（至多几秒），
+        /// > 同一条确认同时答两次 → UNAVAILABLE（answer_in_progress）；发了却没等到确认 → UNAVAILABLE（answer_unconfirmed）。
         ///
         /// - Parameters:
         ///   - request: A streaming request of `Bridge_V1_AnswerPromptRequest` messages.
@@ -565,8 +572,10 @@ extension Bridge_V1_ChatService {
         /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
         /// > （读屏兜底已于 2026-12-02 移除；omp 的审批经它的探头交回 omp，agent-adapters 08）。先答者生效：该确认已结束
         /// > （别的设备或电脑上先答、超时、被打断）或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
-        /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT；
-        /// > 作答交不到 agent 那头（omp：探头的请求已经断了而确认还挂着）→ UNAVAILABLE（answer_undelivered），确认仍挂着。
+        /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT（omp 的提问：答不了的形态、打不进原生框的字，原因在 message 里）；
+        /// > 作答交不到 agent 那头（omp：探头的请求已经断了而确认还挂着）→ UNAVAILABLE（answer_undelivered），确认仍挂着；
+        /// > omp 的提问是把按键一步一步发进它的原生框（agent-adapters 09）：这次调用要等到 omp 那头收下才回（至多几秒），
+        /// > 同一条确认同时答两次 → UNAVAILABLE（answer_in_progress）；发了却没等到确认 → UNAVAILABLE（answer_unconfirmed）。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_AnswerPromptRequest` message.
@@ -775,8 +784,10 @@ extension Bridge_V1_ChatService {
         /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
         /// > （读屏兜底已于 2026-12-02 移除；omp 的审批经它的探头交回 omp，agent-adapters 08）。先答者生效：该确认已结束
         /// > （别的设备或电脑上先答、超时、被打断）或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
-        /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT；
-        /// > 作答交不到 agent 那头（omp：探头的请求已经断了而确认还挂着）→ UNAVAILABLE（answer_undelivered），确认仍挂着。
+        /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT（omp 的提问：答不了的形态、打不进原生框的字，原因在 message 里）；
+        /// > 作答交不到 agent 那头（omp：探头的请求已经断了而确认还挂着）→ UNAVAILABLE（answer_undelivered），确认仍挂着；
+        /// > omp 的提问是把按键一步一步发进它的原生框（agent-adapters 09）：这次调用要等到 omp 那头收下才回（至多几秒），
+        /// > 同一条确认同时答两次 → UNAVAILABLE（answer_in_progress）；发了却没等到确认 → UNAVAILABLE（answer_unconfirmed）。
         ///
         /// - Parameters:
         ///   - request: A `Bridge_V1_AnswerPromptRequest` message.
@@ -1352,8 +1363,10 @@ extension Bridge_V1_ChatService {
         /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
         /// > （读屏兜底已于 2026-12-02 移除；omp 的审批经它的探头交回 omp，agent-adapters 08）。先答者生效：该确认已结束
         /// > （别的设备或电脑上先答、超时、被打断）或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
-        /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT；
-        /// > 作答交不到 agent 那头（omp：探头的请求已经断了而确认还挂着）→ UNAVAILABLE（answer_undelivered），确认仍挂着。
+        /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT（omp 的提问：答不了的形态、打不进原生框的字，原因在 message 里）；
+        /// > 作答交不到 agent 那头（omp：探头的请求已经断了而确认还挂着）→ UNAVAILABLE（answer_undelivered），确认仍挂着；
+        /// > omp 的提问是把按键一步一步发进它的原生框（agent-adapters 09）：这次调用要等到 omp 那头收下才回（至多几秒），
+        /// > 同一条确认同时答两次 → UNAVAILABLE（answer_in_progress）；发了却没等到确认 → UNAVAILABLE（answer_unconfirmed）。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_AnswerPromptRequest` message.
@@ -1680,8 +1693,10 @@ extension Bridge_V1_ChatService {
         /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
         /// > （读屏兜底已于 2026-12-02 移除；omp 的审批经它的探头交回 omp，agent-adapters 08）。先答者生效：该确认已结束
         /// > （别的设备或电脑上先答、超时、被打断）或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
-        /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT；
-        /// > 作答交不到 agent 那头（omp：探头的请求已经断了而确认还挂着）→ UNAVAILABLE（answer_undelivered），确认仍挂着。
+        /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT（omp 的提问：答不了的形态、打不进原生框的字，原因在 message 里）；
+        /// > 作答交不到 agent 那头（omp：探头的请求已经断了而确认还挂着）→ UNAVAILABLE（answer_undelivered），确认仍挂着；
+        /// > omp 的提问是把按键一步一步发进它的原生框（agent-adapters 09）：这次调用要等到 omp 那头收下才回（至多几秒），
+        /// > 同一条确认同时答两次 → UNAVAILABLE（answer_in_progress）；发了却没等到确认 → UNAVAILABLE（answer_unconfirmed）。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_AnswerPromptRequest` message.
@@ -1993,8 +2008,10 @@ extension Bridge_V1_ChatService.ClientProtocol {
     /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
     /// > （读屏兜底已于 2026-12-02 移除；omp 的审批经它的探头交回 omp，agent-adapters 08）。先答者生效：该确认已结束
     /// > （别的设备或电脑上先答、超时、被打断）或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
-    /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT；
-    /// > 作答交不到 agent 那头（omp：探头的请求已经断了而确认还挂着）→ UNAVAILABLE（answer_undelivered），确认仍挂着。
+    /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT（omp 的提问：答不了的形态、打不进原生框的字，原因在 message 里）；
+    /// > 作答交不到 agent 那头（omp：探头的请求已经断了而确认还挂着）→ UNAVAILABLE（answer_undelivered），确认仍挂着；
+    /// > omp 的提问是把按键一步一步发进它的原生框（agent-adapters 09）：这次调用要等到 omp 那头收下才回（至多几秒），
+    /// > 同一条确认同时答两次 → UNAVAILABLE（answer_in_progress）；发了却没等到确认 → UNAVAILABLE（answer_unconfirmed）。
     ///
     /// - Parameters:
     ///   - request: A request containing a single `Bridge_V1_AnswerPromptRequest` message.
@@ -2314,8 +2331,10 @@ extension Bridge_V1_ChatService.ClientProtocol {
     /// > 回答确认卡片（stateless-bridge 10）：按 request_id 作答，服务端翻译成 hook decision
     /// > （读屏兜底已于 2026-12-02 移除；omp 的审批经它的探头交回 omp，agent-adapters 08）。先答者生效：该确认已结束
     /// > （别的设备或电脑上先答、超时、被打断）或 request_id 未知 → ABORTED（message 前缀 prompt_resolved），无副作用；
-    /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT；
-    /// > 作答交不到 agent 那头（omp：探头的请求已经断了而确认还挂着）→ UNAVAILABLE（answer_undelivered），确认仍挂着。
+    /// > 缺作答载荷或载荷与确认类型不符 → INVALID_ARGUMENT（omp 的提问：答不了的形态、打不进原生框的字，原因在 message 里）；
+    /// > 作答交不到 agent 那头（omp：探头的请求已经断了而确认还挂着）→ UNAVAILABLE（answer_undelivered），确认仍挂着；
+    /// > omp 的提问是把按键一步一步发进它的原生框（agent-adapters 09）：这次调用要等到 omp 那头收下才回（至多几秒），
+    /// > 同一条确认同时答两次 → UNAVAILABLE（answer_in_progress）；发了却没等到确认 → UNAVAILABLE（answer_unconfirmed）。
     ///
     /// - Parameters:
     ///   - message: request message to send.

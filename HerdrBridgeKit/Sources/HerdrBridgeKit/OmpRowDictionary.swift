@@ -154,7 +154,8 @@ struct OmpRowDictionary: RowDictionary {
 
   // MARK: - 实时侧（agent-adapters 07）：探头上报的一条 → 中立事件
 
-  /// 探头的一条上报翻成中立事件（按先后；可能没有）。工具的结束与后台调用的进度不动内容（角标归适配器数）。
+  /// 探头的一条上报翻成中立事件（按先后；可能没有）。工具的结束、后台调用的进度、提问的开始与结束不动内容
+  /// （角标归适配器数，提问卡归适配器挂）。
   static func events(for item: OmpLiveItem) -> [NeutralEvent] {
     switch item {
     case .delta(_, let run, let turn, let block, let kind, let text):
@@ -168,7 +169,7 @@ struct OmpRowDictionary: RowDictionary {
     case .turnDone(_, let stop):
       // 结束原因原样到词典：被打断的一轮 omp 记的是 aborted
       return [.turnDone(aborted: stop == "aborted")]
-    case .toolEnd, .toolState:
+    case .toolEnd, .toolState, .question, .questionEnd:
       return []
     }
   }

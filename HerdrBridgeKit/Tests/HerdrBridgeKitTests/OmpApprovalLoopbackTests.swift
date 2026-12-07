@@ -28,9 +28,10 @@ struct OmpApprovalLoopbackTests {
     func add(_ event: Bridge_V1_ProjectedEvent) { all.append(event) }
   }
 
-  /// 一条开着的流。
+  /// 一条开着的流。`shape` 把一条事件写成可读形状（09 的提问卡另有自己的写法）。
   struct Stream: Sendable {
     let log: EventLog
+    var shape: @Sendable (Bridge_V1_ProjectedEvent) -> String = OmpApprovalLoopbackTests.shape
 
     /// 等到至少 `n` 条事件（最多 5 秒），交出已到的全部。
     func events(_ n: Int) async -> [Bridge_V1_ProjectedEvent] {
@@ -39,7 +40,7 @@ struct OmpApprovalLoopbackTests {
     }
 
     /// 至少 `n` 条事件到了之后，这条流上事件的可读形状。
-    func shapes(_ n: Int) async -> [String] { await events(n).map(OmpApprovalLoopbackTests.shape) }
+    func shapes(_ n: Int) async -> [String] { await events(n).map(shape) }
   }
 
   /// 一条流上的事件的可读形状：确认卡事件写成 `prompt(c497f86c bash｜Command: echo bench-ok)` / `resolved(c497f86c answered)`，
@@ -56,7 +57,10 @@ struct OmpApprovalLoopbackTests {
     }
   }
 
-  func open(_ world: World, _ chat: Chat) -> Stream {
+  func open(
+    _ world: World, _ chat: Chat,
+    shape: @escaping @Sendable (Bridge_V1_ProjectedEvent) -> String = OmpApprovalLoopbackTests.shape
+  ) -> Stream {
     let log = EventLog()
     let options = base.options
     world.streams.add(Task {
@@ -78,7 +82,7 @@ struct OmpApprovalLoopbackTests {
         // 这条流怎么结束不归这里的用例看（结束方式的用例在 05 的那一份）
       }
     })
-    return Stream(log: log)
+    return Stream(log: log, shape: shape)
   }
 
   /// 探头挂在上报入口上等作答的那条审批请求（线上格式见 `OmpApprovalReport` 的头注释）。

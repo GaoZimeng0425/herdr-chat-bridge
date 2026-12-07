@@ -2,7 +2,7 @@ import Foundation
 import GRPCCore
 import HerdrBridgeKitProto
 
-/// omp 的适配器（agent-adapters 05 对号、06 历史、07 实时、08 审批）：靠探头（omp 的一个扩展）认「这个 hc 终端里是哪条 omp 会话」，
+/// omp 的适配器（agent-adapters 05 对号、06 历史、07 实时、08 审批、09 提问）：靠探头（omp 的一个扩展）认「这个 hc 终端里是哪条 omp 会话」，
 /// 对上之后打开会话就整读一次那条会话的文件；之后新说的话、新的回复靠探头的实时上报接着长。
 ///
 /// - **没报到**：登记了这个适配器、但这个终端上还没有探头的报到（装了探头、这条 omp 会话还没重启）。打开会话得到一份
@@ -27,9 +27,14 @@ import HerdrBridgeKitProto
 ///   （与 Claude 的 hook 同一张表，``PendingApprovals``）——开着这个终端的流上出确认卡；手机批准或拒绝，作答经那条挂着的请求
 ///   回给探头、由它交回 omp。结束信号是 omp 自己的：探头报这条审批在 omp 那头结束了（在 Mac 上答了 → 「在别处答了」，
 ///   这一轮被打断 → 「被打断」），换会话 / 清上下文 / 切换分支 / 终端没了 → 「被打断」；hc 离开 blocked 仍然兜底。
+/// - **提问（09）**：omp 问你一道题（`ask` 工具），探头报它开始（``OmpLiveItem/question``）。这里读表单：恰好一道题的单选 / 多选 /
+///   下拉 / 填空挂成答得了的卡，其余挂成「去 Mac」的卡（原文）。提问的开始事件比 omp 的原生框早（排在审批框后面、或者同批的前一个
+///   提问后面），所以等 hc 报「需要你、等的是提问、提示文字正是这道题的问题」才挂，一个终端同时只挂一张。手机作答 = 按键一步一步
+///   发进那个框，每一步之前再核对一遍；发完等 omp 那头的结束信号，拿它收到的答案与手机上选的核对。
 ///
-/// 发话、打断、读屏不在这里（各 agent 共用）；确认卡的挂起与作答在挂起审批表（各 agent 共用），这里只管把 omp 的审批送上去、
-/// 把 omp 那头的结束信号报给它。没有任何定时器：终端结束时清掉它对上的会话、实时状态与挂着等手机的审批，在「hc 表变了」时顺手做。
+/// 发话、打断、读屏不在这里（各 agent 共用）；确认卡的挂起与作答在挂起审批表（各 agent 共用），这里只管把 omp 的审批、提问送上去、
+/// 把 omp 那头的结束信号报给它。常驻的定时器一个没有：终端结束时清掉它对上的会话、实时状态、开着的提问与挂着等手机的审批，
+/// 在「hc 表变了」时顺手做；提问对不上时那一下短暂的等待（``settleWait``）是仅有的一处延时。
 public actor OmpAdapter: AgentAdapter {
 
   public let kind = "omp"
@@ -74,6 +79,10 @@ public actor OmpAdapter: AgentAdapter {
   private let log: @Sendable (String) -> Void
   /// 读一份 omp 会话文件算出整串。缺省读真实文件（读文件不占着这个 actor）；测试注入别的读法。
   private let read: @Sendable (String) async throws -> TranscriptProjection
+  /// 手机的作答发进 omp 的原生框之后，最多等这么久它那头的结束信号（agent-adapters 09）；等不到按「没等到确认」回手机。
+  private let confirmWait: Duration
+  /// hc 的状态与开着的提问都稳了这么久，还是对不上 hc 报的是哪道题在等人：按「去 Mac」挂最老的那个。
+  private let settleWait: Duration
   /// 终端 → 眼下对上的会话。
   private var checkIns: [String: CheckIn] = [:]
   /// 终端 → 它的实时状态（只有报过到的终端有）。
@@ -87,21 +96,40 @@ public actor OmpAdapter: AgentAdapter {
   private var dropHcChange: (@Sendable () async -> Void)?
   /// 角标数变了要重推卡片：宿主挂上（`HcAgentSource.refresh`），因为工具开始跑、跑完不改变 hc 的终端表。
   private var onToolsChange: (@Sendable (String) async -> Void)?
-  /// 挂起审批表（各 agent 共用）：omp 的审批在这里挂成确认卡、手机的作答经这里交回。宿主挂上（`setApprovals`）。
+  /// 挂起审批表（各 agent 共用）：omp 的审批、提问在这里挂成确认卡、手机的作答经这里交回。宿主挂上（`setApprovals`）。
   private var approvals: PendingApprovals?
+  /// 终端 → 它上面开着、还没在 omp 那头结束的提问（调用号 → 提问，agent-adapters 09）。只记主会话的。
+  private var openQuestions: [String: [String: OpenQuestion]] = [:]
+  /// 终端 → 挂着卡的那道提问的调用号。
+  private var heldQuestion: [String: String] = [:]
+  /// hc 的状态上次变了的时刻、开着的提问上次增减的时刻（终端 → 时刻）：对不上是哪道题在等人时，等它们稳下来。
+  private var statusMark: [String: ContinuousClock.Instant] = [:]
+  private var questionsMark: [String: ContinuousClock.Instant] = [:]
+  private var lastStatus: [String: HcStatus] = [:]
+  /// 「稳下来」那一下的延时（终端 → 在等的那一个）。
+  private var settleChecks: [String: Task<Void, Never>] = [:]
+  /// 正在给这个终端挂卡的、挂卡的途中又要挂一回的（同一终端同时只有一趟，后到的并进它）。
+  private var showing: Set<String> = []
+  private var showAgain: Set<String> = []
+  /// 发完键在等 omp 那头结束信号的作答（「终端|调用号」→ 结束信号的出口与入口）。
+  private var endSignals: [String: AsyncStream<QuestionEnd>.Continuation] = [:]
+  private var endStreams: [String: AsyncStream<QuestionEnd>] = [:]
 
   public init(hc: HcClient, log: @escaping @Sendable (String) -> Void = { _ in }) {
     self.init(hc: hc, log: log, read: { path in try readOmpProjectionRead(path: path) })
   }
 
-  /// 注入读法（读出的整串是内部类型，所以这个初始化方法不公开）。
+  /// 注入读法（读出的整串是内部类型，所以这个初始化方法不公开）；两个时限测试调短。
   init(
     hc: HcClient, log: @escaping @Sendable (String) -> Void = { _ in },
-    read: @escaping @Sendable (String) async throws -> TranscriptProjection
+    read: @escaping @Sendable (String) async throws -> TranscriptProjection,
+    confirmWait: Duration = .seconds(3), settleWait: Duration = .milliseconds(500)
   ) {
     self.hc = hc
     self.log = log
     self.read = read
+    self.confirmWait = confirmWait
+    self.settleWait = settleWait
   }
 
   /// 挂上「角标数变了」（参数是终端号）。拆钩子传 nil。
@@ -159,6 +187,7 @@ public actor OmpAdapter: AgentAdapter {
     let branched = hello.why == "branch"
     // 同一条会话换了一个进程在跑（omp 退出后又接着它）：前一个进程挂着等手机的审批随它一起没了
     if let old = previous, let pid = hello.pid, old.pid != pid {
+      dropQuestions(on: terminal)
       await approvals?.endAll(terminal: terminal, outcome: .cancelled)
     }
     // 心跳：会话没换、没清上下文、没在会话树里换节点，只更新记下的那一笔
@@ -181,6 +210,7 @@ public actor OmpAdapter: AgentAdapter {
       var fresh = Live()
       fresh.seqMark = lives[terminal]?.seqMark
       lives[terminal] = fresh
+      dropQuestions(on: terminal)
       await approvals?.endAll(terminal: terminal, outcome: .cancelled)
     }
     lives[terminal] = lives[terminal] ?? Live()
@@ -216,10 +246,19 @@ public actor OmpAdapter: AgentAdapter {
     }
     noteCut(items, on: terminal)
     var toolsChanged = false
+    // 提问的开始 / 结束要挂卡、撤卡（中间要等挂起审批表），等这份上报在实时状态上落完再按先后处理
+    var questions: [(String, QuestionChange)] = []
     // 这份上报翻出来的全部事件：每条流一次交齐，投影层全部接上之后只发布一次
     var batch: [NeutralEvent] = []
     for item in items {
       if applyTools(item, to: &live) { toolsChanged = true }
+      switch item {
+      case .question(_, let id, let args, let at, let big):
+        questions.append((id, .open(args: args, at: at, big: big)))
+      case .questionEnd(_, let id, let cancelled, let answers):
+        questions.append((id, .end(cancelled: cancelled, answers: answers)))
+      default: break
+      }
       for event in OmpRowDictionary.events(for: item) {
         if case .landed = event { remember(event, in: &live) }
         live.live.apply(event)
@@ -229,6 +268,7 @@ public actor OmpAdapter: AgentAdapter {
     for stream in opened[terminal]?.values ?? [:].values { stream.receive(batch) }
     lives[terminal] = live
     if toolsChanged, let onToolsChange { await onToolsChange(terminal) }
+    for (id, change) in questions { await applyQuestion(change, id: id, on: terminal) }
     return true
   }
 
@@ -243,7 +283,7 @@ public actor OmpAdapter: AgentAdapter {
       if !background { live.running.remove(id) }
     case .toolState(_, let id, _, let state):
       if state != "running" { live.running.remove(id) }
-    case .delta, .rows, .turnDone:
+    case .delta, .rows, .turnDone, .question, .questionEnd:
       break
     }
     return live.running.count != before
@@ -399,24 +439,353 @@ public actor OmpAdapter: AgentAdapter {
   }
 
   private func hcChanged(_ changed: [String], _ kind: HcClient.ChangeKind) async {
-    let tracked = Set(checkIns.keys).union(waiting.keys).union(opened.keys)
+    let tracked = Set(checkIns.keys).union(waiting.keys).union(opened.keys).union(openQuestions.keys)
     guard !tracked.isEmpty else { return }
     let table = Dictionary(await hc.terminals().map { ($0.address, $0) }, uniquingKeysWith: { _, new in new })
+    var finished: [String] = []
+    // 状态变了的终端上要是开着提问，看该不该挂卡（hc 这才报 omp 在等人、或者换了一道题）
+    var asking: [String] = []
     for terminal in tracked where kind == .snapshot || changed.contains(terminal) {
-      if let row = table[terminal], row.state == .live { continue }
-      checkIns[terminal] = nil
-      lives[terminal] = nil
-      waiting[terminal] = nil
-      // omp 都不在了：挂着等它那头作答的审批一起结束
-      await approvals?.endAll(terminal: terminal, outcome: .cancelled)
-      // 开着的流先收到「终端没了」（投影层撤掉进行中的块与占位、光标灭），不至于对着一条再也不会有事件的流干等
-      for stream in opened.removeValue(forKey: terminal)?.values ?? [:].values { stream.receive([.terminalGone]) }
+      guard let row = table[terminal], row.state == .live else {
+        finished.append(terminal)
+        continue
+      }
+      // omp 等人时等的是什么（审批 → 提问、换了一道题）：变了就记下时刻
+      if lastStatus[terminal] != row.status {
+        lastStatus[terminal] = row.status
+        statusMark[terminal] = .now
+        if openQuestions[terminal] != nil { asking.append(terminal) }
+      }
     }
+    for terminal in finished { await finishTerminal(terminal) }
+    for terminal in asking { await showQuestionCard(on: terminal) }
+  }
+
+  /// 终端结束了（omp 不在了）：清掉它对上的会话、实时状态与开着的提问，挂着等它那头作答的审批、提问一起结束；开着的流先收到
+  /// 「终端没了」（投影层撤掉进行中的块与占位、光标灭），不至于对着一条再也不会有事件的流干等。
+  private func finishTerminal(_ terminal: String) async {
+    checkIns[terminal] = nil
+    lives[terminal] = nil
+    waiting[terminal] = nil
+    lastStatus[terminal] = nil
+    dropQuestions(on: terminal)
+    await approvals?.endAll(terminal: terminal, outcome: .cancelled)
+    // 开着的流先收到「终端没了」（投影层撤掉进行中的块与占位、光标灭），不至于对着一条再也不会有事件的流干等
+    for stream in opened.removeValue(forKey: terminal)?.values ?? [:].values { stream.receive([.terminalGone]) }
+  }
+
+  // MARK: - 提问（agent-adapters 09）
+
+  /// 一个终端上开着、还没在 omp 那头结束的提问。
+  struct OpenQuestion {
+    var question: OmpQuestion
+    /// 探头见到它开始的时刻（毫秒）；卡上的时刻。
+    var at: Int64
+    /// 手机的作答已经发进 omp 的原生框（提交的回车发出去了）：这是 omp 应当收到的答案。
+    var submitted: String?
+    /// 手机上还答不答得了。发键发到一半出了岔子（位次从此数不准）、发出去了没等到确认（不知道框还开不开）→ false。
+    var byKeys = true
+
+    init(question: OmpQuestion, at: Int64) {
+      self.question = question
+      self.at = at
+    }
+  }
+
+  /// 探头的一条上报里关于一道提问的事。
+  private enum QuestionChange {
+    case open(args: HcJSON?, at: Int64?, big: Bool)
+    case end(cancelled: Bool, answers: [OmpQuestionAnswer])
+  }
+
+  /// 一道提问在 omp 那头结束了：怎么结束的（撤卡的结局）与 omp 收到的答案。
+  struct QuestionEnd: Sendable {
+    var outcome: Bridge_V1_PromptOutcome
+    var answers: [OmpQuestionAnswer]
+  }
+
+  /// 表单太大、探头带不上：手机上只能去 Mac。
+  static let tooBigForm = OmpQuestion(
+    form: .macOnly(.init(raw: "这张表单太大，手机上带不过来", why: "表单太大，探头没带上")), raw: "这张表单太大，手机上带不过来",
+    statusMessage: nil)
+
+  private static func key(_ terminal: String, _ id: String) -> String { "\(terminal)|\(id)" }
+
+  private static var now: Int64 { Int64((Date().timeIntervalSince1970 * 1000).rounded()) }
+
+  private func applyQuestion(_ change: QuestionChange, id: String, on terminal: String) async {
+    switch change {
+    case .open(let args, let at, let big):
+      var questions = openQuestions[terminal] ?? [:]
+      // 同一道题又报一遍（心跳重发、没送到的重发）：只当一声提醒，再看一眼该不该挂卡（bridge 重启后卡自己回来）
+      guard questions[id] == nil else { return await showQuestionCard(on: terminal) }
+      guard let question = big ? Self.tooBigForm : OmpQuestion.read(args: args) else { return }
+      questions[id] = OpenQuestion(question: question, at: at ?? Self.now)
+      openQuestions[terminal] = questions
+      questionsMark[terminal] = .now
+      switch question.form {
+      case .answerable(let answerable): log("omp: 终端 \(terminal) 的提问 \(id)：\(answerable.question)")
+      case .macOnly(let macOnly): log("omp: 终端 \(terminal) 的提问 \(id) 手机上答不了，去 Mac：\(macOnly.why)")
+      }
+      await showQuestionCard(on: terminal)
+    case .end(let cancelled, let answers):
+      await endQuestion(id: id, cancelled: cancelled, answers: answers, on: terminal)
+    }
+  }
+
+  /// 这道提问在 omp 那头结束了（原生框关了）：撤它的卡，等结束信号的作答拿到结局，再看这个终端上别的提问该不该挂卡。
+  private func endQuestion(id: String, cancelled: Bool, answers: [OmpQuestionAnswer], on terminal: String) async {
+    guard let question = openQuestions[terminal]?[id] else { return }
+    openQuestions[terminal]?[id] = nil
+    if openQuestions[terminal]?.isEmpty == true { openQuestions[terminal] = nil }
+    questionsMark[terminal] = .now
+    // 手机的作答发出去了：omp 收到的答案对得上才是手机答的；对不上是两头同时答、Mac 那头先到一步（或者按键落错了地方）
+    let outcome: Bridge_V1_PromptOutcome
+    switch (cancelled, question.submitted) {
+    case (true, _): outcome = .cancelled
+    case (false, .some(let expected)): outcome = answers.contains { $0.answer == expected } ? .answered : .answeredElsewhere
+    case (false, nil): outcome = .answeredElsewhere
+    }
+    if heldQuestion[terminal] == id { heldQuestion[terminal] = nil }
+    await approvals?.end(terminal: terminal, requestId: id, outcome: outcome)
+    let how = cancelled ? "被取消了" : question.submitted == nil ? "没经手机就答了" : "手机的作答\(outcome == .answered ? "对上了" : "没对上")"
+    log("omp: 终端 \(terminal) 的提问 \(id) 结束：\(how)")
+    releaseEndSignal(Self.key(terminal, id), with: QuestionEnd(outcome: outcome, answers: answers))
+    await showQuestionCard(on: terminal)
+  }
+
+  /// 这个终端上开着的提问换了一批（换会话、清上下文、终端没了）：全部不算了，卡由调用方撤；等结束信号的作答拿到「被打断」。
+  private func dropQuestions(on terminal: String) {
+    for id in openQuestions[terminal]?.keys ?? [:].keys {
+      releaseEndSignal(Self.key(terminal, id), with: QuestionEnd(outcome: .cancelled, answers: []))
+    }
+    openQuestions[terminal] = nil
+    heldQuestion[terminal] = nil
+    questionsMark[terminal] = nil
+    settleChecks.removeValue(forKey: terminal)?.cancel()
+  }
+
+  /// 这个终端上开着的提问里，该挂卡的挂上。一个终端同时只挂一张；同一趟里又要挂的并进这一趟。
+  private func showQuestionCard(on terminal: String) async {
+    if showing.contains(terminal) {
+      showAgain.insert(terminal)
+      return
+    }
+    showing.insert(terminal)
+    defer { showing.remove(terminal) }
+    repeat {
+      showAgain.remove(terminal)
+      await refreshQuestionCard(on: terminal)
+    } while showAgain.contains(terminal)
+  }
+
+  /// 挂卡的一趟：挂着的那张被别的信号撤了就认清；然后看 hc 报的是不是这里某道提问在等人。
+  private func refreshQuestionCard(on terminal: String) async {
+    settleChecks.removeValue(forKey: terminal)?.cancel()
+    guard let approvals, checkIns[terminal] != nil else { return }
+    if let held = heldQuestion[terminal] {
+      if await approvals.isHeld(requestId: held) { return }
+      heldQuestion[terminal] = nil
+    }
+    guard let questions = openQuestions[terminal], !questions.isEmpty else { return }
+    guard let row = await hc.get(terminal), row.state == .live, let status = row.status, status.state == .blocked,
+      status.kind == "question"
+    else { return }
+    let open = questions.sorted { $0.value.at < $1.value.at }
+    let msg = status.msg ?? ""
+    // 提示文字一字不差：开着的就是这道题的原生框
+    if let (id, match) = open.first(where: { !msg.isEmpty && $0.value.question.statusMessage == msg }) {
+      return await holdCard(match, id: id, on: terminal)
+    }
+    // 对不上：多半是 hc 的提示文字比探头的信号晚到一步（连着两个提问时常见）。等 hc 的状态与开着的提问都稳了一会儿再说
+    let lastChange = [statusMark[terminal], questionsMark[terminal]].compactMap { $0 }.min() ?? .now
+    let waited = ContinuousClock.now - lastChange
+    guard waited >= settleWait else {
+      scheduleSettleCheck(on: terminal, after: settleWait - waited)
+      return
+    }
+    // 稳了还是对不上（这里算出的问题与 omp 报的不一样，或者开着的是别的提问框）：不猜，最老的那个按「去 Mac」挂
+    guard let (id, oldest) = open.first else { return }
+    log("omp: 终端 \(terminal) 的提问 \(id) 与 hc 报的提示对不上（hc：「\(msg.prefix(80))」），手机上按去 Mac 处理")
+    await holdCard(oldest.degradedToMacOnly, id: id, on: terminal)
+  }
+
+  /// 隔一会儿再看一眼（只排一个；先看一眼的理由没了就由那一趟自己收场）。
+  private func scheduleSettleCheck(on terminal: String, after delay: Duration) {
+    guard settleChecks[terminal] == nil else { return }
+    settleChecks[terminal] = Task { [weak self] in
+      try? await Task.sleep(for: delay)
+      guard !Task.isCancelled else { return }
+      await self?.settleCheckFired(on: terminal)
+    }
+  }
+
+  private func settleCheckFired(on terminal: String) async {
+    settleChecks[terminal] = nil
+    await showQuestionCard(on: terminal)
+  }
+
+  private func holdCard(_ question: OpenQuestion, id: String, on terminal: String) async {
+    guard let approvals else { return }
+    var entry = question
+    entry.byKeys = entry.byKeys && entry.question.form.isAnswerable
+    openQuestions[terminal]?[id] = entry
+    heldQuestion[terminal] = id
+    await approvals.hold(entry.chatPrompt(id: id), terminal: terminal, answer: questionSender(id: id, terminal: terminal))
+  }
+
+  /// 这道提问换一种形态重挂（答得了的换成了「去 Mac」的）：同一个编号，卡重发、不出结束事件。卡已经被别的信号撤了就不重挂。
+  private func holdAgain(_ entry: OpenQuestion, id: String, on terminal: String) async {
+    openQuestions[terminal]?[id] = entry
+    guard let approvals, heldQuestion[terminal] == id, await approvals.isHeld(requestId: id) else { return }
+    await approvals.hold(entry.chatPrompt(id: id), terminal: terminal, answer: questionSender(id: id, terminal: terminal))
+  }
+
+  /// 手机的作答交到这里来发（挂起审批表按编号找回来调）。
+  private func questionSender(id: String, terminal: String) -> @Sendable (Bridge_V1_AnswerPromptRequest.OneOf_Answer?) async throws -> Void {
+    { [weak self] answer in
+      guard let self else { throw PendingApprovals.alreadyResolved(id) }
+      try await self.answerQuestion(id: id, on: terminal, answer: answer)
+    }
+  }
+
+  /// 手机答一道提问：作答 → 按键，一步一步发进 omp 的原生框，每一步之前核对这道题还开着、卡还挂着、hc 报的正是这道题在等人；
+  /// 发完等 omp 那头的结束信号，拿它收到的答案与手机上选的核对。成了卡已经撤掉（``endQuestion``），这里正常返回；不成的都抛错。
+  private func answerQuestion(
+    id: String, on terminal: String, answer: Bridge_V1_AnswerPromptRequest.OneOf_Answer?
+  ) async throws {
+    guard var entry = openQuestions[terminal]?[id] else { throw PendingApprovals.alreadyResolved(id) }
+    guard case .answerable(let answerable) = entry.question.form, entry.byKeys else {
+      throw RPCError(code: .invalidArgument, message: "bad_request: 这道题手机上答不了，请在电脑上回答")
+    }
+    guard case .question(let response)? = answer, response.responses.count == 1, response.responses[0].index == 0 else {
+      throw RPCError(code: .invalidArgument, message: "bad_request: 缺少这道题的作答（选项，或文字）")
+    }
+    let plan = try answerable.field.plan(labels: response.responses[0].labels, text: response.responses[0].text)
+    let statusMessage = entry.question.statusMessage ?? ""
+
+    for (index, step) in plan.steps.enumerated() {
+      guard let approvals, openQuestions[terminal]?[id] != nil, await approvals.isHeld(requestId: id) else {
+        // 别的结束信号先到（在 Mac 上答了、被打断、终端没了）：卡已经撤了，一个键都不再发
+        throw PendingApprovals.alreadyResolved(id)
+      }
+      guard await dialogIsUp(terminal, asking: statusMessage) else {
+        throw await handToMac(id: id, on: terminal, reason: "没把作答发完——认不准 omp 的提问框还开着；请到电脑上看")
+      }
+      if index == plan.steps.count - 1 {
+        // 回车发出去就是交卷了：先把「 omp 应当收到什么」记下、把等结束信号的位子占上——框一关结束信号就可能到
+        entry.submitted = plan.expected
+        openQuestions[terminal]?[id] = entry
+        armEndSignal(id: id, on: terminal)
+      }
+      do {
+        try await hc.passthrough(
+          "terminal.keys", params: ["terminal": .string(terminal), "keys": .array(step.map(HcJSON.string))],
+          failPrefix: "hc keys")
+      } catch {
+        // 不知道这一步落下去了没有：位次从此数不准，手机上不再答这道题
+        log("omp: 终端 \(terminal) 的提问 \(id) 发键出错：\(error)")
+        throw await handToMac(id: id, on: terminal, reason: "发键发到一半 hc 报了错（\(error)）；请到电脑上看")
+      }
+    }
+
+    guard let end = await endSignal(id: id, on: terminal) else {
+      throw await handToMac(id: id, on: terminal, reason: "作答已经发给 omp，但没等到它收下的确认；请到电脑上看 omp 还问不问")
+    }
+    switch end.outcome {
+    case .answered:
+      return
+    case .answeredElsewhere:
+      let got = end.answers.first?.answer
+      throw RPCError(
+        code: .failedPrecondition,
+        message: got.map { "answer_mismatch: omp 收到的答案是「\($0)」，和你在手机上选的不一样，请核对" }
+          ?? "answer_mismatch: omp 没收到这道题的答案，请到电脑上看")
+    default:
+      throw PendingApprovals.alreadyResolved(id)
+    }
+  }
+
+  /// omp 的原生框正开着、问的正是这道题：hc 报「需要你、等的是提问」，提示文字与这道题的问题一字不差。
+  private func dialogIsUp(_ terminal: String, asking statusMessage: String) async -> Bool {
+    guard let row = await hc.get(terminal), row.state == .live, let status = row.status, status.state == .blocked,
+      status.kind == "question", !statusMessage.isEmpty
+    else { return false }
+    return status.msg == statusMessage
+  }
+
+  /// 这道题手机上不再答了：卡换成「去 Mac」的（同一个编号、不出结束事件），等 omp 那头的结束信号撤它。
+  /// 交出给手机的回执（「没等到确认」：不是已被处理，卡还在）。
+  private func handToMac(id: String, on terminal: String, reason: String) async -> RPCError {
+    guard var entry = openQuestions[terminal]?[id] else { return PendingApprovals.alreadyResolved(id) }
+    log("omp: 终端 \(terminal) 的提问 \(id) 手机上不再答：\(reason)")
+    if entry.byKeys {
+      await holdAgain(entry.degradedToMacOnly, id: id, on: terminal)
+    }
+    return RPCError(code: .unavailable, message: "answer_unconfirmed: \(reason)")
+  }
+
+  /// 占上等结束信号的位子，顺带排一个到点的收尾（等的人拿到 nil = 没等到）。
+  private func armEndSignal(id: String, on terminal: String) {
+    let key = Self.key(terminal, id)
+    let (stream, continuation) = AsyncStream<QuestionEnd>.makeStream()
+    endSignals[key] = continuation
+    let wait = confirmWait
+    Task { [weak self] in
+      try? await Task.sleep(for: wait)
+      await self?.releaseEndSignal(key, with: nil)
+    }
+    endStreams[key] = stream
+  }
+
+  /// 等这道提问在 omp 那头的结束信号。nil = 到点没等到。
+  private func endSignal(id: String, on terminal: String) async -> QuestionEnd? {
+    let key = Self.key(terminal, id)
+    guard let stream = endStreams.removeValue(forKey: key) else { return nil }
+    for await end in stream {
+      endSignals[key] = nil
+      return end
+    }
+    return nil
+  }
+
+  /// 结束信号到了（或者到点没等到）：交给等着的那一个；没人等就什么都不做。
+  private func releaseEndSignal(_ key: String, with end: QuestionEnd?) {
+    guard let continuation = endSignals.removeValue(forKey: key) else { return }
+    if let end { continuation.yield(end) }
+    continuation.finish()
   }
 
   // MARK: - 给测试看的（业务逻辑不读）
 
   func session(for terminal: String) -> CheckIn? {
     checkIns[terminal]
+  }
+}
+
+extension OmpAdapter.OpenQuestion {
+
+  /// 确认卡：答得了的 = 一道选择题（选项，或者没有选项的填空）+ 表单里的说明；答不了的 = 原文（手机上只读、提示去电脑上答）。
+  /// 编号是 omp 给这次调用的号，时刻是探头见到提问开始的那一刻。
+  func chatPrompt(id: String) -> Bridge_V1_ChatPrompt {
+    .with {
+      $0.requestID = id
+      $0.createdAt = at
+      $0.content = .question(.with { card in
+        switch question.form {
+        case .answerable(let answerable): card.questions = [answerable.card]
+        case .macOnly(let macOnly): card.macOnly = macOnly.raw
+        }
+      })
+    }
+  }
+
+  /// 退成「去 Mac」的：答不了的那本就是；答得了的（认不准 omp 开的是不是它，或者发键出了岔子）带上原文、不再发键。
+  var degradedToMacOnly: OmpAdapter.OpenQuestion {
+    guard question.form.isAnswerable else { return self }
+    var out = self
+    out.question.form = .macOnly(.init(raw: question.raw, why: "认不准 omp 开的是不是这道题"))
+    out.byKeys = false
+    return out
   }
 }
