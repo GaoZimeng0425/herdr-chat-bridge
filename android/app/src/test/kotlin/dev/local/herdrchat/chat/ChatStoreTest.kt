@@ -177,6 +177,63 @@ class ChatStoreTest {
     }
 
     @Test
+    fun `作答失败 服务端说清了原因的照说 其余是固定的一句 已处理的另说`() {
+        val store = ChatStore()
+        store.open("tA")
+        store.onEvent(BridgeEvent.PromptShown(permission("r1", "ls")))
+
+        store.markAnswerFailed(
+            "r1", alreadyHandled = false,
+            error = io.grpc.StatusException(
+                io.grpc.Status.INVALID_ARGUMENT.withDescription("bad_request: 这道题答不了：「北」打不进去"),
+            ),
+        )
+        assertEquals("这道题答不了：「北」打不进去", store.promptError)
+
+        store.markAnswerFailed(
+            "r1", alreadyHandled = false,
+            error = io.grpc.StatusException(
+                io.grpc.Status.UNAVAILABLE.withDescription("answer_unconfirmed: 没等到 omp 收下的确认"),
+            ),
+        )
+        assertEquals("没等到 omp 收下的确认", store.promptError)
+
+        store.markAnswerFailed(
+            "r1", alreadyHandled = false,
+            error = io.grpc.StatusException(io.grpc.Status.UNAVAILABLE.withDescription("hc keys: hc request timeout")),
+        )
+        assertEquals("作答没送达，请重试", store.promptError)
+
+        store.markAnswerFailed(
+            "r1", alreadyHandled = false, error = java.io.IOException("boom"),
+        )
+        assertEquals("作答没送达，请重试", store.promptError)
+
+        store.markAnswerFailed(
+            "r1", alreadyHandled = true,
+            error = io.grpc.StatusException(io.grpc.Status.ABORTED.withDescription("prompt_resolved: 该确认已被处理")),
+        )
+        assertEquals("这个确认已在别处处理", store.promptError)
+    }
+
+    @Test
+    fun `同一张卡重推（内容换了）不清作答失败的提示 新卡才清`() {
+        val store = ChatStore()
+        store.open("tA")
+        store.onEvent(BridgeEvent.PromptShown(permission("r1", "ls")))
+        store.markAnswerFailed("r1", alreadyHandled = false, error = null)
+        assertNotNull(store.promptError)
+
+        // omp 的提问答不了了：服务端把同一张卡换成「去 Mac」的重推（同一个 requestId）
+        store.onEvent(BridgeEvent.PromptShown(Prompt("tA", "r1", PromptContent.MacOnly("Color?"))))
+        assertNotNull("刚报的失败原因还要看得到", store.promptError)
+        assertEquals(PromptContent.MacOnly("Color?"), store.prompt?.content)
+
+        store.onEvent(BridgeEvent.PromptShown(permission("r2", "pwd")))
+        assertNull(store.promptError)
+    }
+
+    @Test
     fun `确认卡提交中状态按 requestId 精确追踪 撤卡失败切新卡换会话均复位`() {
         val store = ChatStore()
         store.open("tA")

@@ -9,6 +9,7 @@ import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.ProjectedCursor
 import dev.local.herdrchat.net.ProjectedLiveBlock
 import dev.local.herdrchat.net.Prompt
+import dev.local.herdrchat.net.answerFailureText
 
 /** 本地占位气泡的发送状态：发送中（请求返回即撤，之后由投影层出它）/ 失败（UI 出重试）。 */
 enum class SendState { Sending, Failed }
@@ -261,8 +262,10 @@ class ChatStore {
             }
             // 挂起的确认不随会话切换清：它们由服务端 resolved 撤
             is BridgeEvent.PromptShown -> if (event.prompt.terminal == openTerminal) {
+                // 新卡才清上一次的作答失败提示。同一张卡重推（omp 的提问答不了了，服务端把它换成「去 Mac」的）不清：
+                // 那句失败原因正是这时候要给人看的
+                if (prompts.none { it.requestId == event.prompt.requestId }) promptError = null
                 prompts = prompts.filterNot { it.requestId == event.prompt.requestId } + event.prompt
-                promptError = null
             }
             is BridgeEvent.PromptResolved -> if (event.terminal == openTerminal) {
                 prompts = prompts.filterNot { it.requestId == event.requestId }
@@ -277,14 +280,14 @@ class ChatStore {
         answeringPromptId = requestId
     }
 
-    /** 作答失败：已被别处处理（alreadyHandled）→ 撤卡并提示；其他失败 → 卡留着，提示可重试。 */
-    fun markAnswerFailed(requestId: String, alreadyHandled: Boolean) {
+    /** 作答失败：已被别处处理（alreadyHandled）→ 撤卡并提示；其他失败 → 卡留着，提示服务端给的原因（没给 = 可重试）。 */
+    fun markAnswerFailed(requestId: String, alreadyHandled: Boolean, error: Throwable? = null) {
         if (answeringPromptId == requestId) answeringPromptId = null
         if (alreadyHandled) {
             prompts = prompts.filterNot { it.requestId == requestId }
             promptError = "这个确认已在别处处理"
         } else {
-            promptError = "作答没送达，请重试"
+            promptError = answerFailureText(error)
         }
     }
 

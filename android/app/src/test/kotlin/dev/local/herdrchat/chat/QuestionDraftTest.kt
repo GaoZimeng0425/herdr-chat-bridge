@@ -102,4 +102,18 @@ class QuestionDraftTest {
         assertTrue(draft.isLastPage)
         assertFalse(draft.hasNext)
     }
+
+    /** agent-adapters 09：omp 的填空题没有选项，答的就是文本框里的字；只打了空白不算答。 */
+    @Test fun fillInQuestionWithoutOptionsIsAnsweredByText() {
+        val city = Question("City?", "", emptyList(), multiSelect = false, context = "Where do you live?")
+        val empty = QuestionDraft.of(listOf(city))
+        assertFalse(empty.isAnswered(0))
+        assertNull(empty.responses)
+        assertEquals("没有选项：点不出东西", "", QuestionDraft.of(listOf(city)).toggle(0, "Oslo").text(0))
+
+        val answered = empty.setText(0, "Oslo")
+        assertTrue(answered.isComplete)
+        assertEquals(listOf(QuestionResponse(0, emptyList(), "Oslo")), answered.responses)
+        assertFalse(empty.setText(0, "   ").isAnswered(0))
+    }
 }

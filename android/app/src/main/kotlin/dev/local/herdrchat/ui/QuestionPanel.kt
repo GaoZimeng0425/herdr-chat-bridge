@@ -35,7 +35,8 @@ import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
 
-/** 选择题卡（stateless-bridge 11，DESIGN `question-panel` 行）：确认卡同款停靠位与外形；
+/** 选择题卡（stateless-bridge 11、agent-adapters 09，DESIGN `question-panel` 行）：确认卡同款停靠位与外形；
+ *  omp 的提问也是这样的一道题：问题下面可带一段说明，没有选项的题是填空（只有文本框）；
  *  分页一次一题（多题时标题行右上角「‹ 1/2 ›」切换）：header 小签 + 问题 + 选项行（单选 ○/●、
  *  多选 ☐/☑，label + 说明）+ 自由文本框，超高内滚；底部键非末题 =「下一题」（本题答了才可点），
  *  末题 =「提交」（每题都答了才可点）。选项与文本互斥（[QuestionDraft]）。
@@ -138,6 +139,9 @@ private fun QuestionBlock(
             if (question.multiSelect) Text("可多选", fontSize = 11.sp, color = C.T3)
         }
         Text(question.question, fontSize = 13.sp, color = C.T1, lineHeight = 19.sp)
+        if (question.context.isNotBlank()) {
+            Text(question.context, fontSize = 12.sp, color = C.T2, lineHeight = 18.sp)
+        }
         question.options.forEach { option ->
             val on = selected(option.label)
             val mark = when {
@@ -178,7 +182,10 @@ private fun QuestionBlock(
                     Modifier.fillMaxWidth().pillGlass(S.confirmChoice) // 与选项行同一材质
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
-                    if (text.isEmpty()) Text("或者直接输入…", fontSize = 13.sp, color = C.T3)
+                    // 没有选项的题是填空：这个框就是答案
+                    if (text.isEmpty()) {
+                        Text(if (question.options.isEmpty()) "输入你的回答" else "或者直接输入…", fontSize = 13.sp, color = C.T3)
+                    }
                     field()
                 }
             },

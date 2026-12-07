@@ -132,6 +132,48 @@ class ProtoMappingTest {
     }
 
     @Test
+    fun `确认卡：答不了的提问映射成只读的 MacOnly 答得了的带说明 空的认不出`() {
+        val macOnly = Bridge.QuestionPrompt.newBuilder().setMacOnly("Color?\n○ Red").build()
+        assertEquals(
+            PromptContent.MacOnly("Color?\n○ Red"),
+            ProtoMapping.prompt(Bridge.ChatPrompt.newBuilder().setQuestion(macOnly).build(), "tA").content,
+        )
+
+        val question = Bridge.Question.newBuilder().setQuestion("Which color?").setContext("Pick a color.").setMultiSelect(true)
+            .addOptions(Bridge.QuestionOption.newBuilder().setLabel("Red"))
+            .addOptions(Bridge.QuestionOption.newBuilder().setLabel("Blue"))
+            .build()
+        val prompt = ProtoMapping.prompt(
+            Bridge.ChatPrompt.newBuilder()
+                .setRequestId("toolu_ask_1").setCreatedAt(1_764_498_400_000)
+                .setQuestion(Bridge.QuestionPrompt.newBuilder().addQuestions(question)).build(),
+            "tA",
+        )
+        assertEquals(
+            Prompt(
+                "tA", "toolu_ask_1",
+                PromptContent.Questions(
+                    listOf(
+                        Question(
+                            "Which color?", "", listOf(QuestionOption("Red", ""), QuestionOption("Blue", "")),
+                            multiSelect = true, context = "Pick a color.",
+                        )
+                    )
+                ),
+                createdAt = 1_764_498_400_000,
+            ),
+            prompt,
+        )
+
+        // 既没有题、也没说答不了：认不出（老 bridge 之外的形状），不给一道空题
+        val empty = Bridge.QuestionPrompt.getDefaultInstance()
+        assertEquals(
+            PromptContent.Unsupported,
+            ProtoMapping.prompt(Bridge.ChatPrompt.newBuilder().setQuestion(empty).build(), "tA").content,
+        )
+    }
+
+    @Test
     fun `翻页编号对不上 = FAILED_PRECONDITION 加 cursor_expired 前缀 其余错误不算`() {
         val expired = io.grpc.Status.FAILED_PRECONDITION.withDescription("cursor_expired: 游标失效（会话已切换）")
         assertTrue(isCursorExpired(io.grpc.StatusException(expired)))

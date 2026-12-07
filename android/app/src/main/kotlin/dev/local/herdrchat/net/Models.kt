@@ -148,24 +148,29 @@ data class Space(
 
 data class ToolResult(val ok: Boolean, val preview: String = "")
 
-/** 确认卡片的内容（stateless-bridge 10 工具权限、11 选择题）。 */
+/** 确认卡片的内容（stateless-bridge 10 工具权限、11 选择题；agent-adapters 09 omp 的提问）。 */
 sealed interface PromptContent {
     /** Claude 要执行某个工具，等批准。summary = 服务端算好的入参摘要（命令 / 路径…）。 */
     data class Permission(val toolName: String, val summary: String, val description: String = "") : PromptContent
 
-    /** Claude 在问选择题（AskUserQuestion）：可多题，每题单选或多选，也可直接输入文字。 */
+    /** 选择题（Claude 的 AskUserQuestion 可多题；omp 的提问收成一道题）：每题单选或多选，也可直接输入文字；
+     *  没有选项的题是填空（omp 的文本框），只答文字。 */
     data class Questions(val questions: List<Question>) : PromptContent
 
     /** 认不出的内容（对端更新的类型）：只提示去电脑上处理。 */
     data object Unsupported : PromptContent
+
+    /** 手机上答不了的提问（omp 的提问是一张表单：多道题、卡片这类只收恰好一道题的）：`raw` 是表单的纯文字，只读显示、去电脑上答。 */
+    data class MacOnly(val raw: String) : PromptContent
 }
 
-/** 选择题里的一题。 */
+/** 选择题里的一题。`context` = 问题之外的说明（omp 让模型写进表单的决策依据，段落之间空一行；没有为空串）。 */
 data class Question(
     val question: String,
     val header: String,
     val options: List<QuestionOption>,
     val multiSelect: Boolean,
+    val context: String = "",
 )
 
 data class QuestionOption(val label: String, val description: String)

@@ -182,16 +182,22 @@ object ProtoMapping {
                 summary = p.permission.summary,
                 description = p.permission.description,
             )
-            Bridge.ChatPrompt.ContentCase.QUESTION -> PromptContent.Questions(
-                p.question.questionsList.map { q ->
-                    Question(
-                        question = q.question,
-                        header = q.header,
-                        options = q.optionsList.map { QuestionOption(it.label, it.description) },
-                        multiSelect = q.multiSelect,
-                    )
-                },
-            )
+            // 说答不了了的（omp 的提问里手机上看不懂的表单）：只读的原文；既没有题、也没说答不了 = 认不出，不给一道空题
+            Bridge.ChatPrompt.ContentCase.QUESTION -> when {
+                p.question.macOnly.isNotEmpty() -> PromptContent.MacOnly(p.question.macOnly)
+                p.question.questionsCount == 0 -> PromptContent.Unsupported
+                else -> PromptContent.Questions(
+                    p.question.questionsList.map { q ->
+                        Question(
+                            question = q.question,
+                            header = q.header,
+                            options = q.optionsList.map { QuestionOption(it.label, it.description) },
+                            multiSelect = q.multiSelect,
+                            context = q.context,
+                        )
+                    },
+                )
+            }
             else -> PromptContent.Unsupported
         },
     )
@@ -264,6 +270,16 @@ object ProtoMapping {
 /** 确认已被处理（别的设备或电脑上先答、超时、被打断）：AnswerPrompt 的 ABORTED。 */
 fun isPromptResolved(error: Throwable): Boolean =
     error is io.grpc.StatusException && error.status.code == io.grpc.Status.Code.ABORTED
+
+private val answeredWithReason = Regex("^(?:bad_request|answer_(?:mismatch|unconfirmed|in_progress)): (.+)$")
+
+/** 作答失败给人看的那句。服务端把原因说清楚了的照说（message 前缀 `bad_request` = 答不了的形态、打不进 omp 原生框的字；
+ *  `answer_mismatch` / `answer_unconfirmed` / `answer_in_progress` = omp 的提问那头的结局，agent-adapters 09）；
+ *  其余（网络、没说原因的）是固定的一句。 */
+fun answerFailureText(error: Throwable?): String {
+    val description = (error as? io.grpc.StatusException)?.status?.description
+    return answeredWithReason.find(description ?: "")?.groupValues?.get(1) ?: "作答没送达，请重试"
+}
 
 /**
  * HistoryProjected 编号对不上：会话已换号（/clear、/resume、Claude 重启）或流已关。

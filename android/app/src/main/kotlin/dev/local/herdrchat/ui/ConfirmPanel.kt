@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -70,10 +73,20 @@ internal fun ConfirmPanel(
         PromptContent.Unsupported -> ConfirmShell("$agentName 在等你确认") {
             Text("这类确认手机上还答不了 · 去 Mac 处理", fontSize = 11.sp, color = C.T3, modifier = Modifier.padding(top = 10.dp))
         }
+        is PromptContent.MacOnly -> ConfirmShell("$agentName 在问你") {
+            Text(
+                content.raw,
+                fontSize = 12.sp,
+                color = C.T2,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(top = 10.dp).heightIn(max = S.questionScrollMax).verticalScroll(rememberScrollState()),
+            )
+            Text("这道题手机上答不了 · 去 Mac 回答", fontSize = 11.sp, color = C.T3, modifier = Modifier.padding(top = 10.dp))
+        }
     }
 }
 
-/** 确认卡外壳（DESIGN confirm-panel / question-panel 共用）：Sheet 底顶圆角 + ⚠ 警示标题，
+/** 确认卡外壳（DESIGN confirm-panel / question-panel 共用）：Sheet 底顶圆角 + ⚠ 标题（工具权限是警示），
  *  标题行右端可挂 [trailing]（选择题的翻页）。 */
 @Composable
 internal fun ConfirmShell(

@@ -530,7 +530,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
         publish()
         launchUnary(
             "answerPrompt",
-            onFail = { store.markAnswerFailed(requestId, alreadyHandled = isPromptResolved(it)) },
+            onFail = { store.markAnswerFailed(requestId, alreadyHandled = isPromptResolved(it), error = it) },
         ) { send(terminal) }
     }
 
