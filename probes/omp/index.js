@@ -1,6 +1,7 @@
-// herdr-chat-bridge omp 探头（agent-adapters 05 报到、07 实时内容、08 审批）：向 Mac 上的 HerdrChatBridge 报「这个 hc 终端里
-// 现在是哪条 omp 会话」（报到），实时上报这条会话里刚发生的事（流式片段、工具调用开始、omp 会话管理器里新出现的记录、
-// 一次运行结束），并把 omp 等你审批的工具调用交给手机（手机批准或拒绝，这里替你告诉 omp）。
+// herdr-chat-bridge omp 探头（agent-adapters 05 报到、07 实时内容、08 审批、09 提问）：向 Mac 上的 HerdrChatBridge 报「这个 hc
+// 终端里现在是哪条 omp 会话」（报到），实时上报这条会话里刚发生的事（流式片段、工具调用开始、omp 会话管理器里新出现的记录、
+// 一次运行结束），把 omp 等你审批的工具调用交给手机（手机批准或拒绝，这里替你告诉 omp），也把 omp 问你的题报上去
+// （手机上出提问卡；手机的作答由 bridge 往 omp 的原生框里发键，这个探头只报开始与结束，不碰 omp 的提问框）。
 //
 // omp 把这个目录当扩展加载（~/.omp/agent/extensions/herdr-chat-bridge/index.js；omp 无条件扫描那个目录，不写 omp 的
 // 配置文件、不碰审批设置）。只往本机回环上报、带口令；除了手机批准或拒绝时替你回答审批（08，调 omp 的代答接口）之外，
@@ -16,6 +17,8 @@
 //   · 审批（approval）：omp 等你审批一次工具调用时，把这条审批挂在上报入口上等手机的作答（请求一直不回）；bridge 回
 //     once / deny 就替手机告诉 omp。之后报 approval_gone（这条审批在 omp 那头结束了、没经手机）与 approval_result（手机的作答
 //     omp 收下了没有）。omp 是 yolo（不问审批）时清单里什么都没有，这一路什么都不发。
+//   · 提问（09）：omp 问你一道题（ask 工具）时报 question（这次调用的号 + 整张表单 + 见到它开始的时刻；表单太大带不上时不带
+//     表单、标 big），omp 那头答完了报 question_end（omp 收到的答案；没答就关了标 cancelled）。两个都走实时那条通道（live 条目）。
 //
 // 什么时候报：
 //   · 会话启动（session_start）报一次报到，之后每隔 HEARTBEAT_MS 报一次心跳（同一份报到重发：bridge 重启后它那边是空的，
@@ -24,6 +27,9 @@
 //     「会话换了」结束手机上开着的流。在会话树里换节点（session_tree：/tree）与清上下文（session_clear）会话号不变，也各报一声
 //     （清上下文带 clear）：omp 现在显示的是另一串对话，手机照样重开。
 //   · 实时内容：每个事件一到就同步记下要报的内容、排进待发队列（不等网络），按先后成批发出。
+//   · 提问：ask 开跑时报一次；还开着时每次心跳再报一遍（bridge 重启后它那边是空的，卡靠这一遍自己回来）；答完了不再报。
+//     为什么用 tool_execution_start / tool_execution_end 而不用 tool_call：订了 tool_call omp 就不再提前启动子代理（同审批那条），
+//     而这两个本来就订着（07）。
 //   · 审批：一轮运行期间（agent_start 到 agent_end）每隔 APPROVAL_POLL_MS 看一眼 omp 自己的待审批清单。为什么看清单而不订
 //     omp 的审批事件：订了 tool_approval_requested / tool_approval_resolved，omp 就不再提前启动子代理（它把「有扩展盯着审批」
 //     当成可能拦下调用来处理，task.speculativeLaunch 默认开）——你的 omp 是 yolo 时根本没有审批，不该为此变慢。空闲时不看。
@@ -57,6 +63,12 @@
 // ctx.resolveToolApproval(审批号, "once" | "deny") 一调，Mac 上的原生框随之收掉、这一轮照常往下走（拒绝 = 这次调用被拒绝，
 // 不是整轮被打断）；谁先答谁算——在 Mac 上答了清单里这条就没了。只有 answerable 的才报：带安全检查的、受限目录触发的审批
 // 只有宿主能答，手机上不出卡。「本次会话都批准」手机上不做。
+//
+// 提问怎么报（09，omp 19.4.7 真机核过）：ask 开跑（tool_execution_start）时报 question，它比 omp 的原生框弹出早一刻——同一批里
+// 排在审批框后面的、或者前一个提问后面的，都要等前面的答完才轮到。所以 bridge 那头不是见了 question 就挂卡，是等 hc 报
+// 「需要你 + 是提问 + 这道题的问题」才挂（omp 开着提问框时经 OSC 7501 报的就是这道题的问题）。ask 返回（tool_execution_end）
+// 时报 question_end：result.details.answers 是每个有名字的控件一条（answer 是选项的文字、`Other: <文字>` 或填的文字）；
+// 没答就关了（在 Mac 上按 Esc、这一轮被打断）omp 记的是 isError。
 
 import { readFileSync } from "node:fs";
 
@@ -86,6 +98,8 @@ const SLIM_BLOCKS = 16;
 const DELTA_BACKLOG = 4000;
 // 一份 rows 条目最多带几条记录：一条记录瘦过身还可能有几百 KB，分开报，一份上报不会超过 bridge 的上限（4 MiB）
 const ROWS_PER_ITEM = 4;
+// ask 的入参（整张表单）最多带多大（字符）：超了不带、标 big——bridge 那头出「去 Mac」的卡，这道题不至于丢了
+const ASK_CAP = 64 * 1024;
 
 // 会话事件里认作「换 / 改了会话里显示的是哪一段」的五种；值是这一声报到为什么报
 const PAIRING = {
@@ -143,6 +157,8 @@ const holding = new Map(); // 审批号 → { event, controller }
 const refused = new Set();
 // 看待审批清单的间隔定时器（ctx.setInterval 的句柄）；null = 没在看
 let approvalWatch = null;
+// 开着、还没答完的提问（只属于主会话；换会话时清）：ask 的调用号 → { id, args, big, t }
+const asking = new Map();
 // 主会话这一轮还在运行（agent_start 起、agent_end 止）
 let running = false;
 
@@ -397,6 +413,8 @@ function schedule() {
 		timer = null;
 		// 心跳 / 重试都是先补一声报到：bridge 重启后它那边是空的，开着的会话靠这一声重新对上
 		enqueueHello(wait === HEARTBEAT_MS ? "heartbeat" : "retry", true);
+		// 还开着的提问跟着再报一遍（排在报到的后面）：bridge 重启后卡靠这一遍自己回来
+		for (const ask of asking.values()) enqueue(questionItem(ask));
 	}, wait);
 }
 
@@ -677,6 +695,7 @@ function resetLive() {
 	awaitingRow.length = 0;
 	landedSteps.clear();
 	asyncState.clear();
+	asking.clear();
 }
 
 function pair(name, context) {
@@ -745,6 +764,17 @@ function handle(name, event) {
 			}
 			break;
 		case "tool_execution_start":
+			// 这道调用是提问：先报它开始（比 omp 的原生框弹出早一刻），再报工具开始
+			if (event.toolName === "ask") {
+				const id = typeof event.toolCallId === "string" ? event.toolCallId : "";
+				if (id) {
+					const args = event.args ?? null;
+					const big = JSON.stringify(args)?.length > ASK_CAP;
+					const ask = { id, args: big ? null : args, big, t: Date.now() };
+					asking.set(id, ask);
+					enqueue(questionItem(ask));
+				}
+			}
 			enqueue({
 				seq: nextSeq(), ev: "tool_start", id: event.toolCallId, name: event.toolName,
 				intent: typeof event.intent === "string" ? event.intent : null,
@@ -752,6 +782,11 @@ function handle(name, event) {
 			});
 			break;
 		case "tool_execution_end":
+			// 这次调用是一道提问：先报它答完了，再报工具结束
+			if (event.toolName === "ask") {
+				const ended = questionEndItem(event);
+				if (ended) enqueue(ended);
+			}
 			enqueue({
 				seq: nextSeq(), ev: "tool_end", id: event.toolCallId, name: event.toolName,
 				background: asyncStateOf(event.result) === "running",
@@ -781,6 +816,28 @@ function handle(name, event) {
 	for (let start = 0; rows && start < rows.length; start += ROWS_PER_ITEM) {
 		enqueue({ seq: nextSeq(), ev: "rows", rows: rows.slice(start, start + ROWS_PER_ITEM) });
 	}
+}
+
+// 一条 question 条目（09）：这次 ask 调用的号、整张表单、探头见到它开始的时刻（重发时不变）；表单太大带不上时不带 args、标 big
+function questionItem(ask) {
+	const item = { seq: nextSeq(), ev: "question", id: ask.id, args: ask.args, t: ask.t };
+	if (ask.big) item.big = true;
+	return item;
+}
+
+// 一条 question_end 条目（09）：omp 这次提问收到的答案（每个有名字的控件一条）。没答就关了（在 Mac 上按 Esc、这一轮被打断）
+// omp 记的是 isError：标 cancelled、不带答案
+function questionEndItem(event) {
+	const id = typeof event.toolCallId === "string" ? event.toolCallId : "";
+	if (!id) return null;
+	asking.delete(id);
+	const result = event.result;
+	const cancelled = event.isError === true || Boolean(result && result.isError);
+	const raw = !cancelled && result && result.details && Array.isArray(result.details.answers) ? result.details.answers : [];
+	const answers = raw
+		.filter((item) => item && typeof item.name === "string" && typeof item.answer === "string")
+		.map((item) => ({ name: item.name, answer: item.answer }));
+	return { seq: nextSeq(), ev: "question_end", id, cancelled, answers };
 }
 
 function onEvent(name) {

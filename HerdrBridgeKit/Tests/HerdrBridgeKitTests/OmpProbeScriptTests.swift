@@ -1,8 +1,9 @@
 import Foundation
+import HerdrBridgeKitProto
 import Testing
 @testable import HerdrBridgeKit
 
-/// agent-adapters 05、07、08：仓里这份 omp 探头的真脚本——走真安装器装进沙箱、按 omp 的方式加载（实验台 `omp_probe_harness.mjs`
+/// agent-adapters 05、07、08、09：仓里这份 omp 探头的真脚本——走真安装器装进沙箱、按 omp 的方式加载（实验台 `omp_probe_harness.mjs`
 /// 用假的 pi 驱动），它发出的上报打到真的上报入口、落到 omp 适配器。输入 = omp 的扩展事件（连同会话管理器里新出现的记录）、
 /// omp 的待审批清单与「定时器什么时候响」；输出 = 它发出的每一条请求（送到哪、带了什么）、它替手机答了 omp 的哪条审批，
 /// 以及 bridge 那头对上的会话与挂着的确认卡。需要本机的 bun（omp 自己的运行时）。
@@ -17,11 +18,11 @@ struct OmpProbeScriptTests {
 
   // MARK: - 夹具
 
-  /// omp 终端（上报过状态）。
-  func ompTerm(_ address: String) -> HcJSON {
+  /// omp 终端（上报过状态；`status` 缺省是空闲）。
+  func ompTerm(_ address: String, status: [String: HcJSON] = ["app": .string("omp"), "state": .string("idle")]) -> HcJSON {
     [
       "address": .string(address), "state": .string("live"),
-      "status": .object(["app": .string("omp"), "state": .string("idle")]),
+      "status": .object(status),
       "foreground": .object(["name": .string("omp"), "cwd": .string("/tmp")]),
     ]
   }
@@ -33,12 +34,19 @@ struct OmpProbeScriptTests {
     let approvals: PendingApprovals
   }
 
-  /// fake hc（t2 是 omp 终端）。
-  func withHc(_ body: (HcClient) async throws -> Void) async throws {
-    let env = ProcessInfo.processInfo.environment.merging([
+  /// fake hc（缺省 t2 是 omp 终端、空闲）。`env` 并进它的环境（09 的用例记下 bridge 发的键）；`reqLog` 交给账本的路径。
+  func withHc(
+    terminals: [HcJSON] = [], env extra: [String: String] = [:], reqLog: URL? = nil,
+    _ body: (HcClient) async throws -> Void
+  ) async throws {
+    var fake: [String: String] = [
       "FAKE_SNAPSHOT": String(
-        decoding: HcJSON.object(["seq": .number(100), "terminals": .array([ompTerm("t2")])]).encoded(), as: UTF8.self),
-    ]) { _, new in new }
+        decoding: HcJSON.object([
+          "seq": .number(100), "terminals": .array(terminals.isEmpty ? [ompTerm("t2")] : terminals),
+        ]).encoded(), as: UTF8.self),
+    ]
+    if let reqLog { fake["FAKE_REQ_LOG"] = reqLog.path }
+    let env = ProcessInfo.processInfo.environment.merging(fake) { _, new in new }.merging(extra) { _, new in new }
     let hc = HcClient(options: .init(
       command: ["/usr/bin/python3", Self.fakeHcPath], env: env,
       heartbeatTimeout: .seconds(10), requestTimeout: .seconds(2)))
@@ -70,12 +78,13 @@ struct OmpProbeScriptTests {
 
   /// 装好探头、起 bridge、起实验台。
   func withProbe(
+    terminals: [HcJSON] = [], env: [String: String] = [:], reqLog: URL? = nil,
     _ body: (ProbeSandbox, HcClient, Bridge, Harness) async throws -> Void
   ) async throws {
     let sandbox = try ProbeSandbox()
     let outcome = try await sandbox.installer.ensureInstalled()
     #expect(outcome == .installed)
-    try await withHc { hc in
+    try await withHc(terminals: terminals, env: env, reqLog: reqLog) { hc in
       let bridge = try await startBridge(hc: hc, sandbox: sandbox)
       let harness = try sandbox.makeHarness()
       let ready = await harness.nth("ready", 1)
@@ -232,7 +241,7 @@ struct OmpProbeScriptTests {
       #expect(posted?["file"]?.string == "/tmp/s-a.jsonl")
       #expect(posted?["hasToken"]?.bool == true)
       #expect(posted?["probe"]?["name"]?.string == "herdr-chat-bridge")
-      #expect(posted?["probe"]?["version"]?.string == "0.3.1")
+      #expect(posted?["probe"]?["version"]?.string == "0.4.0")
       #expect(posted?["probe"]?.object?.count == 2, "probe 只报名字与版本，不把整份 probe.json 带上")
       #expect(posted?["agentVersion"]?.string == "19.4.3")
       #expect(posted?["pid"]?.int64 == Int64(harness.pid), "报的是 omp 进程自己的进程号")
@@ -1120,6 +1129,231 @@ struct OmpProbeScriptTests {
       #expect(await count(harness, "held") == 1, "不重试")
       #expect(
         !harness.all("timer").contains { $0["delay"]?.intValue == 2000 }, "没有排重试：\(harness.all("timer"))")
+    }
+  }
+
+  // MARK: - 提问（agent-adapters 09）
+
+  /// omp 19.4.7 实验里用的单选表单（一道题，外面一段说明）。
+  static let askForm = "<form><p>Pick a color for the button.</p><fieldset><legend>Which color?</legend>"
+    + "<label><input type=\"radio\" name=\"color\" value=\"red\"> Red</label>"
+    + "<label><input type=\"radio\" name=\"color\" value=\"green\"> Green</label>"
+    + "<label><input type=\"radio\" name=\"color\" value=\"blue\"> Blue</label></fieldset></form>"
+
+  /// omp 的 `tool_execution_start`（ask）：入参是整张表单。
+  func askStart(_ harness: Harness, id: String = "toolu_ask_1", html: String? = OmpProbeScriptTests.askForm) {
+    live(harness, "tool_execution_start", payload: [
+      "toolCallId": .string(id), "toolName": .string("ask"),
+      "args": html.map { .object(["html": .string($0)]) } ?? .null,
+    ])
+  }
+
+  /// omp 的 `tool_execution_end`（ask 答完了，真 omp 19.4.7 实测的形状）：`details.answers` 是每个有名字的控件一条；
+  /// 没答就关了（在 Mac 上按 Esc）omp 记的是 isError、没有答案。
+  func askEnd(
+    _ harness: Harness, id: String = "toolu_ask_1", answers: [(String, String)] = [("color", "Green")], cancelled: Bool = false
+  ) {
+    var payload: [String: HcJSON] = ["toolCallId": .string(id), "toolName": .string("ask")]
+    if cancelled { payload["isError"] = .bool(true) }
+    payload["result"] = .object([
+      "content": .array([text(cancelled ? "Ask input was cancelled" : "User answers:\n{\n  \"color\": \"green\"\n}")]),
+      "details": .object([
+        "answers": .array(
+          answers.map { .object(["name": .string($0.0), "question": .string("Which color?"), "answer": .string($0.1)]) })
+      ]),
+    ])
+    live(harness, "tool_execution_end", payload: payload)
+  }
+
+  /// 它发出的 `question` 条目（按先后）；`t` 不带（每次都是新的）。
+  func questionItems(_ harness: Harness) -> [[String: HcJSON]] {
+    liveItems(harness).filter { $0["ev"]?.string == "question" }
+  }
+
+  func questionEndItems(_ harness: Harness) -> [[String: HcJSON]] {
+    liveItems(harness).filter { $0["ev"]?.string == "question_end" }
+  }
+
+  /// 等到它发出带这个理由的报到（心跳、重试）；一直不来 = false。
+  func postedHello(_ harness: Harness, why: String) async -> Bool {
+    await awaitUntil { harness.all("posted").contains { $0["why"]?.string == why } }
+  }
+
+  /// 等到它发出的实时条目够 n 条再交出全部；一直不够 = nil（同 `items`，这里要等结束条目）。
+  func waitFor(_ harness: Harness, _ predicate: @escaping @Sendable ([String: HcJSON]) -> Bool) async -> [String: HcJSON]? {
+    _ = await awaitUntil { self.liveItems(harness).contains(where: predicate) }
+    return liveItems(harness).first(where: predicate)
+  }
+
+  /// 挂起审批表发给开着这条会话的流的确认卡事件。
+  final class PromptBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [Bridge_V1_ProjectedEvent.OneOf_Kind] = []
+    var all: [Bridge_V1_ProjectedEvent.OneOf_Kind] {
+      lock.lock()
+      defer { lock.unlock() }
+      return stored
+    }
+    func note(_ kind: Bridge_V1_ProjectedEvent.OneOf_Kind) {
+      lock.lock()
+      stored.append(kind)
+      lock.unlock()
+    }
+  }
+
+  /// fake hc 收到的发键（一次 `terminal.keys` 一批）。
+  func keyBatches(_ reqLog: URL) -> [[String]] {
+    let lines = (try? String(contentsOf: reqLog, encoding: .utf8))?.split(separator: "\n") ?? []
+    return lines.compactMap { line -> [String]? in
+      guard let entry = HcJSON.parse(Data(line.utf8))?.object, entry["method"]?.string == "terminal.keys",
+        let keys = entry["params"]?["keys"]?.array
+      else { return nil }
+      return keys.compactMap(\.string)
+    }
+  }
+
+  /// omp 开始问你一道题（ask 开跑）：报一条 `question` 条目（调用号、整张表单、见到它的时刻）。提问还开着时每次心跳把它再报一遍
+  /// ——bridge 重启后它那边是空的，卡靠这一遍自己回来；答完了就不再报。
+  @Test func anOpenQuestionIsReportedWhenItStartsAndAgainOnEveryHeartbeat() async throws {
+    try await withProbe { _, _, _, harness in
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+      live(harness, "agent_start")
+
+      // 这一条上报发完它才排下一次心跳：等那个定时器排上了，再让它现在就响
+      let timers = harness.all("timer").count
+      askStart(harness)
+      let first = await waitFor(harness) { $0["ev"]?.string == "question" }
+      #expect(await harness.nth("timer", timers + 1) != nil, "上报发完排下一次心跳")
+      #expect(first?["id"]?.string == "toolu_ask_1")
+      #expect(first?["args"]?["html"]?.string == Self.askForm, "整张表单原样带上")
+      let askedAt = first?["t"]?.int64 ?? 0
+      #expect(askedAt > 1_700_000_000_000, "见到它开始的时刻（毫秒）")
+      expectEqual(shapes(liveItems(harness).filter { $0["ev"]?.string != "question" }), ["tool_start toolu_ask_1 ask 意图=无 命令="])
+
+      fire(harness)
+      let again = await waitFor(harness) { $0["ev"]?.string == "question" && $0["seq"]?.int64 != first?["seq"]?.int64 }
+      #expect(again?["id"]?.string == "toolu_ask_1", "心跳：再报一遍")
+      #expect(again?["t"]?.int64 == askedAt, "时刻不变")
+      #expect(again?["args"]?["html"]?.string == Self.askForm)
+      #expect(await postedHello(harness, why: "heartbeat"))
+
+      askEnd(harness)
+      let end = await waitFor(harness) { $0["ev"]?.string == "question_end" }
+      #expect(end?["id"]?.string == "toolu_ask_1")
+      expectEqual(end?["cancelled"]?.bool, false)
+      expectEqual(
+        (end?["answers"]?.array ?? []).compactMap(\.object).compactMap { $0["answer"]?.string }, ["Green"], "omp 收到的答案")
+
+      let count = questionItems(harness).count
+      fire(harness)
+      _ = await postsAfterSettling(harness)
+      expectEqual(questionItems(harness).count, count, "答完了：心跳不再报它")
+    }
+  }
+
+  /// 在 Mac 上按 Esc 把提问取消了：omp 记的是 isError、没有答案 → `question_end` 带 cancelled、不带答案。
+  @Test func aCancelledQuestionIsReportedAsCancelled() async throws {
+    try await withProbe { _, _, _, harness in
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+      askStart(harness)
+      _ = await waitFor(harness) { $0["ev"]?.string == "question" }
+
+      askEnd(harness, answers: [], cancelled: true)
+      let end = await waitFor(harness) { $0["ev"]?.string == "question_end" }
+      expectEqual(end?["cancelled"]?.bool, true)
+      expectEqual(end?["answers"]?.array?.count, 0)
+    }
+  }
+
+  /// 表单太大、一份上报带不下：`question` 条目不带表单、标 big——bridge 那头出「去 Mac」的卡，不至于把这道题丢了。
+  @Test func aFormTooBigToCarryIsReportedWithoutIt() async throws {
+    try await withProbe { _, _, _, harness in
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+      askStart(harness, html: "<form><p>\(String(repeating: "x", count: 70_000))</p><label><input name=\"a\"> A</label></form>")
+      let question = await waitFor(harness) { $0["ev"]?.string == "question" }
+      #expect(question?["id"]?.string == "toolu_ask_1")
+      #expect(question?["args"] == nil || question?["args"] == .null, "不带表单")
+      expectEqual(question?["big"]?.bool, true)
+    }
+  }
+
+  /// 换会话：旧会话里没答完的提问不算了，心跳不再报它。
+  @Test func switchingTheSessionForgetsTheOpenQuestion() async throws {
+    try await withProbe { _, _, _, harness in
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+      askStart(harness)
+      _ = await waitFor(harness) { $0["ev"]?.string == "question" }
+
+      live(harness, "session_switch", sid: "s-b")
+      // 等换会话的报出发出去、下一次心跳排上，再让它现在就响
+      let switched = await postedHello(harness, why: "switch")
+      #expect(switched)
+      fire(harness)
+      let beat = await postedHello(harness, why: "heartbeat")
+      #expect(beat, "心跳照常报：\(harness.all("posted").map { $0["why"]?.string ?? "" })")
+      _ = await postsAfterSettling(harness)
+      expectEqual(questionItems(harness).count, 1, "只有开头那一条：旧会话的提问不再报")
+    }
+  }
+
+  /// 探头报的提问走到 bridge：hc 说 omp 在等这道题 → 挂起审批表上出提问卡（问题、选项、说明）；手机选 Green → bridge 一步一步往
+  /// 终端发键（移动一步、回车一步，fake hc 的账本上分两批）；探头报 omp 收到了 Green → 回执是成功、卡以「已作答」撤掉。
+  @Test func aReportedQuestionBecomesACardAndThePhonesAnswerIsTypedIntoTheTerminal() async throws {
+    let reqLog = FileManager.default.temporaryDirectory.appendingPathComponent("omp-probe-keys-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: reqLog) }
+    let asking = ompTerm("t2", status: [
+      "app": .string("omp"), "state": .string("blocked"), "kind": .string("question"), "msg": .string("Which color?"),
+    ])
+    try await withProbe(terminals: [asking], reqLog: reqLog) { _, _, bridge, harness in
+      let prompts = PromptBox()
+      _ = await bridge.approvals.subscribe(terminal: "t2") { prompts.note($0) }
+      start(harness)
+      #expect(await harness.nth("posted", 1) != nil)
+
+      askStart(harness)
+      _ = await waitFor(harness) { $0["ev"]?.string == "question" }
+      let card: Bridge_V1_ChatPrompt? = await {
+        _ = await awaitUntil {
+          prompts.all.contains { if case .prompt = $0 { return true } else { return false } }
+        }
+        for kind in prompts.all {
+          if case .prompt(let prompt) = kind, case .question(let question)? = prompt.content, !question.macOnly.isEmpty {
+            return nil
+          }
+          if case .prompt(let prompt) = kind { return prompt }
+        }
+        return nil
+      }()
+      guard case .question(let cardQuestion)? = card?.content, let first = cardQuestion.questions.first else {
+        Issue.record("该出一张答得了的提问卡，实际：\(String(describing: prompts.all))")
+        return
+      }
+      #expect(card?.requestID == "toolu_ask_1")
+      #expect(first.question == "Which color?")
+      #expect(first.options.map(\.label) == ["Red", "Green", "Blue"])
+      #expect(first.context == "Pick a color for the button.")
+
+      let answer = Task { try await bridge.approvals.answer(
+        terminal: "t2", requestId: "toolu_ask_1",
+        answer: .question(.with { $0.responses = [.with { $0.index = 0; $0.labels = ["Green"] }] })) }
+      _ = await awaitUntil { self.keyBatches(reqLog).flatMap { $0 }.count >= 2 }
+      expectEqual(keyBatches(reqLog), [["down"], ["enter"]])
+
+      askEnd(harness)
+      try await answer.value
+      _ = await awaitUntil {
+        prompts.all.contains {
+          if case .resolved(let resolved) = $0 { return resolved.requestID == "toolu_ask_1" }
+          return false
+        }
+      }
+      for kind in prompts.all {
+        if case .resolved(let resolved) = kind { #expect(resolved.outcome == .answered) }
+      }
     }
   }
 }
