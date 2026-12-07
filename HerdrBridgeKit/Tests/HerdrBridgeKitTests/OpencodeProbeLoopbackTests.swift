@@ -425,6 +425,20 @@ struct OpencodeProbeLoopbackTests {
 
   // MARK: - 终端结束
 
+  /// 终端结束了：它上面开着的流以「会话换了」结束（手机重开时 bridge 说这条终端不在了）——不至于对着一条再也不会有事件的流干等。
+  @Test func finishedTerminalEndsTheStreamsOpenedOnIt() async throws {
+    let frames = [frame(101, "t2", "finished", ["exit_code": 0])]
+    try await withWorld(frames: frames) { world, gate in
+      #expect(await posted(world, hello(sid: "ses_a")) == 200)
+      try await client(world) { chat, _ in
+        let opened = await openAndGet(world, chat, "t2")
+        #expect(await opened.adapterState == .ok)
+        gate.open()
+        #expect(await ended(opened) == "error unavailable session_switched: t2")
+      }
+    }
+  }
+
   /// 终端结束了：它对上的会话清掉（hc 表变了的时候顺手做，没有定时器）。
   @Test func finishedTerminalForgetsItsCheckIn() async throws {
     let frames = [frame(101, "t2", "finished", ["exit_code": 0])]

@@ -16,7 +16,7 @@ import HerdrBridgeKitProto
 /// - **hc 状态里的会话号只作核对**：opencode 在忙 / 等人时经 OSC 7501 报的子记录按会话号列出（hc `records` 的键，
 ///   ``HcTerminal/recordIds``）。与插件报的当前会话对不上就记一笔日志，以插件为准、不动对上的会话——开了多个标签页时当前标签页
 ///   空闲、另一条在忙，对不上是正常的；插件比 hc 晚看到换会话的一小会儿也一样。
-/// - 终端结束时在「hc 表变了」时顺手清掉它对上的会话，没有定时器。
+/// - 终端结束时在「hc 表变了」时顺手清掉它对上的会话、结束它上面开着的流（手机重开时 bridge 说这条终端不在了），没有定时器。
 public actor OpencodeAdapter: AgentAdapter {
 
   public let kind = "opencode"
@@ -26,7 +26,12 @@ public actor OpencodeAdapter: AgentAdapter {
 
   private let hc: HcClient
   private let log: @Sendable (String) -> Void
-  private var book = CheckInBook<Void>()
+  /// 一条开着的会话流在这个适配器里的全部：没有内容可给，只需要能在终端没了的时候结束它（换会话的结束走 ``CheckInBook`` 的那一下）。
+  struct OpenStream: Sendable {
+    let end: @Sendable () -> Void
+  }
+
+  private var book = CheckInBook<OpenStream>()
   /// 已经记过日志的「hc 与插件说的不是同一条会话」：终端 →（插件报的会话 + hc 列的那几条）。同一件事不反复记。
   private var crossChecks: [String: Set<String>] = [:]
   private var dropHcChange: (@Sendable () async -> Void)?
@@ -44,7 +49,7 @@ public actor OpencodeAdapter: AgentAdapter {
     return await admit(hello) == nil ? .notAccepted : .accepted
   }
 
-  private func admit(_ hello: ProbeHello) async -> CheckInBook<Void>.Admission.Change? {
+  private func admit(_ hello: ProbeHello) async -> CheckInBook<OpenStream>.Admission.Change? {
     var row: HcTerminal?
     if let terminal = hello.terminal, !terminal.isEmpty { row = await hc.get(terminal) }
     guard
@@ -71,7 +76,7 @@ public actor OpencodeAdapter: AgentAdapter {
     let bound = book[terminal] != nil
     var list = Bridge_V1_ProjectedList()
     list.adapterState = bound ? .ok : .notReported
-    book.hold(terminal, id: id, bound: bound, end: switched)
+    book.hold(terminal, id: id, bound: bound, end: switched, stream: OpenStream(end: switched))
     continuation.onTermination = { _ in Task { await self.release(terminal: terminal, id: id) } }
     return SessionContent(
       list: list,
@@ -82,7 +87,7 @@ public actor OpencodeAdapter: AgentAdapter {
     book.release(terminal, id: id)
   }
 
-  /// 这个终端眼下对上的会话号（空串 = 还没有会话号的新会话）；没对上为 nil。
+  /// 这个终端眼下对上的会话号（空串 = 还没有会话号的新会话）；没对上为 nil。给测试看的，业务逻辑不读它。
   func sessionId(for terminal: String) -> String? {
     book[terminal]?.sessionId
   }
@@ -99,7 +104,7 @@ public actor OpencodeAdapter: AgentAdapter {
 
   // MARK: - hc 表的变化
 
-  /// 挂上 hc 的变化：终端结束时清掉它对上的会话与挂着的流；状态里带的会话号拿来核对。返回摘钩子。
+  /// 挂上 hc 的变化：终端结束时清掉它对上的会话、结束它上面开着的流；状态里带的会话号拿来核对。返回摘钩子。
   public func follow() async -> @Sendable () async -> Void {
     let drop = await hc.onChange { [weak self] changed, kind in
       await self?.hcChanged(changed, kind)
@@ -119,7 +124,8 @@ public actor OpencodeAdapter: AgentAdapter {
     let table = Dictionary(await hc.terminals().map { ($0.address, $0) }, uniquingKeysWith: { _, new in new })
     for terminal in tracked where kind == .snapshot || changed.contains(terminal) {
       guard let row = table[terminal], row.state == .live else {
-        book.forget(terminal)
+        // 终端没了：它上面开着的流都结束（手机重开时 bridge 说这条终端不在了），不至于对着一条再也不会有事件的流干等
+        for stream in book.forget(terminal) { stream.end() }
         crossChecks[terminal] = nil
         continue
       }

@@ -290,6 +290,75 @@ struct OpencodeProbeScriptTests {
     }
   }
 
+  /// 报到发出去后等回包等得太久（bridge 收下了却迟迟不回）当没送到：不卡死队列，早些再试。时限到点由实验台让它发生。
+  @Test func aReportThatWaitsTooLongCountsAsNotDelivered() async throws {
+    try await withPlugin { world in
+      let harness = world.harness
+      start(harness, route: session("ses_a"))
+      _ = await harness.nth("posted", 1)
+
+      harness.send(["cmd": .string("hold")])
+      harness.send(["cmd": .string("fire")])
+      #expect(await harness.nth("held", 1)?["why"]?.string == "heartbeat")
+      harness.send(["cmd": .string("expire")])
+
+      let expired = await harness.nth("posted", 2)
+      #expect(expired?["status"]?.intValue == 0, "等太久当没送到")
+      #expect(await harness.nth("timer", 2)?["delay"]?.intValue == 2_000, "没送到：2 秒后再试")
+
+      harness.send(["cmd": .string("fire")])
+      let again = await harness.nth("posted", 3)
+      #expect(again?["status"]?.intValue == 200)
+      #expect(again?["why"]?.string == "retry")
+    }
+  }
+
+  /// 一声报到的回包迟迟不来（在路上）的那一阵换了几次会话：等着的那一声只留一条——回包来了之后补一声，带着的是「现在」的会话，
+  /// 不连着发一串内容相同的报到。
+  @Test func switchesWhileAReportIsInFlightLeaveOneQueued() async throws {
+    try await withPlugin { world in
+      let harness = world.harness
+      start(harness, route: session("ses_a"))
+      _ = await harness.nth("posted", 1)
+
+      harness.send(["cmd": .string("hold")])
+      harness.send(["cmd": .string("fire")])  // 心跳：攥在路上
+      _ = await harness.nth("held", 1)
+      for sid in ["ses_b", "ses_c", "ses_d"] {
+        route(harness, session(sid))
+        harness.send(["cmd": .string("tick")])
+      }
+      harness.send(["cmd": .string("release")])
+
+      _ = await harness.nth("posted", 3)
+      try await Task.sleep(for: .milliseconds(300))
+      let posts = await harness.all("posted")
+      let whys = posts.map { $0["why"]?.string ?? "?" }
+      #expect(whys == ["start", "heartbeat", "switch"], "路上那条之后只补一声：\(whys)")
+      #expect(posts.last?["sid"]?.string == "ses_d")
+    }
+  }
+
+  /// 一声报到还在路上时换了会话：新的这一声另排一条，跟着发出去（不被路上那条带没了）。
+  @Test func aSwitchThatArrivesWhileAReportIsInFlightIsStillSent() async throws {
+    try await withPlugin { world in
+      let harness = world.harness
+      harness.send(["cmd": .string("hold")])
+      start(harness, route: session("ses_a"))
+      #expect(await harness.nth("held", 1)?["why"]?.string == "start")
+
+      route(harness, session("ses_b"))
+      harness.send(["cmd": .string("tick")])
+      harness.send(["cmd": .string("release")])
+
+      let first = await harness.nth("posted", 1)
+      let second = await harness.nth("posted", 2)
+      #expect(first?["why"]?.string == "start")
+      #expect(second?["why"]?.string == "switch")
+      #expect(second?["sid"]?.string == "ses_b")
+    }
+  }
+
   /// 不在 hc 终端里（环境里没有终端号）：什么都不发，按重试的节奏再看。
   @Test func withoutATerminalIdNothingIsSent() async throws {
     try await withPlugin { world in

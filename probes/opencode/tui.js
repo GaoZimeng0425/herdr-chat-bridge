@@ -26,8 +26,8 @@
 // 几条硬规矩（沿用 Mods 与 omp 探头的教训）：
 //   · 定时器的回调里不等网络、也不让异常出去：这个进程是用户的 opencode 界面，回调里抛错是进程级的未捕获异常；
 //   · 定时器不占着进程（unref）：别因为这个插件让 opencode 退不出去；
-//   · 报到的队列只有一个出口（先进先出），轮到发的时候才读「现在」的会话与配置（bridge 重启会换端口并重写 endpoint.json，
-//     所以配置每次重读）；
+//   · 报到的队列里等着的那一声只留一条（先进先出地发，轮到时才读「现在」的会话与配置——bridge 重启会换端口并重写
+//     endpoint.json，所以配置每次重读）；
 //   · 没送到（连不上、超时、409 没被认下）就早点再试，间隔逐次加倍、封顶 HEARTBEAT_MS；
 //   · 没读到终端号（不在 hc 终端里）或 bridge 还没写配置时不报，按同样的节奏再试。
 //
@@ -153,7 +153,7 @@ export default {
         timer = null;
         if (disposed) return;
         try {
-          enqueue(delay === HEARTBEAT_MS ? "heartbeat" : "retry", true);
+          enqueue(delay === HEARTBEAT_MS ? "heartbeat" : "retry");
         } catch (err) {
           // 无事：下一次心跳 / 重试还会来
         }
@@ -165,10 +165,12 @@ export default {
       delay = delay === HEARTBEAT_MS ? RETRY_MS : Math.min(delay * 2, HEARTBEAT_MS);
     }
 
-    // 一声报到排进队列。`front` = 顶替队首（重试前先报一声到：队首已经是一声没送到的报到，换成这一回的理由就行，
-    // 不重复排——否则 bridge 不在的那一阵每重试一次就多积一条，bridge 回来后连着发一串）
-    function enqueue(why, front = false) {
-      if (front && outbox.length) outbox[0] = why;
+    // 一声报到排进队列。轮到发的时候读的都是「现在」的会话与配置，所以等着的那一声只留一条：已经有在等的，就把它的理由
+    // 换成这一回的，不往后排——bridge 不在的那一阵，重试、换会话都不堆积（不然 bridge 回来后连着发一串内容相同的报到）。
+    // 队首正在路上的那一条不算在等的（`draining` 时队首就是它）：这时来的换会话得另排一条，否则会被它带没了
+    function enqueue(why) {
+      const waiting = draining ? outbox.length - 1 : outbox.length;
+      if (waiting > 0) outbox[outbox.length - 1] = why;
       else outbox.push(why);
       kick();
     }

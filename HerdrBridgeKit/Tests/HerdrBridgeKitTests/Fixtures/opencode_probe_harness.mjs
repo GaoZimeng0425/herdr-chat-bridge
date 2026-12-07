@@ -2,7 +2,7 @@
 // 照 opencode 的规矩核一眼模块的形状（default 上有 id 与 setup）、调 setup 并记下它交回来的收摊函数——再用一个假的宿主上下文
 // 驱动它。同目录给服务端看的空壳 index.js 也照 opencode 服务端的规矩核一眼形状。真 opencode 的三样东西在这里是假件：
 // 当前路由（听 stdin 的命令给什么就是什么）、定时器（它要隔多久照记，什么时候响由测试说）、网络（缺省照常发出去，也能攥住
-// 一条不回、或不走网络直接回一个状态；它每条报到自带的等待时限不走真实时间，攥多久都不会自己作废）。
+// 一条不回、或不走网络直接回一个状态；它每条报到自带的等待时限不走真实时间，攥多久都不会自己作废，要它到点用 expire）。
 // 它发出的每一条请求都记下送到哪、带了什么（口令只记带没带，不记值）。
 //
 // 用法：bun opencode_probe_harness.mjs <装好的插件目录>
@@ -18,6 +18,7 @@
 //   {"cmd":"fire"}       让它排的下一次尝试（心跳 / 重试）现在就发生
 //   {"cmd":"hold"} / {"cmd":"release"}   攥住它发出的下一条请求不回 / 放开（制造「一条请求还在路上」；只攥那一条，之后的照常发）
 //   {"cmd":"answer","status":409}        不走网络，直接回这个状态（status 为 null = 恢复真发；0 = 连不上）
+//   {"cmd":"expire"}      让它每条报到自带的等待时限到点（还在等回包的请求按「等太久」作废）
 //   {"cmd":"quit"}
 // stdout 每行一条观察（看 out 字段）：
 //   ready（pid）
@@ -66,8 +67,13 @@ let answer = null;
 // 插件每条报到自带一个时限（AbortSignal.timeout：等回包等太久就当没送到）。这个时限不走真实时间：实验台和插件挤在同一个
 // 进程里，机器忙的时候这个进程被饿住，时限会赶在「bridge 回话」之前到点——攥着的请求被作废。那是机器的忙，不是插件的行为。
 // 要一条报到失败用 answer。
+const waitingSignals = new Set();
 Object.defineProperty(AbortSignal, "timeout", {
-  value: () => new AbortController().signal,
+  value: () => {
+    const controller = new AbortController();
+    waitingSignals.add(controller);
+    return controller.signal;
+  },
   configurable: true,
   writable: true,
 });
@@ -248,6 +254,10 @@ const commands = {
   },
   answer(command) {
     answer = command.status;
+  },
+  expire() {
+    for (const controller of waitingSignals) controller.abort();
+    waitingSignals.clear();
   },
   quit() {
     process.exit(0);
