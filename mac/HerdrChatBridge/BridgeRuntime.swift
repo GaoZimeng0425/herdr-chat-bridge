@@ -22,9 +22,9 @@ final class BridgeRuntime: ObservableObject {
   /// PermissionRequest hook 是否装在用户 Claude 配置里（09 票，菜单安装/卸载入口驱动）。
   @Published private(set) var hookInstalled = false
   @Published private(set) var hookError: String?
-  /// 探头在菜单上的状态（Mods 是 Claude Code 的那一个，mods-live-channel 04；omp 探头是 agent-adapters 05）：装没装、
-  /// 落盘的版本、正在装 / 卸、失败原因。
-  @Published private(set) var probes: [ProbeSlot] = ProbeKind.allCases.map { ProbeSlot(kind: $0) }
+  /// 探头在菜单上的状态（Mods 是 Claude Code 的那一个，mods-live-channel 04；omp 探头是 agent-adapters 05，opencode 插件是 10）：
+  /// 装没装、落盘的版本、正在装 / 卸、失败原因。
+  @Published private(set) var probes: [ProbeSlot] = []
 
   let bridgeVersion: String = {
     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
@@ -37,10 +37,12 @@ final class BridgeRuntime: ObservableObject {
   private var server: BridgeServer?
   private var hookEndpoint: HookEndpoint?
   private var modsEndpoint: ModsIngestEndpoint?
-  /// 上报入口的口令与 omp 的适配器（agent-adapters 05）：探头的报到从同一个入口按 agent 种类分过来。
+  /// 上报入口的口令与 omp、opencode 的适配器（agent-adapters 05、10）：探头的报到从同一个入口按 agent 种类分过来。
   private var modsToken: String?
   private var ompAdapter: OmpAdapter?
+  private var opencodeAdapter: OpencodeAdapter?
   private var dropOmpFollow: (@Sendable () async -> Void)?
+  private var dropOpencodeFollow: (@Sendable () async -> Void)?
   private var dropApprovalsFollow: (@Sendable () async -> Void)?
   private var dropLiveFollow: (@Sendable () async -> Void)?
   let hookInstaller = PermissionHookInstaller.standard()
@@ -57,20 +59,54 @@ final class BridgeRuntime: ObservableObject {
       ])
     ],
     log: { LogSink.shared.write($0) })
-  /// omp 探头的安装器（agent-adapters 05）：源同样是打进 app 的那份（`Contents/Resources/probes/omp/`）；语法检查要 bun
-  /// （omp 自己的运行时），先在常规位置找。
-  let ompInstaller = ProbeInstaller.omp(
-    source: Bundle.main.resourceURL?
-      .appendingPathComponent("probes/omp")
-      ?? URL(fileURLWithPath: Bundle.main.bundlePath + "/Contents/Resources/probes/omp"),
-    runtime: BridgeRuntime.resolveBinary("bun", extra: [
-      FileManager.default.homeDirectoryForCurrentUser.path + "/.bun/bin/bun",
-      "/opt/homebrew/bin/bun", "/usr/local/bin/bun",
-    ]),
-    log: { LogSink.shared.write($0) })
+  /// omp 探头与 opencode 插件的安装器（agent-adapters 05、10）：源同样是打进 app 的那份（`Contents/Resources/probes/<agent>/`）；
+  /// 语法检查要 bun（两个 agent 都跑在它上面），先在常规位置找。
+  private static let bun = BridgeRuntime.resolveBinary("bun", extra: [
+    FileManager.default.homeDirectoryForCurrentUser.path + "/.bun/bin/bun",
+    "/opt/homebrew/bin/bun", "/usr/local/bin/bun",
+  ])
+  private static func bundledProbe(_ agent: String) -> URL {
+    Bundle.main.resourceURL?
+      .appendingPathComponent("probes/\(agent)")
+      ?? URL(fileURLWithPath: Bundle.main.bundlePath + "/Contents/Resources/probes/\(agent)")
+  }
+  let ompInstaller = ProbeInstaller.omp(source: BridgeRuntime.bundledProbe("omp"), runtime: BridgeRuntime.bun, log: { LogSink.shared.write($0) })
+  let opencodeInstaller = ProbeInstaller.opencode(
+    source: BridgeRuntime.bundledProbe("opencode"), runtime: BridgeRuntime.bun, log: { LogSink.shared.write($0) })
+  /// 菜单里的几种探头，照这个顺序画：Mods、omp 探头、opencode 插件。各家的事实与装卸都记在它自己身上。
+  private lazy var probeKinds: [ProbeKind] = [
+    ProbeKind(
+      id: "mods", agentKind: "claude-code", title: "Mods", agent: "Claude Code",
+      notInstalledHint: "Mods 未安装 · 新开的 Claude Code 会话没有实时内容",
+      manifestMissingHint: "Mods 已登记，但文件缺失 · 重启 app 会补上",
+      status: { [modsInstaller] in modsInstaller.status() },
+      install: { [modsInstaller] in try await modsInstaller.ensureInstalled() },
+      uninstall: { [modsInstaller] in try await modsInstaller.uninstall() },
+      installer: nil),
+    ProbeKind(
+      id: "omp", agentKind: "omp", title: "omp 探头", agent: "omp",
+      notInstalledHint: "omp 探头未安装 · 手机上看不到 omp 会话",
+      manifestMissingHint: "omp 探头已落盘，但清单缺失 · 重启 app 会补上",
+      status: { [ompInstaller] in ompInstaller.status() },
+      install: { [ompInstaller] in try await ompInstaller.ensureInstalled() },
+      uninstall: { [ompInstaller] in try await ompInstaller.uninstall() },
+      installer: ompInstaller),
+    ProbeKind(
+      id: "opencode", agentKind: "opencode", title: "opencode 插件", agent: "opencode",
+      notInstalledHint: "opencode 插件未安装 · 手机上看不到 opencode 会话",
+      manifestMissingHint: "opencode 插件已落盘，但清单缺失 · 重启 app 会补上",
+      status: { [opencodeInstaller] in opencodeInstaller.status() },
+      install: { [opencodeInstaller] in try await opencodeInstaller.ensureInstalled() },
+      uninstall: { [opencodeInstaller] in try await opencodeInstaller.uninstall() },
+      installer: opencodeInstaller),
+  ]
   private var dropHcState: (@Sendable () async -> Void)?
   private var dropHcChange: (@Sendable () async -> Void)?
   private let log = LogSink.shared
+
+  init() {
+    probes = probeKinds.map { ProbeSlot(kind: $0) }
+  }
 
   var running: Bool { server != nil }
 
@@ -129,14 +165,17 @@ final class BridgeRuntime: ObservableObject {
       // 配套版本 = 打进 app 的那份 plugin.json（mods-outdated）：会话里的 Mods 版本与它不符时报「版本旧」
       let live = LiveSessions(hc: hc, options: .init(
         log: { LogSink.shared.write($0) }, expectedModsVersion: modsInstaller.status().bundledVersion))
-      // 适配器登记处（agent-adapters 01）：按终端的 agent 种类分派会话内容；omp 的适配器靠探头对号（05）
+      // 适配器登记处（agent-adapters 01）：按终端的 agent 种类分派会话内容；omp、opencode 的适配器靠探头对号（05、10）
       let omp = OmpAdapter(hc: hc, log: { LogSink.shared.write($0) })
       ompAdapter = omp
+      let opencode = OpencodeAdapter(hc: hc, log: { LogSink.shared.write($0) })
+      opencodeAdapter = opencode
       let adapters = AdapterRegistry([
         ClaudeAdapter(
           hc: hc, live: live,
           hasTranscript: { pid in resolveSession(pid: pid)?.transcriptPath != nil }),
         omp,
+        opencode,
       ])
       let agents = HcAgentSource(
         hc: hc,
@@ -201,8 +240,9 @@ final class BridgeRuntime: ObservableObject {
       // 暂存的上报重试、终端没了的条目清理都靠跟着 hc 的变化
       dropLiveFollow = await live.follow()
       await startModsEndpoint(live: live, usage: usage)
-      // 终端结束时清掉 omp 对上的会话
+      // 终端结束时清掉 omp、opencode 对上的会话；opencode 那头 hc 状态里的会话号也在这时候核对
       dropOmpFollow = await omp.follow()
+      dropOpencodeFollow = await opencode.follow()
     } catch {
       startupError = "启动失败：\(error)"
       log.write(startupError!)
@@ -228,6 +268,7 @@ final class BridgeRuntime: ObservableObject {
     modsEndpoint = nil
     if let drop = dropLiveFollow { await drop(); dropLiveFollow = nil }
     if let drop = dropOmpFollow { await drop(); dropOmpFollow = nil }
+    if let drop = dropOpencodeFollow { await drop(); dropOpencodeFollow = nil }
     if let drop = dropApprovalsFollow { await drop(); dropApprovalsFollow = nil }
     if let drop = dropHcState { await drop(); dropHcState = nil }
     if let drop = dropHcChange { await drop(); dropHcChange = nil }
@@ -235,6 +276,7 @@ final class BridgeRuntime: ObservableObject {
     agentsSource = nil
     hcClient = nil
     ompAdapter = nil
+    opencodeAdapter = nil
     modsToken = nil
   }
 
@@ -285,20 +327,24 @@ final class BridgeRuntime: ObservableObject {
     }
   }
 
-  // MARK: - 上报入口（mods-live-channel 02；omp 探头自 agent-adapters 05 起共用）
+  // MARK: - 上报入口（mods-live-channel 02；omp 探头自 agent-adapters 05、opencode 插件自 10 起共用）
 
-  /// 回环端口上收探头的上报（Claude Code 的 Mods、omp 的探头），并把端口与口令写进各自的配置文件（它们启动后读它）。
-  /// 起不来只影响实时内容与 omp 的对号：Claude 的会话照旧有历史，发消息、确认卡都不受影响。
+  /// 回环端口上收探头的上报（Claude Code 的 Mods、omp 的探头、opencode 的插件），并把端口与口令写进各自的配置文件
+  /// （它们启动后读它）。起不来只影响实时内容与 omp、opencode 的对号：Claude 的会话照旧有历史，发消息、确认卡都不受影响。
   private func startModsEndpoint(live: LiveSessions, usage: AccountUsageBoard) async {
     let location = ModsLocation.standard()
     do {
       let token = try ModsToken.ensure(at: location.tokenURL)
       modsToken = token
       let omp = ompAdapter
+      let opencode = opencodeAdapter
       let endpoint = try await ModsIngestEndpoint.start(
         token: { token }, log: { LogSink.shared.write($0) },
         sink: ModsRouting.sink(usage: usage) { await live.ingest($0) },
-        probes: ["omp": { json in await omp?.ingest(json) ?? .unrecognized }])
+        probes: [
+          "omp": { json in await omp?.ingest(json) ?? .unrecognized },
+          "opencode": { json in await opencode?.ingest(json) ?? .unrecognized },
+        ])
       modsEndpoint = endpoint
       try ModsEndpointConfig(port: endpoint.port, token: token).write(to: location.endpointConfigURL)
       log.write("mods 上报入口：\(endpoint.host):\(endpoint.port)（配置 \(location.endpointConfigURL.path)）")
@@ -306,54 +352,48 @@ final class BridgeRuntime: ObservableObject {
       log.write("mods 上报入口启动失败：\(error)；实时内容不可用，其余照常")
       return
     }
-    writeOmpEndpointConfig()
+    for installer in probeKinds.compactMap(\.installer) { writeProbeEndpointConfig(installer) }
   }
 
-  /// omp 的探头装着才写它的配置：没装就别在 omp 的扩展目录里凭空造出一个子目录来。bridge 起入口时装着就写，
-  /// 运行中从菜单装上 / 升级后再补写（否则要等下一次启动 bridge 才对得上号）。
-  private func writeOmpEndpointConfig() {
-    guard ompInstaller.status().installed, let modsEndpoint, let modsToken else { return }
+  /// 目录发现式的探头（omp、opencode）装着才写它的上报配置：没装就别在 agent 的发现目录里凭空造出一个子目录来。
+  /// bridge 起入口时装着就写，运行中从菜单装上 / 升级后再补写（否则要等下一次启动 bridge 才对得上号）。
+  private func writeProbeEndpointConfig(_ installer: ProbeInstaller) {
+    guard installer.status().installed, let modsEndpoint, let modsToken else { return }
     do {
-      try ModsEndpointConfig(port: modsEndpoint.port, token: modsToken).write(to: ompInstaller.endpointConfigURL)
+      try ModsEndpointConfig(port: modsEndpoint.port, token: modsToken).write(to: installer.endpointConfigURL)
     } catch {
-      log.write("omp 探头的上报配置写不进去（\(ompInstaller.endpointConfigURL.path)）：\(error)")
+      log.write(
+        "\(installer.kind) \(installer.probeNoun)的上报配置写不进去（\(installer.endpointConfigURL.path)）：\(error)")
     }
   }
 
-  // MARK: - 探头（Mods 自 mods-live-channel 04，omp 探头自 agent-adapters 05）
+  // MARK: - 探头（Mods 自 mods-live-channel 04，omp 探头自 agent-adapters 05，opencode 插件自 10）
 
   private func slot(_ kind: ProbeKind) -> ProbeSlot? {
-    probes.first { $0.kind == kind }
+    probes.first { $0.kind.id == kind.id }
   }
 
   private func updateProbe(_ kind: ProbeKind, _ change: (inout ProbeSlot) -> Void) {
     var next = probes
-    guard let index = next.firstIndex(where: { $0.kind == kind }) else { return }
+    guard let index = next.firstIndex(where: { $0.kind.id == kind.id }) else { return }
     change(&next[index])
     probes = next
   }
 
-  private func probeStatus(_ kind: ProbeKind) -> ProbeInstallStatus {
-    switch kind {
-    case .mods: modsInstaller.status()
-    case .omp: ompInstaller.status()
-    }
-  }
-
   /// 把盘上的现状落到菜单上（只报真落在盘上的版本，不拿打进 app 的版本顶替）。
   private func showStatus(_ kind: ProbeKind) {
-    let status = probeStatus(kind)
+    let status = kind.status()
     updateProbe(kind) { $0.installed = status.installed; $0.label = kind.label(status) }
   }
 
   /// 菜单里每个探头那一行：装没装、落盘的是哪个版本。
   func refreshProbeStatuses() {
-    for kind in ProbeKind.allCases { showStatus(kind) }
+    for kind in probeKinds { showStatus(kind) }
   }
 
   /// 启动时调：用户在菜单里卸载过哪个就不再自动装哪个（装回去也走菜单）。
   func ensureProbesInstalled() async {
-    for kind in ProbeKind.allCases where ProbeAutoInstall.isEnabled(kind.agentKind) {
+    for kind in probeKinds where ProbeAutoInstall.isEnabled(kind.agentKind) {
       await runProbe(kind, "安装/更新", installing: true)
     }
   }
@@ -372,22 +412,18 @@ final class BridgeRuntime: ObservableObject {
   private func runProbe(_ kind: ProbeKind, _ verb: String, installing: Bool) async {
     guard slot(kind)?.busy == false else { return }
     updateProbe(kind) { $0.busy = true }
-    let mods = modsInstaller
-    let omp = ompInstaller
+    let install = kind.install
+    let uninstall = kind.uninstall
     let result: Result<Void, Error> = await Task.detached(priority: .utility) {
       do {
-        switch (kind, installing) {
-        case (.mods, true): _ = try await mods.ensureInstalled()
-        case (.mods, false): try await mods.uninstall()
-        case (.omp, true): _ = try await omp.ensureInstalled()
-        case (.omp, false): try await omp.uninstall()
-        }
+        if installing { _ = try await install() } else { try await uninstall() }
         return .success(())
       } catch {
         return .failure(error)
       }
     }.value
-    if case .success = result, kind == .omp, installing { writeOmpEndpointConfig() }
+    // 目录发现式的探头刚装上 / 升级了：它的上报配置跟着补上（opencode 监听着插件目录，这一写也让已开着的 opencode 立刻重新加载）
+    if case .success = result, installing, let installer = kind.installer { writeProbeEndpointConfig(installer) }
     var failure: String?
     updateProbe(kind) { probe in
       probe.busy = false
@@ -398,7 +434,7 @@ final class BridgeRuntime: ObservableObject {
         probe.error = "\(kind.title) \(verb)失败：\(error)"
       }
     }
-    if let failure { log.write("\(kind.rawValue): \(verb)失败：\(failure)") }
+    if let failure { log.write("\(kind.id): \(verb)失败：\(failure)") }
     showStatus(kind)
   }
 
@@ -503,52 +539,52 @@ final class LogSink: @unchecked Sendable {
   }
 }
 
-/// 装进 agent 里往 bridge 上报的那几样（GLOSSARY「探头」）：菜单里各占一组「装没装 · 卸载 / 装回 · 失败原因」。
-/// Mods 是 Claude Code 的那一个（mods-live-channel 04），omp 的探头是 agent-adapters 05 加的。
-enum ProbeKind: String, CaseIterable, Identifiable {
-  case mods
-  case omp
-
-  var id: String { rawValue }
-
+/// 装进 agent 里往 bridge 上报的那一样（GLOSSARY「探头」）：菜单里占一组「装没装 · 卸载 / 装回 · 失败原因」。
+/// 叫什么、装在哪个 agent 里、怎么查怎么装卸，都记在它自己身上——菜单那一层照着画，加一种探头只是多一项。
+/// Mods 是 Claude Code 的那一个（mods-live-channel 04），omp 的探头是 agent-adapters 05 加的，opencode 的插件是 10 加的。
+struct ProbeKind {
+  /// 标识（日志里记「哪一种装 / 卸失败」）。
+  let id: String
   /// 「启动时自动装」的开关按 agent 种类记（``ProbeAutoInstall``）：Mods 沿用它一直在用的键。
-  var agentKind: String {
-    switch self {
-    case .mods: "claude-code"
-    case .omp: "omp"
-    }
-  }
-
+  let agentKind: String
   /// 菜单里的叫法。
-  var title: String {
-    switch self {
-    case .mods: "Mods"
-    case .omp: "omp 探头"
-    }
-  }
-
+  let title: String
   /// 它装在哪个 agent 里。
-  private var agent: String {
-    switch self {
-    case .mods: "Claude Code"
-    case .omp: "omp"
-    }
+  private let agent: String
+  /// 菜单里那一行说明：没装、落盘了但清单缺失。只报真落在盘上的版本，不拿打进 app 的版本顶替。
+  private let notInstalledHint: String
+  private let manifestMissingHint: String
+  /// 怎么查落盘的现状、怎么装、怎么卸（要跑外部命令）。
+  let status: @Sendable () -> ProbeInstallStatus
+  let install: @Sendable () async throws -> ProbeInstallOutcome
+  let uninstall: @Sendable () async throws -> Void
+  /// 目录发现式的探头（omp、opencode）的安装器：bridge 给它写上报配置要用。Mods 要向 Claude Code 登记，是 nil。
+  let installer: ProbeInstaller?
+
+  init(
+    id: String, agentKind: String, title: String, agent: String,
+    notInstalledHint: String, manifestMissingHint: String,
+    status: @escaping @Sendable () -> ProbeInstallStatus,
+    install: @escaping @Sendable () async throws -> ProbeInstallOutcome,
+    uninstall: @escaping @Sendable () async throws -> Void,
+    installer: ProbeInstaller?
+  ) {
+    self.id = id
+    self.agentKind = agentKind
+    self.title = title
+    self.agent = agent
+    self.notInstalledHint = notInstalledHint
+    self.manifestMissingHint = manifestMissingHint
+    self.status = status
+    self.install = install
+    self.uninstall = uninstall
+    self.installer = installer
   }
 
   /// 菜单里那一行说明（只报真落在盘上的版本，不拿打进 app 的版本顶替）。Mods 的四句与 mods-live-channel 04 起逐字相同。
   func label(_ status: ProbeInstallStatus) -> String {
-    guard status.installed else {
-      return switch self {
-      case .mods: "Mods 未安装 · 新开的 Claude Code 会话没有实时内容"
-      case .omp: "omp 探头未安装 · 手机上看不到 omp 会话"
-      }
-    }
-    guard let version = status.version else {
-      return switch self {
-      case .mods: "Mods 已登记，但文件缺失 · 重启 app 会补上"
-      case .omp: "omp 探头已落盘，但清单缺失 · 重启 app 会补上"
-      }
-    }
+    guard status.installed else { return notInstalledHint }
+    guard let version = status.version else { return manifestMissingHint }
     if status.filesStale {
       return "\(title) \(version) · 已装进 \(agent)（待更新到 \(status.bundledVersion ?? "?")）"
     }
@@ -556,7 +592,7 @@ enum ProbeKind: String, CaseIterable, Identifiable {
   }
 }
 
-/// 一个探头在菜单上的状态。
+/// 一种探头在菜单上的状态。
 struct ProbeSlot: Identifiable {
   let kind: ProbeKind
   var installed = false
@@ -565,6 +601,6 @@ struct ProbeSlot: Identifiable {
   var label = ""
   var error: String?
 
-  var id: ProbeKind { kind }
+  var id: String { kind.id }
 }
 #endif
