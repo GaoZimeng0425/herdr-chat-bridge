@@ -7,12 +7,13 @@
 //
 // 用法：bun opencode_probe_harness.mjs <装好的插件目录>
 // stdin 每行一条 JSON 命令：
-//   {"cmd":"start","term":"t2","route":{…},"version":"2.4.5"}
-//       import 模块、调 setup。term 为 null = 环境里没有终端号；route 缺省是首页 {"type":"home"}；version 缺省 "2.4.5"
+//   {"cmd":"start","term":"t2","route":{…},"version":"2.4.5","routeThrows":false}
+//       import 模块、调 setup。term 为 null = 环境里没有终端号；route 缺省是首页 {"type":"home"}；version 缺省 "2.4.5"；
+//       routeThrows 为 true = 宿主取当前路由的函数抛错（坏的宿主）
 //   {"cmd":"reload",…}   照 opencode 重新加载的样子：先调旧实例的收摊函数，再重新 import（模块从头求值）、调 setup；
 //                       参数同 start，省略的沿用上一次的
 //   {"cmd":"unload"}     调收摊函数（卸载；之后它不该再有任何动作）
-//   {"cmd":"route","route":{…}}   换当前路由（插件要等下一眼看路由才发现，见 tick）
+//   {"cmd":"route","route":{…},"routeThrows":false}   换当前路由（插件要等下一眼看路由才发现，见 tick）；也能改 routeThrows
 //   {"cmd":"tick"}       让它隔一会儿看一眼当前路由的那个间隔定时器现在响一次
 //   {"cmd":"fire"}       让它排的下一次尝试（心跳 / 重试）现在就发生
 //   {"cmd":"hold"} / {"cmd":"release"}   攥住它发出的下一条请求不回 / 放开（制造「一条请求还在路上」；只攥那一条，之后的照常发）
@@ -137,18 +138,26 @@ let route = { type: "home" };
 function context(version) {
   return {
     app: { version, channel: "test" },
-    ui: { router: { current: () => route } },
+    ui: {
+      router: {
+        current: () => {
+          if (options.routeThrows) throw new Error("route unavailable");
+          return route;
+        },
+      },
+    },
   };
 }
 
 let cleanup = null;
 let generation = 0;
-let options = { term: "t2", route: { type: "home" }, version: "2.4.5" };
+let options = { term: "t2", route: { type: "home" }, version: "2.4.5", routeThrows: false };
 
 function applyOptions(command) {
   if ("term" in command) options.term = command.term;
   if ("route" in command) options.route = command.route;
   if ("version" in command) options.version = command.version;
+  if ("routeThrows" in command) options.routeThrows = !!command.routeThrows;
   if (options.term === null) delete process.env.HC_TERMINAL_ID;
   else process.env.HC_TERMINAL_ID = options.term;
   route = options.route;
@@ -206,7 +215,7 @@ const commands = {
     unload();
   },
   route(command) {
-    route = command.route;
+    applyOptions(command);
   },
   fire() {
     // 排着几个时先响等得最短的那个

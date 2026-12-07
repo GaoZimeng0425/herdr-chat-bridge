@@ -101,11 +101,20 @@ async function post(payload) {
 export default {
   id: "herdr-chat-bridge",
   setup(context) {
-    // 取当前路由：宿主没给、或给了个坏的，都当「一直没有会话号」，不让 setup 抛出去（抛了 opencode 会在界面上报插件失败）
+    // 取当前路由：宿主没给、给了个坏的、或取的时候抛了，都当「现在没有会话号」。这个函数自己不抛——setup 里、定时器回调里、
+    // 发送的路上都直接调它，抛了就是这个界面进程里的未捕获异常（在 setup 里抛，opencode 还会在界面上报插件失败）
     let current = () => "";
     try {
       const router = context && context.ui && context.ui.router;
-      if (router && typeof router.current === "function") current = () => sessionIdOf(router.current());
+      if (router && typeof router.current === "function") {
+        current = () => {
+          try {
+            return sessionIdOf(router.current());
+          } catch (err) {
+            return "";
+          }
+        };
+      }
     } catch (err) {
       current = () => "";
     }

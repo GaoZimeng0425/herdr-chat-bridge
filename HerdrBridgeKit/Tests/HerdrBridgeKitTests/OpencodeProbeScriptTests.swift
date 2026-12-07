@@ -118,6 +118,28 @@ struct OpencodeProbeScriptTests {
     await world.shutdown()
   }
 
+  // MARK: - 宿主坏了
+
+  /// 宿主取当前路由的函数抛错：setup 不抛（抛了 opencode 会在界面上报插件失败）、照样交回收摊函数，当「还没有会话号」报到；
+  /// 之后宿主好了，下一眼看到会话号照常报。
+  @Test func aBrokenRouterDoesNotBreakThePlugin() async throws {
+    try await withPlugin { world in
+      let harness = world.harness
+      harness.send(["cmd": .string("start"), "route": session("ses_a"), "routeThrows": .bool(true)])
+
+      let posted = await harness.nth("posted", 1)
+      #expect(await harness.nth("setup", 1)?["returnsCleanup"]?.bool == true, "setup 交回了收摊函数")
+      #expect(posted?["sid"]?.string == "", "取不到路由当还没有会话号")
+      #expect(await harness.all("harnessError").isEmpty, "实验台没接到 setup 抛的错")
+
+      harness.send(["cmd": .string("route"), "routeThrows": .bool(false)])
+      harness.send(["cmd": .string("tick")])
+      let switched = await harness.nth("posted", 2)
+      #expect(switched?["why"]?.string == "switch")
+      #expect(switched?["sid"]?.string == "ses_a")
+    }
+  }
+
   // MARK: - 报到
 
   /// 插件一加载就报一次到，带齐 bridge 要的几样：agent 种类、事件、会话号、终端号、进程号、插件与 opencode 的版本、口令；
