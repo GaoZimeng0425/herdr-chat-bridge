@@ -1,6 +1,6 @@
 # 09: omp 提问
 
-**What to build:** omp 向你提单选、多选或填空时，手机上出提问卡，你能答；bridge 按实测过的按键序列替你操作 omp 的原生提问框。手机看不懂的
+**What to build:** omp 向你提单选、多选或填空时，手机上出提问卡，你能答；bridge 按实测过的按键序列替你操作 omp 的原生框。手机看不懂的
 表单（一次多题、特殊控件）显示原文并提示去 Mac 回答。你在 Mac 上答了，手机上的卡撤掉。
 
 来源：`.scratch/agent-adapters/spec.md`（omp 适配器的提问；Further Notes 里 2026-12-04 的实测）。
@@ -36,9 +36,9 @@
 
 **探头怎么知道 omp 在提问（与票面不同）**：票面写「转发 `ask` 的执行前调用」，那是 `tool_call` 事件——订了它 omp 就不再提前启动子代理
 （与票 08 同一个坑，`speculation/host.ts` 里写死的四个事件）。改用探头本来就订着的两个：`tool_execution_start`（`toolName == "ask"`，
-带 `args`，在对话框弹出之前一刻发出）与 `tool_execution_end`（带这次调用的结果，对话框一关就发）。
+带 `args`，在原生框弹出之前一刻发出）与 `tool_execution_end`（带这次调用的结果，原生框一关就发）。
 
-**omp 19.4.7 提问框的按键模型**（源码 `ui/forms/html-form/model.ts`，下面每一条都在真 omp 上按过、模型收到的答案核对过）：
+**omp 19.4.7 原生框的按键模型**（源码 `ui/forms/html-form/model.ts`，下面每一条都在真 omp 上按过、模型收到的答案核对过）：
 
 | 形态 | 高亮起点 | 按键 | 模型收到 |
 |---|---|---|---|
@@ -65,11 +65,11 @@
   `backslash`。**打不进去**：`_ : @ # ! ? ( ) * + ~ |` 等带 shift 的符号（hc 没有键名，`shift+1` 打出来还是 `1`）和所有非 ASCII。
   一次 `hc keys` 调用 40–300 毫秒；hc 没有撤回已排队的键的办法。
 - **结束信号**：`tool_execution_end` 带 `details.answers`（`[{name, question, answer}]`，`answer` 是选项的文字、`Other: <文字>` 或填的文字）
-  与给模型的正文（`User answers:\n{…}`）。在 Mac 上按 Esc：第一下只是把按键交还输入框（对话框还开着、hc 仍报需要你），第二下才取消
-  ——结果 `isError: true`、正文 `Ask input was cancelled`。hc 状态在提问框开着时是 `blocked` + `kind: "question"`，`msg` 是这道题的问题。
-- **提问的开始事件比对话框早**（两处实测，决定了卡片什么时候挂）：① 同一批里「先一个要审批的 bash、再一个 ask」——两个 `tool_execution_start`
+  与给模型的正文（`User answers:\n{…}`）。在 Mac 上按 Esc：第一下只是把按键交还输入框（原生框还开着、hc 仍报需要你），第二下才取消
+  ——结果 `isError: true`、正文 `Ask input was cancelled`。hc 状态在原生框开着时是 `blocked` + `kind: "question"`，`msg` 是这道题的问题（= 第一个有名字的控件的问题，`#showLocalFormDialog`）。
+- **提问的开始事件比原生框早**（两处实测，决定了卡片什么时候挂）：① 同一批里「先一个要审批的 bash、再一个 ask」——两个 `tool_execution_start`
   几乎同时发出，这时开着的是**审批框**（`kind: "permission"`）；此刻答提问，`down enter` 落在审批框上 = 「本次会话都批准」。
-  ② 同一批里连着两个 ask——两个开始事件相差 1 毫秒，第二个的对话框要等第一个答完才弹（hc 直接从 `blocked/question` 的第一题
+  ② 同一批里连着两个 ask——两个开始事件相差 1 毫秒，第二个的原生框要等第一个答完才弹（hc 直接从 `blocked/question` 的第一题
   变成第二题，中间不离开 blocked）。所以：**一个终端同时只挂一张提问卡，且等 hc 报「需要你 + kind 是 question」才挂**。
 - hc 的 `terminal.keys` 说明里写着「等约 3 秒没人按键后才发」，没法在没有人敲键盘的情况下实测它等不等；按它可能等来设计（发完一步
   再核对一次）。
@@ -80,8 +80,23 @@
 ### 设计（据上面的结论定；实现细节见技术方案 §7.12）
 
 - 探头 0.3.1 → 0.4.0：`ask` 开始 / 结束各报一条实时条目（`question` / `question_end`，走现成的 `live` 通道：按序、没送到重发、bridge 按
-  序号只认第一次）；提问还开着时每次心跳把 `question` 再报一遍（bridge 重启后卡自己回来）。
-- bridge 解析表单（只收保守的一小部分）：恰好一道题（一个控件组）的单选 / 多选 / 下拉 / 文本框；其余一律「原文 + 去 Mac」。卡片内容沿用
-  现成的选择题卡（选项 + 「或者直接输入…」= omp 的 Other 行）。
-- 作答 = 分步发键，每步之前核对「卡还挂着、hc 报 blocked 且 kind 是 question」；发完回车等 omp 那头的结束信号（3 秒），拿 omp 实际
-  收到的答案与手机上选的核对：对上 → 已作答；对不上 → 报错并撤卡；没等到 → 报错、卡不撤。
+  序号只认第一次）；提问还开着时每次心跳把 `question` 再报一遍（bridge 重启后卡自己回来）；表单超过 64 KiB 不带、标 `big`。
+- bridge 读表单（`OmpQuestion`：`HtmlLite` 解析 + `FormBuilder` 照 omp 的规矩归组 + `OmpQuestionForm` 取舍）：只收保守的一小部分——
+  恰好一道题的单选 / 多选 / 下拉 / 文本框；其余一律「原文 + 去 Mac」。卡片沿用现成的选择题卡（选项 + 「直接输入」= omp 的 Other 行），
+  协议加 `QuestionPrompt.mac_only`（原文）与 `Question.context`（说明）两个只增不改的字段。
+- **什么时候挂卡（实现时定下来的，比原先「等 hc 报需要你 + kind 是 question」更严）**：omp 开着原生框时报给 hc 的 `msg` 就是
+  「第一个有名字的控件的问题」（源码 `#showLocalFormDialog` → OSC 7501，`encodeMsg` 收空白、截 2048 字节），bridge 用同一个算法算出
+  这句话，**一字不差才挂**——连着两个提问、或者前面排着 hook 的输入框时，对着别的框发键就是替人答别的题。对不上时等 hc 的状态与
+  开着的提问都稳了 500 毫秒再说（连着两个提问时 hc 的 `msg` 与探头的结束信号谁先谁后不保证）；稳了还是对不上，不猜：最老的那个
+  按「去 Mac」挂。`HcStatus` 为此多了 `kind`。
+- 作答 = 分步发键，每一步之前核对「这道题还开着、卡还挂着、hc 报的正是这道题」；提交的回车永远是最后一步、单独一步。
+- **发完核对（回执等到 omp 收下才回）**：3 秒内等 `question_end`，拿 omp 收到的答案与手机上选的比。对上 = 已作答；对不上 = 按
+  「在别处答了」撤卡、回 `FAILED_PRECONDITION`（`answer_mismatch`，带 omp 实际收到的答案）；没等到、或者发键发到一半出了岔子
+  （hc 报错、认不准原生框还开不开——位次从此数不准）= **不撤卡**，但卡换成「去 Mac」的、这道题手机上不再答，回 `UNAVAILABLE`
+  （`answer_unconfirmed`）；omp 那头后来报了、答案对得上，卡仍按已作答撤。同一条确认的作答在路上时再答回 `answer_in_progress`。
+  （原先设计里写的是「对不上 → 报错并撤卡；没等到 → 报错、卡不撤」，实现时把「卡不撤」落实成了「换成去 Mac 的卡」：留着能答的
+  样子却答不了，等于骗人。）
+- 挂起审批表多接一种「按键作答」的来源（没有等回话的请求，作答交给一个闭包去发）；`end` / `endAll` 对「结束信号由 agent 那头报」
+  的通用。
+- Android：`mac_only` → 只读卡（原文 + 去 Mac 回答）；题目下面显示说明；没有选项的题是填空；作答失败时服务端给了原因的照说
+  （原先固定「作答没送达，请重试」）。
