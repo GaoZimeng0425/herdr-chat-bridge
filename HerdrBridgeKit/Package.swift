@@ -9,6 +9,8 @@ let package = Package(
   platforms: [.macOS(.v15), .iOS(.v18)],
   products: [
     // macOS 服务端全套（05 票由 mac app 依赖）
+    // 配对码格式：服务端与客户端 target 共用一份定义（M 票）
+    .library(name: "HerdrPairing", targets: ["HerdrPairing"]),
     .library(name: "HerdrBridgeKit", targets: ["HerdrBridgeKit"]),
     // proto 生成代码独立模块：iOS 客户端只 import 这份，不带服务端实现（07 票）
     .library(name: "HerdrBridgeKitProto", targets: ["HerdrBridgeKitProto"]),
@@ -34,9 +36,13 @@ let package = Package(
       ]
     ),
     .target(
+      name: "HerdrPairing"
+    ),
+    .target(
       name: "HerdrBridgeKit",
       dependencies: [
         "HerdrBridgeKitProto",
+        "HerdrPairing",
         .product(name: "GRPCCore", package: "grpc-swift-2"),
         .product(name: "GRPCNIOTransportHTTP2", package: "grpc-swift-nio-transport"),
         .product(name: "GRPCProtobuf", package: "grpc-swift-protobuf"),
@@ -49,6 +55,7 @@ let package = Package(
       name: "HerdrChatClient",
       dependencies: [
         "HerdrBridgeKitProto",
+        "HerdrPairing",
         .product(name: "GRPCCore", package: "grpc-swift-2"),
         .product(name: "GRPCNIOTransportHTTP2", package: "grpc-swift-nio-transport"),
         .product(name: "GRPCProtobuf", package: "grpc-swift-protobuf"),
