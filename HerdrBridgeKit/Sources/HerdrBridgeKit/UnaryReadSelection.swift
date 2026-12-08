@@ -1,5 +1,3 @@
-import Foundation
-
 /// 一元查询（HistoryProjected / ImageProjected / ToolDetailProjected）从哪条流取数的选择规则。
 ///
 /// 不能再按字典顺序取「第一个答得上的流」：同一终端可能有手机、Pad 各一条 OpenProjected 流，
