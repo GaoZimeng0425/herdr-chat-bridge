@@ -156,8 +156,10 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   - 已知边界（技术方案 §9 第 15 条）：对上号之后手机上是空会话（11 之前）；**手机上发的句子不显示在会话里、像没发过（其实到了）**；
     落点不看 `XDG_CONFIG_HOME` / `OPENCODE_CONFIG_DIR`；不在 hc 终端里开的 opencode 不报到；换会话后至多 300 毫秒报到；
     bridge 重启后 1–8 秒重新对上。
-  - **下一步 = 票 11（opencode 历史）**，票面与 spec 现成；历史在 `OpencodeAdapter.open` 里做（适配器自己知道对上的会话号）。
-    worktree `herdr-agent-adapters` 留着（停在 `af7c240`，比 main 落后，开工前先快进到 main）。建议新开会话。
+  - **票 11（opencode 历史）2026-12-08 在做**：代码在分支 `feature/agent-adapters`（worktree `herdr-agent-adapters`，已快进到 main）——
+    词典历史侧、服务客户端、适配器的历史（含「不可用」与心跳时恢复、撤销点）都已提交，用例在分支上是绿的；长会话用例与 Android 的
+    「不可用」提示改完了但还没编译（当时机器 CPU 紧张）。还欠：编译运行那两处、全量、评审、合并部署、真机核验。**别的会话别重复开工**；
+    要接着做先读票面的「进度」（`.scratch/agent-adapters/issues/11-opencode-history.md`）。
 - **agent-adapters 09「omp 提问」已合并部署（2026-12-07，ff 到 `af7c240`：代码 `e51ac65` + `2c378b7` + `e955954` + `2a25446` + 文档 `b90c674` +
   评审返修 `af7c240`；bridge 19:05 从 main 部署、APK 19:03 从 main 出；探头 0.3.1 → 0.4.0；部署租约归 main。部署后的收尾——票面、这一条、
   定稿代码上的全量与变异——是 2026-12-08 凌晨补的）**：omp 问你一道题（`ask` 工具）时手机上出提问卡，你选了什么 omp 就收到什么。
