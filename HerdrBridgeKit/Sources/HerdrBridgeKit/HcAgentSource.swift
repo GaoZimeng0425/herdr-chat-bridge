@@ -145,6 +145,11 @@ public actor HcAgentSource: AgentSource {
   /// blocked 有挂起审批时状态起点改取最早那条的产生时刻（10 票；挂起审批表各 agent 共用）。
   /// 分支每次现读 cwd 所在仓库的 HEAD（session-info 01，随 hc 事件重算、无定时器）。
   /// 非 agent 子终端不读会话文件、不读分支。
+  /// 存在性检查只查 hc 终端表：不能走 ``snapshot``（那会为每条终端倒读会话、读 git HEAD）。
+  public func hasTerminal(_ terminal: String) async -> Bool {
+    await hc.get(terminal) != nil
+  }
+
   private func agentView(_ t: HcTerminal) async -> Bridge_V1_Agent {
     guard t.isAgent else {
       return toAgent(t, hasTranscript: false)
@@ -153,9 +158,15 @@ public actor HcAgentSource: AgentSource {
     if t.status?.state == .blocked, let since = await pendingSince(t.address) {
       facts.tail.stateSince = since
     }
+    // 读 HEAD 与倒读会话一样是同步磁盘 I/O：卸出 actor，别堵住 Watch 的事件扇出。
+    let branch = await Self.readBranch(cwd: t.sessionCwd)
     return toAgent(
-      t, hasTranscript: facts.hasTranscript, tail: facts.tail, branch: readGitBranch(cwd: t.sessionCwd),
-      tools: facts.tools)
+      t, hasTranscript: facts.hasTranscript, tail: facts.tail, branch: branch, tools: facts.tools)
+  }
+
+  /// 同步读盘放到并发执行器上（与 ClaudeAdapter 的 nonisolated 读法一致）。
+  nonisolated private static func readBranch(cwd: String) async -> String {
+    readGitBranch(cwd: cwd)
   }
 
   /// 快照里的 agents：live agent 以及有 parent 的非 agent 子终端（HcTerminal.isListedInWatch）。

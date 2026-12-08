@@ -156,7 +156,9 @@ public actor ClaudeAdapter: AgentAdapter {
 
   /// 卡片上 Claude 给的几项：一次倒读会话 jsonl 末尾取齐状态起点、模型、effort 与上下文用量（`deriveTranscriptTail`）；
   /// 角标取 Claude 上报给 hc 的记录条数（subagent 与正在跑的命令）。
-  public func cardFacts(for row: HcTerminal) -> CardFacts {
+  /// 倒读几千字节到几百 MB 的会话是同步磁盘 I/O：nonisolated 让它在并发执行器上跑，
+  /// 不堵住这个 actor 上的会话打开/翻页/取图（与 readProjected / readImage 同一口径）。
+  nonisolated public func cardFacts(for row: HcTerminal) async -> CardFacts {
     let pid = row.foreground?.pid
     return CardFacts(
       hasTranscript: pid.map(hasTranscript) ?? false,

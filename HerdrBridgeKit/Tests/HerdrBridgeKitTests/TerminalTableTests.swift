@@ -115,6 +115,15 @@ struct TerminalTableTests {
     #expect(table.get("t47")?.title == "新标题")
   }
 
+  @Test func staleMissedSnapshotCannotRollBackTheTable() {
+    var table = TerminalTable()
+    _ = table.applySnapshot(seq: 10_131, terminals: [snapTerm])
+    let changed = table.applySnapshot(seq: 10_119, terminals: [])
+    #expect(changed == [])
+    #expect(table.list().map(\.address) == ["t47"])
+    #expect(table.lastSeq == 10_131)
+  }
+
   @Test func staleSeqEventsAreDropped() {
     var table = TerminalTable()
     table.applySnapshot(seq: 10_131, terminals: [snapTerm])

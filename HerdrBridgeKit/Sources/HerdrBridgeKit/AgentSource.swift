@@ -118,6 +118,10 @@ public struct AgentView: Sendable {
 /// 01 为内存假实现（``InMemoryAgentSource``，loopback 契约测试用）；
 /// 02 票换成真 HcClient（hc 事件 → Agent 映射 + 空间聚合，逻辑移植 spaceView.ts）。
 public protocol AgentSource: Sendable {
+  /// 这个终端在表里吗（CommandsService 校验用）。真源直接查 hc 终端表，不必为一次存在性检查
+  /// 物化整张 Agent 视图（那会为每条终端倒读会话文件）。假源走 ``snapshot`` 的默认实现。
+  func hasTerminal(_ terminal: String) async -> Bool
+
   /// 当前全量（Watch 流首条快照）。
   func snapshot() async -> AgentView
 
@@ -134,6 +138,12 @@ public protocol AgentSource: Sendable {
   /// 返回更新后的 agent；未知终端返回 nil（服务层映射 NOT_FOUND）。
   /// 数据后端不可用等错误直接抛（服务层映射状态码，如 hc 断线 → UNAVAILABLE）。
   func setLabel(terminal: String, labels: [String: String]) async throws -> Bridge_V1_Agent?
+}
+
+extension AgentSource {
+  public func hasTerminal(_ terminal: String) async -> Bool {
+    await snapshot().agents.contains { $0.terminal == terminal }
+  }
 }
 
 /// 内存假 agent 源：loopback 测试与本地起服务端的演示数据。

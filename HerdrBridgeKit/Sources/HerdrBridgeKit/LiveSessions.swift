@@ -140,8 +140,19 @@ public actor LiveSessions {
   private enum Queued {
     case report(ParkedItem)
     case probe(sessionId: String)
+
+    var byteSize: Int {
+      switch self {
+      case .report(let item): return item.bytes
+      case .probe: return 0
+      }
+    }
   }
   private var queue: [Queued] = []
+  /// 待处理队列也要有界：`parked` 的上限挡不住一份接一份的上报在 drain 里排队（每次处理都 await hc 查终端）。
+  private var queueBytes = 0
+  private static let queueCountLimit = 4_096
+  private static let queueBytesLimit = 16 << 20
   private var draining = false
   private var dropHcChange: (@Sendable () async -> Void)?
 
@@ -157,7 +168,7 @@ public actor LiveSessions {
     case .hello, .turnDone, .commands, .usage: guard report.agentId == nil else { return }
     case .row, .delta, .tool, .prompt: break
     }
-    queue.append(.report(ParkedItem(report: report, at: options.now(), bytes: report.sizeEstimate)))
+    enqueue(.report(ParkedItem(report: report, at: options.now(), bytes: report.sizeEstimate)))
     kick()
   }
 
@@ -167,11 +178,41 @@ public actor LiveSessions {
     Task { await self.drain() }
   }
 
+  /// 入队并限量：超了先丢最旧的（正文片段落盘后会被正式消息取代）；丢的时候记一笔日志。
+  private func enqueue(_ item: Queued) {
+    queue.append(item)
+    queueBytes += item.byteSize
+    trimQueue(droppingFromFront: true)
+  }
+
+  private func dequeue() -> Queued {
+    let item = queue.removeFirst()
+    queueBytes -= item.byteSize
+    return item
+  }
+
+  private func trimQueue(droppingFromFront: Bool) {
+    var dropped = 0
+    if droppingFromFront {
+      while (queue.count > Self.queueCountLimit || queueBytes > Self.queueBytesLimit), let first = queue.first {
+        queue.removeFirst()
+        queueBytes -= first.byteSize
+        dropped += 1
+      }
+    } else {
+      while queue.count > Self.queueCountLimit || queueBytes > Self.queueBytesLimit, let last = queue.last {
+        queue.removeLast()
+        queueBytes -= last.byteSize
+        dropped += 1
+      }
+    }
+    if dropped > 0 { options.log("mods: 待处理队列超限，丢掉 \(dropped) 份上报") }
+  }
+
   private func drain() async {
     expireParked()
     while !queue.isEmpty {
-      let queued = queue.removeFirst()
-      await process(queued)
+      await process(dequeue())
     }
     draining = false
   }
@@ -472,7 +513,10 @@ public actor LiveSessions {
     // hc 表变了，暂存着的可能现在对得上：每个会话排一个「再试一次」到队首；
     // 试成了 process 会把该会话暂存的一并按序补上
     if !parked.isEmpty {
-      queue.insert(contentsOf: parked.keys.sorted().map { Queued.probe(sessionId: $0) }, at: 0)
+      let probes = parked.keys.sorted().map { Queued.probe(sessionId: $0) }
+      queue.insert(contentsOf: probes, at: 0)
+      queueBytes += probes.reduce(0) { $0 + $1.byteSize }
+      trimQueue(droppingFromFront: false)  // probe 插在队首：超限时丢队尾的新上报，保住重试标记
       retryNow.formUnion(parked.keys)
       kick()
     }

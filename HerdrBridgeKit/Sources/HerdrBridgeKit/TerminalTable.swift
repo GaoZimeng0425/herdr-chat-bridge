@@ -14,6 +14,9 @@ public struct TerminalTable: Sendable, Equatable {
   /// events.subscribe 结果与 missed 通知都走这里：整表替换。
   @discardableResult
   public mutating func applySnapshot(seq: Int64, terminals: [HcTerminal]) -> [String] {
+    // event 路径有同样的门槛：迟到的 missed 快照不能把整表和 lastSeq 拉回去，
+    // 否则它之后的真事件都会被当成旧事件静默丢掉。
+    guard seq > lastSeq else { return [] }
     rows = terminals.reduce(into: [:]) { $0[$1.address] = $1 }
     order = []
     for terminal in terminals where rows[terminal.address] != nil {

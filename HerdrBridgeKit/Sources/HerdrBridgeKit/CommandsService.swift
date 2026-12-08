@@ -16,8 +16,7 @@ struct CommandsService: Bridge_V1_CommandsService.SimpleServiceProtocol {
     request: Bridge_V1_ListCommandsRequest,
     context: ServerContext
   ) async throws -> Bridge_V1_ListCommandsReply {
-    let view = await agents.snapshot()
-    guard view.agents.contains(where: { $0.terminal == request.terminal }) else {
+    guard await agents.hasTerminal(request.terminal) else {
       throw RPCError(code: .notFound, message: "未知终端：\(request.terminal)")
     }
     let items = try await commands.commands(for: request.terminal)
