@@ -15,7 +15,8 @@ import HerdrBridgeKitProto
 ///   不这么报的话，手机会一直挂着上一条会话。
 /// - **hc 状态里的会话号只作核对**：opencode 在忙 / 等人时经 OSC 7501 报的子记录按会话号列出（hc `records` 的键，
 ///   ``HcTerminal/recordIds``）。与插件报的当前会话对不上就记一笔日志，以插件为准、不动对上的会话——开了多个标签页时当前标签页
-///   空闲、另一条在忙，对不上是正常的；插件比 hc 晚看到换会话的一小会儿也一样。
+///   空闲、另一条在忙，对不上是正常的；插件比 hc 晚看到换会话的一小会儿也一样。别的界面终端里一条会话在忙时，这个终端的
+///   hc 记录里也会列它（界面共用一个后台服务）——那是别的终端对上的会话，不算对不上、不记。
 /// - 终端结束时在「hc 表变了」时顺手清掉它对上的会话、结束它上面开着的流（手机重开时 bridge 说这条终端不在了），没有定时器。
 public actor OpencodeAdapter: AgentAdapter {
 
@@ -134,15 +135,18 @@ public actor OpencodeAdapter: AgentAdapter {
   }
 
   /// hc 报的在忙 / 等人的会话里没有插件报的当前会话：记一笔，以插件为准。同一件事只记一次。
+  /// opencode 的界面共用一个后台服务：哪条会话在忙，别的界面终端的 hc 记录里也会列它（2026-12-08 真机日志）——列的恰好是
+  /// 别的终端对上的会话时不算对不上，只有谁都没对上的会话才是真的解释不了。
   private func crossCheck(_ row: HcTerminal) {
-    guard let bound = book[row.address], !row.recordIds.isEmpty, !row.recordIds.contains(bound.sessionId) else {
-      return
-    }
-    let signature = bound.sessionId + "\u{1f}" + row.recordIds.joined(separator: "\u{1f}")
+    guard let bound = book[row.address], !row.recordIds.isEmpty else { return }
+    let boundElsewhere = book.sessions.filter { $0.key != row.address }.map(\.value.sessionId)
+    let unexplained = row.recordIds.filter { $0 != bound.sessionId && !boundElsewhere.contains($0) }
+    guard !unexplained.isEmpty else { return }
+    let signature = bound.sessionId + "\u{1f}" + unexplained.joined(separator: "\u{1f}")
     if crossChecks[row.address, default: []].insert(signature).inserted {
       let current = bound.sessionId.isEmpty ? "（还没有编号的新会话）" : " " + bound.sessionId
       log(
-        "opencode: hc 报终端 \(row.address) 在忙 / 等人的会话是 \(row.recordIds.joined(separator: "、"))，"
+        "opencode: hc 报终端 \(row.address) 在忙 / 等人的会话是 \(unexplained.joined(separator: "、"))，"
           + "插件报的当前会话是\(current)，对不上；以插件为准")
     }
   }

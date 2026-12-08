@@ -402,6 +402,26 @@ struct OpencodeProbeLoopbackTests {
     }
   }
 
+  /// opencode 的界面共用一个后台服务：别的终端里一条会话在忙，这个终端的 hc 记录里也会列它（2026-12-08 真机日志）。
+  /// 列的恰好是别的终端对上的会话时不算对不上、不记日志；列的是谁都没对上的会话才记。
+  @Test func aBusySessionFromAnotherTerminalIsNotAMismatch() async throws {
+    let frames = [
+      statusFrame(101, "t2", "working", sessions: ["ses_b"]),
+      statusFrame(102, "t2", "working", sessions: ["ses_b", "ses_other"]),
+    ]
+    try await withWorld(frames: frames) { world, gate in
+      #expect(await posted(world, hello(sid: "ses_a")) == 200)
+      #expect(await posted(world, hello(sid: "ses_b", term: "t3", pid: 3003)) == 200)
+      gate.open()
+      let caughtUp = await awaitUntil { await world.hc.get("t2")?.recordIds == ["ses_b", "ses_other"] }
+      #expect(caughtUp)
+      try await Task.sleep(for: .milliseconds(300))
+      let mismatches = world.log.lines.filter { $0.contains("对不上；以插件为准") }
+      #expect(mismatches.count == 1, "只有谁都没对上的那一条算对不上：\(world.log.lines)")
+      #expect(mismatches.first?.contains("在忙 / 等人的会话是 ses_other，") == true, "\(mismatches)")
+    }
+  }
+
   // MARK: - 卡片
 
   /// 卡片上「有可打开的会话记录」：对上了有编号的会话才有；还没对上、或者还没有会话号的新会话没有。
