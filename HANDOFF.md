@@ -129,8 +129,9 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 ## 下一步
 
 - **agent-adapters 10「opencode 对号插件」已合并部署（2026-12-08，代码 ff 到 `cbd9088`：`c2cda9f` + `2c9c970` + `7e4eda9` + 评审返修
-  `50056ee` + Android 文案 `350444d` + 评审补修 `cbd9088`；文档随后提交；bridge 02:06 与 02:21 两次从 main 部署；插件 0.1.0；
-  APK 02:10 从 main 出，手机 `1bef2518` 10:40 已装、Pad 没连没装；部署租约归 main）**：空闲的 opencode 会话也认得出了。Mac app 启动时装一个很小的 opencode
+  `50056ee` + Android 文案 `350444d` + 评审补修 `cbd9088`；
+  用户眼验时发现的日志误报 `0f9e8c9`；文档随后提交；bridge 02:06、02:21、11:08 三次从 main 部署（已部署的 = main `0f9e8c9`）；
+  插件 0.1.0；APK 02:10 从 main 出，手机 `1bef2518` 10:40 已装、Pad 没连没装；部署租约归 main）**：空闲的 opencode 会话也认得出了。Mac app 启动时装一个很小的 opencode
   界面插件，它报「这个 hc 终端里现在是哪条 opencode 会话」，`OpencodeAdapter` 据此对号。**opencode 会热重载插件**：装上、升级
   之后已开着的 opencode 不用重启，一秒内就报到——真机上两条 12 月初就开着、一直没重启的 opencode，装上时与升级时都在同一秒里对上。
   口径在技术方案 §7.13，实验、评审、真机核验与收尾验证在票面（`.scratch/agent-adapters/issues/10-opencode-binding-plugin.md`）。
@@ -147,8 +148,14 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
     看手机上跟着换；③ 看一眼 opencode 界面上有没有因这个插件弹提示（屏幕我看不到）；④ 顺带看到的、与 bridge 无关：你自己的插件
     `~/.config/opencode/plugin/nemonotch-notify.ts` 从 11-04 起每次加载都失败（没有导出 opencode 要的默认定义）；⑤ 眼验完
     `zsh mac/build.sh --release`。
-  - 已知边界（技术方案 §9 第 15 条）：对上号之后手机上是空会话（11 之前）；落点不看 `XDG_CONFIG_HOME` / `OPENCODE_CONFIG_DIR`；
-    不在 hc 终端里开的 opencode 不报到；换会话后至多 300 毫秒报到。
+  - **用户上午在手机上试的（10:49）**：在 Herdr 里新开一条 opencode（`t1yg`，2.4.5），从手机发第一句——到了（插件报「会话从
+    没有编号换成了 `ses_dac7…`」、那一轮跑完），手机端日志无报错。发的话走与 Claude 相同的键入路径，10 之前发不了只是因为提示页
+    没有输入框。同时暴露一个日志误报（opencode 的界面共用后台服务，别的终端的会话在忙时本终端的 hc 记录里也列它，被记成
+    「对不上」）→ `0f9e8c9` 修掉（先写会红的回环用例）、11:08 部署。还看到：bridge 重启后这次重新对上用了 5–8 秒（前两次同一秒），
+    慢在报到不在重载（opencode 日志里界面 16.4–16.8 秒就重载完了）——刚起来那一两秒插件第一声超时后重试，没深究，心跳兜底。
+  - 已知边界（技术方案 §9 第 15 条）：对上号之后手机上是空会话（11 之前）；**手机上发的句子不显示在会话里、像没发过（其实到了）**；
+    落点不看 `XDG_CONFIG_HOME` / `OPENCODE_CONFIG_DIR`；不在 hc 终端里开的 opencode 不报到；换会话后至多 300 毫秒报到；
+    bridge 重启后 1–8 秒重新对上。
   - **下一步 = 票 11（opencode 历史）**，票面与 spec 现成；历史在 `OpencodeAdapter.open` 里做（适配器自己知道对上的会话号）。
     worktree `herdr-agent-adapters` 留着（停在 `af7c240`，比 main 落后，开工前先快进到 main）。建议新开会话。
 - **agent-adapters 09「omp 提问」已合并部署（2026-12-07，ff 到 `af7c240`：代码 `e51ac65` + `2c378b7` + `e955954` + `2a25446` + 文档 `b90c674` +
