@@ -46,8 +46,11 @@ func toolResultPreview(_ text: String) -> String {
   truncate(text, limit: previewLimit)
 }
 
+/// 截到 `limit` 个字，超了加省略号。只数开头 `limit + 1` 个字，不整串数：JSON 解析出来的字符串是桥接的 NSString，
+/// 整串 `count` 每个字符都要走慢路径——1,200 条消息的会话光给工具输出截预览就花了三秒多（agent-adapters 11 实测）。
 func truncate(_ s: String, limit: Int) -> String {
-  s.count > limit ? String(s.prefix(limit)) + "…" : s
+  let head = s.prefix(limit + 1)
+  return head.count == limit + 1 ? String(head.dropLast()) + "…" : s
 }
 
 /// 一条记录是不是「用户输入」：type=user、非 sidechain、非 isMeta、不是后台任务通知、content 为
