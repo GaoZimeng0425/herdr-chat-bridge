@@ -50,8 +50,6 @@ class GrpcBridgeClient(
 ) {
     private companion object {
         const val TAG = "GrpcBridge"
-        const val KEEPALIVE_SECONDS = 15L
-        const val MAX_INBOUND_BYTES = 32 * 1024 * 1024
         const val OPEN_FIRST_EVENT_TIMEOUT_MS = 15_000L
         const val UNARY_DEADLINE_SECONDS = 10L
         const val HISTORY_DEADLINE_SECONDS = 15L
@@ -321,9 +319,7 @@ class GrpcBridgeClient(
     private fun requireChannel(): Channel =
         channel ?: throw StatusException(Status.UNAVAILABLE.withDescription("未连接"))
 
-    private fun authMetadata(): Metadata = Metadata().apply {
-        put(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER), token)
-    }
+    private fun authMetadata(): Metadata = authMetadataFor(token)
 
     /** 流式 stub：waitForReady、无 deadline（断线挂住等恢复——长寿流不吃超时）。 */
     private fun streamStub(ch: Channel): ChatServiceGrpcKt.ChatServiceCoroutineStub =

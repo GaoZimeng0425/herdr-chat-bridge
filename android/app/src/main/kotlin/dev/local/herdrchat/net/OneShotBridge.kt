@@ -2,11 +2,11 @@ package dev.local.herdrchat.net
 
 import bridge.v1.AgentsServiceGrpcKt
 import bridge.v1.Bridge
-import io.grpc.Metadata
 import io.grpc.okhttp.OkHttpChannelBuilder
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.TimeUnit
 
 /**
  * widget 刷新用的一次性拉取（短连接，gRPC 版）：临时 channel + AgentsService.Watch
@@ -16,13 +16,18 @@ import kotlinx.coroutines.withTimeout
  */
 suspend fun fetchAgents(url: String, token: String, timeoutMs: Long = 10_000): Result<List<Agent>> {
     val target = parseTarget(url) ?: return Result.failure(IllegalArgumentException("地址解析失败: $url"))
+    // 与主客户端同一套传输参数：大快照场景不能一边收得下、一边 32MiB 默认上限被拒。
     val channel = OkHttpChannelBuilder.forAddress(target.first, target.second)
         .usePlaintext()
+        .keepAliveTime(KEEPALIVE_SECONDS, TimeUnit.SECONDS)
+        .keepAliveTimeout(10, TimeUnit.SECONDS)
+        .keepAliveWithoutCalls(true)
+        .maxInboundMessageSize(MAX_INBOUND_BYTES)
         .build()
     return try {
         withTimeout(timeoutMs) {
             val ev = AgentsServiceGrpcKt.AgentsServiceCoroutineStub(channel)
-                .watch(Bridge.WatchRequest.getDefaultInstance(), authMetadata(token))
+                .watch(Bridge.WatchRequest.getDefaultInstance(), authMetadataFor(token))
                 .first()
             val snapshot = ProtoMapping.watchEvent(ev) as? BridgeEvent.AgentsSnapshot
                 ?: return@withTimeout Result.failure(IllegalStateException("首事件不是快照"))
@@ -37,8 +42,4 @@ suspend fun fetchAgents(url: String, token: String, timeoutMs: Long = 10_000): R
     } finally {
         channel.shutdownNow()
     }
-}
-
-private fun authMetadata(token: String) = Metadata().apply {
-    put(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER), token)
 }

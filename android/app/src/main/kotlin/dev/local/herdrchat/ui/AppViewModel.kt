@@ -133,6 +133,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private val store = ChatStore()
     private var connState = BridgeState.Disconnected
     private var openJob: Job? = null
+
+    /** 退到后台时流是我们主动关的（不是断线）：回前台才自动重开，且只重开这一次。 */
+    private var streamPausedByBackground = false
     private var historyJob: Job? = null
     private val switchReopener = SessionSwitchReopener()
 
@@ -407,7 +410,19 @@ class AppViewModel(private val context: Context) : ViewModel() {
      */
     fun setForeground(foreground: Boolean) {
         bannerGate.setForeground(foreground)
-        if (!foreground) topSlot = topSlot.clearBanner()
+        if (!foreground) {
+            topSlot = topSlot.clearBanner()
+            // 后台不留 OpenProjected 流：它会常驻一份整投影并跟着 Mods 上报一直收事件。
+            // 取消 openJob 会级联取消底层 gRPC 流；回来时按原来的会话重开。
+            if (openJob != null) {
+                openJob?.cancel()
+                openJob = null
+                streamPausedByBackground = true
+            }
+        } else if (streamPausedByBackground) {
+            streamPausedByBackground = false
+            store.openTerminal?.let(::openChat)
+        }
         publish()
     }
 
