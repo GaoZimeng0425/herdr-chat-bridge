@@ -128,6 +128,8 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **架构债第一批（arch-fix A/B/C/D/K/L/M）已合并 main（2026-12-08，ff 到 `8baa482`，未部署）**：从「架构现状审查」里先收口了 7 个能独立止血的任务——① 一元查询（翻页/取图/取工具详情）不再按字典顺序取任意设备的投影，改成「当前会话 + 最近打开的流」的确定性规则（`UnaryReadSelection`，Claude 与 omp 都接）；② bridge 停机时放走挂起的审批并关闭已接入的 hook 连接（此前会悬到 24h 超时）；③ `cardFacts`/读 git HEAD 从共享 actor 卸到并发执行器、命令列表的存在性检查不再全量物化 Agent 视图；④ Mods 上报队列加 4096/16MiB 上限、迟到的 `missed` 快照不再回退 `lastSeq`；⑤ Android 切后台关会话流、回前台按原会话重开；⑥ widget 与主客户端共用鉴权头、keepalive、32MiB 上限；⑦ Swift 两侧配对码合并为单一 `HerdrPairing` 定义。两轴评审 Standards/Spec 均 APPROVE（带两点偏差：选流是确定性而非绑定调用方流——wire 无流 id；Android 配对码与三端共享 golden fixture 未收敛）。验证：末次 Swift 全量 675 条，仅 3 条环境性 flake（`HerdrAppSessionCreatorTests` 2、`ServerTransportTests` 1，与本次改动无关）；Android `testDebugUnitTest` 全绿（`spotlessCheck` 基线 3 个历史未格式化文件仍在）。账本 `.orch/arch-fix/`。**未做、留下一批**：E 领域边界、F typed 错误码、G UI 文案回客户端、I 双端归约漂移、N 组合根/进程副作用（其中 H 恢复语义已拍板「统一到连接状态机」但本轮不改，J iOS 按用户决定不碰）。下一次部署前记得这些改动在 main 上、还没上过 bridge。
+
 - **agent-adapters 10「opencode 对号插件」已合并部署（2026-12-08，代码 ff 到 `cbd9088`：`c2cda9f` + `2c9c970` + `7e4eda9` + 评审返修
   `50056ee` + Android 文案 `350444d` + 评审补修 `cbd9088`；
   用户眼验时发现的日志误报 `0f9e8c9`；文档随后提交；bridge 02:06、02:21、11:08 三次从 main 部署（已部署的 = main `0f9e8c9`）；
