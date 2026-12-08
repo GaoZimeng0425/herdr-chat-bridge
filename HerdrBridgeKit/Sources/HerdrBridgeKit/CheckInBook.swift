@@ -39,6 +39,8 @@ struct CheckInBook<Stream: Sendable> {
   private struct Held: Sendable {
     let end: @Sendable () -> Void
     let stream: Stream?
+    /// 登记序号：`opened(on:)` 按它从新到旧给一元查询选流，不看字典顺序。
+    let seq: UInt64
   }
 
   /// 终端 → 眼下对上的会话。
@@ -49,6 +51,8 @@ struct CheckInBook<Stream: Sendable> {
   private var opened: [String: [UUID: Held]] = [:]
   /// 已经记过日志的丢弃（终端号或「-」+ 会话号）：同一件事不反复记。
   private var dropped: Set<String> = []
+  /// 流的登记序号发号器。
+  private var nextStreamSeq: UInt64 = 0
 
   /// 有簿记的终端（对上了、或者有流挂着）：hc 表变了时要看的就是它们。
   var tracked: Set<String> {
@@ -150,7 +154,8 @@ struct CheckInBook<Stream: Sendable> {
   mutating func hold(
     _ terminal: String, id: UUID, bound: Bool, end: @escaping @Sendable () -> Void, stream: Stream? = nil
   ) {
-    let held = Held(end: end, stream: stream)
+    nextStreamSeq += 1
+    let held = Held(end: end, stream: stream, seq: nextStreamSeq)
     if bound {
       opened[terminal, default: [:]][id] = held
     } else {
@@ -166,9 +171,11 @@ struct CheckInBook<Stream: Sendable> {
     if opened[terminal]?.isEmpty == true { opened[terminal] = nil }
   }
 
-  /// 这个终端上对上之后开着的流。
+  /// 这个终端上对上之后开着的流，最近打开的排前面：一元查询（翻页）选第一个答得上的，
+  /// 不能让字典顺序决定拿哪台设备的投影。
   func opened(on terminal: String) -> [Stream] {
-    opened[terminal]?.values.compactMap(\.stream) ?? []
+    guard let held = opened[terminal] else { return [] }
+    return held.values.sorted { $0.seq > $1.seq }.compactMap(\.stream)
   }
 
   /// 终端没了：忘掉它对上的会话与挂着的流，交出对上之后开着的流（调用方先给它们一个交代）。

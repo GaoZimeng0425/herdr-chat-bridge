@@ -35,6 +35,7 @@ final class BridgeRuntime: ObservableObject {
   private var hcClient: HcClient?
   private var agentsSource: HcAgentSource?
   private var server: BridgeServer?
+  private var approvals: PendingApprovals?
   private var hookEndpoint: HookEndpoint?
   private var modsEndpoint: ModsIngestEndpoint?
   /// 上报入口的口令与 omp、opencode 的适配器（agent-adapters 05、10）：探头的报到从同一个入口按 agent 种类分过来。
@@ -161,6 +162,7 @@ final class BridgeRuntime: ObservableObject {
       ))
       // 挂起审批表（stateless-bridge 10）：hook 端点写入、Open 流订阅、设备作答取出
       let approvals = PendingApprovals(options: .init(log: { LogSink.shared.write($0) }))
+      self.approvals = approvals
       // 实时会话台（mods-live-channel 02）：Mods 的上报按会话号存在这里，Open 流从它取重放与增量。
       // 配套版本 = 打进 app 的那份 plugin.json（mods-outdated）：会话里的 Mods 版本与它不符时报「版本旧」
       let live = LiveSessions(hc: hc, options: .init(
@@ -260,6 +262,9 @@ final class BridgeRuntime: ObservableObject {
   }
 
   private func teardown() async {
+    // 先把挂着的确认卡放走：hook 的 Continuation 不再悬到 24h 超时，探头那边也拿到空话
+    if let approvals { await approvals.cancelAll() }
+    self.approvals = nil
     server?.stop()
     server = nil
     if let hookEndpoint { await hookEndpoint.stop() }

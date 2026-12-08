@@ -65,6 +65,8 @@ public actor LiveSessions {
     var connected = false
     /// 开着的 OpenProjected 流各登记一个，翻好的中立事件原样交给它们。
     var subscribers: [UUID: ProjectedSubscriber] = [:]
+    /// 每条流的登记序号：`order` 越大越新。一元查询靠它确定性选流，不看字典顺序。
+    var order: [UUID: UInt64] = [:]
     /// 这份状态上的 Claude 词典：Mods 的上报在这里翻成中立事件，排队的那几句也记在这里（agent-adapters 04）。
     var dictionary = ClaudeRowDictionary()
     /// 最近落盘的行翻成的事件（有界，按上报一份一份记）：会话文件比 Mods 的上报晚写，打开时文件里还没有的，
@@ -116,6 +118,8 @@ public actor LiveSessions {
   }
 
   private var sessions: [Key: Entry] = [:]
+  /// 登记序号发号器（actor 内单调，跨会话/终端共用）。
+  private var nextSubscriberOrder: UInt64 = 0
   /// 每个终端眼下对上的会话号（票 10）：换会话时据此清掉旧会话的条目；命令清单按它取。终端没了时清掉。
   private var terminalSessions: [String: String] = [:]
   /// 打开时对不上会话的流（Claude 刚起、进程文件还没写出来），按终端挂着等：这个终端第一次对上会话号时各自结束
@@ -359,7 +363,9 @@ public actor LiveSessions {
     let key = Key(sessionId: sessionId, terminal: terminal)
     var entry = sessions[key] ?? Entry()
     subscriber.seed(entry.recent.flatMap(\.events), entry.live)
+    nextSubscriberOrder += 1
     entry.subscribers[id] = subscriber
+    entry.order[id] = nextSubscriberOrder
     sessions[key] = entry
   }
 
@@ -368,31 +374,35 @@ public actor LiveSessions {
     awaitingSession[terminal, default: [:]][id] = subscriber
   }
 
-  /// 往上翻页（message-model 07）：问这个终端上开着的流（会话换号时旧会话的流已整条清掉），谁的整串里有这个编号
-  /// 就由谁切。同一会话的每条流整串相同，取第一个答得上的。没有开着的流、或都不认这个编号 → nil。
+  /// 往上翻页（message-model 07）：从「这个终端当前会话最近打开的那条流」取整串里编号之前的几条。
+  /// 不再按字典顺序挑第一个答得上的——那可能是另一台设备或另一条会话的投影。没有开着的流或都不认 → nil。
   func page(terminal: String, before id: String, limit: Int) -> Bridge_V1_ProjectedHistoryReply? {
-    firstAnswer(terminal: terminal) { $0.page(id, limit) }
+    answer(terminal: terminal) { $0.page(id, limit) }
   }
 
-  /// 按引用取行（message-model 08 取图、tool-detail 取详情）：这个终端上开着的流打开时读的那份会话文件。
-  /// 同一会话的每条流读的是同一个文件，取第一个已读完的。没有开着的流 → nil。
+  /// 按引用取行（message-model 08 取图、tool-detail 取详情）：从这个终端当前会话最近打开的流打开时读的那份文件取。
   func fileSource(terminal: String) -> ProjectedFileSource? {
-    firstAnswer(terminal: terminal) { $0.fileSource() }
+    answer(terminal: terminal) { $0.fileSource() }
   }
 
-  /// 一次调用的两行编号（tool-detail）：问这个终端上开着的流，谁的整串里有这个调用号就由谁给。没有开着的流、或都不认 → nil。
+  /// 一次调用的两行编号（tool-detail）：问这个终端当前会话最近打开的流，谁认这个调用号就由谁给。
   func toolRow(terminal: String, id: String) -> ToolRowRef? {
-    firstAnswer(terminal: terminal) { $0.toolRow(id) }
+    answer(terminal: terminal) { $0.toolRow(id) }
   }
 
-  /// 这个终端上开着的流里第一个答得上的（会话换号时旧会话的流已整条清掉）。
-  private func firstAnswer<T>(terminal: String, _ ask: (ProjectedSubscriber) -> T?) -> T? {
-    for (key, entry) in sessions where key.terminal == terminal {
-      for subscriber in entry.subscribers.values {
-        if let hit = ask(subscriber) { return hit }
-      }
+  /// 一元查询的统一选流口：规则在 ``UnaryReadSelection``，字典顺序不参与决定。
+  private func answer<T>(terminal: String, _ ask: (ProjectedSubscriber) -> T?) -> T? {
+    let candidates: [UnaryReadSelection.Session<ProjectedSubscriber>] = sessions.compactMap { key, entry in
+      guard key.terminal == terminal, !entry.subscribers.isEmpty else { return nil }
+      return UnaryReadSelection.Session(
+        sessionId: key.sessionId,
+        subscribers: entry.subscribers.compactMap { id, subscriber in
+          guard let seq = entry.order[id] else { return nil }
+          return UnaryReadSelection.Candidate(seq: seq, subscriber: subscriber)
+        })
     }
-    return nil
+    return UnaryReadSelection.answer(
+      currentSession: terminalSessions[terminal], sessions: candidates, ask: ask)
   }
 
   /// 退订：按终端与订阅 id 找。
@@ -406,6 +416,7 @@ public actor LiveSessions {
       var entry = sessions[key]
     else { return }
     entry.subscribers[id] = nil
+    entry.order[id] = nil
     sessions[key] = entry
     if entry.isIdle { sessions[key] = nil }
   }

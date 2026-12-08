@@ -142,6 +142,12 @@ public actor PendingApprovals {
     onPendingChange = callback
   }
 
+  /// bridge 停机时把所有还挂着的确认卡放走：恢复 hook 的 Continuation（回空 decision，Claude 走原生提问框、
+  /// 不会悬到 hook 自己的 24h 超时），取消各条 watcher，撤卡。omp 探头的请求也一并放走（回空话）。
+  public func cancelAll() {
+    for id in Array(pending.keys) { resolve(id, .cancelled) }
+  }
+
   // MARK: - hook 侧
 
   /// 挂起一个权限请求（AskUserQuestion 挂成选择题），阻塞到结束信号。返回 nil = 不给 decision（终端照常）。

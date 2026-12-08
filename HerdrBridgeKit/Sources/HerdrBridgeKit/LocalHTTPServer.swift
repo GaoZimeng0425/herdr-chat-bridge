@@ -26,9 +26,36 @@ enum HTTP1Target: Sendable {
   case loopback(host: String, port: Int)
 }
 
+/// 已经接进来的连接：bridge 停机时要把它们也关掉，route 才能收到对端关闭的信号、
+/// 不再悬在 `approvals.wait`（hook 超时是 24 小时）。只关监听 channel 不够。
+private final class AcceptedChannels: @unchecked Sendable {
+  private let lock = NSLock()
+  private var channels: [ObjectIdentifier: any Channel] = [:]
+
+  func add(_ channel: any Channel) {
+    lock.lock()
+    channels[ObjectIdentifier(channel)] = channel
+    lock.unlock()
+  }
+
+  func remove(_ channel: any Channel) {
+    lock.lock()
+    channels[ObjectIdentifier(channel)] = nil
+    lock.unlock()
+  }
+
+  /// 同步取快照：锁只在同步方法里用，Swift 6 不允许在 async 上下文里直接 lock/unlock。
+  func snapshot() -> [any Channel] {
+    lock.lock()
+    defer { lock.unlock() }
+    return Array(channels.values)
+  }
+}
+
 final class HTTP1Server: Sendable {
 
   let channel: any Channel
+  private let accepted: AcceptedChannels
 
   /// 实际监听的地址与端口（port 传 0 时由内核分配）。
   var boundHost: String? { channel.localAddress?.ipAddress }
@@ -39,13 +66,15 @@ final class HTTP1Server: Sendable {
     maxBodyBytes: Int,
     route: @escaping @Sendable (HTTPRequestHead, Data?) async -> HTTP1Reply
   ) async throws -> HTTP1Server {
+    let accepted = AcceptedChannels()
     let bootstrap = ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
       .childChannelInitializer { child in
         child.eventLoop.makeCompletedFuture {
           // 不要 pipelining 辅助：它在响应发出前压住 read，挂起期间就读不到对端关闭（EOF），
           // 打断时的 cancelled 信号会丢。一请求一连接，本就不需要它。
           try child.pipeline.syncOperations.configureHTTPServerPipeline(withPipeliningAssistance: false)
-          try child.pipeline.syncOperations.addHandler(HTTP1Handler(maxBodyBytes: maxBodyBytes, route: route))
+          try child.pipeline.syncOperations.addHandler(
+            HTTP1Handler(maxBodyBytes: maxBodyBytes, route: route, accepted: accepted))
         }
       }
     switch target {
@@ -61,20 +90,23 @@ final class HTTP1Server: Sendable {
         try? await channel.close()  // 权限收不紧就不对外开放
         throw error
       }
-      return HTTP1Server(channel: channel)
+      return HTTP1Server(channel: channel, accepted: accepted)
     case .loopback(let host, let port):
       let channel = try await bootstrap.bind(host: host, port: port).get()
-      return HTTP1Server(channel: channel)
+      return HTTP1Server(channel: channel, accepted: accepted)
     }
   }
 
-  private init(channel: any Channel) {
+  private init(channel: any Channel, accepted: AcceptedChannels) {
     self.channel = channel
+    self.accepted = accepted
   }
 
-  /// 关监听（之后连不上）；已经接进来的连接由各自的 route 收尾。
+  /// 先关监听（之后连不上），再关已接进来的连接：它们的 route 任务在 `channelInactive` 里被取消，
+  /// 不会挂在 `approvals.wait` 上等 24 小时超时。
   func close() async {
     try? await channel.close()
+    for acceptedChannel in accepted.snapshot() { try? await acceptedChannel.close() }
   }
 }
 
@@ -84,6 +116,7 @@ private final class HTTP1Handler: ChannelInboundHandler, RemovableChannelHandler
 
   private let maxBodyBytes: Int
   private let route: @Sendable (HTTPRequestHead, Data?) async -> HTTP1Reply
+  private let accepted: AcceptedChannels
   private var head: HTTPRequestHead?
   private var body = ByteBuffer()
   private var tooLarge = false
@@ -91,10 +124,17 @@ private final class HTTP1Handler: ChannelInboundHandler, RemovableChannelHandler
 
   init(
     maxBodyBytes: Int,
-    route: @escaping @Sendable (HTTPRequestHead, Data?) async -> HTTP1Reply
+    route: @escaping @Sendable (HTTPRequestHead, Data?) async -> HTTP1Reply,
+    accepted: AcceptedChannels
   ) {
     self.maxBodyBytes = maxBodyBytes
     self.route = route
+    self.accepted = accepted
+  }
+
+  func channelActive(context: ChannelHandlerContext) {
+    accepted.add(context.channel)
+    context.fireChannelActive()
   }
 
   func channelRead(context: ChannelHandlerContext, data: NIOAny) {
@@ -125,6 +165,7 @@ private final class HTTP1Handler: ChannelInboundHandler, RemovableChannelHandler
 
   /// 对端走了：还在等结果的 route 随之取消。
   func channelInactive(context: ChannelHandlerContext) {
+    accepted.remove(context.channel)
     inflight?.cancel()
     inflight = nil
     context.fireChannelInactive()
