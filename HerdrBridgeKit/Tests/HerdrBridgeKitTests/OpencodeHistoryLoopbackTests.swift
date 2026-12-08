@@ -241,11 +241,93 @@ final class OpencodeHistoryLoopbackTests {
     }
   }
 
-  /// 服务自己出了岔子（5xx）：不是「不可用」，是读会话失败——手机走现成的失败态。
+  // MARK: - 读的期间换会话、撤销
+
+  /// 读历史的那一会儿换了会话（在 opencode 里选了另一条）：这条流照样以「会话换了」结束——先登记、后读，读完的旧整串照发一次，
+  /// 紧接着就是结束，手机重开拿到新会话的历史。
+  @Test func switchingTheSessionWhileTheHistoryIsReadEndsTheStreamAsSwitched() async throws {
+    try await base.withWorld { world, _ in
+      world.stub.serve(session: "ses_a", messages: OpencodeFixture.messages(OpencodeFixture.firstTurn))
+      world.stub.serve(session: "ses_b", messages: OpencodeFixture.messages(OpencodeFixture.toolRun))
+      try await base.client(world) { chat, _ in
+        #expect(await base.posted(world, base.hello(sid: "ses_a")) == 200)
+        world.stub.fail(next: .delay(.milliseconds(600)))
+        let seen = Seen()
+        base.open(world, chat, "t2", into: seen)
+        // 这条流先登记、卡在读上：取消息与取会话信息两个请求都到了服务（其中一个被拖住）
+        #expect(await awaitUntil { world.stub.requests.count >= 2 }, "\(world.stub.requests.map(\.path))")
+
+        #expect(await base.posted(world, base.hello(sid: "ses_b", why: "switch")) == 200)
+
+        let ended = await base.ended(seen) ?? ""
+        #expect(ended == "error unavailable session_switched: t2", "\(ended)")
+        let events = await seen.events
+        #expect(events == 1, "旧会话的整串照发过一次，紧接着流以会话换了结束")
+        let state = await seen.adapterState
+        #expect(state == .ok)
+        let count = await seen.entryCount
+        #expect(count == 4, "发过的是旧会话（真实的一轮）的整串")
+        let reopened = await base.openAndGet(world, chat, "t2")
+        let entries = await reopened.list?.entries ?? []
+        let outlines = outlines(entries)
+        #expect(outlines.count == 37, "重开是新会话的历史（42 条消息）：\(outlines.count)")
+        #expect(outlines.first == "user msg_240218c5 可以看下现在", "\(outlines.prefix(1))")
+      }
+    }
+  }
+
+  /// 换会话之前拿到的编号（旧会话的游标）来翻页：旧流已经结束，新会话的流上没有这个编号 → 按游标失效回，手机重开。
+  @Test func anOldCursorAfterASessionSwitchIsExpired() async throws {
+    try await base.withWorld { world, _ in
+      world.stub.serve(session: "ses_a", messages: OpencodeFixture.messages(OpencodeFixture.firstTurn))
+      world.stub.serve(session: "ses_b", messages: OpencodeFixture.messages(OpencodeFixture.toolRun))
+      try await base.client(world) { chat, _ in
+        #expect(await base.posted(world, base.hello(sid: "ses_a")) == 200)
+        let old = await base.openAndGet(world, chat, "t2", limit: 2)
+        let oldID = await old.list?.entries.first?.id ?? ""
+        let oldMore = await old.more
+        #expect(oldMore, "旧会话还有更早的")
+        let earlier = try await page(chat, "t2", before: oldID, limit: 5)
+        #expect(earlier.entries.count == 2, "换会话之前：加载更早拿得到旧会话开头的两条")
+
+        #expect(await base.posted(world, base.hello(sid: "ses_b", why: "switch")) == 200)
+        #expect(await base.ended(old) == "error unavailable session_switched: t2")
+        _ = await base.openAndGet(world, chat, "t2")
+
+        let dispatch = AdapterDispatchLoopbackTests()
+        await dispatch.expectCode(.failedPrecondition, "旧会话的游标", messagePrefix: "cursor_expired") {
+          _ = try await page(chat, "t2", before: oldID, limit: 5)
+        }
+      }
+    }
+  }
+
+  /// 在 opencode 里撤销过（消息菜单里的 Undo / `/undo`，还没提交）：界面只画撤销点之前的消息，手机也一样。
+  @Test func messagesUndoneInOpencodeAreLeftOut() async throws {
+    try await base.withWorld { world, _ in
+      let messages = OpencodeFixture.messages(OpencodeFixture.firstTurn)
+      let boundary = messages[2]["id"]?.string ?? ""
+      world.stub.serve(session: "ses_a", messages: messages, info: ["id": "ses_a", "revert": ["messageID": .string(boundary)]])
+      try await base.client(world) { chat, _ in
+        #expect(await base.posted(world, base.hello(sid: "ses_a")) == 200)
+        let seen = await base.openAndGet(world, chat, "t2")
+        let entries = await seen.list?.entries ?? []
+        let outlines = outlines(entries)
+        #expect(outlines == [
+          "user msg_2538e775 看下当前项目",
+          "ai msg_2538e786 think|text(我先看一下项)|read(ok)|shell(ok)|read(ok)",
+        ], "撤销点之后的两步不出：\(outlines)")
+        #expect(await seen.more == false)
+      }
+    }
+  }
+
+  /// 服务自己出了岔子（5xx，取消息与取会话信息都失败）：不是「不可用」，是读会话失败——手机走现成的失败态。
+  /// 取会话信息一个失败不算（只是不按撤销点裁），所以这里让每个请求都失败。
   @Test func aBrokenServiceFailsTheOpen() async throws {
     try await base.withWorld { world, _ in
       #expect(await base.posted(world, base.hello(sid: "ses_a")) == 200)
-      world.stub.fail(next: .status(500))
+      world.stub.fail(fromNowOn: .status(500))
       try await base.client(world) { chat, _ in
         let seen = Seen()
         base.open(world, chat, "t2", into: seen)

@@ -30,9 +30,12 @@ final class OpencodeStub: Sendable {
     private let lock = NSLock()
     private var sessions: [String: (info: HcJSON?, messages: [HcJSON])] = [:]
     private var requests: [Request] = []
-    private var fail: Fail?
+    /// 给下一个请求预备的回法（用过即清）。
+    private var next: Fail?
+    /// 从现在起每个请求都这样回，直到撤掉。
+    private var always: Fail?
 
-    func serve(_ session: String, _ info: HcJSON?, _ messages: [HcJSON]) {
+    func serve(_ session: String, _ info: HcJSON, _ messages: [HcJSON]) {
       lock.lock()
       sessions[session] = (info, messages)
       lock.unlock()
@@ -44,19 +47,29 @@ final class OpencodeStub: Sendable {
       return sessions[id]
     }
 
-    /// 记下这个请求；顺手取出给它预设的回法（用过即清）。「游标不往前走」是给第一个带游标的请求预备的，前面的请求不动它。
+    /// 记下这个请求；顺手取出给它预设的回法。一次性的预备（`setNext`）只管下一个请求——「游标不往前走」是给第一个带游标的
+    /// 请求预备的，前面的请求不动它；没有一次性的就看「从现在起」的那个。
     func record(_ request: Request) -> Fail? {
       lock.lock()
       defer { lock.unlock() }
       requests.append(request)
-      if fail == .stuckCursor, request.query["cursor"] == nil { return nil }
-      defer { fail = nil }
-      return fail
+      if let next {
+        if next == .stuckCursor, request.query["cursor"] == nil { return always }
+        self.next = nil
+        return next
+      }
+      return always
     }
 
-    func setFail(_ fail: Fail?) {
+    func setNext(_ fail: Fail?) {
       lock.lock()
-      self.fail = fail
+      next = fail
+      lock.unlock()
+    }
+
+    func setAlways(_ fail: Fail?) {
+      lock.lock()
+      always = fail
       lock.unlock()
     }
 
@@ -101,7 +114,10 @@ final class OpencodeStub: Sendable {
   }
 
   /// 下一个请求的回法（出错 / 拖住）；用过即清。
-  func fail(next fail: Fail?) { state.setFail(fail) }
+  func fail(next fail: Fail?) { state.setNext(fail) }
+
+  /// 从现在起每个请求的回法，直到撤掉（传 nil）。
+  func fail(fromNowOn fail: Fail?) { state.setAlways(fail) }
 
   var requests: [Request] { state.recorded }
 

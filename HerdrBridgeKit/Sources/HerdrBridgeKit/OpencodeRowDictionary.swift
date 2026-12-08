@@ -23,10 +23,20 @@ struct OpencodeRowDictionary: RowDictionary {
 
   init() {}
 
-  /// 整串消息（按先后）→ 中立行。结束标记出不出行要看它前面已经报过什么，所以读的时候带着 ``Reading`` 往下翻。
+  /// 整串消息（按先后）→ 中立行（没有撤销点）。结束标记出不出行要看它前面已经报过什么，所以读的时候带着 ``Reading`` 往下翻。
   func rows(from messages: [Record]) -> [NeutralRow] {
+    rows(from: messages, revertedAt: nil)
+  }
+
+  /// 带撤销点的读法。`revertedAt`：在 opencode 里撤销后划的界（撤销点上那一条消息的编号）——界面只画它之前的消息
+  /// （`rows.ts`：`message.id < boundary`），这里也一样。
+  func rows(from messages: [Record], revertedAt boundary: String?) -> [NeutralRow] {
     var reading = Reading()
-    return messages.flatMap { reading.rows(for: $0) }
+    let shown = messages.filter { message in
+      guard let boundary else { return true }
+      return (message["id"]?.string ?? "") < boundary
+    }
+    return shown.flatMap { reading.rows(for: $0) }
   }
 
   /// 一条消息 → 中立行（按先后），不带前后文（实时一侧单收一条消息时用；读一串走 `rows(from:)`）。
@@ -185,7 +195,8 @@ struct OpencodeRowDictionary: RowDictionary {
     return name
   }
 
-  /// 一个工具块的结果：完成了的取输出文字（截 500 字），出错的取出错原文；还在跑的、入参还在流的没有结果。
+  /// 一个工具块的结果：完成了的取输出文字（截 500 字），出错的取出错原文（原文为空才退到输出文字）；还在跑的（`running`）、
+  /// 入参还在流的（`streaming`）没有结果。
   private static func toolResult(callId: String, state: [String: HcJSON]) -> NeutralToolResult? {
     let output = plainText(.array(state["content"]?.array ?? []))
     switch state["status"]?.string {

@@ -14,7 +14,8 @@ import HerdrBridgeKitProto
 ///   适配器状态「正常」、整串为空（它确实还没有内容）；第一句一发、会话号有了，插件再报，流照样结束、手机重开。
 ///   不这么报的话，手机会一直挂着上一条会话。
 /// - **历史（11）**：打开时把报到里那条会话的消息分页拉全（``OpencodeService``），经 opencode 词典翻成中立行
-///   （``OpencodeRowDictionary``），整份投影跟着这条流留在内存；往上翻页从这份投影里取，不问服务。
+///   （``OpencodeRowDictionary``），整份投影跟着这条流留在内存；往上翻页从这份投影里取，不问服务。在 opencode 里撤销过的
+///   会话只给撤销点之前的消息（界面只画这些）。
 ///   读的期间换了会话，这条流照样以「会话换了」结束（先登记、后读）。
 /// - **本机服务用不了**（没开、连不上、口令不对）：打开得到一份带「不可用」的空整串，流开着等；之后每一声心跳上再试一次服务，
 ///   连得上就以「会话换了」结束它（手机重开拿历史）。没有定时器。服务在、只是没有这条会话：按空会话算，状态「正常」。
@@ -150,9 +151,13 @@ public actor OpencodeAdapter: AgentAdapter {
         list.adapterState = .ok
       } else {
         do {
-          let messages = try await service.messages(of: checkIn.sessionId)
+          // 撤销点跟消息一起取（两个请求并行）；会话信息取不到不算读失败，只是不按撤销点裁
+          async let fetched = service.messages(of: checkIn.sessionId)
+          async let info = service.info(of: checkIn.sessionId)
+          let messages = try await fetched
+          let undone = (try? await info)?["revert"]?["messageID"]?.string
           var projection = TranscriptProjection()
-          for row in OpencodeRowDictionary().rows(from: messages) { projection.apply(row) }
+          for row in OpencodeRowDictionary().rows(from: messages, revertedAt: undone) { projection.apply(row) }
           list = feed.start(with: projection, limit: limit)
           list.adapterState = .ok
         } catch OpencodeServiceError.notFound {
