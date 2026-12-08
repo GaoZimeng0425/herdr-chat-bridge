@@ -109,6 +109,38 @@ enum OmpFixture {
   }
 }
 
+/// opencode 会话夹具（Tests/Fixtures/opencode/，agent-adapters 11）：本机真实的 opencode 会话经它自己的本机服务取出的消息
+/// （opencode 2.4.5）的脱敏录制，每份怎么来的见 `scripts/record-opencode-fixtures.py`——三份是真实会话整份，两份是真实会话里
+/// 连续的一段。一行一条消息，就是接口按先后给出的那一串；opencode 升级后重录一遍、跑 `Opencode*` 测试就是样本回归。
+/// 缺失 = 构建破损，大声死。
+enum OpencodeFixture {
+  /// 从手机发出第一句的那一轮：一句用户输入、三步调用、最后的正文、idle 标记。
+  static let firstTurn = load("opencode-session-first-turn")
+  /// 一句用户输入带出三十多步（read / shell / grep / subagent），其中一次 read 出错；两条子代理完成的通知。
+  static let toolRun = load("opencode-session-tool-run")
+  /// 四轮对话、中途三次压缩（249 条，一页 100 条时要翻三页）。
+  static let compacted = load("opencode-session-compacted")
+  /// 被打断的一步、outcome 是 interrupted 的 idle 标记，接着下一轮说到收尾。
+  static let interrupted = load("opencode-session-interrupted")
+  /// 几步 edit / shell，最后一步额度用尽出错、idle 标记带着同一条出错原文。
+  static let failed = load("opencode-session-failed")
+
+  static func load(_ name: String) -> [String] {
+    let path = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("Tests/Fixtures/opencode/\(name).jsonl")
+    guard let text = try? String(contentsOf: path, encoding: .utf8) else {
+      fatalError("fixture 缺失: \(path.path)")
+    }
+    return text.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+  }
+
+  /// 夹具行 → opencode 的消息。
+  static func messages(_ lines: [String]) -> [[String: HcJSON]] {
+    lines.compactMap { HcJSON.parse(Data($0.utf8))?.object }
+  }
+}
+
 /// 等条件成立再断言（zcode 09 票，ChatHub/HcClient 共用）：满载并行下事件/轮询
 /// 任务的调度可滞后数百毫秒（协作线程池饿死，同族先例=HcConnection 的
 /// FileHandle.bytes 饿死注记），固定睡 300ms 的断言是间歇红根因——事件会到、
