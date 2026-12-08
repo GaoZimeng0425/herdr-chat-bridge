@@ -130,7 +130,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 - **agent-adapters 10「opencode 对号插件」已合并部署（2026-12-08，代码 ff 到 `cbd9088`：`c2cda9f` + `2c9c970` + `7e4eda9` + 评审返修
   `50056ee` + Android 文案 `350444d` + 评审补修 `cbd9088`；文档随后提交；bridge 02:06 与 02:21 两次从 main 部署；插件 0.1.0；
-  APK 02:10 从 main 出、设备没连没装；部署租约归 main）**：空闲的 opencode 会话也认得出了。Mac app 启动时装一个很小的 opencode
+  APK 02:10 从 main 出，手机 `1bef2518` 10:40 已装、Pad 没连没装；部署租约归 main）**：空闲的 opencode 会话也认得出了。Mac app 启动时装一个很小的 opencode
   界面插件，它报「这个 hc 终端里现在是哪条 opencode 会话」，`OpencodeAdapter` 据此对号。**opencode 会热重载插件**：装上、升级
   之后已开着的 opencode 不用重启，一秒内就报到——真机上两条 12 月初就开着、一直没重启的 opencode，装上时与升级时都在同一秒里对上。
   口径在技术方案 §7.13，实验、评审、真机核验与收尾验证在票面（`.scratch/agent-adapters/issues/10-opencode-binding-plugin.md`）。
@@ -140,8 +140,9 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   - **部署后核验**（02:06–02:25）：装上、升级各一次，都是同一秒里两条重新对上（bridge 日志「opencode: 终端 t1sy / t1rm 对上了
     会话 …」）；以手机的身份经临时 gRPC 探针打开两条都是「正常」、流开 40 秒跨过心跳不结束；opencode 的后台服务加载插件里的服务端
     空壳累计 9 次 0 失败。探针已删。
-  - **待用户**：① 手机 / Pad 连上后装 main 出的 APK（`android/app/build/outputs/apk/debug/app-debug.apk`，12-08 02:10 出；
-    不装也能用——Android 没有功能改动，只是 opencode「没接上」那句提示改了）；② 真机眼验：手机上打开你那两条 opencode
+  - **待用户**：① Pad 连上后装 main 出的 APK（`android/app/build/outputs/apk/debug/app-debug.apk`，12-08 02:10 出）；手机
+    `1bef2518` 已于 12-08 10:40 装上（装时应用不在前台、没有抢前台、应用数据保留），不装也能用——Android 没有功能改动，只是
+    opencode「没接上」那句提示改了；② 真机眼验：手机上打开你那两条 opencode
     （`t1rm`、`t1sy`）——之前是「还没接上」的提示，现在应能打开、是一条空会话（历史在票 11 才有）；在其中一条里 `/new` 或发一句，
     看手机上跟着换；③ 看一眼 opencode 界面上有没有因这个插件弹提示（屏幕我看不到）；④ 顺带看到的、与 bridge 无关：你自己的插件
     `~/.config/opencode/plugin/nemonotch-notify.ts` 从 11-04 起每次加载都失败（没有导出 opencode 要的默认定义）；⑤ 眼验完
@@ -164,7 +165,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   - **部署后对真实 bridge 核验**（2026-12-07 19:18–19:27；交互模式的真 omp 19.4.7 + 假模型，临时 gRPC 探针走手机的路子）
     六个场景全部成立：单选、多选、填空、同一批连着两个提问（第二张卡直接是能答的）、多选带预选只填 Other（预选的被取消）、
     Mac 上先答（卡撤、日志「没经手机就答了」）；bridge 日志里五条作答都是「手机的作答对上了」，没有「对不上」。临时空间已关、探针已删。
-  - **待用户**：① 手机 / Pad 连上后装 main 出的 APK（`android/app/build/outputs/apk/debug/app-debug.apk`，12-07 19:03 出；当时设备没连没装）；
+  - **待用户**：① Pad 连上后装 main 出的 APK（手机 `1bef2518` 已于 12-08 10:40 装上 main 最新的包，含 09 的 Android 改动）；
     ② **你自己那条 omp 会话 `t1rk` 是 12-03 起的，从没加载过探头**（部署后的日志里只有核验用的临时终端报过到）——它在手机上还是
     「还没接上」的提示，历史、实时内容、提问卡都要**重启那条 omp 或新开一条 omp 会话**才有；③ 真机眼验：手机上打开一条报过到的 omp 会话 →
     让它问你一道单选题（例：「用 ask 工具问我一个三选一的问题」）→ 手机上选 → omp 按你选的继续；多选、填空各来一次；再试一次
@@ -215,8 +216,8 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   - 验证：Swift 全量 `--no-parallel` 518 绿、Android 全量 597 绿；对本机真 Herdr 走了两遍（真实实现直连、对已部署 bridge 走
     网络入口）——建空间 → 加标签页 → 认不存在的空间拿到 Herdr 自己的报错 → 关空间清理干净，快照里空间都带 id 与目录；
     两轴评审合并前一次（规范轴 COMMENT；规格轴一条 P1 = Pad 左栏开着搜索时「+」盖在搜索结果上，已返修并复审通过）。
-  - **待用户**：① 手机和 Pad 装 main 出的 APK（`android/app/build/outputs/apk/debug/app-debug.apk`，12:04:31 出；旧包配新 bridge
-    能用，只是没有「+」）；② 真机眼验清单在票 03「待用户」；③ 端到端（第一句随启动发出、回复逐段出现）要 Claude 还在登录态——
+  - **待用户**：① Pad 连上后装 main 出的 APK（`android/app/build/outputs/apk/debug/app-debug.apk`；手机 `1bef2518` 已于 12-08 10:40
+    装上 main 最新的包、带「+」；旧包配新 bridge 能用，只是没有「+」）；② 真机眼验清单在票 03「待用户」；③ 端到端（第一句随启动发出、回复逐段出现）要 Claude 还在登录态——
     12-05 晚这台 Mac 上登录已到期（`/login`）；④ 眼验完 `zsh mac/build.sh --release`。
   - 已知边界（都记在票面）：旧 APK 配新 bridge 时出现同名空间，旧包的 Spaces 页会因 key 重复崩（现有空间无重名，装新包即了）；
     app 被系统恢复时带回旧的钻入状态，那一页点返回再进即可；建完立刻打开可能先看到失败态，点重试。
