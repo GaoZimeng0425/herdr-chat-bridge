@@ -81,9 +81,26 @@ struct OpencodeProbeLoopbackTests {
     let opencode: OpencodeAdapter
     let hc: HcClient
     let streams: StreamBag
+    /// opencode 本机服务的桩与写给适配器的登记文件（agent-adapters 11）：用例绝不碰这台机器上真的服务。
+    let stub: OpencodeStub
+    let registration: String
   }
 
-  /// 起全套：fake hc（快照里 t2、t3 是 opencode 终端）+ 登记了 Claude 与 opencode 的适配器 + BridgeServer + 上报入口。
+  /// 桩的口令。
+  let stubPassword = "stub-password-7f3a9c"
+
+  /// 按真服务的样子写登记文件（id / version / url / pid / password）。`password` nil = 登记里不带口令。
+  func writeRegistration(_ world: World, password: String? = "stub-password-7f3a9c", url: String? = nil) throws {
+    var fields: [String: HcJSON] = [
+      "id": "ac757413-79b9-429d-be27-2d4aadb5b198", "version": "2.4.5",
+      "url": .string(url ?? world.stub.url), "pid": 66_870,
+    ]
+    if let password { fields["password"] = .string(password) }
+    try HcJSON.object(fields).encoded().write(to: URL(fileURLWithPath: world.registration))
+  }
+
+  /// 起全套：fake hc（快照里 t2、t3 是 opencode 终端）+ 登记了 Claude 与 opencode 的适配器 + BridgeServer + 上报入口
+  /// + opencode 本机服务的桩（登记文件在临时目录里，适配器照产品的样子从登记找服务）。
   func withWorld(
     terminals: [HcJSON]? = nil,
     frames: [HcJSON] = [],
@@ -93,11 +110,18 @@ struct OpencodeProbeLoopbackTests {
     let claudeDir = FileManager.default.temporaryDirectory
       .appendingPathComponent("opencode-loopback-claude-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: claudeDir, withIntermediateDirectories: true)
+    let registration = claudeDir.appendingPathComponent("service.json").path
     // 这条用例建出来的临时目录与闸门文件，走的时候删掉
     defer {
       try? FileManager.default.removeItem(at: claudeDir)
       try? FileManager.default.removeItem(atPath: gate.path)
     }
+    let stub = try await OpencodeStub.start(password: stubPassword)
+    defer { Task { await stub.stop() } }
+    try HcJSON.object([
+      "id": "ac757413-79b9-429d-be27-2d4aadb5b198", "version": "2.4.5", "url": .string(stub.url),
+      "pid": 66_870, "password": .string(stubPassword),
+    ]).encoded().write(to: URL(fileURLWithPath: registration))
     var env = ProcessInfo.processInfo.environment
     env["FAKE_SNAPSHOT"] = String(
       decoding: HcJSON.object([
@@ -117,7 +141,8 @@ struct OpencodeProbeLoopbackTests {
       command: ["/usr/bin/python3", Self.fakeHcPath], env: env,
       heartbeatTimeout: .seconds(10), requestTimeout: .seconds(2)))
     let log = LogBox()
-    let opencode = OpencodeAdapter(hc: hc, log: { log.record($0) })
+    let opencode = OpencodeAdapter(
+      hc: hc, log: { log.record($0) }, service: OpencodeService(registrationFile: registration))
     let adapters = AdapterRegistry([ClaudeAdapter(hc: hc, options: .init(claudeDir: claudeDir)), opencode])
     let agents = HcAgentSource(hc: hc, adapters: adapters)
     let chat = HcChatSource(hc: hc, adapters: adapters)
@@ -134,7 +159,8 @@ struct OpencodeProbeLoopbackTests {
     do {
       try await body(
         World(
-          server: server, endpoint: endpoint, log: log, opencode: opencode, hc: hc, streams: streams), gate)
+          server: server, endpoint: endpoint, log: log, opencode: opencode, hc: hc, streams: streams,
+          stub: stub, registration: registration), gate)
     } catch {
       await endpoint.stop()
       await dropFollow()
@@ -186,14 +212,14 @@ struct OpencodeProbeLoopbackTests {
   }
 
   /// 开一条流一直读到底（后台任务里），`seen` 收它看到的首条整串、事件数与结束方式。
-  func open(_ world: World, _ chat: Chat, _ terminal: String, into seen: Seen) {
+  func open(_ world: World, _ chat: Chat, _ terminal: String, into seen: Seen, limit: Int32 = 0) {
     let options = self.options
     world.streams.add(Task {
       do {
         _ = try await chat.openProjected(
           request: .init(message: .with {
             $0.terminal = terminal
-            $0.limit = 0
+            $0.limit = limit
           }), options: options
         ) { stream -> Int in
           var count = 0
@@ -211,9 +237,9 @@ struct OpencodeProbeLoopbackTests {
   }
 
   /// 开一条流并等它拿到首条整串（流留在后台开着）。
-  func openAndGet(_ world: World, _ chat: Chat, _ terminal: String) async -> Seen {
+  func openAndGet(_ world: World, _ chat: Chat, _ terminal: String, limit: Int32 = 0) async -> Seen {
     let seen = Seen()
-    open(world, chat, terminal, into: seen)
+    open(world, chat, terminal, into: seen, limit: limit)
     _ = await gotList(seen)
     return seen
   }
@@ -252,7 +278,7 @@ struct OpencodeProbeLoopbackTests {
   // MARK: - 报到
 
   /// 插件一报到：打开时还挂着等的那条流以「会话换了」结束（手机重开），重开拿到的整串说「正常」；别的终端不受影响。
-  /// 历史在 11 票：这一票对上之后内容仍为空。
+  /// 桩上没有 `ses_a` 这条会话：重开是「正常」的空会话（服务里没有的会话按空的算，11）。
   @Test func checkInEndsTheWaitingStreamAndTheReopenIsOk() async throws {
     try await withWorld() { world, _ in
       try await client(world) { chat, _ in
@@ -264,7 +290,7 @@ struct OpencodeProbeLoopbackTests {
         #expect(await ended(waiting) == "error unavailable session_switched: t2", "报到：挂着的流以会话换了结束")
         let reopened = await openAndGet(world, chat, "t2")
         #expect(await reopened.adapterState == .ok)
-        #expect(await reopened.entryCount == 0, "历史在 11 票，这一票内容仍为空")
+        #expect(await reopened.entryCount == 0, "服务里没有这条会话：空会话")
         let other = await openAndGet(world, chat, "t3")
         #expect(await other.adapterState == .notReported, "别的终端不受影响")
       }

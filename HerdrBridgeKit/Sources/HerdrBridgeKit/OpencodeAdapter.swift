@@ -2,8 +2,8 @@ import Foundation
 import GRPCCore
 import HerdrBridgeKitProto
 
-/// opencode 的适配器（agent-adapters 10 对号；历史在 11、实时内容在 12、审批与提问在 13）：靠 opencode 的界面插件（它的探头）
-/// 认「这个 hc 终端里现在是哪条 opencode 会话」。
+/// opencode 的适配器（agent-adapters 10 对号、11 历史；实时内容在 12、审批与提问在 13）：靠 opencode 的界面插件（它的探头）
+/// 认「这个 hc 终端里现在是哪条 opencode 会话」，打开会话时经 opencode 的本机服务把这条会话的消息拉全。
 ///
 /// - **没报到**：登记了这个适配器、但这个终端上还没有插件的报到（卸了插件，或这条 opencode 里插件还没加载）。打开会话得到一份
 ///   带「没报到」状态的空整串——手机据此显示 opencode 的提示；这条流挂在终端上等。
@@ -13,6 +13,11 @@ import HerdrBridgeKitProto
 /// - **没有会话号的新会话**：opencode 的 `/new` 只是把界面切回首页，会话号要到第一句发出时才生成。插件这时报空会话号：算对上了、
 ///   适配器状态「正常」、整串为空（它确实还没有内容）；第一句一发、会话号有了，插件再报，流照样结束、手机重开。
 ///   不这么报的话，手机会一直挂着上一条会话。
+/// - **历史（11）**：打开时把报到里那条会话的消息分页拉全（``OpencodeService``），经 opencode 词典翻成中立行
+///   （``OpencodeRowDictionary``），整份投影跟着这条流留在内存；往上翻页从这份投影里取，不问服务。
+///   读的期间换了会话，这条流照样以「会话换了」结束（先登记、后读）。
+/// - **本机服务用不了**（没开、连不上、口令不对）：打开得到一份带「不可用」的空整串，流开着等；之后每一声心跳上再试一次服务，
+///   连得上就以「会话换了」结束它（手机重开拿历史）。没有定时器。服务在、只是没有这条会话：按空会话算，状态「正常」。
 /// - **hc 状态里的会话号只作核对**：opencode 在忙 / 等人时经 OSC 7501 报的子记录按会话号列出（hc `records` 的键，
 ///   ``HcTerminal/recordIds``）。与插件报的当前会话对不上就记一笔日志，以插件为准、不动对上的会话——开了多个标签页时当前标签页
 ///   空闲、另一条在忙，对不上是正常的；插件比 hc 晚看到换会话的一小会儿也一样。别的界面终端里一条会话在忙时，这个终端的
@@ -27,19 +32,33 @@ public actor OpencodeAdapter: AgentAdapter {
 
   private let hc: HcClient
   private let log: @Sendable (String) -> Void
-  /// 一条开着的会话流在这个适配器里的全部：没有内容可给，只需要能在终端没了的时候结束它（换会话的结束走 ``CheckInBook`` 的那一下）。
+  /// opencode 的本机服务（读历史）。
+  private let service: OpencodeService
+  /// 一条开着的会话流在这个适配器里的全部：往上翻页问 `page`；终端没了时结束它（换会话的结束走 ``CheckInBook`` 的那一下）。
   struct OpenStream: Sendable {
+    let id: UUID
     let end: @Sendable () -> Void
+    let page: @Sendable (_ before: String, _ limit: Int) -> Bridge_V1_ProjectedHistoryReply?
   }
 
   private var book = CheckInBook<OpenStream>()
+  /// 打开时本机服务用不了、还开着等的流（终端 → 流的编号）：插件的心跳到了就再试一次服务，连得上就以「会话换了」结束它们。
+  private var unavailable: [String: Set<UUID>] = [:]
+  /// 「历史拿不到」记过日志的情形（终端 → 那次的情形）：同一件事不反复记，情形变了才再记。
+  private var noted: [String: OpencodeServiceError.Unavailable] = [:]
   /// 已经记过日志的「hc 与插件说的不是同一条会话」：终端 →（插件报的会话 + hc 列的那几条）。同一件事不反复记。
   private var crossChecks: [String: Set<String>] = [:]
   private var dropHcChange: (@Sendable () async -> Void)?
 
   public init(hc: HcClient, log: @escaping @Sendable (String) -> Void = { _ in }) {
+    self.init(hc: hc, log: log, service: OpencodeService())
+  }
+
+  /// 注入 opencode 的本机服务客户端（读出的消息是内部类型，所以这个初始化方法不公开）；测试指向桩上的登记文件。
+  init(hc: HcClient, log: @escaping @Sendable (String) -> Void, service: OpencodeService) {
     self.hc = hc
     self.log = log
+    self.service = service
   }
 
   // MARK: - 上报
@@ -57,15 +76,59 @@ public actor OpencodeAdapter: AgentAdapter {
       let admission = book.admit(
         hello, row: row, name: kind, probeNoun: "插件", checkedVersion: Self.checkedVersionPrefix, log: log)
     else { return nil }
-    // opencode 这头换了会话、换了进程都没有别的要收拾（实时内容与确认卡在后面的票）
+    // opencode 这头换了会话、换了进程都没有别的要收拾（实时内容与确认卡在后面的票）；开着的流都结束了，等服务的也就不在了
     for end in admission.ends { end() }
+    if admission.change == .again {
+      await retryUnavailable(on: hello.terminal ?? "")
+    } else {
+      forgetUnavailable(hello.terminal ?? "")
+    }
     return admission.change
+  }
+
+  /// 插件的心跳到了、而这个终端上有打开时服务用不了、还开着等的流：再试一下服务（只取会话信息）。连得上（或者服务应了、
+  /// 只是会话没有了）就以「会话换了」结束那些流——手机自动重开，重开拿历史；还连不上就什么都不动。
+  /// 没有定时器，全靠插件的心跳。
+  private func retryUnavailable(on terminal: String) async {
+    guard let waiting = unavailable[terminal], !waiting.isEmpty, let checkIn = book[terminal] else { return }
+    do {
+      _ = try await service.info(of: checkIn.sessionId)
+    } catch OpencodeServiceError.unavailable {
+      return
+    } catch {
+      // 服务应了：会话没有了、回的东西不对，都算连上了——重开拿到的是什么就是什么
+    }
+    // 取信息的这一会儿换了会话、或者终端没了：那些流已经结束过了
+    guard let still = unavailable[terminal]?.intersection(waiting), !still.isEmpty else { return }
+    for stream in book.opened(on: terminal) where still.contains(stream.id) {
+      book.release(terminal, id: stream.id)
+      stream.end()
+      forgetUnavailable(terminal, stream.id)
+    }
+    log("opencode: 终端 \(terminal) 的本机服务又连上了，开着的会话重开拿历史")
+  }
+
+  /// 等服务的流不算了（流结束了、换会话了、终端没了）。只摘掉 `id` 这一条时传它，整个终端的都摘掉时不传。
+  private func forgetUnavailable(_ terminal: String, _ id: UUID? = nil) {
+    if let id {
+      unavailable[terminal]?.remove(id)
+    } else {
+      unavailable[terminal] = nil
+    }
+    if unavailable[terminal]?.isEmpty ?? true {
+      unavailable[terminal] = nil
+      noted[terminal] = nil
+    }
   }
 
   // MARK: - 打开会话
 
-  /// 打开会话：对上了给「正常」的空整串（历史在 11 票），还没对上给「没报到」的空整串；两种流都挂着等这个终端换会话
-  /// （以 UNAVAILABLE `session_switched` 结束，手机重开）。
+  /// 打开会话：对上了就把这条会话的消息拉全、给出「正常」的首条整串，还没对上给「没报到」的空整串；
+  /// 这几种流都挂着等这个终端换会话（以 UNAVAILABLE `session_switched` 结束，手机重开）。
+  ///
+  /// 本机服务用不了（没开、连不上、口令不对）：给一份带「不可用」的空整串——手机据此提示怎么办——流照样开着等，
+  /// 插件的心跳到了再试（``retryUnavailable(on:)``）。服务在、只是没有这条会话（在 opencode 里删了）：按空会话算、
+  /// 状态「正常」。服务自己出了岔子（回的东西不对）：往外抛，手机走读会话失败。
   public func open(_ row: HcTerminal, limit: Int) async throws -> SessionContent? {
     let terminal = row.address
     let (stream, continuation) = AsyncStream.makeStream(of: Bridge_V1_ProjectedEvent.OneOf_Kind.self)
@@ -74,11 +137,44 @@ public actor OpencodeAdapter: AgentAdapter {
     let switched: @Sendable () -> Void = {
       failure.fail(RPCError(code: .unavailable, message: "session_switched: \(terminal)"))
     }
-    let bound = book[terminal] != nil
     var list = Bridge_V1_ProjectedList()
-    list.adapterState = bound ? .ok : .notReported
-    book.hold(terminal, id: id, bound: bound, end: switched, stream: OpenStream(end: switched))
-    continuation.onTermination = { _ in Task { await self.release(terminal: terminal, id: id) } }
+    if let checkIn = book[terminal] {
+      // 先登记、后读：读的那一会儿换了会话，这条流照样以「会话换了」结束（旧会话的整串照发，手机重开拿新会话的）
+      let feed = ProjectedFeed(continuation: continuation)
+      book.hold(
+        terminal, id: id, bound: true, end: switched,
+        stream: OpenStream(id: id, end: switched, page: { feed.page(before: $0, limit: $1) }))
+      continuation.onTermination = { _ in Task { await self.release(terminal: terminal, id: id) } }
+      if checkIn.sessionId.isEmpty {
+        // 还没有会话号的新会话：它确实还没有内容，不问服务
+        list.adapterState = .ok
+      } else {
+        do {
+          let messages = try await service.messages(of: checkIn.sessionId)
+          var projection = TranscriptProjection()
+          for row in OpencodeRowDictionary().rows(from: messages) { projection.apply(row) }
+          list = feed.start(with: projection, limit: limit)
+          list.adapterState = .ok
+        } catch OpencodeServiceError.notFound {
+          list.adapterState = .ok
+          log("opencode: 终端 \(terminal) 对上的会话 \(checkIn.sessionId) 在它的本机服务里已经没有了，按空会话打开")
+        } catch OpencodeServiceError.unavailable(let why) {
+          list.adapterState = .unavailable
+          // 读的那一会儿换了会话的话，这条流已经结束、从簿记里摘掉了，不用再等
+          if book.opened(on: terminal).contains(where: { $0.id == id }) {
+            unavailable[terminal, default: []].insert(id)
+            if noted[terminal] != why {
+              noted[terminal] = why
+              log("opencode: 终端 \(terminal) 的历史拿不到：本机服务\(why.shown)；服务恢复后，插件的心跳到了会再试")
+            }
+          }
+        }
+      }
+    } else {
+      list.adapterState = .notReported
+      book.hold(terminal, id: id, bound: false, end: switched)
+      continuation.onTermination = { _ in Task { await self.release(terminal: terminal, id: id) } }
+    }
     return SessionContent(
       list: list,
       events: CancellableEventStream(stream: stream, failure: failure) { continuation.finish() })
@@ -86,6 +182,16 @@ public actor OpencodeAdapter: AgentAdapter {
 
   private func release(terminal: String, id: UUID) {
     book.release(terminal, id: id)
+    forgetUnavailable(terminal, id)
+  }
+
+  /// 往上翻页（message-model 07）：问这个终端上开着的历史流（会话换号时旧会话的流已结束），谁的整串里有这个编号就由谁切。
+  /// 没有开着的历史流、或都不认这个编号 → nil（调用方按游标失效回）。取自内存里的整份投影，不问服务。
+  public func page(_ row: HcTerminal, before: String, limit: Int) async -> Bridge_V1_ProjectedHistoryReply? {
+    for stream in book.opened(on: row.address) {
+      if let page = stream.page(before, limit) { return page }
+    }
+    return nil
   }
 
   /// 这个终端眼下对上的会话号（空串 = 还没有会话号的新会话）；没对上为 nil。给测试看的，业务逻辑不读它。
@@ -128,6 +234,7 @@ public actor OpencodeAdapter: AgentAdapter {
         // 终端没了：它上面开着的流都结束（手机重开时 bridge 说这条终端不在了），不至于对着一条再也不会有事件的流干等
         for stream in book.forget(terminal) { stream.end() }
         crossChecks[terminal] = nil
+        forgetUnavailable(terminal)
         continue
       }
       crossCheck(row)

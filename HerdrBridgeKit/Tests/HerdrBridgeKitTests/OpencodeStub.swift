@@ -95,9 +95,9 @@ final class OpencodeStub: Sendable {
 
   func stop() async { await server.close() }
 
-  /// 给一个会话配上消息（按先后）与会话信息；没配的会话回 404。
+  /// 给一个会话配上消息（按先后）与会话信息（缺省只有编号）；没配的会话回 404。
   func serve(session: String, messages: [[String: HcJSON]], info: [String: HcJSON]? = nil) {
-    state.serve(session, info.map(HcJSON.object), messages.map(HcJSON.object))
+    state.serve(session, HcJSON.object(info ?? ["id": .string(session)]), messages.map(HcJSON.object))
   }
 
   /// 下一个请求的回法（出错 / 拖住）；用过即清。

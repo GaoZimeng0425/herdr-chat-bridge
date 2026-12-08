@@ -52,15 +52,15 @@ struct OpencodeService: Sendable {
     return URLSession(configuration: configuration)
   }
 
-  /// 这个会话的全部消息，按先后。
-  func messages(of sessionID: String) async throws -> [HcJSON] {
+  /// 这个会话的全部消息，按先后（不是对象的那几项丢掉）。
+  func messages(of sessionID: String) async throws -> [OpencodeRowDictionary.Record] {
     var query = [URLQueryItem(name: "order", value: "asc"), URLQueryItem(name: "limit", value: "\(pageSize)")]
-    var messages: [HcJSON] = []
+    var messages: [OpencodeRowDictionary.Record] = []
     var followed: String?
     while true {
       let page = try await get(path: "api/session/\(sessionID)/message", query: query)
       guard let data = page["data"]?.array else { throw OpencodeServiceError.badResponse("消息页里没有 data") }
-      messages += data
+      messages += data.compactMap(\.object)
       guard !data.isEmpty, let next = page["cursor"]?["next"]?.string, !next.isEmpty else { return messages }
       // 游标交回来还是那一个（服务端的岔子）：再问下去也是原地打转
       guard next != followed else { throw OpencodeServiceError.badResponse("游标不往前走") }
@@ -68,6 +68,14 @@ struct OpencodeService: Sendable {
       // limit 每页都要带：服务端不带就按它自己的缺省（50）给
       query = [URLQueryItem(name: "cursor", value: next), URLQueryItem(name: "limit", value: "\(pageSize)")]
     }
+  }
+
+  /// 这个会话的信息（`GET /api/session/{id}`）。适配器拿它当「服务在不在」的轻声探问——只问一条会话、不拉整串消息。
+  func info(of sessionID: String) async throws -> [String: HcJSON] {
+    guard let info = try await get(path: "api/session/\(sessionID)", query: [])["data"]?.object else {
+      throw OpencodeServiceError.badResponse("会话信息里没有 data")
+    }
+    return info
   }
 
   /// 发一个带认证的 GET，交出回的 JSON。
