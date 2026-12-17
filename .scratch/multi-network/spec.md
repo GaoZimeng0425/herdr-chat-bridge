@@ -4,7 +4,8 @@
 > 上游：tailscale-feilian（`handoff.md` §12、ADR 0003）；GLOSSARY「网」「准入」。
 > 范围：kit + Mac app + 配对码 + Android；iOS 只保证编译（它只认配对码里排第一的地址）；协议（proto）不改。
 
-Status: 在做（worktree `herdr-multi-network`，分支 `feature/multi-network`）
+Status: done（2026-12-18 凌晨：快进合并 main `4e8c1ed`，01:22 从 main 部署；APK 01:23 从 main 出、手机没插没装。两轴评审过一次：无 P0 / P1，P2 / P3 已修。真机核验留用户，清单在 HANDOFF.md 的 multi-network 条。
+「手动指定优先级的入口」没做、待用户定——用户原话是「可以设置优先级吗」，交付的是固定顺序。）
 
 ## Problem Statement
 
