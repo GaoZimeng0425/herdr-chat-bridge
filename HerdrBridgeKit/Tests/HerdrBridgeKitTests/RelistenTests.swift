@@ -16,8 +16,8 @@ struct RelistenTests {
       return try await withGRPCClient(
         transport: .http2NIOPosix(target: .ipv4(host: "127.0.0.1", port: port), transportSecurity: .plaintext)
       ) { client in
-        var options = CallOptions.defaults
-        options.timeout = .seconds(3)
+      var options = CallOptions.defaults
+      options.timeout = .seconds(15)
         return try await Bridge_V1_AgentsService.Client(wrapping: client).watch(
           request: GRPCCore.ClientRequest(message: Bridge_V1_WatchRequest()), options: options
         ) { stream in

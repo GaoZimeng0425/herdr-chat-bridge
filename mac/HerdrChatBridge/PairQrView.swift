@@ -17,14 +17,22 @@ struct PairQrView: View {
 
   /// 配对码里放哪个地址（tailscale-feilian）：飞连下隧道与局域网各一个，按手机开没开飞连选；
   /// 局域网地址没有了（Mac 离出局域网）就落到隧道那个。isTunnel = 放的是飞连的隧道地址。
+  /// 本机的地址去了还没回来时是 nil——那会儿 `listenPlan` 还是旧方案，但没有能放进码里的地址了。
   private var address: (host: String, isTunnel: Bool)? {
-    guard let plan = runtime.listenPlan else { return nil }
+    guard runtime.listen != nil, let plan = runtime.listenPlan else { return nil }
     if choice == .lan, let lan = plan.lanHost { return (lan, false) }
-    guard let host = runtime.listenHost else { return nil }
-    return (host, plan.hostIsTunnel)
+    return (plan.host, plan.hostIsTunnel)
   }
 
   private var host: String? { address?.host }
+
+  /// 二维码跟着它重建：放进码里的地址与端口，任一个变了就换码（局域网地址单独变了、隧道没变也要换）
+  private struct QrTarget: Hashable {
+    let host: String?
+    let port: Int?
+  }
+
+  private var qrTarget: QrTarget { QrTarget(host: host, port: runtime.listenPort) }
 
   var body: some View {
     VStack(spacing: 16) {
@@ -72,8 +80,7 @@ struct PairQrView: View {
     }
     .padding(24)
     .frame(minWidth: 300, minHeight: 360)
-    // 配对码里的地址或端口变了就重建：局域网地址单独变了（隧道没变）也要换码
-    .task(id: "\(host ?? "")|\(runtime.listenPort ?? 0)") { rebuild() }
+    .task(id: qrTarget) { rebuild() }
   }
 
   /// 说明跟着配对码里的地址走：是飞连的隧道地址 → 手机要开飞连；是局域网的 → 同一个局域网、都不用开飞连

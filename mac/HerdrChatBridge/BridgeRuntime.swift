@@ -14,12 +14,10 @@ final class BridgeRuntime: ObservableObject {
   @Published private(set) var agentsCount = 0
   @Published private(set) var terminalsCount = 0
   @Published private(set) var listen: String?
-  /// 监听地址的结构化形态（配对码等要拆开用的场景，别手解析 listen 串）。
-  @Published private(set) var listenHost: String?
   @Published private(set) var listenPort: Int?
   /// 当前按哪个监听方案在听（tailscale-feilian）：bridge 所在的网、对外报的地址、一并监听的局域网地址都在它身上——
   /// 菜单与配对二维码照着它画。nil = 没在运行。本机的地址去了还没回来时它还在（服务端仍绑在旧地址上），
-  /// 那会儿上面三个是 nil，能不能连看它们。
+  /// 那会儿上面两个是 nil，能不能连看它们。
   @Published private(set) var listenPlan: ListenPlan?
   @Published private(set) var startupError: String?
   @Published private(set) var hcVersionText = ""
@@ -374,7 +372,6 @@ final class BridgeRuntime: ObservableObject {
   private func showListen(_ plan: ListenPlan) {
     listenPort = listeners.first?.server.port ?? listenConfig.listenPort
     listen = "\(plan.host):\(listenPort ?? listenConfig.listenPort)"
-    listenHost = plan.host
     listenPlan = plan
   }
 
@@ -386,7 +383,6 @@ final class BridgeRuntime: ObservableObject {
 
   private func hideListen() {
     listen = nil
-    listenHost = nil
     listenPort = nil
   }
 
