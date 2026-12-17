@@ -21,7 +21,7 @@ struct BridgeConfigTests {
       path: FileManager.default.temporaryDirectory.appendingPathComponent("nope-\(UUID()).json"),
       hcDefaultPath: "/nonexistent/hc-for-test"
     )
-    #expect(config.listenHost == "100.119.43.15")
+    #expect(config.listenHost == nil)
     #expect(config.listenPort == 7790)
     #expect(config.tailnetUser == nil)
     #expect(config.hcCommand == ["hc", "connect"])
@@ -41,10 +41,17 @@ struct BridgeConfigTests {
     #expect(config.hcCommand == ["/opt/hc", "connect", "--verbose"])
   }
 
+  /// 只写端口（`":7001"`）：主机留空 = 自动判定绑哪个地址
+  @Test func aListenWithoutAHostLeavesTheHostAutomatic() throws {
+    let config = BridgeConfig.load(path: try tempConfig(#"{"listen":":7001"}"#), hcDefaultPath: "/nonexistent/hc-for-test")
+    #expect(config.listenHost == nil)
+    #expect(config.listenPort == 7001)
+  }
+
   @Test func badJsonFallsBackToDefaults() throws {
     let config = BridgeConfig.load(path: try tempConfig("{not json"))
     #expect(config.listenPort == 7790)
-    #expect(config.listenHost == "100.119.43.15")
+    #expect(config.listenHost == nil)
   }
 
   @Test func shortHcCommandFallsBackToDefault() throws {

@@ -6,9 +6,8 @@ import Foundation
 /// 忽略——Swift 版由 ChatService 固定默认 50。
 public struct BridgeConfig: Sendable, Equatable {
 
-  /// bun 默认 listen（**本机部署假设**：这是部署机的 Tailscale IP，沿袭 bun
-  /// config.ts 的字面默认；其他机器上会被 checkListenHost 拦下并提示配置 listen）。
-  public var listenHost: String
+  /// 监听地址。nil = 自动（tailscale-feilian）：绑本机在当前这种网上的地址，见 ``ListenPlan``。
+  public var listenHost: String?
   public var listenPort: Int
   /// 可选：tailscale whois 登录名精确匹配（nil = 同 tailnet 任意设备放行）。
   public var tailnetUser: String?
@@ -19,7 +18,7 @@ public struct BridgeConfig: Sendable, Equatable {
   public var herdrAppCommand: [String]
 
   public init(
-    listenHost: String = "100.119.43.15",
+    listenHost: String? = nil,
     listenPort: Int = 7790,
     tailnetUser: String? = nil,
     hcCommand: [String] = ["hc", "connect"],
@@ -37,7 +36,8 @@ public struct BridgeConfig: Sendable, Equatable {
       .appendingPathComponent(".config/herdr-chat-bridge/config.json")
   }
 
-  /// 读取（或全默认）。`listen` 形如 "host:port"；解析不动 listen 就落默认。
+  /// 读取（或全默认）。`listen` 形如 "host:port"，只写端口（":port"）时主机自动判定；
+  /// 解析不动 listen 就落默认。
   public static func load(
     path: URL? = nil,
     hcDefaultPath: String = FileManager.default.homeDirectoryForCurrentUser
@@ -56,9 +56,9 @@ public struct BridgeConfig: Sendable, Equatable {
     }
     var config = defaultConfig(hcDefaultPath: hcDefaultPath, herdrAppDefaultPaths: herdrAppDefaultPaths)
     if let listen = fields.listen {
-      let parts = listen.split(separator: ":", maxSplits: 1)
-      if let port = parts.count == 2 ? Int(parts[1]) : nil, !parts[0].isEmpty {
-        config.listenHost = String(parts[0])
+      let parts = listen.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+      if let port = parts.count == 2 ? Int(parts[1]) : nil {
+        config.listenHost = parts[0].isEmpty ? nil : String(parts[0])
         config.listenPort = port
       }
     }

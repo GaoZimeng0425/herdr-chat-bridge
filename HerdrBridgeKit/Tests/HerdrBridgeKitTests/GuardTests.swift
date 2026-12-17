@@ -2,7 +2,8 @@ import Foundation
 import HerdrBridgeKit
 import Testing
 
-/// whois 对端校验 / 监听地址校验 / token——逐条移植 bridge/test/ws/guard.test.ts（bun 版为规格）。
+/// whois 对端校验 / token——逐条移植 bridge/test/ws/guard.test.ts（bun 版为规格）。
+/// 监听地址的校验搬到了 ListenPlanTests。
 @Suite
 struct GuardTests {
 
@@ -32,20 +33,6 @@ struct GuardTests {
     await #expect(throws: (any Error).self) {
       _ = try await verify.verify(ip: "100.1.2.3")
     }
-  }
-
-  @Test func checkListenHostAllowsLoopbackAndTailscaleAddressesOnly() async throws {
-    #expect(await checkListenHost("127.0.0.1", ips: { ["100.1.1.1"] }))
-    #expect(await checkListenHost("localhost", ips: { [] }))
-    let ips = { ["100.119.43.15"] }
-    #expect(await checkListenHost("100.119.43.15", ips: ips))
-    #expect(!(await checkListenHost("0.0.0.0", ips: ips)))  // 绝不退回监听所有网卡
-    #expect(!(await checkListenHost("192.168.1.5", ips: ips)))
-    #expect(!(await checkListenHost("100.9.9.9", ips: ips)))
-  }
-
-  @Test func checkListenHostRejectsWhenTailscaleUnavailable() async {
-    #expect(!(await checkListenHost("100.1.2.3", ips: { throw WhoisError(message: "tailscale down") })))
   }
 
   @Test func ensureTokenGeneratesOnceWith600Perms() throws {

@@ -70,7 +70,9 @@ public enum LocalAddresses {
     return result
   }
 
-  /// 当前默认网络那张网卡的名字，读不到是 nil。单独一个函数，测试里注入
+  /// 当前默认网络那张网卡的名字，读不到是 nil。单独一个函数，测试里注入。
+  /// SCDynamicStore 只有 macOS 上有。
+  #if os(macOS)
   public static func defaultInterfaceName() -> String? {
     guard let store = SCDynamicStoreCreate(nil, "HerdrChatBridge" as CFString, nil, nil),
           let value = SCDynamicStoreCopyValue(store, "State:/Network/Global/IPv4" as CFString) as? [String: Any],
@@ -78,4 +80,5 @@ public enum LocalAddresses {
     else { return nil }
     return name
   }
+  #endif
 }

@@ -30,7 +30,10 @@ struct PairQrView: View {
             .truncationMode(.middle)
             .textSelection(.enabled)
         }
-        Text("手机需装 Tailscale 并登录同账号，\n在 app 里选「扫码配对」")
+        // 说明跟着 bridge 所在的网走（tailscale-feilian）
+        Text(runtime.network == .feilian
+          ? "手机和 Mac 连同一个飞连（或同一个局域网），\n在 app 里选「扫码配对」"
+          : "手机需装 Tailscale 并登录同账号，\n在 app 里选「扫码配对」")
           .font(.caption)
           .foregroundStyle(.tertiary)
           .multilineTextAlignment(.center)
@@ -80,7 +83,7 @@ struct PairQrView: View {
       return
     }
     guard let host = runtime.listenHost, let port = runtime.listenPort else {
-      errorText = "bridge 尚未监听，稍后再试"
+      errorText = "这台 Mac 现在没有可用于手机的地址：连上飞连或一个局域网后会自动恢复"
       return
     }
     do {

@@ -44,19 +44,9 @@ public struct WhoisVerifier: Sendable {
   }
 }
 
+/// 回环（127.0.0.0/8、::1，IPv4-mapped IPv6 按 IPv4 判）
 public func isLoopbackIP(_ ip: String) -> Bool {
-  ip == "127.0.0.1" || ip == "::1" || ip == "::ffff:127.0.0.1"
-}
-
-/// 启动时校验监听地址（技术方案 §7）：非 loopback 的监听地址必须等于
-/// `tailscale ip -4` 之一；对不上拒绝启动（返回 false），绝不退回监听所有网卡。
-public func checkListenHost(
-  _ host: String,
-  ips: () async throws -> [String] = { try await tailscaleIPv4() }
-) async -> Bool {
-  if host == "127.0.0.1" || host == "localhost" || host == "::1" { return true }
-  guard let list = try? await ips() else { return false }  // tailscale 不可用：不允许绑非 loopback
-  return list.contains(host)
+  NetPolicy.isLoopback(ip)
 }
 
 public func tailscaleIPv4(binary: String = "tailscale") async throws -> [String] {

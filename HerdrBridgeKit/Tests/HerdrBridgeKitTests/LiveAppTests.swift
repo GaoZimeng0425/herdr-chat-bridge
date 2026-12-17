@@ -12,9 +12,9 @@ import Testing
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["APP_LIVE"] == "1"))
 struct LiveAppTests {
 
-  /// 连接目标：环境变量可覆盖（APP_HOST/APP_PORT），缺省 = 部署机的 Tailscale IP。
+  /// 连接目标：环境变量可覆盖（APP_HOST/APP_PORT），缺省 = 回环（部署后按 Mac 菜单里显示的地址传 APP_HOST）。
   static var host: String {
-    ProcessInfo.processInfo.environment["APP_HOST"] ?? BridgeConfig().listenHost
+    ProcessInfo.processInfo.environment["APP_HOST"] ?? "127.0.0.1"
   }
 
   static var port: Int {

@@ -13,7 +13,13 @@ struct MenuView: View {
                 Text("agent \(runtime.agentsCount) 个 · 终端 \(runtime.terminalsCount) 个")
                     .font(.caption)
                 if let listen = runtime.listen {
-                    Text("\(listen) (gRPC)").font(.caption).foregroundStyle(.secondary)
+                    let network = runtime.network.map { " · \($0.title)" } ?? ""
+                    Text("\(listen) (gRPC\(network))").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    // 本机的地址去了还没回来（tailscale-feilian）：旧地址连不上，等它回来或换到新地址
+                    Text("本机没有可监听的地址 · 连上飞连或局域网后自动恢复")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 Text("bridge \(runtime.bridgeVersion)").font(.caption2).foregroundStyle(.tertiary)
             } else if let error = runtime.startupError {
