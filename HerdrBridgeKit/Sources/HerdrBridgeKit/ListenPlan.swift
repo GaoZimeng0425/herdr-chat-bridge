@@ -37,7 +37,7 @@ public struct ListenRefusal: Error, Sendable, Equatable, CustomStringConvertible
 
 /// 一个要监听的地址，和它在哪种网上（multi-network）：准入与对端校验按网走，一个绑定一个服务端。
 public struct ListenBinding: Sendable, Equatable {
-  public enum Kind: String, Sendable, Equatable {
+  public enum Kind: Sendable, Equatable {
     /// Tailscale 分的
     case tailscale
     /// 飞连这类 VPN 分给本机的（在隧道网卡上）
@@ -74,10 +74,11 @@ public struct ListenBinding: Sendable, Equatable {
 /// （配对码按这个顺序带出去，手机照着挨个试）。只绑本机的具体地址，绝不监听所有网卡。
 /// 启动时判一次；网卡的地址变了重判，方案换了就让监听跟上。
 public struct ListenPlan: Sendable, Equatable {
-  /// 按优先级排：Tailscale、飞连的隧道、局域网，有哪个带哪个
+  /// 按优先级排：Tailscale、飞连的隧道、局域网，有哪个带哪个；至少一个（一样都没有时判方案的一方给 nil，不造空方案）
   public let bindings: [ListenBinding]
 
   public init(bindings: [ListenBinding]) {
+    precondition(!bindings.isEmpty, "监听方案里至少要有一个地址")
     self.bindings = bindings
   }
 

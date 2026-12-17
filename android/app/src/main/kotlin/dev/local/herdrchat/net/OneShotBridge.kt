@@ -23,7 +23,7 @@ suspend fun fetchAgents(
     timeoutMs: Long = 10_000,
     perAddressTimeoutMs: Long = 4_000,
 ): Result<List<Agent>> {
-    val addresses = urls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    val addresses = urls.cleanAddresses()
     if (addresses.isEmpty()) return Result.failure(IllegalArgumentException("没有可以连的地址"))
     val deadlineMs = System.nanoTime() / 1_000_000 + timeoutMs
     var last: Result<List<Agent>> = Result.failure(IllegalStateException("总时限到了，没来得及试"))
@@ -35,10 +35,6 @@ suspend fun fetchAgents(
     }
     return last
 }
-
-/** 只有一个地址时的样子 */
-suspend fun fetchAgents(url: String, token: String, timeoutMs: Long = 10_000): Result<List<Agent>> =
-    fetchAgentsOnce(url, token, timeoutMs)
 
 private suspend fun fetchAgentsOnce(url: String, token: String, timeoutMs: Long): Result<List<Agent>> {
     val target = parseTarget(url) ?: return Result.failure(IllegalArgumentException("地址解析失败: $url"))

@@ -9,7 +9,7 @@ class AddressRotation(
     /** 一个地址等这么久还没连上就换下一个 */
     private val switchAfterMs: Long = SWITCH_AFTER_MS,
 ) {
-    private val addresses: List<String> = candidates.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    private val addresses: List<String> = candidates.cleanAddresses()
 
     init {
         require(addresses.isNotEmpty()) { "没有可以连的地址" }

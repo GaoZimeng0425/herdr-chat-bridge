@@ -35,8 +35,8 @@ class OpenTimeoutException(val terminal: String) :
  * bridge 的 gRPC 客户端（06 票，替代 OkHttp WS 版 BridgeClient）。
  *
  * channel 卫生（对应「无 socket 并存」验收）：任何时刻只有一条 ManagedChannel——
- * url/token 变更时先 shutdown 旧的再建新的；断线重连由 gRPC 内建（指数退避），
- * 流式调用配 waitForReady 挂住等恢复，unary 快败快重试（调用方决定）。
+ * 地址名单 / token 变更时先 shutdown 旧的再建新的；几个地址挨个试换到下一个时也是（multi-network）。
+ * 断线重连由 gRPC 内建（指数退避），流式调用配 waitForReady 挂住等恢复，unary 快败快重试（调用方决定）。
  *
  * keepalive 15s + keepAliveWithoutCalls（服务端已放宽 min ping 到 10s，
  * 见 mac 侧 05 票）；收方向 32MiB（长会话整串可超默认 4MB）。
@@ -97,7 +97,7 @@ class GrpcBridgeClient(
         wantConnected = true
         streamAttempt = 0
         rotation = AddressRotation(usable)
-        openChannel()
+        openChannel(if (channel == null) "connect" else "connect 换目标")
     }
 
     fun disconnect() {
@@ -111,11 +111,14 @@ class GrpcBridgeClient(
         hop { onState(BridgeState.Disconnected) }
     }
 
-    /** 按 [rotation] 当前选的地址起 channel、盯状态、开 Watch。换了地址时旧的先拆（任何时刻只有一条 channel）。 */
-    private fun openChannel() {
+    /**
+     * 按 [rotation] 当前选的地址起 channel、盯状态、开 Watch。[why] 是拆旧 channel 的理由，写进日志
+     * （换了目标 / token，或挨个试换到下一个）。任何时刻只有一条 channel：先拆旧的再建新的。
+     */
+    private fun openChannel(why: String) {
         val r = rotation ?: return
         val target = parseTarget(r.current) ?: return
-        shutdownChannel(if (channel == null) "connect" else "换地址 ${r.current}")
+        shutdownChannel(why)
         val ch = OkHttpChannelBuilder.forAddress(target.first, target.second)
             .usePlaintext()
             .keepAliveTime(KEEPALIVE_SECONDS, TimeUnit.SECONDS)
@@ -435,10 +438,11 @@ class GrpcBridgeClient(
                     withTimeoutOrNull(waitMs) { awaitStateChange(ch, state) } != null
                 }
                 if (changed || ch !== channel) continue
+                // 等够的这一刻它刚好就绪了（状态变化的通知还没送到）：不算超时，回到循环开头按就绪处理
+                if (ch.getState(false) == io.grpc.ConnectivityState.READY) continue
                 val stuck = rotation?.current
                 val next = rotation?.nextIfTimedOut(nowMs()) ?: continue
-                Log.i(TAG, "连不上 $stuck，换地址 → $next")
-                openChannel()
+                openChannel("连不上 $stuck，换地址 → $next")
                 return@launch
             }
         }
