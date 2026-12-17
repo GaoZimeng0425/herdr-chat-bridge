@@ -1,4 +1,5 @@
 #if os(macOS)
+import HerdrBridgeKit
 import SwiftUI
 
 struct MenuView: View {
@@ -13,13 +14,15 @@ struct MenuView: View {
                 Text("agent \(runtime.agentsCount) 个 · 终端 \(runtime.terminalsCount) 个")
                     .font(.caption)
                 if let plan = runtime.listenPlan, let listen = runtime.listen {
-                    let network = plan.network.map { " · \($0.title)" } ?? ""
+                    let network = plan.bindings[0].network.map { " · \($0.title)" } ?? ""
                     Text("\(listen) (gRPC\(network))").font(.caption).foregroundStyle(.secondary)
-                    // 飞连下一并监听的局域网地址（tailscale-feilian）：手机没开飞连、和 Mac 在同一个局域网时连它
-                    if let lan = plan.lanHost, let port = runtime.listenPort {
-                        Text("局域网也听着：\(lan):\(port) · 手机没开飞连时用这个配对")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                    // 其余几种网也一并监听着（multi-network）：配对码按优先级带着全部地址，手机连不上前面的再试这些
+                    ForEach(plan.bindings.dropFirst(), id: \.host) { binding in
+                        if let port = runtime.listenPort {
+                            Text("\(binding.kind.title)也听着：\(binding.host):\(port)")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
                     }
                 } else {
                     // 本机的地址去了还没回来（tailscale-feilian）：旧地址连不上，等它回来或换到新地址

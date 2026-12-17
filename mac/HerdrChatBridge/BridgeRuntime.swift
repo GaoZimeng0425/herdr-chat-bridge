@@ -157,7 +157,7 @@ final class BridgeRuntime: ObservableObject {
     let config = BridgeConfig.load()
     listenConfig = config
 
-    // 监听方案（tailscale-feilian，技术方案 §7.2）：自动判本机在哪种网上，只绑那一个地址；
+    // 监听方案（技术方案 §7.2，multi-network）：自动判本机在哪些网上，有哪种网绑哪个；
     // GUI 进程的 PATH 很短，tailscale 先解析成绝对路径
     tailscaleBinary = Self.resolveBinary("tailscale", extra: [
       "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale",
@@ -226,14 +226,15 @@ final class BridgeRuntime: ObservableObject {
       let tailscale = tailscaleBinary
       // 同一套源与鉴权，在每个要监听的地址上各起一个服务端；换地址重听时再用（地址变了，见 addressesChanged）
       let serve: @Sendable (ListenPlan, String) async throws -> BridgeServer = { plan, host in
-        // 鉴权跟着网走：Tailscale 另有 whois；飞连下没有可查的，只认「令牌对 + 来源在私网网段」
+        // 鉴权跟着这个地址所在的网走（multi-network）：Tailscale 另有 whois；飞连与局域网没有可查的，只认「令牌对 + 来源在私网网段」
+        let network = plan.network(of: host)
         var peerVerify: (@Sendable (String) async throws -> Bool)?
-        if plan.network == .tailscale {
+        if network == .tailscale {
           peerVerify = WhoisVerifier(command: [tailscale, "whois"], expectedUser: tailnetUser).verify
         }
         let auth = AuthServerInterceptor.Config(
           token: token,
-          admission: plan.network?.admission,
+          admission: network?.admission,
           peerVerify: peerVerify,
           versions: { versions.read() }
         )
@@ -257,7 +258,7 @@ final class BridgeRuntime: ObservableObject {
       await agents.launch()
       let (a, t) = await Self.counts(of: hc)
       countsChanged(agents: a, terminals: t)
-      log.write("bridge 启动：\(addresses(plan))（\(plan.network?.title ?? "只监听回环")；hc \(config.hcCommand.first ?? "")，herdr \(config.herdrAppCommand.first ?? "")）")
+      log.write("bridge 启动：\(addresses(plan))（\(networks(plan))；hc \(config.hcCommand.first ?? "")，herdr \(config.herdrAppCommand.first ?? "")）")
       dropApprovalsFollow = await approvals.follow(hc)
       await approvals.setOnPendingChange { [agents] in await agents.refresh(terminal: $0) }
       // omp 的角标（正在跑的命令与子代理）由探头的上报算，变了要重推卡片——hc 的终端表不会因此变（agent-adapters 07）
@@ -357,7 +358,7 @@ final class BridgeRuntime: ObservableObject {
         }
         listeners = next
         showListen(plan)
-        log.write("本机的地址变了：bridge 改在 \(addresses(plan)) 上监听（\(plan.network?.title ?? "只监听回环")）")
+        log.write("本机的地址变了：bridge 改在 \(addresses(plan)) 上监听（\(networks(plan))）")
       } catch {
         // 新的没起来，旧的没动、还在听：菜单照旧显示它，等下一次地址变化再试
         let still = listenPlan.map(addresses) ?? "原来的地址"
@@ -379,6 +380,11 @@ final class BridgeRuntime: ObservableObject {
   private func addresses(_ plan: ListenPlan) -> String {
     let port = listenPort ?? listenConfig.listenPort
     return plan.hosts.map { "\($0):\(port)" }.joined(separator: " · ")
+  }
+
+  /// 这个方案监听着哪几种网（日志用），如「飞连 · 局域网」
+  private func networks(_ plan: ListenPlan) -> String {
+    plan.bindings.map { $0.kind.title }.joined(separator: " · ")
   }
 
   private func hideListen() {

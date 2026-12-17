@@ -11,13 +11,17 @@ public struct PairPayload: Codable, Equatable, Sendable {
   public let token: String
   /// 机器名（可选，仅展示用）。
   public let name: String?
+  /// 这台 Mac 全部能连的地址（`host:port`），按优先级排，第一个就是 `host:port`（multi-network）：
+  /// 手机照着挨个试，换网不用重新配对。没有别的地址时是 nil、不出现在 JSON 里；旧 app 忽略它、只用 `host`。
+  public let hosts: [String]?
 
-  public init(host: String, port: Int, token: String, name: String? = nil) {
+  public init(host: String, port: Int, token: String, name: String? = nil, hosts: [String]? = nil) {
     self.v = Self.version
     self.host = host
     self.port = port
     self.token = token
     self.name = name
+    self.hosts = hosts
   }
 
   /// 紧凑 JSON（sortedKeys：键序稳定，golden 测试与 QR 内容可逐字比对）。

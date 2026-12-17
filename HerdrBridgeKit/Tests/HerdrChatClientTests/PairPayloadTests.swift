@@ -28,6 +28,33 @@ import Testing
     #expect(parsePairPayload(newer) == .newerVersion)
   }
 
+  /// multi-network：带全部地址的配对码（与 mac 编码侧、Android 的测试同一份字面量）。
+  /// `hosts` 按优先级排，第一个就是 `host:port`。
+  static let goldenWithHosts = """
+    {"host":"192.168.56.114","hosts":["192.168.56.114:7790","172.28.96.235:7790"],"name":"测试的 Mac","port":7790,"token":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","v":1}
+    """
+
+  @Test func parsesEveryAddress() {
+    let outcome = parsePairPayload(Self.goldenWithHosts)
+    guard case .ok(let payload) = outcome else {
+      Issue.record("应解析成功，实际 \(outcome)")
+      return
+    }
+    #expect(payload.host == "192.168.56.114")
+    #expect(payload.port == 7790)
+    #expect(payload.token == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+    #expect(payload.hosts == ["192.168.56.114:7790", "172.28.96.235:7790"])
+  }
+
+  /// 不带 `hosts` 的码（更早的 Mac 出的）照旧解得开：`hosts` 是 nil
+  @Test func aCodeWithoutAlternatesStillParses() {
+    guard case .ok(let payload) = parsePairPayload(Self.golden) else {
+      Issue.record("应解析成功")
+      return
+    }
+    #expect(payload.hosts == nil)
+  }
+
   @Test func rejectsGarbage() {
     #expect(parsePairPayload("hello") == .notPairCode)
     #expect(parsePairPayload("") == .notPairCode)
