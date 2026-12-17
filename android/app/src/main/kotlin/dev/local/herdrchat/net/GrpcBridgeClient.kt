@@ -72,9 +72,6 @@ class GrpcBridgeClient(
     /** 几个地址里现在该连哪个；没在连是 null */
     private var rotation: AddressRotation? = null
 
-    /** 当前 channel 是不是就绪着（地址只是换了排序时要接着用它的计时状态） */
-    private var readyNow = false
-
     /** 只有一个地址时的样子 */
     fun connect(url: String, token: String) = connect(listOf(url), token)
 
@@ -91,11 +88,8 @@ class GrpcBridgeClient(
             return
         }
         if (wantConnected && token == this.token && usable.toSet() == this.urls.toSet()) {
-            if (usable != this.urls) {
-                // 只是顺序变了（上次连上的挪到了最前）：channel 连的就是它，不用重连，换掉排序即可
-                this.urls = usable
-                rotation = AddressRotation(usable).also { if (readyNow) it.onReady() else it.markWaiting(nowMs()) }
-            }
+            // 同一组地址可能只是排序变了（上次连上的挪到了最前）：在连的那个不动，新排序留给下一次连接用
+            this.urls = usable
             return
         }
         this.urls = usable
@@ -130,7 +124,6 @@ class GrpcBridgeClient(
             .maxInboundMessageSize(MAX_INBOUND_BYTES)
             .build()
         channel = ch
-        readyNow = false
         r.markWaiting(nowMs())
         watchState(ch)
         startWatch()
@@ -415,7 +408,6 @@ class GrpcBridgeClient(
                 // 就绪了不再计时；掉了重新开始计——这个地址迟迟不回来就换下一个
                 if (becameReady) rotation?.onReady()
                 if (leftReady) rotation?.markWaiting(nowMs())
-                readyNow = state == io.grpc.ConnectivityState.READY
                 val readyAddress = if (becameReady) rotation?.current else null
                 hop {
                     when (state) {
