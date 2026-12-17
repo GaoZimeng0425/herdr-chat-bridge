@@ -6,13 +6,14 @@ import HerdrBridgeKitProto
 import Testing
 
 /// 05 票验收：对**已部署运行的 mac app**（/Applications 的单进程版）做外连验证。
-/// 默认跳过；`APP_LIVE=1 swift test --filter LiveAppTests` 才跑。与 LiveChatTests
-/// 的差别：不自起服务端，连的就是菜单栏 app 监听的 Tailscale 地址——鉴权/whois/
-/// 端口绑定全部走真路径（对端 IP = 本机 Tailscale IP，非 loopback → 真跑 whois）。
+/// 默认跳过；`APP_LIVE=1 APP_HOST=<菜单栏里的地址> swift test --filter LiveAppTests` 才跑。与 LiveChatTests
+/// 的差别：不自起服务端，连的就是菜单栏 app 监听的地址——鉴权 / 准入 / 端口绑定全部走真路径
+/// （对端 IP = 本机连过去的那个地址，非回环 → 按 bridge 所在的网准入，Tailscale 下另跑 whois）。
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["APP_LIVE"] == "1"))
 struct LiveAppTests {
 
-  /// 连接目标：环境变量可覆盖（APP_HOST/APP_PORT），缺省 = 回环（部署后按 Mac 菜单里显示的地址传 APP_HOST）。
+  /// 连接目标：环境变量可覆盖（APP_HOST/APP_PORT），缺省 = 回环（部署后按 Mac 菜单里显示的地址传 APP_HOST：
+  /// 飞连的隧道地址、局域网地址或 Tailscale 地址）。
   static var host: String {
     ProcessInfo.processInfo.environment["APP_HOST"] ?? "127.0.0.1"
   }
