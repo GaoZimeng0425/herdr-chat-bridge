@@ -70,7 +70,7 @@ final class AppModel {
 
   func connect(target: String, token: String) {
     guard let parsed = parseTarget(target) else {
-      lastConnectError = "地址看不懂：要 host:port（如 100.119.43.15:7790）"
+      lastConnectError = "地址看不懂：要 host:port（Mac 菜单栏里的地址）"
       return
     }
     lastConnectError = nil

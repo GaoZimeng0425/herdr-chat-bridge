@@ -12,7 +12,7 @@ struct OnboardingScreen: View {
   var body: some View {
     Form {
       Section {
-        Text("1. 手机装 Tailscale 并登录同账号\n2. Mac 菜单栏 HerdrChatBridge → 显示配对二维码\n3. 扫码即可连接（或手动输入）")
+        Text("1. 手机和 Mac 连同一个网络（Tailscale 同账号，或同一个飞连 / 局域网）\n2. Mac 菜单栏 HerdrChatBridge → 显示配对二维码\n3. 扫码即可连接（或手动输入）")
           .font(.footnote)
           .foregroundStyle(Theme.textSecondary)
       }
@@ -22,7 +22,7 @@ struct OnboardingScreen: View {
         }
       }
       Section("或手动输入") {
-        TextField("host:port（如 100.119.43.15:7790）", text: $target)
+        TextField("host:port（Mac 菜单栏里的地址）", text: $target)
           .keyboardType(.URL)
           .textInputAutocapitalization(.never)
           .autocorrectionDisabled()

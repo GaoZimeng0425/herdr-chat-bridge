@@ -45,7 +45,7 @@ targets:
         # 不经 ATS，此键是给潜在 URL 加载兜底的宽松位。
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        NSLocalNetworkUsageDescription: 连接同一 Tailscale 网络里的 herdr-chat-bridge
+        NSLocalNetworkUsageDescription: 连接同一网络（Tailscale、飞连或局域网）里的 herdr-chat-bridge
         # 扫码配对（R9）：扫 Mac 菜单栏出的配对二维码
         NSCameraUsageDescription: 扫描 Mac 上的配对二维码
 schemes:

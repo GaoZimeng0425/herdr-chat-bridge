@@ -26,14 +26,14 @@ import dev.local.herdrchat.ui.theme.C
 /** 首启引导（定稿 B ①）：未配置时的第一屏。扫码是主路径，手输留 fallback。 */
 @Composable
 fun OnboardingScreen(snapshot: Snapshot, onConnect: (String, String) -> Unit, onScanPair: () -> Unit) {
-    var url by remember { mutableStateOf(snapshot.url.ifBlank { "ws://100.119.43.15:7790/v1" }) }
+    var url by remember { mutableStateOf(snapshot.url) }
     var token by remember { mutableStateOf(snapshot.token) }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 30.dp)) {
         Spacer(Modifier.height(72.dp))
         Text("连接你的 Mac", fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Text(
-            "手机装 Tailscale 登录同账号，\nMac 菜单栏 HerdrChatBridge → 显示配对二维码，\n扫码即可连接。",
+            "手机和 Mac 连同一个网络（Tailscale 同账号，或同一个飞连 / 局域网），\nMac 菜单栏 HerdrChatBridge → 显示配对二维码，\n扫码即可连接。",
             fontSize = 13.5.sp,
             color = C.T2,
             lineHeight = 24.sp,
@@ -56,7 +56,7 @@ fun OnboardingScreen(snapshot: Snapshot, onConnect: (String, String) -> Unit, on
         Spacer(Modifier.height(36.dp))
         Text("或手动输入", fontSize = 11.5.sp, color = C.T3)
         Spacer(Modifier.height(10.dp))
-        GhostField(url, "ws://…", onChange = { url = it })
+        GhostField(url, "host:port（Mac 菜单栏里的地址）", onChange = { url = it })
         Spacer(Modifier.height(12.dp))
         GhostField(
             token,
@@ -79,7 +79,7 @@ fun OnboardingScreen(snapshot: Snapshot, onConnect: (String, String) -> Unit, on
         )
         Spacer(Modifier.height(14.dp))
         if (snapshot.connState == dev.local.herdrchat.net.BridgeState.Disconnected && snapshot.url.isNotBlank()) {
-            Text("连接失败：检查 Tailscale VPN 是否开启、token 是否正确", fontSize = 12.sp, color = C.Err)
+            Text("连接失败：检查手机和 Mac 是否在同一个网络（Tailscale 或飞连 / 局域网）、地址与 token 是否正确", fontSize = 12.sp, color = C.Err)
         }
     }
 }
