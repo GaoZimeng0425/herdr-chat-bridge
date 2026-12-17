@@ -9,9 +9,11 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.local.herdrchat.bridgeAddresses
 import dev.local.herdrchat.bridgePrefs
 import dev.local.herdrchat.bridgeTokenKey
 import dev.local.herdrchat.bridgeUrlKey
+import dev.local.herdrchat.bridgeUrlsKey
 import dev.local.herdrchat.chat.BannerGate
 import dev.local.herdrchat.chat.ChatStore
 import dev.local.herdrchat.chat.CreateSessionOutcome
@@ -44,6 +46,8 @@ import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.SessionInfo
 import dev.local.herdrchat.net.SessionSwitchReopener
 import dev.local.herdrchat.net.ToolDetail
+import dev.local.herdrchat.net.candidateOrder
+import dev.local.herdrchat.net.encodeAddresses
 import dev.local.herdrchat.net.isCursorExpired
 import dev.local.herdrchat.net.isPromptResolved
 import dev.local.herdrchat.net.isSessionSwitched
@@ -205,7 +209,18 @@ class AppViewModel(private val context: Context) : ViewModel() {
             // 重连成功：自动重开当前会话（整串回来前 UI 转圈——弱网恢复语义）
             store.openTerminal?.let(::openChat)
         },
+        onAddressReady = ::rememberAddress,
     )
+
+    /** 当前连上的是哪个地址（multi-network）：记成「上次连上的」，下次先试它、设置页显示它。
+     *  配置随之重新发一遍，[connect] 认出是同一组地址只是换了排序，不会重连。 */
+    private fun rememberAddress(address: String) {
+        viewModelScope.launch {
+            context.bridgePrefs.edit { prefs ->
+                if (prefs[bridgeUrlKey] != address) prefs[bridgeUrlKey] = address
+            }
+        }
+    }
 
     private val _snapshot = MutableStateFlow(Snapshot())
     val snapshot: StateFlow<Snapshot> = _snapshot
@@ -237,7 +252,8 @@ class AppViewModel(private val context: Context) : ViewModel() {
             context.bridgePrefs.data.collect { prefs ->
                 val url = prefs[bridgeUrlKey].orEmpty()
                 val token = prefs[bridgeTokenKey].orEmpty()
-                if (url.isNotBlank() && token.isNotBlank()) client.connect(url, token)
+                // 几个地址挨个试（multi-network）：上次连上的排第一，其余按配对码给的优先级
+                if (url.isNotBlank() && token.isNotBlank()) client.connect(prefs.bridgeAddresses(), token)
                 toolVisibility = ToolVisibility.fromRaw(prefs[stringPreferencesKey("toolCallVisibility")])
                 fontScale = FontScale.fromRaw(prefs[fontScaleKey])
                 usageReminder = prefs[usageReminderKey] ?: false
@@ -251,14 +267,24 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     }
 
-    fun connect(url: String, token: String) {
+    /** 手输、adb 直通：只有这一个地址 */
+    fun connect(url: String, token: String) = connect(url, token, alternates = emptyList())
+
+    /**
+     * 存配置并连接：`url` 排第一，`alternates` 是 Mac 配对码里带的其余地址（multi-network），连不上时挨个往下试。
+     * 配置落库后上面那个订阅也会再连一次——同一组地址、同一个 token，客户端认得出，不重连。
+     */
+    fun connect(url: String, token: String, alternates: List<String>) {
+        val first = url.trim()
+        val token = token.trim()
         viewModelScope.launch {
             context.bridgePrefs.edit {
-                it[bridgeUrlKey] = url.trim()
-                it[bridgeTokenKey] = token.trim()
+                it[bridgeUrlKey] = first
+                it[bridgeTokenKey] = token
+                it[bridgeUrlsKey] = encodeAddresses(listOf(first) + alternates)
             }
         }
-        client.connect(url.trim(), token.trim())
+        client.connect(candidateOrder(listOf(first) + alternates, lastReady = first), token)
     }
 
     /** 断开 = 解除配对（对齐 iOS AppModel.disconnect 语义）：清配置回引导页。
@@ -268,6 +294,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             context.bridgePrefs.edit {
                 it.remove(bridgeUrlKey)
                 it.remove(bridgeTokenKey)
+                it.remove(bridgeUrlsKey)
             }
         }
         client.disconnect()

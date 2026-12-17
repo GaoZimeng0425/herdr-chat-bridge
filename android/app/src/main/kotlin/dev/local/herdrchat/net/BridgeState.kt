@@ -26,3 +26,20 @@ fun parseTarget(url: String): Pair<String, Int>? {
     if (host.isBlank() || port !in 1..65535) return null
     return host to port
 }
+
+/** prefs 里存的地址列表（这台 Mac 全部能连的地址，multi-network）：一行一个，顺序就是优先级。 */
+fun encodeAddresses(addresses: List<String>): String = addresses.joinToString("\n")
+
+fun decodeAddresses(raw: String): List<String> =
+    raw.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+
+/**
+ * 手机挨个试的顺序：配对码给的优先级，把上次连上的那个挪到最前（它最可能是现在连得上的）。
+ * 上次连上的不在名单里（或没有）就按优先级原样；重复与空白的只算一个。
+ */
+fun candidateOrder(priority: List<String>, lastReady: String?): List<String> {
+    val ordered = priority.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    val sticky = lastReady?.trim().orEmpty()
+    if (sticky.isEmpty() || !ordered.contains(sticky)) return ordered
+    return listOf(sticky) + ordered.filter { it != sticky }
+}

@@ -14,6 +14,7 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import dev.local.herdrchat.bridgeAddresses
 import dev.local.herdrchat.bridgePrefs
 import dev.local.herdrchat.bridgeTokenKey
 import dev.local.herdrchat.bridgeUrlKey
@@ -33,7 +34,8 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
         val token = prefs[bridgeTokenKey].orEmpty()
         if (url.isBlank() || token.isBlank()) return Result.success() // 未配对：不动快照（保持空态）
 
-        fetchAgents(url, token).fold(
+        // 这台 Mac 的几个地址挨个试（multi-network）：上次连上的排第一
+        fetchAgents(prefs.bridgeAddresses(), token).fold(
             onSuccess = { agents ->
                 applicationContext.writeWidgetState(
                     WidgetState(online = true, snapshotAt = System.currentTimeMillis(), rows = widgetRows(agents)),

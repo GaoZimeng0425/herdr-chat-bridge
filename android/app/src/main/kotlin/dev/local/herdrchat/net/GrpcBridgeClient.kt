@@ -47,6 +47,8 @@ class GrpcBridgeClient(
     private val onState: (BridgeState) -> Unit,
     /** channel 转就绪：上层重开当前会话（原 WS onAuthed 的重开语义）。 */
     private val onReady: () -> Unit = {},
+    /** 当前连上的地址（multi-network）：上层把它记成「上次连上的」，下次先试它。 */
+    private val onAddressReady: (String) -> Unit = {},
 ) {
     private companion object {
         const val TAG = "GrpcBridge"
@@ -56,7 +58,8 @@ class GrpcBridgeClient(
         const val CREATE_DEADLINE_SECONDS = 15L // 新建会话：bridge 那边限时 10 秒
     }
 
-    @Volatile private var url: String = ""
+    /** 可以挨个试的地址（multi-network），排第一的先试；[token] 每个 RPC 上带 */
+    @Volatile private var urls: List<String> = emptyList()
 
     @Volatile private var token: String = ""
 
@@ -66,20 +69,59 @@ class GrpcBridgeClient(
     private var wantConnected = false
     private var streamAttempt = 0
 
-    /** 连接（同 url+token 重复调用为幂等 no-op）。解析不了 url 直接给断开态。 */
-    fun connect(url: String, token: String) {
-        val target = parseTarget(url)
-        if (target == null) {
-            Log.w(TAG, "地址解析失败: $url")
+    /** 几个地址里现在该连哪个；没在连是 null */
+    private var rotation: AddressRotation? = null
+
+    /** 当前 channel 是不是就绪着（地址只是换了排序时要接着用它的计时状态） */
+    private var readyNow = false
+
+    /** 只有一个地址时的样子 */
+    fun connect(url: String, token: String) = connect(listOf(url), token)
+
+    /**
+     * 连接（同一组地址 + 同一个 token、且还在连着时重复调用为幂等 no-op）。几个地址按给的顺序挨个试
+     * （multi-network）：一个地址 [AddressRotation.SWITCH_AFTER_MS] 内没就绪就换下一个，连上的经 [onAddressReady] 报上去。
+     * 一个都解析不了直接给断开态。
+     */
+    fun connect(urls: List<String>, token: String) {
+        val usable = urls.filter { parseTarget(it) != null }
+        urls.filter { parseTarget(it) == null }.forEach { Log.w(TAG, "地址解析失败: $it") }
+        if (usable.isEmpty()) {
             disconnect()
             return
         }
-        if (this.url == url && this.token == token && wantConnected) return
-        this.url = url
+        if (wantConnected && token == this.token && usable.toSet() == this.urls.toSet()) {
+            if (usable != this.urls) {
+                // 只是顺序变了（上次连上的挪到了最前）：channel 连的就是它，不用重连，换掉排序即可
+                this.urls = usable
+                rotation = AddressRotation(usable).also { if (readyNow) it.onReady() else it.markWaiting(nowMs()) }
+            }
+            return
+        }
+        this.urls = usable
         this.token = token
         wantConnected = true
         streamAttempt = 0
-        shutdownChannel("connect 换目标")
+        rotation = AddressRotation(usable)
+        openChannel()
+    }
+
+    fun disconnect() {
+        wantConnected = false
+        urls = emptyList()
+        token = ""
+        rotation = null
+        watchJob?.cancel()
+        stateJob?.cancel()
+        shutdownChannel("disconnect")
+        hop { onState(BridgeState.Disconnected) }
+    }
+
+    /** 按 [rotation] 当前选的地址起 channel、盯状态、开 Watch。换了地址时旧的先拆（任何时刻只有一条 channel）。 */
+    private fun openChannel() {
+        val r = rotation ?: return
+        val target = parseTarget(r.current) ?: return
+        shutdownChannel(if (channel == null) "connect" else "换地址 ${r.current}")
         val ch = OkHttpChannelBuilder.forAddress(target.first, target.second)
             .usePlaintext()
             .keepAliveTime(KEEPALIVE_SECONDS, TimeUnit.SECONDS)
@@ -88,19 +130,13 @@ class GrpcBridgeClient(
             .maxInboundMessageSize(MAX_INBOUND_BYTES)
             .build()
         channel = ch
+        readyNow = false
+        r.markWaiting(nowMs())
         watchState(ch)
         startWatch()
     }
 
-    fun disconnect() {
-        wantConnected = false
-        url = ""
-        token = ""
-        watchJob?.cancel()
-        stateJob?.cancel()
-        shutdownChannel("disconnect")
-        hop { onState(BridgeState.Disconnected) }
-    }
+    private fun nowMs(): Long = System.nanoTime() / 1_000_000
 
     /**
      * 打开会话流（OpenProjected，message-model 02 起）：首条是整串，之后是历史追加 / 按编号改、进行中接字 / 整段重设与确认卡事件。
@@ -362,7 +398,8 @@ class GrpcBridgeClient(
     }
 
     /** channel 状态 → UI 三态（回调线程不定，统一切主线程）。状态迁移留痕：
-     *  keepalive churn / 重连风暴 / channel 并存都从这段日志判。 */
+     *  keepalive churn / 重连风暴 / channel 并存都从这段日志判。
+     *  等状态变化时顺带盯着「该换地址了没有」（multi-network）：等够了还没就绪就换下一个地址重来。 */
     private fun watchState(ch: ManagedChannel) {
         stateJob?.cancel()
         stateJob = scope.launch {
@@ -372,13 +409,21 @@ class GrpcBridgeClient(
                 if (state != last) Log.i(TAG, "channel $state")
                 val leftReady = last == io.grpc.ConnectivityState.READY &&
                     state != io.grpc.ConnectivityState.READY
+                val becameReady = state == io.grpc.ConnectivityState.READY &&
+                    last != io.grpc.ConnectivityState.READY
                 last = state
+                // 就绪了不再计时；掉了重新开始计——这个地址迟迟不回来就换下一个
+                if (becameReady) rotation?.onReady()
+                if (leftReady) rotation?.markWaiting(nowMs())
+                readyNow = state == io.grpc.ConnectivityState.READY
+                val readyAddress = if (becameReady) rotation?.current else null
                 hop {
                     when (state) {
                         io.grpc.ConnectivityState.READY -> {
                             streamAttempt = 0
                             onState(BridgeState.Ready)
                             onReady()
+                            readyAddress?.let(onAddressReady)
                         }
                         io.grpc.ConnectivityState.SHUTDOWN -> onState(BridgeState.Disconnected)
                         else -> onState(BridgeState.Connecting)
@@ -390,11 +435,27 @@ class GrpcBridgeClient(
                     // 驱动 channel 重连，恢复后 onReady 重开会话。
                     if (leftReady && wantConnected) restartWatch()
                 }
-                suspendCancellableCoroutine { cont ->
-                    ch.notifyWhenStateChanged(state) {
-                        if (cont.isActive) cont.resume(Unit)
-                    }
+                val waitMs = rotation?.msUntilSwitch(nowMs())
+                val changed = if (waitMs == null) {
+                    awaitStateChange(ch, state)
+                    true
+                } else {
+                    withTimeoutOrNull(waitMs) { awaitStateChange(ch, state) } != null
                 }
+                if (changed || ch !== channel) continue
+                val stuck = rotation?.current
+                val next = rotation?.nextIfTimedOut(nowMs()) ?: continue
+                Log.i(TAG, "连不上 $stuck，换地址 → $next")
+                openChannel()
+                return@launch
+            }
+        }
+    }
+
+    private suspend fun awaitStateChange(ch: ManagedChannel, state: io.grpc.ConnectivityState) {
+        suspendCancellableCoroutine { cont ->
+            ch.notifyWhenStateChanged(state) {
+                if (cont.isActive) cont.resume(Unit)
             }
         }
     }

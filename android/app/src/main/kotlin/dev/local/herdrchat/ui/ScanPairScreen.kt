@@ -55,9 +55,12 @@ import dev.local.herdrchat.ui.theme.C
 import java.util.concurrent.Executors
 import kotlin.math.min
 
-/** 扫码配对页（DESIGN.md scan-frame）：扫 Mac 菜单栏的配对二维码直连，手输仍是 fallback。 */
+/**
+ * 扫码配对页（DESIGN.md scan-frame）：扫 Mac 菜单栏的配对二维码直连，手输仍是 fallback。
+ * `onConnect(排第一的地址, token, 其余地址)`：码里带着这台 Mac 全部能连的地址（multi-network），连不上时挨个往下试。
+ */
 @Composable
-fun ScanPairScreen(onBack: () -> Unit, onConnect: (String, String) -> Unit) {
+fun ScanPairScreen(onBack: () -> Unit, onConnect: (String, String, List<String>) -> Unit) {
     val context = LocalContext.current
     val mainExecutor = remember { ContextCompat.getMainExecutor(context) }
     var granted by remember {
@@ -80,7 +83,11 @@ fun ScanPairScreen(onBack: () -> Unit, onConnect: (String, String) -> Unit) {
         when (val outcome = parsePairPayload(text)) {
             is PairParseOutcome.Ok -> {
                 consumed = true
-                onConnect("${outcome.payload.host}:${outcome.payload.port}", outcome.payload.token)
+                onConnect(
+                    "${outcome.payload.host}:${outcome.payload.port}",
+                    outcome.payload.token,
+                    outcome.payload.addresses.drop(1),
+                )
                 onBack() // 引导页入口：prefs 落库后 NavHost 自动切 Main；设置页入口：退回设置
             }
             PairParseOutcome.NewerVersion -> notice = "配对码版本太新，请升级 app"

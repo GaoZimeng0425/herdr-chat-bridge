@@ -224,7 +224,10 @@ fun RootNav(
                     )
                 }
                 composable<ScanPair> {
-                    ScanPairScreen(onBack = { nav.popBackStack() }, onConnect = vm::connect)
+                    ScanPairScreen(
+                        onBack = { nav.popBackStack() },
+                        onConnect = { url, token, alternates -> vm.connect(url, token, alternates) },
+                    )
                 }
                 composable<Main> {
                     // 收窄（跨断点回到手机）时左栏开着搜索：改由 Search 路由接管（同 Space / Chat 的跨断点衔接）
