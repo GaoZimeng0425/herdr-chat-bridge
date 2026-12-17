@@ -20,4 +20,7 @@ gradle wrapper --gradle-version 8.11.1   # 生成 wrapper（一次性）
 
 - 明文 gRPC 在清单里全局放开（`AndroidManifest.xml` 的 `usesCleartextTraffic`），不再按 Mac 的地址逐个放行；
   能连谁由 bridge 那头的来源准入把（`docs/技术方案.md` 第 5.1 节）。
+- 配对码里的 `hosts` 是这台 Mac 全部能连的地址（multi-network，按优先级排）。app 把它们都存下，先试上次连上的那个，
+  6 秒内没就绪就换下一个（`net/AddressRotation`、`GrpcBridgeClient`），连上的记住（设置页显示的就是它）；小部件刷新
+  同样挨个试。手输的单个地址等价于只有一个地址的名单。没升级的 app 只认排第一的那个。
 - 部署用 `adb install -r app/build/outputs/apk/debug/app-debug.apk`。
