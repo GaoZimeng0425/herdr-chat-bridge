@@ -17,7 +17,7 @@ struct HerdrChatBridgeApp: App {
                 .preferredColorScheme(.dark)
         }
         .windowResizability(.contentSize)
-        .defaultSize(width: 320, height: 420)
+        .defaultSize(width: 320, height: 470)
     }
 }
 

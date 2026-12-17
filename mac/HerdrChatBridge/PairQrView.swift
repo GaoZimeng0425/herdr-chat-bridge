@@ -7,16 +7,36 @@ import SwiftUI
 struct PairQrView: View {
   @ObservedObject var runtime: BridgeRuntime
 
+  /// 配对码里放哪个地址：飞连下隧道与局域网各一个，按手机开没开飞连选
+  private enum AddressChoice: Hashable { case tunnel, lan }
+  @State private var choice: AddressChoice = .tunnel
+
   @State private var payloadJson: String?
   @State private var tokenText: String?
   @State private var errorText: String?
 
+  /// 选中的地址；局域网地址没有了（Mac 离开局域网）就落到隧道那个
+  private var host: String? {
+    switch choice {
+    case .lan where runtime.lanHost != nil: runtime.lanHost
+    default: runtime.listenHost
+    }
+  }
+
   var body: some View {
     VStack(spacing: 16) {
       if let payloadJson {
+        if runtime.lanHost != nil {
+          Picker("配对码里的地址", selection: $choice) {
+            Text("手机开着飞连").tag(AddressChoice.tunnel)
+            Text("手机没开飞连").tag(AddressChoice.lan)
+          }
+          .pickerStyle(.segmented)
+          .labelsHidden()
+        }
         qrCard(payloadJson)
-        if let listen = runtime.listen {
-          Text(listen)
+        if let host, let port = runtime.listenPort {
+          Text("\(host):\(port)")
             .font(.system(size: 13, design: .monospaced))
             .foregroundStyle(.secondary)
             .textSelection(.enabled)
@@ -30,10 +50,8 @@ struct PairQrView: View {
             .truncationMode(.middle)
             .textSelection(.enabled)
         }
-        // 说明跟着 bridge 所在的网走（tailscale-feilian）
-        Text(runtime.network == .feilian
-          ? "手机和 Mac 连同一个飞连（或同一个局域网），\n在 app 里选「扫码配对」"
-          : "手机需装 Tailscale 并登录同账号，\n在 app 里选「扫码配对」")
+        // 说明跟着 bridge 所在的网、选中的地址走（tailscale-feilian）
+        Text(hint)
           .font(.caption)
           .foregroundStyle(.tertiary)
           .multilineTextAlignment(.center)
@@ -51,7 +69,17 @@ struct PairQrView: View {
     }
     .padding(24)
     .frame(minWidth: 300, minHeight: 360)
-    .task(id: runtime.listen) { rebuild() }
+    .task(id: "\(choice)|\(runtime.listen ?? "")") { rebuild() }
+  }
+
+  private var hint: String {
+    guard runtime.network == .feilian else {
+      return "手机需装 Tailscale 并登录同账号，\n在 app 里选「扫码配对」"
+    }
+    if choice == .lan, runtime.lanHost != nil {
+      return "手机和 Mac 在同一个 Wi-Fi / 局域网里，都不用开飞连，\n在 app 里选「扫码配对」"
+    }
+    return "手机和 Mac 连同一个飞连，\n在 app 里选「扫码配对」"
   }
 
   /// 白底卡片托 QR：静区 + 最近邻放大保持模块边缘锐利。
@@ -82,7 +110,7 @@ struct PairQrView: View {
       errorText = "bridge 未运行，请先在菜单栏启动"
       return
     }
-    guard let host = runtime.listenHost, let port = runtime.listenPort else {
+    guard let host, let port = runtime.listenPort else {
       errorText = "这台 Mac 现在没有可用于手机的地址：连上飞连或一个局域网后会自动恢复"
       return
     }

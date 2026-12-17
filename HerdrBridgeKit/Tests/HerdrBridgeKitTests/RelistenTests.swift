@@ -5,15 +5,16 @@ import HerdrBridgeKit
 import HerdrBridgeKitProto
 import Testing
 
-/// 换个地址重听（技术方案 §7.2）：先起新的再停旧的；新的起不来旧的不动。
+/// 让监听的地址跟上一组地址（技术方案 §7.2）：先起缺的，再停多的；缺的有一个起不来，这一轮新起的都停掉、原来的不动。
+/// 测试里用假地址名，`serve` 把它翻成回环上的一个真服务端（都绑 127.0.0.1，靠端口分）。
 @Suite
 struct RelistenTests {
 
-  /// 能不能从一个服务端上拿到 Watch 的首条（起没起、还听不听）
-  func serves(_ server: BridgeServer) async -> Bool {
+  /// 这个端口上能不能拿到 Watch 的首条（起没起、还听不听）
+  func serves(port: Int) async -> Bool {
     do {
       return try await withGRPCClient(
-        transport: .http2NIOPosix(target: .ipv4(host: "127.0.0.1", port: server.port), transportSecurity: .plaintext)
+        transport: .http2NIOPosix(target: .ipv4(host: "127.0.0.1", port: port), transportSecurity: .plaintext)
       ) { client in
         var options = CallOptions.defaults
         options.timeout = .seconds(3)
@@ -29,42 +30,104 @@ struct RelistenTests {
     }
   }
 
+  func serves(_ server: BridgeServer) async -> Bool { await serves(port: server.port) }
+
   func startServer() async throws -> BridgeServer {
     try await BridgeServer.start(agents: InMemoryAgentSource(), chat: InMemoryChatSource())
   }
 
-  /// 两个随机端口当两个地址。起新的那一刻旧的还得能连（先起后停），换完旧的连不上、新的连得上
+  /// 假地址名一律翻成回环上的一个真服务端
+  func serve(_ host: String) async throws -> BridgeServer { try await startServer() }
+
+  @Test func startingFromNothingBindsEveryHost() async throws {
+    let listeners = try await relisten(from: [], on: ["a", "b"], serve: serve)
+    #expect(listeners.map(\.host) == ["a", "b"])
+    for listener in listeners {
+      let up = await serves(listener.server)
+      #expect(up)
+    }
+  }
+
+  /// 多了一个地址：只起新的那个，原来的那个原样听着
+  @Test func addingAHostStartsOnlyTheNewOne() async throws {
+    let first = try await relisten(from: [], on: ["a"], serve: serve)
+    let both = try await relisten(from: first, on: ["a", "b"], serve: serve)
+    #expect(both.map(\.host) == ["a", "b"])
+    #expect(both[0].server.port == first[0].server.port)
+    let a = await serves(both[0].server)
+    let b = await serves(both[1].server)
+    #expect(a)
+    #expect(b)
+  }
+
+  /// 少了一个地址：只停那个多的，留下的原样听着
+  @Test func droppingAHostStopsOnlyThatOne() async throws {
+    let both = try await relisten(from: [], on: ["a", "b"], serve: serve)
+    let kept = try await relisten(from: both, on: ["a"], serve: serve)
+    #expect(kept.map(\.host) == ["a"])
+    let a = await serves(kept[0].server)
+    let b = await serves(both[1].server)
+    #expect(a)
+    #expect(!b)
+  }
+
+  /// 换地址：起新的那一刻旧的还得能连（先起后停），换完旧的连不上、新的连得上
   @Test func theNewOneIsUpBeforeTheOldOneIsStopped() async throws {
-    let old = try await startServer()
-    #expect(await serves(old))
+    let first = try await relisten(from: [], on: ["a"], serve: serve)
+    let old = first[0].server
     let oldServedWhileStarting = FireCount()
-    let new = try await relisten(from: old, on: "127.0.0.1") { _ in
+    let next = try await relisten(from: first, on: ["b"]) { _ in
       if await serves(old) { oldServedWhileStarting.record() }
       return try await startServer()
     }
     #expect(oldServedWhileStarting.n > 0)
-    #expect(new.port != old.port)
-    #expect(await serves(new))
-    #expect(!(await serves(old)))
-    new.stop()
+    #expect(next.map(\.host) == ["b"])
+    let n = await serves(next[0].server)
+    let o = await serves(old)
+    #expect(n)
+    #expect(!o)
   }
 
-  /// 新的起不来：错原样抛出，旧的原样听着
-  @Test func aFailedStartLeavesTheOldOneListening() async throws {
+  /// 缺的地址里有一个起不来：错原样抛出，这一轮已经起来的停掉，原来的照旧听着
+  @Test func aFailedStartLeavesTheOldOnesListeningAndStopsTheNewOnes() async throws {
     struct NoPort: Error {}
-    let old = try await startServer()
-    await #expect(throws: NoPort.self) {
-      _ = try await relisten(from: old, on: "127.0.0.1") { _ in throw NoPort() }
+    let started = PortsStarted()
+    let first = try await relisten(from: [], on: ["a"]) { host in
+      let server = try await startServer()
+      await started.add(host, server.port)
+      return server
     }
-    #expect(await serves(old))
-    old.stop()
+    await #expect(throws: NoPort.self) {
+      _ = try await relisten(from: first, on: ["a", "b", "c"]) { host in
+        if host == "c" { throw NoPort() }
+        let server = try await startServer()
+        await started.add(host, server.port)
+        return server
+      }
+    }
+    let a = await serves(port: started.port(of: "a"))
+    let b = await serves(port: started.port(of: "b"))
+    #expect(a)
+    #expect(!b)
   }
 
-  @Test func relisteningFromNothingJustStarts() async throws {
-    let started = try await relisten(from: nil, on: "127.0.0.1") { _ in try await startServer() }
-    #expect(await serves(started))
-    started.stop()
+  /// 同一个服务端被停两次（重听与停机都要停它）不出事
+  @Test func stoppingTwiceIsHarmless() async throws {
+    let listeners = try await relisten(from: [], on: ["a"], serve: serve)
+    listeners[0].stop()
+    listeners[0].stop()
+    let a = await serves(listeners[0].server)
+    #expect(!a)
   }
+}
+
+/// 测试里记「哪个假地址起在了哪个端口」
+actor PortsStarted {
+  private var ports: [String: Int] = [:]
+
+  func add(_ host: String, _ port: Int) { ports[host] = port }
+
+  func port(of host: String) -> Int { ports[host] ?? 0 }
 }
 
 /// 重叠的调用排成一次一件（地址变化的风暴里别同时起两个服务端）：正在处理时又来的，

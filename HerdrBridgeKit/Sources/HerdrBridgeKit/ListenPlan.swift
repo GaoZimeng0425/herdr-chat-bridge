@@ -35,16 +35,27 @@ public struct ListenRefusal: Error, Sendable, Equatable, CustomStringConvertible
   }
 }
 
-/// 监听方案（技术方案 §7.2）：绑哪个地址、按哪种网准入。只绑一个地址，绝不监听所有网卡。
-/// 启动时判一次；网卡的地址变了重判，方案换了就换个地址重听。
+/// 监听方案（技术方案 §7.2）：绑哪些地址、按哪种网准入。只绑本机的具体地址，绝不监听所有网卡。
+/// 启动时判一次；网卡的地址变了重判，方案换了就让监听跟上。
 public struct ListenPlan: Sendable, Equatable {
   /// bridge 所在的网，准入与对端校验跟着它走；nil = 只监听回环（本机自测）
   public let network: BridgeNetwork?
+  /// 对外报的地址（配对码里放它）。飞连下是隧道上的那个——手机开着飞连时到 Mac 的局域网地址会超时；
+  /// 没有隧道地址才是局域网的。
   public let host: String
+  /// 飞连下一并监听的局域网地址：手机没开飞连、和 Mac 在同一个局域网时连它。
+  /// Tailscale 下、配置里写死了监听地址时、本机没有另外的局域网地址时是 nil。
+  public let lanHost: String?
 
-  public init(network: BridgeNetwork?, host: String) {
+  public init(network: BridgeNetwork?, host: String, lanHost: String? = nil) {
     self.network = network
     self.host = host
+    self.lanHost = lanHost
+  }
+
+  /// 要监听的地址，`host` 在前
+  public var hosts: [String] {
+    [host] + (lanHost.map { [$0] } ?? [])
   }
 
   /// 自动判本机在哪种网上、在那种网上的地址是什么；两样都没有是 nil。
@@ -53,10 +64,13 @@ public struct ListenPlan: Sendable, Equatable {
     if let ip = facts.tailscaleIPs?.first {
       return ListenPlan(network: .tailscale, host: ip)
     }
-    if let address = LocalAddresses.advertised(facts.local, defaultInterface: facts.defaultInterface) {
-      return ListenPlan(network: .feilian, host: address)
+    let tunnel = LocalAddresses.tunnelPrivate(facts.local)
+    let lan = LocalAddresses.lanPrivate(facts.local, defaultInterface: facts.defaultInterface)
+    if let tunnel, let lan, !NetPolicy.sameAddress(lan, tunnel) {
+      return ListenPlan(network: .feilian, host: tunnel, lanHost: lan)
     }
-    return nil
+    guard let host = tunnel ?? lan else { return nil }
+    return ListenPlan(network: .feilian, host: host)
   }
 
   /// 配置里写死的监听地址（nil = 自动）加上本机的网络 → 监听方案；不给启动时给说法。

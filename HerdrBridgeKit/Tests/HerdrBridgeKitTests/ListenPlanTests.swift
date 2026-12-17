@@ -15,10 +15,29 @@ struct ListenPlanTests {
     local: [InterfaceAddress(name: "utun4", address: "192.168.56.114"), InterfaceAddress(name: "en0", address: "172.28.96.235")],
     defaultInterface: "en0")
 
-  /// tailscale 不可用、本机有私网地址 → 飞连，绑隧道上的那个（手机开着飞连时到 Mac 的局域网地址会超时）
-  @Test func withoutTailscaleAPrivateAddressMeansFeilianOnTheTunnel() {
+  /// tailscale 不可用、本机连着飞连 → 飞连：对外报隧道上的那个（手机开着飞连时到 Mac 的局域网地址会超时），
+  /// 局域网地址一并监听——手机没开飞连、和 Mac 在同一个局域网时连它（2026-12-17 手机实测：没开飞连时隧道地址 ping 不通）
+  @Test func feilianWithATunnelAlsoServesTheLan() {
     let plan = ListenPlan.resolve(configured: nil, macOnFeilian)
-    #expect(plan == .success(ListenPlan(network: .feilian, host: "192.168.56.114")))
+    #expect(plan == .success(ListenPlan(network: .feilian, host: "192.168.56.114", lanHost: "172.28.96.235")))
+    guard case .success(let it) = plan else { return }
+    #expect(it.hosts == ["192.168.56.114", "172.28.96.235"])
+  }
+
+  /// 隧道与局域网上是同一个地址时只算一个
+  @Test func theSameAddressOnTunnelAndLanCountsOnce() {
+    let facts = ListenFacts(
+      tailscaleIPs: nil,
+      local: [interface("utun5", "192.168.1.9"), interface("en0", "192.168.1.9")],
+      defaultInterface: "en0")
+    #expect(ListenPlan.resolve(configured: nil, facts) == .success(ListenPlan(network: .feilian, host: "192.168.1.9")))
+  }
+
+  /// Tailscale 下不带上局域网地址：行为和原来一样
+  @Test func tailscaleNeverAddsTheLanAddress() {
+    let onTailscale = ListenFacts(
+      tailscaleIPs: ["100.119.43.15"], local: macOnFeilian.local, defaultInterface: "en0")
+    #expect(ListenPlan.resolve(configured: nil, onTailscale) == .success(ListenPlan(network: .tailscale, host: "100.119.43.15")))
   }
 
   /// 没连飞连、只在局域网里 → 也是飞连，绑默认网卡上的私网地址
@@ -97,10 +116,10 @@ struct ListenPlanTests {
     #expect(refusal.message.contains("拒绝启动"))
   }
 
-  /// 自动判定到的地址与写死的一致时，等于写死
+  /// 自动判定到的地址与写死的一致时，等于写死（写死的只监听那一个地址）
   @Test func autoDetectionIsWhatAnUnconfiguredListenResolvesTo() {
     let auto = ListenPlan.detect(macOnFeilian)
-    #expect(auto == ListenPlan(network: .feilian, host: "192.168.56.114"))
+    #expect(auto == ListenPlan(network: .feilian, host: "192.168.56.114", lanHost: "172.28.96.235"))
     #expect(ListenPlan.detect(ListenFacts(tailscaleIPs: nil, local: [interface("lo0", "127.0.0.1")], defaultInterface: nil)) == nil)
   }
 

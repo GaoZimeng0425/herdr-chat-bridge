@@ -16,6 +16,8 @@ final class BridgeRuntime: ObservableObject {
   @Published private(set) var listen: String?
   /// 监听地址的结构化形态（配对码等要拆开用的场景，别手解析 listen 串）。
   @Published private(set) var listenHost: String?
+  /// 飞连下一并监听的局域网地址（tailscale-feilian）：手机没开飞连、和 Mac 在同一个局域网时，配对码里放它。
+  @Published private(set) var lanHost: String?
   @Published private(set) var listenPort: Int?
   /// bridge 所在的网（tailscale-feilian）：Tailscale 或飞连，菜单与配对二维码的说明跟着它走；
   /// nil = 只监听回环，或此刻没有可监听的地址。
@@ -37,13 +39,14 @@ final class BridgeRuntime: ObservableObject {
 
   private var hcClient: HcClient?
   private var agentsSource: HcAgentSource?
-  private var server: BridgeServer?
+  /// 每个监听地址各一个服务端（tailscale-feilian：飞连下隧道与局域网各一个）。
+  private var listeners: [Listener] = []
   /// 监听方案与换地址重听（tailscale-feilian）：当前方案；同一套源与鉴权换个地址再起一次的起法；
   /// 判方案用的配置与 tailscale 的路径。
   private var plan: ListenPlan?
   /// 启动 / 停止各加一：换地址重听等它回来的那一会儿 bridge 若被停了，凭它认出来。
   private var startGeneration = 0
-  private var serve: (@Sendable (ListenPlan) async throws -> BridgeServer)?
+  private var serve: (@Sendable (ListenPlan, String) async throws -> BridgeServer)?
   private var listenConfig = BridgeConfig()
   private var tailscaleBinary = "tailscale"
   /// 网卡的 IPv4 地址变了 → 重判监听方案
@@ -125,7 +128,7 @@ final class BridgeRuntime: ObservableObject {
     probes = probeKinds.map { ProbeSlot(kind: $0) }
   }
 
-  var running: Bool { server != nil }
+  var running: Bool { !listeners.isEmpty }
 
   var hcLabel: String {
     if let startupError { return startupError }
@@ -140,7 +143,7 @@ final class BridgeRuntime: ObservableObject {
   // MARK: - 启停
 
   func start() async {
-    guard server == nil else { return }
+    guard listeners.isEmpty else { return }
     startGeneration += 1
     startupError = nil
     refreshHookInstalled()
@@ -224,8 +227,8 @@ final class BridgeRuntime: ObservableObject {
       let port = config.listenPort
       let tailnetUser = config.tailnetUser
       let tailscale = tailscaleBinary
-      // 同一套源与鉴权，换个地址重听时再用（地址变了，见 addressesChanged）
-      let serve: @Sendable (ListenPlan) async throws -> BridgeServer = { plan in
+      // 同一套源与鉴权，在每个要监听的地址上各起一个服务端；换地址重听时再用（地址变了，见 addressesChanged）
+      let serve: @Sendable (ListenPlan, String) async throws -> BridgeServer = { plan, host in
         // 鉴权跟着网走：Tailscale 另有 whois；飞连下没有可查的，只认「令牌对 + 来源在私网网段」
         var peerVerify: (@Sendable (String) async throws -> Bool)?
         if plan.network == .tailscale {
@@ -244,22 +247,21 @@ final class BridgeRuntime: ObservableObject {
           usage: usage,
           sessionCreator: sessionCreator,
           sessionLog: { LogSink.shared.write($0) },
-          config: .init(host: plan.host, port: port, auth: auth))
+          config: .init(host: host, port: port, auth: auth))
       }
       self.serve = serve
       // 先登记再起服务端：teardown 要能抓到这套东西（05 票评审 P1）
       hcClient = hc
       agentsSource = agents
-      let started = try await serve(plan)
-      server = started
+      listeners = try await relisten(from: [], on: plan.hosts) { try await serve(plan, $0) }
       self.plan = plan
-      showListen(started, on: plan.network)
+      showListen(plan)
       // 先监听再连 hc（stateless-bridge 07）：hc 起不来也不挡手机连 bridge，
       // 后台连接/重连；hc 未连期间 Watch 回 hc_connected=false
       await agents.launch()
       let (a, t) = await Self.counts(of: hc)
       countsChanged(agents: a, terminals: t)
-      log.write("bridge 启动：\(started.host):\(started.port)（\(plan.network?.title ?? "只监听回环")；hc \(config.hcCommand.first ?? "")，herdr \(config.herdrAppCommand.first ?? "")）")
+      log.write("bridge 启动：\(listen ?? "")（\(plan.network?.title ?? "只监听回环")；hc \(config.hcCommand.first ?? "")，herdr \(config.herdrAppCommand.first ?? "")）")
       dropApprovalsFollow = await approvals.follow(hc)
       await approvals.setOnPendingChange { [agents] in await agents.refresh(terminal: $0) }
       // omp 的角标（正在跑的命令与子代理）由探头的上报算，变了要重推卡片——hc 的终端表不会因此变（agent-adapters 07）
@@ -298,8 +300,8 @@ final class BridgeRuntime: ObservableObject {
     // 先把挂着的确认卡放走：hook 的 Continuation 不再悬到 24h 超时，探头那边也拿到空话
     if let approvals { await approvals.cancelAll() }
     self.approvals = nil
-    server?.stop()
-    server = nil
+    listeners.forEach { $0.stop() }
+    listeners = []
     if let hookEndpoint { await hookEndpoint.stop() }
     hookEndpoint = nil
     if let modsEndpoint { await modsEndpoint.stop() }
@@ -339,47 +341,57 @@ final class BridgeRuntime: ObservableObject {
     addressWatcher = watcher
   }
 
-  /// 网卡的 IPv4 地址变了：重判监听方案（经 ``addressChanges``，同一时刻只有一件在判）。绑的地址换了就换个地址
-  /// 重听（先起新的再停旧的）；地址没了、还没有新的时旧的服务端还开着但没人连得上，菜单与配对二维码如实收起，
+  /// 网卡的 IPv4 地址变了：重判监听方案（经 ``addressChanges``，同一时刻只有一件在判）。要监听的地址换了就让监听
+  /// 跟上（先起缺的再停多的）；地址没了、还没有新的时旧的服务端还开着但没人连得上，菜单与配对二维码如实收起，
   /// 等它回来。
   private func addressesChanged() async {
-    guard let current = server, let serve else { return }
+    guard !listeners.isEmpty, let serve else { return }
+    let current = listeners
     let generation = startGeneration
     switch await listenPlan(listenConfig) {
     case .success(let plan) where plan == self.plan:
-      if listen == nil { showListen(current, on: plan.network) }  // 地址去了又回来：一直听着，补回显示
+      if listen == nil { showListen(plan) }  // 地址去了又回来：一直听着，补回显示
     case .success(let plan):
       do {
-        let next = try await relisten(from: current, on: plan.host) { _ in try await serve(plan) }
-        // 等它起来的这一会儿 bridge 被停了（或重新启动了）：这个不要了
+        let next = try await relisten(from: current, on: plan.hosts) { try await serve(plan, $0) }
+        // 等它起来的这一会儿 bridge 被停了（或重新启动了）：这一轮新起的不要了
         guard startGeneration == generation else {
-          next.stop()
+          next.filter { listener in !current.contains { $0 === listener } }.forEach { $0.stop() }
           return
         }
-        server = next
+        listeners = next
         self.plan = plan
-        showListen(next, on: plan.network)
-        log.write("本机的地址变了：bridge 从 \(current.host) 换到 \(next.host) 上监听（\(plan.network?.title ?? "只监听回环")）")
+        showListen(plan)
+        log.write("本机的地址变了：bridge 改在 \(listen ?? "") 上监听（\(plan.network?.title ?? "只监听回环")）")
       } catch {
         // 新的没起来，旧的没动、还在听：菜单照旧显示它，等下一次地址变化再试
-        log.write("换到 \(plan.host) 上监听失败：\(error)；仍在 \(current.host) 上监听，等下一次地址变化再试")
+        let still = self.plan.map(addresses) ?? "原来的地址"
+        log.write("换到 \(addresses(plan)) 上监听失败：\(error)；仍在 \(still) 上监听，等下一次地址变化再试")
       }
     case .failure(let refusal):
       hideListen()
-      log.write("\(refusal.message)（仍在 \(current.host) 上监听，等地址回来）")
+      log.write("\(refusal.message)（仍在 \(current.map { "\($0.host):\(listenConfig.listenPort)" }.joined(separator: " · ")) 上监听，等地址回来）")
     }
   }
 
-  private func showListen(_ server: BridgeServer, on network: BridgeNetwork?) {
-    listen = "\(server.host):\(server.port)"
-    listenHost = server.host
-    listenPort = server.port
-    self.network = network
+  private func showListen(_ plan: ListenPlan) {
+    listenPort = listeners.first?.server.port ?? listenConfig.listenPort
+    listen = "\(plan.host):\(listenPort ?? listenConfig.listenPort)"
+    listenHost = plan.host
+    lanHost = plan.lanHost
+    network = plan.network
+  }
+
+  /// 菜单与日志里写的监听地址
+  private func addresses(_ plan: ListenPlan) -> String {
+    let port = listenPort ?? listenConfig.listenPort
+    return plan.hosts.map { "\($0):\(port)" }.joined(separator: " · ")
   }
 
   private func hideListen() {
     listen = nil
     listenHost = nil
+    lanHost = nil
     listenPort = nil
   }
 
