@@ -46,11 +46,14 @@ public struct ListenPlan: Sendable, Equatable {
   /// 飞连下一并监听的局域网地址：手机没开飞连、和 Mac 在同一个局域网时连它。
   /// Tailscale 下、配置里写死了监听地址时、本机没有另外的局域网地址时是 nil。
   public let lanHost: String?
+  /// 对外报的地址是不是飞连的隧道地址（配对二维码的说明按它写：没有隧道地址时手机不用开飞连）。
+  public let hostIsTunnel: Bool
 
-  public init(network: BridgeNetwork?, host: String, lanHost: String? = nil) {
+  public init(network: BridgeNetwork?, host: String, lanHost: String? = nil, hostIsTunnel: Bool = false) {
     self.network = network
     self.host = host
     self.lanHost = lanHost
+    self.hostIsTunnel = hostIsTunnel
   }
 
   /// 要监听的地址，`host` 在前
@@ -67,10 +70,10 @@ public struct ListenPlan: Sendable, Equatable {
     let tunnel = LocalAddresses.tunnelPrivate(facts.local)
     let lan = LocalAddresses.lanPrivate(facts.local, defaultInterface: facts.defaultInterface)
     if let tunnel, let lan, !NetPolicy.sameAddress(lan, tunnel) {
-      return ListenPlan(network: .feilian, host: tunnel, lanHost: lan)
+      return ListenPlan(network: .feilian, host: tunnel, lanHost: lan, hostIsTunnel: true)
     }
     guard let host = tunnel ?? lan else { return nil }
-    return ListenPlan(network: .feilian, host: host)
+    return ListenPlan(network: .feilian, host: host, hostIsTunnel: tunnel != nil)
   }
 
   /// 配置里写死的监听地址（nil = 自动）加上本机的网络 → 监听方案；不给启动时给说法。
@@ -91,7 +94,9 @@ public struct ListenPlan: Sendable, Equatable {
     }
     if NetPolicy.isPrivateIPv4(host),
        let own = facts.local.first(where: { NetPolicy.sameAddress($0.address, host) }) {
-      return .success(ListenPlan(network: .feilian, host: own.address))
+      // 写死的正好是隧道地址时，二维码的说明照旧要手机开飞连
+      return .success(ListenPlan(
+        network: .feilian, host: own.address, hostIsTunnel: LocalAddresses.isTunnelInterface(own.name)))
     }
     return .failure(ListenRefusal(message: Self.notAnAddressOfThisMachine(host)))
   }

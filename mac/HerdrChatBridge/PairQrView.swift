@@ -15,18 +15,21 @@ struct PairQrView: View {
   @State private var tokenText: String?
   @State private var errorText: String?
 
-  /// 选中的地址；局域网地址没有了（Mac 离开局域网）就落到隧道那个
-  private var host: String? {
-    switch choice {
-    case .lan where runtime.lanHost != nil: runtime.lanHost
-    default: runtime.listenHost
-    }
+  /// 配对码里放哪个地址（tailscale-feilian）：飞连下隧道与局域网各一个，按手机开没开飞连选；
+  /// 局域网地址没有了（Mac 离出局域网）就落到隧道那个。isTunnel = 放的是飞连的隧道地址。
+  private var address: (host: String, isTunnel: Bool)? {
+    guard let plan = runtime.listenPlan else { return nil }
+    if choice == .lan, let lan = plan.lanHost { return (lan, false) }
+    guard let host = runtime.listenHost else { return nil }
+    return (host, plan.hostIsTunnel)
   }
+
+  private var host: String? { address?.host }
 
   var body: some View {
     VStack(spacing: 16) {
       if let payloadJson {
-        if runtime.lanHost != nil {
+        if runtime.listenPlan?.lanHost != nil {
           Picker("配对码里的地址", selection: $choice) {
             Text("手机开着飞连").tag(AddressChoice.tunnel)
             Text("手机没开飞连").tag(AddressChoice.lan)
@@ -69,17 +72,21 @@ struct PairQrView: View {
     }
     .padding(24)
     .frame(minWidth: 300, minHeight: 360)
-    .task(id: "\(choice)|\(runtime.listen ?? "")") { rebuild() }
+    // 配对码里的地址或端口变了就重建：局域网地址单独变了（隧道没变）也要换码
+    .task(id: "\(host ?? "")|\(runtime.listenPort ?? 0)") { rebuild() }
   }
 
+  /// 说明跟着配对码里的地址走：是飞连的隧道地址 → 手机要开飞连；是局域网的 → 同一个局域网、都不用开飞连
   private var hint: String {
-    guard runtime.network == .feilian else {
-      return "手机需装 Tailscale 并登录同账号，\n在 app 里选「扫码配对」"
+    guard let plan = runtime.listenPlan else { return "" }
+    guard plan.network == .feilian else {
+      return plan.network == .tailscale
+        ? "手机需装 Tailscale 并登录同账号，\n在 app 里选「扫码配对」"
+        : "只监听本机回环，手机连不上；\n配置里 listen 只写端口就回到自动"
     }
-    if choice == .lan, runtime.lanHost != nil {
-      return "手机和 Mac 在同一个 Wi-Fi / 局域网里，都不用开飞连，\n在 app 里选「扫码配对」"
-    }
-    return "手机和 Mac 连同一个飞连，\n在 app 里选「扫码配对」"
+    return address?.isTunnel == true
+      ? "手机和 Mac 连同一个飞连，\n在 app 里选「扫码配对」"
+      : "手机和 Mac 在同一个 Wi-Fi / 局域网里，都不用开飞连，\n在 app 里选「扫码配对」"
   }
 
   /// 白底卡片托 QR：静区 + 最近邻放大保持模块边缘锐利。

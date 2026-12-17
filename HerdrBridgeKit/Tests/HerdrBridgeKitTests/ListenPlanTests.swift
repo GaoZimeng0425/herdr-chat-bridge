@@ -19,9 +19,24 @@ struct ListenPlanTests {
   /// 局域网地址一并监听——手机没开飞连、和 Mac 在同一个局域网时连它（2026-12-17 手机实测：没开飞连时隧道地址 ping 不通）
   @Test func feilianWithATunnelAlsoServesTheLan() {
     let plan = ListenPlan.resolve(configured: nil, macOnFeilian)
-    #expect(plan == .success(ListenPlan(network: .feilian, host: "192.168.56.114", lanHost: "172.28.96.235")))
+    #expect(plan == .success(ListenPlan(network: .feilian, host: "192.168.56.114", lanHost: "172.28.96.235", hostIsTunnel: true)))
     guard case .success(let it) = plan else { return }
     #expect(it.hosts == ["192.168.56.114", "172.28.96.235"])
+  }
+
+  /// 连着飞连、但本机没有局域网地址：只有隧道这一个
+  @Test func feilianWithATunnelAndNoLanServesTheTunnelOnly() {
+    let facts = ListenFacts(tailscaleIPs: nil, local: [interface("utun4", "192.168.56.114")], defaultInterface: nil)
+    #expect(ListenPlan.resolve(configured: nil, facts) == .success(ListenPlan(network: .feilian, host: "192.168.56.114", hostIsTunnel: true)))
+  }
+
+  /// 隧道网卡上没有私网地址（比如 Tailscale 的 100.x）、只有局域网地址：对外报的就是局域网的，不是隧道
+  @Test func aLanAddressWithoutATunnelIsNotViaTunnel() {
+    let facts = ListenFacts(
+      tailscaleIPs: nil,
+      local: [interface("utun3", "100.100.1.1"), interface("en0", "192.168.1.2")],
+      defaultInterface: "en0")
+    #expect(ListenPlan.resolve(configured: nil, facts) == .success(ListenPlan(network: .feilian, host: "192.168.1.2")))
   }
 
   /// 隧道与局域网上是同一个地址时只算一个
@@ -30,7 +45,7 @@ struct ListenPlanTests {
       tailscaleIPs: nil,
       local: [interface("utun5", "192.168.1.9"), interface("en0", "192.168.1.9")],
       defaultInterface: "en0")
-    #expect(ListenPlan.resolve(configured: nil, facts) == .success(ListenPlan(network: .feilian, host: "192.168.1.9")))
+    #expect(ListenPlan.resolve(configured: nil, facts) == .success(ListenPlan(network: .feilian, host: "192.168.1.9", hostIsTunnel: true)))
   }
 
   /// Tailscale 下不带上局域网地址：行为和原来一样
@@ -101,7 +116,12 @@ struct ListenPlanTests {
 
   /// 写法不同也算同一个地址，绑的时候用网卡上的规范写法
   @Test func aConfiguredAddressIsComparedInCanonicalForm() {
-    #expect(ListenPlan.resolve(configured: "192.168.056.114", macOnFeilian) == .success(ListenPlan(network: .feilian, host: "192.168.56.114")))
+    #expect(ListenPlan.resolve(configured: "172.28.096.235", macOnFeilian) == .success(ListenPlan(network: .feilian, host: "172.28.96.235")))
+  }
+
+  /// 写死的正好是飞连的隧道地址：标成隧道，配对二维码的说明照旧要手机开飞连
+  @Test func aConfiguredTunnelAddressIsMarkedAsTheTunnel() {
+    #expect(ListenPlan.resolve(configured: "192.168.56.114", macOnFeilian) == .success(ListenPlan(network: .feilian, host: "192.168.56.114", hostIsTunnel: true)))
   }
 
   /// 写死的地址不是本机的（飞连上次分的、别人的）→ 拒绝启动，说法里教怎么回到自动
@@ -119,7 +139,7 @@ struct ListenPlanTests {
   /// 自动判定到的地址与写死的一致时，等于写死（写死的只监听那一个地址）
   @Test func autoDetectionIsWhatAnUnconfiguredListenResolvesTo() {
     let auto = ListenPlan.detect(macOnFeilian)
-    #expect(auto == ListenPlan(network: .feilian, host: "192.168.56.114", lanHost: "172.28.96.235"))
+    #expect(auto == ListenPlan(network: .feilian, host: "192.168.56.114", lanHost: "172.28.96.235", hostIsTunnel: true))
     #expect(ListenPlan.detect(ListenFacts(tailscaleIPs: nil, local: [interface("lo0", "127.0.0.1")], defaultInterface: nil)) == nil)
   }
 

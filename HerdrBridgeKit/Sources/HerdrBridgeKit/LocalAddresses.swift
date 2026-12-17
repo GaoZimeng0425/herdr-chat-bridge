@@ -12,10 +12,12 @@ public struct InterfaceAddress: Sendable, Hashable {
   }
 }
 
-/// 本机在飞连这种网上用哪个地址见人（技术方案 §5.1）。纯函数收一张地址表，顺序就是传入的顺序，
-/// 读系统的那一步单独一个函数，测试里注入列表。与 RemoteSync 的 LocalAddresses 是同一份。
+/// 飞连下本机可以见人的地址：隧道上的（飞连分给这台 Mac 的）、局域网上的（技术方案 §5.1）。纯函数收一张地址表，
+/// 顺序就是传入的顺序，读系统的那一步单独一个函数，测试里注入列表。与 RemoteSync 的 LocalAddresses 是同一份。
 public enum LocalAddresses {
-  private static func isTunnel(_ entry: InterfaceAddress) -> Bool { entry.name.hasPrefix("utun") }
+  /// 隧道网卡（utun*）：飞连这类 VPN 分给本机的地址挂在它上面
+  public static func isTunnelInterface(_ name: String) -> Bool { name.hasPrefix("utun") }
+  private static func isTunnel(_ entry: InterfaceAddress) -> Bool { isTunnelInterface(entry.name) }
   private static func isLoopback(_ entry: InterfaceAddress) -> Bool { entry.name.hasPrefix("lo") }
   private static func isPrivate(_ entry: InterfaceAddress) -> Bool { NetPolicy.isPrivateIPv4(entry.address) }
 
@@ -32,11 +34,6 @@ public enum LocalAddresses {
       return onDefault.address
     }
     return addresses.first { !isTunnel($0) && !isLoopback($0) && isPrivate($0) }?.address
-  }
-
-  /// 对外报的地址：先隧道后局域网，都没有是 nil
-  public static func advertised(_ addresses: [InterfaceAddress], defaultInterface: String? = nil) -> String? {
-    tunnelPrivate(addresses) ?? lanPrivate(addresses, defaultInterface: defaultInterface)
   }
 
   /// [CChar] 版的 String(cString:) 在这台机器的工具链上已弃用，截到 0 再解

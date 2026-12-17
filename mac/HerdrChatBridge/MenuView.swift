@@ -12,11 +12,11 @@ struct MenuView: View {
             if runtime.running {
                 Text("agent \(runtime.agentsCount) 个 · 终端 \(runtime.terminalsCount) 个")
                     .font(.caption)
-                if let listen = runtime.listen {
-                    let network = runtime.network.map { " · \($0.title)" } ?? ""
+                if let plan = runtime.listenPlan, let listen = runtime.listen {
+                    let network = plan.network.map { " · \($0.title)" } ?? ""
                     Text("\(listen) (gRPC\(network))").font(.caption).foregroundStyle(.secondary)
                     // 飞连下一并监听的局域网地址（tailscale-feilian）：手机没开飞连、和 Mac 在同一个局域网时连它
-                    if let lan = runtime.lanHost, let port = runtime.listenPort {
+                    if let lan = plan.lanHost, let port = runtime.listenPort {
                         Text("局域网也听着：\(lan):\(port) · 手机没开飞连时用这个配对")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)

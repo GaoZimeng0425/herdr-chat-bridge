@@ -178,7 +178,7 @@ _Avoid_: 只读卡、不支持、兜底（读屏兜底是已经删掉的另一�
 
 ## 网（Network）
 
-bridge 所在的那种网络：Tailscale，或飞连（含与手机同一个局域网）。它决定谁能连进来（准入）和本机用哪个地址见人，由 bridge 自动判、不让用户选：`tailscale ip -4` 读得到地址就是 Tailscale，否则本机有私网地址就是飞连。两档互斥：当前是飞连时，Tailscale 网段的来源照样拒（ADR 0003）。
+bridge 所在的那种网络：Tailscale，或飞连（含与手机同一个局域网）。它决定谁能连进来（准入）和本机用哪些地址见人，由 bridge 自动判、不让用户选：`tailscale ip -4` 读得到地址就是 Tailscale，否则本机有私网地址就是飞连。两档互斥：当前是飞连时，Tailscale 网段的来源照样拒（ADR 0003）。
 _Avoid_: 连接方式（那是 RemoteSync 里由用户选的东西）、链路、VPN
 
 ## 准入（Admission）
