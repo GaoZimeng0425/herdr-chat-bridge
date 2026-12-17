@@ -15,14 +15,12 @@ struct LocalAddressesTests {
     #expect(LocalAddresses.tunnelPrivate(addresses) == "192.168.56.114")
     #expect(LocalAddresses.lanPrivate(addresses) == "172.28.96.235")
     #expect(LocalAddresses.advertised(addresses) == "192.168.56.114")
-    #expect(LocalAddresses.hasPrivate(addresses))
   }
 
   @Test func aLanAddressAloneIsAdvertised() {
     let addresses = [entry("en0", "172.28.96.235")]
     #expect(LocalAddresses.tunnelPrivate(addresses) == nil)
     #expect(LocalAddresses.advertised(addresses) == "172.28.96.235")
-    #expect(LocalAddresses.hasPrivate(addresses))
   }
 
   /// 隧道上没有私网地址（Tailscale 的 100.x 不是私网）时退回局域网
@@ -30,7 +28,6 @@ struct LocalAddressesTests {
     let addresses = [entry("utun3", "100.100.1.1"), entry("en0", "192.168.1.2")]
     #expect(LocalAddresses.tunnelPrivate(addresses) == nil)
     #expect(LocalAddresses.advertised(addresses) == "192.168.1.2")
-    #expect(LocalAddresses.hasPrivate(addresses))
   }
 
   /// 两张隧道网卡都有私网地址时按顺序取第一张
@@ -44,17 +41,14 @@ struct LocalAddressesTests {
   @Test func loopbackAloneIsNothing() {
     let addresses = [entry("lo0", "127.0.0.1")]
     #expect(LocalAddresses.advertised(addresses) == nil)
-    #expect(!LocalAddresses.hasPrivate(addresses))
   }
 
   @Test func anEmptyListIsNothing() {
     #expect(LocalAddresses.advertised([]) == nil)
-    #expect(!LocalAddresses.hasPrivate([]))
   }
 
-  @Test func aTunnelPrivateAddressAloneCountsAsPrivate() {
+  @Test func aTunnelPrivateAddressAloneIsAdvertised() {
     let addresses = [entry("utun5", "192.168.58.204")]
-    #expect(LocalAddresses.hasPrivate(addresses))
     #expect(LocalAddresses.advertised(addresses) == "192.168.58.204")
   }
 
@@ -71,7 +65,6 @@ struct LocalAddressesTests {
     let addresses = [entry("en7", "10.63.199.49"), entry("en0", "172.28.96.60")]
     #expect(LocalAddresses.lanPrivate(addresses, defaultInterface: "en0") == "172.28.96.60")
     #expect(LocalAddresses.advertised(addresses, defaultInterface: "en0") == "172.28.96.60")
-    #expect(LocalAddresses.hasPrivate(addresses))
   }
 
   @Test func withoutADefaultInterfaceTheFirstInOrderIsAdvertised() {

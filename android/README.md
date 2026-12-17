@@ -18,6 +18,6 @@ gradle wrapper --gradle-version 8.11.1   # 生成 wrapper（一次性）
 
 ## 注意
 
-- `res/xml/network_security_config.xml` 里放行明文的 Tailscale IP **不支持 CIDR**，
-  IP 变化要手动同步。
+- 明文 gRPC 在清单里全局放开（`AndroidManifest.xml` 的 `usesCleartextTraffic`），不再按 Mac 的地址逐个放行；
+  能连谁由 bridge 那头的来源准入把（`docs/技术方案.md` 第 5.1 节）。
 - 部署用 `adb install -r app/build/outputs/apk/debug/app-debug.apk`。

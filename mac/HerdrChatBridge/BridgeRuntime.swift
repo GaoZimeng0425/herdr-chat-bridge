@@ -48,6 +48,9 @@ final class BridgeRuntime: ObservableObject {
   private var tailscaleBinary = "tailscale"
   /// 网卡的 IPv4 地址变了 → 重判监听方案
   private var addressWatcher: NetworkAddressWatcher?
+  /// 地址变化的通知一次只判一件：判的时候（跑 tailscale 子进程、起服务端）又来了通知，合并成「判完再判一遍」。
+  /// 不这样的话两件同时判会各起一个服务端。
+  private let addressChanges = Coalescer()
   private var approvals: PendingApprovals?
   private var hookEndpoint: HookEndpoint?
   private var modsEndpoint: ModsIngestEndpoint?
@@ -326,15 +329,19 @@ final class BridgeRuntime: ObservableObject {
 
   private func startAddressWatcher() {
     addressWatcher?.stop()
+    let changes = addressChanges
     let watcher = NetworkAddressWatcher { [weak self] in
-      Task { @MainActor [weak self] in await self?.addressesChanged() }
+      Task { @MainActor in
+        await changes.run { [weak self] in await self?.addressesChanged() }
+      }
     }
     watcher.start()
     addressWatcher = watcher
   }
 
-  /// 网卡的 IPv4 地址变了：重判监听方案。绑的地址换了就换个地址重听（先起新的再停旧的）；
-  /// 地址没了、还没有新的时旧的服务端还开着但没人连得上，菜单与配对二维码如实收起，等它回来。
+  /// 网卡的 IPv4 地址变了：重判监听方案（经 ``addressChanges``，同一时刻只有一件在判）。绑的地址换了就换个地址
+  /// 重听（先起新的再停旧的）；地址没了、还没有新的时旧的服务端还开着但没人连得上，菜单与配对二维码如实收起，
+  /// 等它回来。
   private func addressesChanged() async {
     guard let current = server, let serve else { return }
     let generation = startGeneration
@@ -354,8 +361,8 @@ final class BridgeRuntime: ObservableObject {
         showListen(next, on: plan.network)
         log.write("本机的地址变了：bridge 从 \(current.host) 换到 \(next.host) 上监听（\(plan.network?.title ?? "只监听回环")）")
       } catch {
-        hideListen()
-        log.write("换到 \(plan.host) 上监听失败：\(error)；等下一次地址变化再试")
+        // 新的没起来，旧的没动、还在听：菜单照旧显示它，等下一次地址变化再试
+        log.write("换到 \(plan.host) 上监听失败：\(error)；仍在 \(current.host) 上监听，等下一次地址变化再试")
       }
     case .failure(let refusal):
       hideListen()

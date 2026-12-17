@@ -105,7 +105,7 @@ struct ListenPlanTests {
   }
 
   /// 现读一遍：tailscale 命令跑不起来按「没有」算，不抛
-  @Test func probingSwallowesATailscaleThatCannotRun() async {
+  @Test func probingSwallowsATailscaleThatCannotRun() async {
     let facts = await ListenFacts.probe(tailscaleIPv4: { throw WhoisError(message: "tailscale down") })
     #expect(facts.tailscaleIPs == nil)
     #expect(facts.local.contains { $0.name == "lo0" && $0.address == "127.0.0.1" })

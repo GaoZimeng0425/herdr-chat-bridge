@@ -12,8 +12,8 @@
 ## 项目一句话
 
 手机聊天界面遥控 Mac 上 Herdr 里跑的 Claude Code：Mac 常驻（**菜单栏 app**，`mac/`）
-纯 Swift bridge（hc 协议 + Claude jsonl → gRPC `bridge.v1`），Android/iOS 双端经
-Tailscale 连 `<tailscale-ip>:7790`（明文 h2c）。（zcode 第二来源已于 2026-11-23 整体移除，见下方注记。）
+纯 Swift bridge（hc 协议 + Claude jsonl → gRPC `bridge.v1`），Android/iOS 双端在本机当前所在的网
+（Tailscale，或飞连 / 局域网）里连 bridge 的 7790 端口（明文 h2c）。（zcode 第二来源已于 2026-11-23 整体移除，见下方注记。）
 
 ## 现状
 

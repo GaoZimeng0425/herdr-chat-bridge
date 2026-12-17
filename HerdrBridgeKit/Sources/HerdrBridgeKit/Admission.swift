@@ -40,11 +40,6 @@ public struct TailscaleNetwork: Admission {
 
   public var rejection: String { "只接受来自 Tailscale 网络的连接" }
 
-  /// 在不在 Tailscale 网段里，回环不算
-  func contains(_ raw: String) -> Bool {
-    NetPolicy.lies(raw, within: trusts)
-  }
-
   private func trusts(_ address: NetPolicy.Address) -> Bool {
     switch address {
     case .v4(let bytes): NetPolicy.isTailscaleV4(bytes)

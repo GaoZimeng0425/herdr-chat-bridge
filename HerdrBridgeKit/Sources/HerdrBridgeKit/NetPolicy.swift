@@ -22,15 +22,6 @@ public enum NetPolicy {
     }
   }
 
-  /// 一张地址在不在某种网的网段里，回环不算。IPv4-mapped IPv6 按 IPv4 判
-  static func lies(_ raw: String, within trusted: (Address) -> Bool) -> Bool {
-    guard let address = parse(raw) else { return false }
-    if case .v6(let bytes) = address, let mapped = IPv4.mapped(from: bytes) {
-      return trusted(.v4(mapped))
-    }
-    return trusted(address)
-  }
-
   /// 地址的规范写法，用来比较「是不是同一个地址」：IPv4-mapped IPv6 还原成 IPv4，
   /// IPv6 用系统压缩小写形式，域名只做去空白转小写。双栈下回环来源会显示成
   /// `::ffff:127.0.0.1`，直接比字符串会和 `127.0.0.1` 对不上。

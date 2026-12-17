@@ -39,11 +39,6 @@ public enum LocalAddresses {
     tunnelPrivate(addresses) ?? lanPrivate(addresses, defaultInterface: defaultInterface)
   }
 
-  /// 任何非回环网卡上有私网 IPv4，飞连这条路就走得通
-  public static func hasPrivate(_ addresses: [InterfaceAddress]) -> Bool {
-    addresses.contains { !isLoopback($0) && isPrivate($0) }
-  }
-
   /// [CChar] 版的 String(cString:) 在这台机器的工具链上已弃用，截到 0 再解
   private static func text(_ buffer: [CChar]) -> String {
     let length = buffer.firstIndex(of: 0) ?? buffer.count

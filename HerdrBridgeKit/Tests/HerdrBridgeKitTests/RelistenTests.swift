@@ -67,6 +67,67 @@ struct RelistenTests {
   }
 }
 
+/// 重叠的调用排成一次一件（地址变化的风暴里别同时起两个服务端）：正在处理时又来的，
+/// 合并成「处理完这件再处理一次」。
+@Suite
+struct CoalescerTests {
+
+  /// 第一件还在处理时又来了五次：五次合并成一次补跑；任何时刻只有一件在处理
+  @Test func overlappingCallsCollapseIntoOneFollowUpRun() async throws {
+    let coalescer = Coalescer()
+    let inFlight = InFlight()
+    let work: @Sendable () async -> Void = {
+      inFlight.enter()
+      try? await Task.sleep(for: .milliseconds(150))
+      inFlight.exit()
+    }
+    async let first: Void = coalescer.run(work)
+    try await Task.sleep(for: .milliseconds(50))  // 第一件已经在处理
+    var later: [Task<Void, Never>] = []
+    for _ in 0 ..< 5 { later.append(Task { await coalescer.run(work) }) }
+    for task in later { await task.value }
+    await first
+    #expect(inFlight.total == 2)
+    #expect(inFlight.peak == 1)
+  }
+
+  /// 不重叠的调用照常一次一件、各跑一次
+  @Test func callsThatDoNotOverlapEachRunOnce() async {
+    let coalescer = Coalescer()
+    let inFlight = InFlight()
+    for _ in 0 ..< 3 {
+      await coalescer.run {
+        inFlight.enter()
+        inFlight.exit()
+      }
+    }
+    #expect(inFlight.total == 3)
+    #expect(inFlight.peak == 1)
+  }
+}
+
+/// 进出的计数：一共进了几次、同时在里面最多几个
+final class InFlight: @unchecked Sendable {
+  private let lock = NSLock()
+  private var now = 0
+  private(set) var total = 0
+  private(set) var peak = 0
+
+  func enter() {
+    lock.lock()
+    defer { lock.unlock() }
+    now += 1
+    total += 1
+    peak = max(peak, now)
+  }
+
+  func exit() {
+    lock.lock()
+    defer { lock.unlock() }
+    now -= 1
+  }
+}
+
 /// 系统通知「网卡的 IPv4 变了」时叫一声（飞连重连、换 Wi-Fi、Tailscale 起停）。
 /// 通知只能由系统发出——别的进程用 SCDynamicStoreNotifyValue 替系统喊一声送达不了（2026-12-17 实测，
 /// 精确键、正则键、私有键都不行），真让网卡地址变要 root 或会打断网络，所以「地址变了会叫」

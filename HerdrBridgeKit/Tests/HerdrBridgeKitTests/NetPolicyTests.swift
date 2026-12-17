@@ -2,7 +2,7 @@ import Foundation
 import HerdrBridgeKit
 import Testing
 
-/// 地址的比较与规范化（ tailscale-feilian：用例表与 RemoteSync 的 NetPolicyTests 同一组）
+/// 地址的比较与规范化（tailscale-feilian）：用例表与 RemoteSync 的 NetPolicyTests（在它的 ProtocolTests.swift 里）是同一组
 @Suite
 struct NetPolicyTests {
 
