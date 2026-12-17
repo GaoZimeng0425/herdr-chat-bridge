@@ -72,20 +72,23 @@ struct RelistenTests {
 @Suite
 struct CoalescerTests {
 
-  /// 第一件还在处理时又来了五次：五次合并成一次补跑；任何时刻只有一件在处理
+  /// 第一件还在处理时又来了五次：五次合并成一次补跑；任何时刻只有一件在处理。
+  /// 不靠计时：第一件被闸门按住，等后五次都排完（都被合并了）才放行，机器多慢都一样
   @Test func overlappingCallsCollapseIntoOneFollowUpRun() async throws {
     let coalescer = Coalescer()
     let inFlight = InFlight()
+    let gate = Gate()
     let work: @Sendable () async -> Void = {
       inFlight.enter()
-      try? await Task.sleep(for: .milliseconds(150))
+      await gate.wait()
       inFlight.exit()
     }
     async let first: Void = coalescer.run(work)
-    try await Task.sleep(for: .milliseconds(50))  // 第一件已经在处理
+    while inFlight.total == 0 { try? await Task.sleep(for: .milliseconds(1)) }  // 等第一件真的进了处理
     var later: [Task<Void, Never>] = []
     for _ in 0 ..< 5 { later.append(Task { await coalescer.run(work) }) }
     for task in later { await task.value }
+    await gate.open()
     await first
     #expect(inFlight.total == 2)
     #expect(inFlight.peak == 1)
@@ -125,6 +128,24 @@ final class InFlight: @unchecked Sendable {
     lock.lock()
     defer { lock.unlock() }
     now -= 1
+  }
+}
+
+/// 一次性闸门：`wait` 挂到 `open` 为止
+actor Gate {
+  private var isOpen = false
+  private var waiters: [CheckedContinuation<Void, Never>] = []
+
+  func wait() async {
+    if isOpen { return }
+    await withCheckedContinuation { continuation in waiters.append(continuation) }
+  }
+
+  func open() {
+    let toResume = waiters
+    waiters = []
+    isOpen = true
+    for waiter in toResume { waiter.resume() }
   }
 }
 
