@@ -192,4 +192,21 @@ struct AccountUsageTests {
       return
     }
   }
+
+  /// 只有快照之后与新读数才发 usage：普通增量（updated / gone）后面不重发。
+  @Test func watchDoesNotResendTheReadingAfterPlainIncrements() async throws {
+    let board = AccountUsageBoard()
+    await board.record([window("five_hour", 47.5)], at: Date(timeIntervalSince1970: 1_796_278_000))
+    let agents = InMemoryAgentSource()
+    let kinds = try await watchKinds(agents: agents, board: board, count: 5, after: 3) {
+      await agents.update(.with { $0.terminal = "t9"; $0.title = "改题" })
+      await agents.remove("t9")
+    }
+    guard kinds.count == 5, case .snapshot = kinds[0], case .status = kinds[1], case .usage = kinds[2],
+      case .updated = kinds[3], case .gone = kinds[4]
+    else {
+      Issue.record("普通增量后面不该重发 usage：\(kinds)")
+      return
+    }
+  }
 }

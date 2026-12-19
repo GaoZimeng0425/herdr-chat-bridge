@@ -53,7 +53,7 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
     }
     // 客户端关流、断线、bridge 停机都会取消 RPC：事件流随之结束，订阅者才会从广播名单里退订
     // （否则每个 hc 事件都往没人读的流里再塞一份）
-    try await merged(updates, usage: usageUpdates).relay(to: response, context: context) { event in
+    try await merged(updates, usageUpdates: usageUpdates).relay(to: response, context: context) { event in
       .with { $0.kind = event }
     }
   }
@@ -151,27 +151,26 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
   /// 变化）不补的话用量要等到下一次 Mods 上报才回来。
   private func merged(
     _ agents: CancellableEventStream<Bridge_V1_AgentEvent.OneOf_Kind>,
-    usage: CancellableEventStream<AccountUsageReading>?
+    usageUpdates: CancellableEventStream<AccountUsageReading>?
   ) -> CancellableEventStream<Bridge_V1_AgentEvent.OneOf_Kind> {
-    guard let usage else { return agents }
-    let board = self.usage
+    guard let usageUpdates else { return agents }
+    let board = usage
     let (stream, continuation) = AsyncStream.makeStream(of: Bridge_V1_AgentEvent.OneOf_Kind.self)
+    let push: @Sendable (AccountUsageReading) -> Void = { continuation.yield(.usage(Bridge_V1_AccountUsage($0))) }
     let forwardAgents = Task {
       for await event in agents.stream {
         continuation.yield(event)
-        if case .snapshot = event, let board, let reading = await board.current() {
-          continuation.yield(.usage(Bridge_V1_AccountUsage(reading)))
-        }
+        if case .snapshot = event, let board { await board.withCurrent(push) }
       }
       continuation.finish()
     }
     let forwardUsage = Task {
-      for await reading in usage.stream { continuation.yield(.usage(Bridge_V1_AccountUsage(reading))) }
+      for await reading in usageUpdates.stream { push(reading) }
       continuation.finish()
     }
     continuation.onTermination = { _ in
       agents.cancel()
-      usage.cancel()
+      usageUpdates.cancel()
       forwardAgents.cancel()
       forwardUsage.cancel()
     }

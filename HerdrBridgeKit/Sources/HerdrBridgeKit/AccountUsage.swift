@@ -43,6 +43,13 @@ public actor AccountUsageBoard {
     reading
   }
 
+  /// 对手上的读数做一件事（Watch 流在每条快照之后补发用）。与 `record` 排在同一个 actor 上：
+  /// 做的一定是此刻最新的那份，不会把已经推给订阅者的新读数用旧的盖回去。没有读数不做。
+  public func withCurrent(_ body: @Sendable (AccountUsageReading) -> Void) {
+    guard let reading else { return }
+    body(reading)
+  }
+
   public func record(_ windows: [UsageWindow], at time: Date) {
     guard !windows.isEmpty else { return }
     if let reading, time < reading.measuredAt { return }
