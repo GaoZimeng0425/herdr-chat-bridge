@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import dev.local.herdrchat.chat.UiMessage
@@ -139,10 +140,10 @@ class ChatScreenBehaviorTest {
         compose.onNodeWithText("发一句话 · 输入 / 选命令").assertIsDisplayed()
     }
 
-    // —— 会话头副标题（parity-1-discover 03；分支 session-info 01）：模型 2026-12-19 起不在副标题里，在状态行里高亮 ——
+    // —— 会话头副标题（parity-1-discover 03；分支 session-info 01）：模型 2026-12-19 起不在副标题里，在第二行里高亮 ——
 
     @Test
-    fun `会话头标题下显示项目目录和分支 模型在状态行里高亮`() {
+    fun `会话头标题下显示项目目录和分支 模型在第二行里高亮`() {
         show(
             Snapshot(
                 agents = listOf(Agent(terminal = "t1", title = "重构签名", cwd = "/Users/x/octok-client", branch = "feature/x", model = "opus-5-5")),
@@ -158,5 +159,19 @@ class ChatScreenBehaviorTest {
     fun `模型未知时副标题只有项目目录`() {
         show(Snapshot(agents = listOf(Agent(terminal = "t1", title = "重构签名", cwd = "/Users/x/octok-client")), openTerminal = "t1"))
         compose.onNodeWithText("octok-client").assertIsDisplayed()
+    }
+
+    /** 第二行自己量宽度，模型 / effort / 上下文条缺哪段都不出——只有 harness、其余全缺时也照常画，不崩（2026-12-20 实锤过会抛）。 */
+    @Test
+    fun `只有认得出的 harness 没有模型与上下文读数时 头部第二行只剩项目目录 不崩`() {
+        show(
+            Snapshot(
+                agents = listOf(Agent(terminal = "t1", title = "重构签名", cwd = "/Users/x/octok-client", app = "omp")),
+                openTerminal = "t1",
+            ),
+        )
+        compose.onNodeWithText("重构签名").assertIsDisplayed()
+        compose.onNodeWithText("octok-client").assertIsDisplayed()
+        compose.onNodeWithContentDescription("omp").assertIsDisplayed()
     }
 }

@@ -221,18 +221,19 @@ fun DotLabel(color: Color, text: String, dotSize: Int = 7) {
 /**
  * 描边小签（helpers / 排队小标，DESIGN.md `tag`）：默认 7dp 圆角、内距 6×1；
  * [pill] = 胶囊小签（全圆、内距 8×3——命令面板行的来源签，2026-12-03 用户定「右侧标签应该是胶囊形状」）；
- * [highlight] = 高亮小胶囊（浅底黑字 semibold、无描边，外形与内距同胶囊签——会话页状态行的模型名，2026-12-19 用户定「模型加高亮」）。
+ * [highlight] = 高亮小签（浅底黑字 semibold、无描边，7dp 圆角与内距同默认小签——会话页头部第二行的模型名：
+ * 2026-12-19 用户定「模型加高亮」，12-20 定「用 Badge、小的」）。
  */
 @Composable
 fun Tag(text: String, modifier: Modifier = Modifier, pill: Boolean = false, highlight: Boolean = false) {
-    val capsule = pill || highlight
+    val capsule = pill && !highlight
     val shape = if (capsule) S.pill else S.tag
     Text(
         text,
         fontSize = 10.5.sp,
         fontWeight = if (highlight) FontWeight.SemiBold else null,
         color = if (highlight) C.OnLight else C.T2,
-        // 只有高亮小胶囊限一行（它挤在会话页状态行里、宽度有上限）；描边小签保持原样
+        // 只有高亮小签限一行（它挤在会话页头部的第二行里、宽度有上限）；描边小签保持原样
         maxLines = if (highlight) 1 else Int.MAX_VALUE,
         overflow = if (highlight) TextOverflow.Ellipsis else TextOverflow.Clip,
         modifier = modifier

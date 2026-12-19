@@ -80,11 +80,12 @@ spacing:
   agent-badge: 16dp              # agent 小角标外径（叠在 36dp 头像右下角；agent-adapters 02）
   agent-badge-icon: 11dp         # agent 小角标里的图形（盒）
   agent-badge-bleed: 2dp         # agent 小角标超出头像右 / 下边缘的量
-  harness-logo: 20dp            # 会话页状态行里 harness 品牌图形的外框（图形等比放进这个方块；components.session-status-row）
-  session-status-top: 4dp       # 会话页状态行与上一行（副标题 / 标题）的距离
-  session-status-gap: 6dp       # 会话页状态行各项之间的间距
-  session-status-bar: "≥46dp × 5dp 全圆"  # 会话页状态行里的上下文用量进度条（占满余下宽度、最小 46；components.session-status-row）
-  session-model-max: 132dp      # 会话页状态行里模型小胶囊的最大宽（超出单行省略）
+  harness-logo: 20dp            # 会话页头部标题块最左边的 harness 品牌图形外框（图形等比放进这个方块；components.harness-logo）
+  harness-gap: 8dp              # harness logo 与右边两行文字的间距（components.chat-header）
+  session-status-top: 3dp       # 头部第二行与标题行的距离（components.session-status-line）
+  session-status-gap: 6dp       # 头部第二行各项之间的间距
+  session-status-bar: "≥46dp × 5dp 全圆"  # 头部第二行里的上下文用量进度条（吃掉余下全部宽度、最小 46；components.session-status-line）
+  session-model-max: 96dp      # 头部第二行里模型小签的最大宽（超出单行省略；再宽会把窄屏上的位置文字挤没）
   child-connector: "线宽 1.5dp、底左圆角 7dp、缩进 20dp"  # 子会话竖折连线（session-card-v2）
   banner-outer: "16dp 水平 / 8dp 距顶（状态栏之下）"  # 顶部横幅外距（parity-1-discover 05）
   tab-badge-min: 16dp            # 胶囊 tab 角标最小宽高（超过 99 显「99+」；parity-1-discover 05）
@@ -107,11 +108,11 @@ spacing:
   user-fold-height: 176dp         # 用户消息折叠后露出的高度；总高达到 352dp（= 2 × 176）才可折叠
   user-fold-fade: 24.5dp          # 折叠底部渐隐（h-7）
   user-show-more-min: 38.5dp      # 「展开全文 / 收起」行最小高（min-h-11），上距 5.25（mt-1.5）；整行可点，文字靠右 78% 白
-  fab: 48dp                     # 浮动操作按钮外径（全圆；Common.kt Fab；new-space-and-session 03；2026-12-19 用户嫌 56 大，缩到 48）
-  fab-glyph: 20dp               # 浮动操作按钮里的「+」
+  fab: 28dp                     # 浮动操作按钮外径（全圆；Common.kt Fab；new-space-and-session 03；2026-12-19 用户嫌 56 大缩到 48，12-20 定 28）
+  fab-glyph: 14dp               # 浮动操作按钮里的「+」
   fab-end: 16dp                 # 浮动操作按钮距屏幕（或 pad 左栏）右缘
   fab-bottom: 88dp              # 浮动操作按钮底边 = 悬浮胶囊之上再空 14（胶囊底距 14 + 高 60 + 空隙 14；数值同 glass.list-clearance）
-  list-clearance-with-fab: 150dp # 带浮动按钮的列表底部预留（fab-bottom + fab 48 + 余量 14：末项完整滚出按钮范围；Inbox / Spaces / 空间内页）
+  list-clearance-with-fab: 130dp # 带浮动按钮的列表底部预留（fab-bottom + fab 28 + 余量 14：末项完整滚出按钮范围；Inbox / Spaces / 空间内页）
   user-bubble-padding: "12.25dp 横 / 8.75dp 纵"  # 用户气泡内边距（px-3.5 py-2.5）
   chat-list-bottom: 34dp         # 聊天列表底部预留（fade.list-bottom 28 + 余量 6——滚到底时末块完整露出在渐隐之上；2026-11-28 真机反馈）
   streaming-cursor-width: 2dp    # 打字光标竖条宽（mods-live-channel 07，components.streaming-cursor）
@@ -141,16 +142,16 @@ components:
   row-card: "通用行卡壳（空间行共用），见 §Components"
   user-bubble-waiting: "等待中占位（message-model 05）：用户气泡整只 50% 不透明度（C.WaitingAlpha）+ 气泡内末尾一行 11sp secondary「等待中」；发送中占位就是普通用户气泡"
   session-card: "会话卡片（Inbox / 空间详情 / pad 左列共用，session-card-v2）：沿用 RowCard 16dp 圆角与 surface-row 底，左中右三栏全部单行省略——左 36dp 空间头像（不挂点；手机认得出的 agent 在右下角叠 agent 小角标）；中 title / 空间 · tab（纯数字显 #N）/ 深灰小字「分支 · 模型 · effort」（缺哪项不显示哪项、不留孤立分隔点；session-info 01）+ 圆角竖折连线挂单层子会话行（图标 + 名 + 小状态点，每行独立可点）；右 相对时间 / 四态状态标记（同一外径 8dp：需要你红实心点、回复中黄圆环、完成未读绿实心点、完成已读与空闲灰圆环，无状态短字）/ 浅橘圆形 tools 角标（为 0 隐，>99 显 99+）；底部贴边 3dp 上下文用量进度条（裁进圆角，<50% 绿 / 50–80% 黄 / ≥80% 红，窗口为 0 隐）"
-  chat-header: "会话页头部（单栏 push 的会话页与 pad 右栏共用，ui/chat/ChatHeader.kt）：返回钮（双栏不显）+ 标题（13.5sp semibold text-primary）；标题下副标题「项目目录 · 分支」（parity-1-discover 03；分支 session-info 01；agent 名与模型 2026-12-19 起挪进下面的 `session-status-row`）= `row-sub` 刻度、行高收紧到 16sp（紧贴标题），缺哪项不显示哪项、不留孤立分隔点，两样都没有不出这一行；两行都单行省略。标题 + 副标题这一块可点（session-info 02）：点开会话信息抽屉（`session-info-sheet`），按压裁进 `rounded.child-row` 6dp；一枚 12dp tertiary 下箭头（HerdrIcons.ExpandMore）提示可点，跟在标题区最后一行的末尾（状态行 → 副标题 → 标题）。标题右边有一个槽（`trailing`），默认不放东西；tool-detail 用它放「已复制」与复制钮。会话页在标题区最后再放一行 `session-status-row`（`status` 槽）；tool-detail 不放。"
+  chat-header: "会话页头部（单栏 push 的会话页与 pad 右栏共用，ui/chat/ChatHeader.kt）：返回钮（双栏不显）+ 标题块（两行；2026-12-20 用户定「顶部应该只有两行，一行标题加 harness，其他放第二行」）。第一行 = 标题块最左边的 harness logo（`harness-logo`，`harness` 槽，会话页给、与文字隔 `harness-gap`；认不出的种类没有）+ 标题（13.5sp semibold text-primary）。第二行 = 副标题「项目目录 · 分支」（parity-1-discover 03；分支 session-info 01）= `row-sub` 刻度、行高收紧到 16sp，缺哪项不显示哪项、不留孤立分隔点，与标题隔 session-status-top；会话页经 `status` 槽把模型 / effort / 上下文用量进度条排在副标题后面（`session-status-line`），tool-detail 的第二行只是纯文字副标题。两行都单行省略；副标题为空且没有 status 时不出第二行。标题块（logo + 两行）可点（session-info 02）：点开会话信息抽屉（`session-info-sheet`），按压裁进 `rounded.child-row` 6dp；一枚 12dp tertiary 下箭头（HerdrIcons.ExpandMore）提示可点，跟在标题块最后一行的末尾（第二行 → 标题）。标题右边有一个槽（`trailing`），默认不放东西；tool-detail 用它放「已复制」与复制钮。"
   terminal-screen: "普通程序子会话只读终端画面页（session-card-v2）：顶栏返回 + 标题 + 手动刷新钮（不自动轮询）；主体用 md-card 底 + md-code-frame 圆角裁形 + 发丝边框，等宽 text-primary（md-caption 字号/行高）展示 ReadScreen 原文，支持横纵滚动与选中复制，无输入与按键交互"
   screen-header: "三屏大标题"
   section-header: "分组小标题（间距单点 18dp）：左缩进 section-indent 34dp，面板里贴边的分组传 indent 0（new-space-and-session 03）"
   dot-label: "状态点+文案"
-  tag: "描边小签（Common.kt Tag）：默认 rounded.tag 7dp 圆角、1dp tag-border 描边、内距 6×1、10.5sp secondary；pill = true = 胶囊小签（rounded.pill 全圆、内距 8×3——命令面板行的来源签，2026-12-03 用户定「右侧标签应该是胶囊形状」）；highlight = true = 高亮小胶囊（浅底黑字 semibold on-button-primary、无描边，外形与内距同胶囊签——会话页状态行的模型名，2026-12-19 用户定「模型加高亮」）"
+  tag: "描边小签（Common.kt Tag）：默认 rounded.tag 7dp 圆角、1dp tag-border 描边、内距 6×1、10.5sp secondary；pill = true = 胶囊小签（rounded.pill 全圆、内距 8×3——命令面板行的来源签，2026-12-03 用户定「右侧标签应该是胶囊形状」）；highlight = true = 高亮小签（浅底黑字 semibold on-button-primary、无描边，rounded.tag 7dp 圆角与内距 6×1 同默认小签、单行省略——会话页头部第二行的模型名：2026-12-19 用户定「模型加高亮」，12-20 定「用 Badge、小的」）"
   icon-badge: "图标徽（Common.kt IconBadge）：icon-badge 24dp 全圆玻璃底（glass-pill 材质）里一枚 icon-badge-glyph 14dp secondary 图标，标示一行的类别，不是按钮、没有按压态；命令面板行的来源图标（内置=终端 / 插件=拼图 / 技能=闪电 / MCP=集线器，2026-12-03 用户定「左侧有个 icon 标识」）"
   agent-badge: "agent 小角标（Common.kt AgentBadge，agent-adapters 02）：16dp 近白圆底（text-primary）+ 黑色（bg）agent 图形 11dp——Claude Code 星芒 / opencode 方框 / omp π（三家官方图形，单色化；`res/drawable/agent_badge_*.xml`）——叠在 36dp 头像右下角、右 / 下各出血 2dp。只有手机认得的种类（`AgentKind`：claude-code / omp / opencode）才叠；搜索行复用会话卡所以同样有。底与图形都是固定色、不跟卡片底色走：在身份色头像上和暗色卡片上对比度都在 17:1 以上。不是按钮、没有按压态"
-  session-status-row: "会话页状态行（ui/chat/SessionStatusRow.kt，chat-header 的最后一行；2026-12-19 用户定「加一个上下文进度条，显示 effort，模型加高亮，harness 用 logo 标识」）：一行里从左到右——harness logo（`harness-logo`）· 模型（高亮小胶囊：`tag` 的 highlight 形态——浅底黑字 semibold、全圆，是这一行里唯一的高亮，最宽 session-model-max、超出单行省略）· effort（bridge 给的原值，11sp secondary）· 上下文用量进度条（`UsageBar`：占满余下宽度、最小 session-status-bar 46dp、高 5dp 全圆，绿 / 黄 / 红分档与会话卡底部那条同一套）· 已用百分比（取整，11sp secondary）。与上一行隔 session-status-top、各项之间 session-status-gap。内容是纯函数 `chat/SessionStatus.kt`（`sessionStatusFor`）算的：认不出的 harness 没有 logo，上下文取不到（已用或窗口为 0）就没有条和百分比，模型 / effort 为空就不出；四样都没有整行不出。没有条时下箭头跟在这一行最后一项后面。读屏只在条上念一次「上下文已用 N%」"
-  harness-logo: "harness logo（Common.kt HarnessLogo）：标一条会话是哪个 agent 跑的的品牌图形，品牌色原样、不带底、不上色，等比放进 spacing.harness-logo 20dp 的方块——Claude Code（橙色方块图形）与 opencode（白框 + 灰内框，深色底那一版）取自 svgl.app，omp（近白 π + 橙色插头）svgl 上没有、用 omp 仓库的官方图形（`res/drawable/logo_*.xml`）。只有手机认得的种类（`AgentKind`）才有。与 `agent-badge` 是同一批种类的另一套用法：那个是列表头像上的单色小角标，底与图形都是固定色；这个只用在 `session-status-row`。不是按钮、没有按压态"
+  session-status-line: "会话页头部的第二行（ui/chat/SessionStatusLine.kt，经 chat-header 的 `status` 槽接入；2026-12-19 用户定「加一个上下文进度条，显示 effort，模型加高亮」，12-20 定「其他放第二行，模型用 Badge、小的」）：一行里从左到右——位置文字「项目目录 · 分支」（12sp secondary、单行省略）· 模型（`tag` 的 highlight 形态——浅底黑字高亮小签，最宽 session-model-max、超出单行省略）· effort（bridge 给的原值，11sp secondary）· 上下文用量进度条（`UsageBar`：吃掉余下全部宽度、最小 session-status-bar 46dp、高 5dp 全圆，绿 / 黄 / 红分档与会话卡底部那条同一套）· 已用百分比（取整，11sp secondary）· 下箭头；各项之间 session-status-gap。宽度分配：模型 / effort / 百分比 / 箭头按内容定宽，位置文字最多用到「给进度条留下最小宽度」为止，进度条吃掉余下全部宽度。内容是纯函数 `chat/SessionStatus.kt`（`sessionStatusFor`）算的：认不出的 harness 没有 logo，上下文取不到（已用或窗口为 0）就没有条和百分比，模型 / effort 为空就不出；四样都没有时第二行只是纯文字副标题。读屏只在条上念一次「上下文已用 N%」"
+  harness-logo: "harness logo（Common.kt HarnessLogo）：标一条会话是哪个 agent 跑的的品牌图形，品牌色原样、不带底、不上色，等比放进 spacing.harness-logo 20dp 的方块——Claude Code（橙色方块图形）与 opencode（白框 + 灰内框，深色底那一版）取自 svgl.app，omp（近白 π + 橙色插头）svgl 上没有、用 omp 仓库的官方图形（`res/drawable/logo_*.xml`）。只有手机认得的种类（`AgentKind`）才有。与 `agent-badge` 是同一批种类的另一套用法：那个是列表头像上的单色小角标，底与图形都是固定色；放在会话页头部标题块的最左边、跟标题同一行顶对齐（chat-header 的 `harness` 槽）。不是按钮、没有按压态"
   adapter-notice: "会话页看不到内容时的居中提示（agent-adapters 01 / 02，ChatScreen 消息区）：bridge 报的适配器状态为缺省 / 没报到 / 不可用时整串为空，消息区正中一行 13sp secondary 文字（左右内距 32dp、居中折行）说清是哪条会话、要做什么（`adapterNotice`：缺省 = 这种 agent 还没接入；没报到 / 不可用 = 按 agent 种类给要做的事）。适配器状态还有一种「版本旧」（mods-outdated）：那条会话历史照常、实时不完整，不出这个居中提示——进入时经 `AppToast` 提示一次（`outdatedModsNotice`，只有 Claude Code 出），换到同类会话再提示；看着会话的中途才得知版本不符（Mods 的心跳后到）时，这条流以会话换了收尾、重开后状态翻成版本旧，提示当场弹。同一个位置的「空会话 · 从手机发第一句」（同为 secondary，2026-12-04 从 tertiary 提上来）只留给真的还没有消息的会话（2026-12-04 用户真机反馈：opencode 正在干活，不能被说成空会话）"
   fading-edges: "列表上下缘渐隐 modifier（Offscreen+DstIn 真 mask 不依赖背景色；android-pad 03 票；聊天消息列表同挂 05 票）"
   floating-tab-bar: "悬浮玻璃胶囊 Tab 栏（android-pad 05 票，用户拍板 liquid glass 悬浮形态）：底部居中不贴底不贴左右、列表穿行其下、选中项=chip 语言浅底黑字小胶囊；pad 双栏左栏底部胶囊行同款复用（02 票）。角标槽（parity-1-discover 05）：tab 文字右侧 6dp 一枚 `tab-badge`，Inbox 格 = 「需要你」组条数，为 0 不出；选中态与无障碍语义（Role.Tab + 选中/未选中）不变，角标另报「N 个需要你」"
@@ -174,7 +175,7 @@ components:
   tool-detail: "工具调用详情（tool-detail，ui/chat/ToolDetailPage.kt）：点一张已落盘的工具行打开的整屏页（承载同 image-viewer：整屏 bg 对话框，返回键 / 返回箭头收起，无动画）。顶栏就是标准件 chat-header：返回钮 + 工具标签 + 副标题「工具名 · 成功 / 失败 / 没有结果」（secondary，不着色），标题右槽（trailing）放「已复制」与复制钮（取到前只有返回与标签）。正文按段竖排（左右 18，列表懒加载）：段标题 11sp medium tertiary（失败段 md-danger），上距 tool-detail-section-gap、到正文 tool-detail-title-gap；正文 12sp 等宽（md-caption 刻度）折行、不横向滚动，长文按行分块（每块至多 2000 字）；改动段逐行着色（+ md-success、- md-danger、@@ tint，其余 secondary），说明段 secondary，其余 primary。取的时候正文区是标准加载态 loading-state（「加载中…」）；拿不到 = 居中「拿不到这次调用的详情 · 点按重试」（13sp secondary，可点、按压裁 6dp 圆角，不自动重试）。复制 = 整份详情（每段标题 + 正文）进剪贴板"
   notice-row: "提示行（message-model 06）：会话里发生过的事，不是谁说的话——列表里独占一块、居中 micro-label（行高 caption 16），不带头像、不带按压态；不加分割线、不用状态色（总规矩 3 / 5）。三种：「已压缩上下文」、「已打断」、API 出错照原文（至多 3 行省略）。打断前后的工具不跨它合并；「仅最终回答」也留着它；它是末块且 Claude 又在回复时光标单独一行"
   block-meta: "块下方的微标注行（message-time，ui/chat/BlockMeta.kt `BlockMetaLine`）：会话页每一块的下方、靠右一行 micro-label（行高 caption 16），上距块 spacing.block-meta-top——这一块的时间在前、turn 耗时签（⏱ Ns，仍只在该轮最后一块）在后，中间一个「·」（`14:02 · ⏱ 1m 03s`）。时间 = 块靠到的那条消息的 ts（协议 ProjectedEntry.ts，这一条第一行的时间戳）：用户气泡 / AI 正文 / 思考 / 图片 / 提示行取自己那条（思考跨消息合并的取首条），工具组取组里第一个工具所在的那条。写法按手机所在时区：今天「14:02」、昨天「昨天 23:50」、今年更早「12月18日 03:12」、不是今年带年份；不做日期分隔行。没有 ts 的块不出时间（进行中的块、手机自己临时显示的那句——落盘后跟着正式那条出现）；时间与耗时签都没有时这一行不占高度。时间取哪条、怎么写是纯函数 `chat/BlockTime.kt`，带测试"
-  fab: "浮动操作按钮（Common.kt `Fab`，new-space-and-session 03）：列表页右下角的主按钮——spacing.fab 48dp 全圆、浅底黑字（button-primary / on-button-primary；总规矩 4：主按钮一律浅底黑字、tint 只点缀），里面一枚 spacing.fab-glyph 20dp「+」（HerdrIcons.Add）；按压裁进圆（总规矩 7）；悬浮不占布局位——距右缘 spacing.fab-end，底边在悬浮胶囊之上再空 14（spacing.fab-bottom），所在列表底部留 spacing.list-clearance-with-fab。手机上 Inbox / Spaces 两页有（设置页不放），pad 双栏在左栏，空间内页也有（点开默认就建在这个空间）。无障碍读法「新建会话」"
+  fab: "浮动操作按钮（Common.kt `Fab`，new-space-and-session 03）：列表页右下角的主按钮——spacing.fab 28dp 全圆、浅底黑字（button-primary / on-button-primary；总规矩 4：主按钮一律浅底黑字、tint 只点缀），里面一枚 spacing.fab-glyph 14dp「+」（HerdrIcons.Add）；按压裁进圆（总规矩 7）；悬浮不占布局位——距右缘 spacing.fab-end，底边在悬浮胶囊之上再空 14（spacing.fab-bottom），所在列表底部留 spacing.list-clearance-with-fab。手机上 Inbox / Spaces 两页有（设置页不放），pad 双栏在左栏，空间内页也有（点开默认就建在这个空间）。无障碍读法「新建会话」"
   text-field: "文本输入框（Common.kt `GhostField`，new-space-and-session 03 从配对页提上来）：M3 TextField 换皮——surface-row 底、rounded.text-field 16dp、无指示线、13sp primary、光标 tint；占位 12sp tertiary 单行。单行默认（配对页的地址 / token、面板里的目录与空间名），多行时至多 4 行再内滚（面板里的第一句）；键盘类型由调用方给（目录走默认的路径键盘，token 是密码键盘，其余普通文字）"
   create-session-sheet: "新建会话面板（ui/CreateSessionSheet.kt，new-space-and-session 03）：点列表页的 `fab` 弹出的底部抽屉——承载、外形、把手全同 `session-info-sheet`（M3 ModalBottomSheet：下滑 / 点遮罩 / 返回键关；Sheet 底 + confirm-panel-top 顶圆角 + sheet-grab 把手），标题「新建会话」14sp semibold primary，内容超高时整张面板内滚。正文（CreateSessionContent，行为测试对着它测）：「放进哪」逐行单选——每个现有空间一行（左 36dp SpaceAvatar、名 13.5sp semibold、「N 个会话」/「没有在跑的会话」11.5sp secondary、右 16dp 单选记号），末行「新空间…」（左 36dp 槽里一枚 `icon-badge` 的 +）；单选行 = `glass-pill` 材质 + `confirm-choice` 圆角全宽、内距 row-inner、头像槽与文字间距 gap-inline、行间 3dp，选中 = 记号转 tint 实心、名字转 tint（同选择题选项行）。选「新空间…」后多出：「目录」= 现有空间的目录去重后一排可横向滚的小胶囊（`glass-pill` 全圆、12sp、内距 14×8；选中浅底黑字 = chip 语言，同悬浮 Tab 栏）+ 下面的 `text-field`（点小胶囊即填入完整路径，也可以手输；以 ~ 开头的由 bridge 展开）、「空间名」= `text-field`（可空，不填按目录名）；再下面「第一句」= 多行 `text-field`（可空）。分区小标题用标准件 SectionHeader（indent 0）。底部「创建」= 主按钮（全圆浅底黑字 semibold 14sp、内距纵 13）：没选放进哪、或新空间没填目录时不可点（玻璃胶囊 + tertiary 字），提交中键里 12dp 转圈、不可点。面板内不加分割线（总规矩 3）、不用状态色（总规矩 5）。在空间内页点开时默认选中那个空间。没建成只提示（AppToast「没能新建：<原因>」），面板和填的内容都留着；建成即关面板、直接进这条会话"
   session-info-sheet: "会话信息抽屉（session-info 02，ui/chat/SessionInfoSheet.kt）：点会话页头部弹出的底部抽屉（M3 ModalBottomSheet 承载：下滑 / 点遮罩 / 返回键关；pad 上同样贴底，宽度随 M3 默认上限）。外形同确认卡：Sheet 底 + confirm-panel-top 26dp 顶圆角；顶端 sheet-grab 把手（tertiary 色）；标题「会话信息」14sp semibold primary；下面逐行键值：左 13sp secondary 标签、右 13sp primary 值（靠右，单行省略；只有「用过的技能」可折至 3 行），行上下 info-row 内距，不加分割线（总规矩 3）。行序：模型（模型 · effort）/ 分支 / 上下文（「73%（730k / 1M）」，窗口未知只给已用）/ 会话时长（「27 小时 35 分」）/ 缓存命中（一位小数百分比）/ 权限模式（中文名；跳过所有确认时值用 err 色，见总规矩 5）/ 后台（「N 个在跑」，为 0 不出）/ 用过的技能（按首次出现「tdd · grilling」）。取不到的项整行不出、不留空行；bridge 那几项还在取时只显 Agent 已有的几行，取失败也一样（不出错误态）。行规则是纯函数 `chat/SessionInfoRows.kt`"
@@ -197,7 +198,7 @@ components:
 2. **卡片底色统一 `surface-row`**——不用底色区分强调；强调只靠分组位置 + 状态点。
 3. **不用分割线**——分组靠留白 + SectionHeader。
 4. **tint 只做点缀**（勾/spinner/链接），不大面积铺；主按钮一律浅底黑字，次级按钮与选项一律玻璃胶囊（`glass-pill`，2026-12-02 用户拍板）。
-5. 状态色只用在 ≤8dp 的小点与圆环、用量进度条（`UsageBar`：会话卡底部上下文条、账户用量小条、用量页的窗口条、会话页状态行的上下文条，同一套分档）、用量页额度用完的警告行与用完窗口的百分比（err，session-info 03）、会话信息抽屉里「跳过所有确认」的权限模式值（err，session-info 02）、以及胶囊 Inbox 格的「需要你」计数角标（`tab-badge`）上。会话页消息件有几处例外，
+5. 状态色只用在 ≤8dp 的小点与圆环、用量进度条（`UsageBar`：会话卡底部上下文条、账户用量小条、用量页的窗口条、会话页头部第二行的上下文条，同一套分档）、用量页额度用完的警告行与用完窗口的百分比（err，session-info 03）、会话信息抽屉里「跳过所有确认」的权限模式值（err，session-info 02）、以及胶囊 Inbox 格的「需要你」计数角标（`tab-badge`）上。会话页消息件有几处例外，
    照 T3 Code：失败的工具用 `md-danger`（图标 40% 透明度 + 11dp 的 ✕）、「已复制」用 `md-success`
    文字；工具调用详情（`tool-detail`，2026-12-03）里失败段的小标题用 `md-danger`，改动段加的行用 `md-success`、删的行用 `md-danger`、
    `@@` 行头用 tint——它们是 `md-*` token，不是列表状态色。`tools-badge-*` 是浅橘专用色，也不占状态色。
@@ -232,7 +233,7 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   浅橘圆形 tools 角标、圆角竖折子会话区、以及裁进卡片圆角的底部 3dp 上下文用量进度条。
 - **SessionInfoSheet**（`ui/chat/SessionInfoSheet.kt`，session-info 02）：会话信息抽屉，见 frontmatter `session-info-sheet`；头部可点见 `chat-header`。
 - **UsageChip / UsageScreen**（`ui/InboxScreen.kt` / `ui/UsageScreen.kt`，session-info 03）：账户用量小条与用量页，见 frontmatter `usage-chip` / `usage-page`。
-- **UsageBar**（`ui/UsageBar.kt`）：用量进度条标准件——`context-bar-track` 底轨 + 按比例填充、按用量分档上色。会话卡上下文条、用量小条、用量页、会话页状态行（`session-status-row`，2026-12-19 起）四处共用，尺寸与是否全圆由调用处的 Modifier 给；不再私写「轨道 + 填充」两层 Box。同文件 `rememberTickingNow`：按时刻算的显示（剩余时间、已重置）用的本地钟。
+- **UsageBar**（`ui/UsageBar.kt`）：用量进度条标准件——`context-bar-track` 底轨 + 按比例填充、按用量分档上色。会话卡上下文条、用量小条、用量页、会话页头部第二行（`session-status-line`，2026-12-19 起）四处共用，尺寸与是否全圆由调用处的 Modifier 给；不再私写「轨道 + 填充」两层 Box。同文件 `rememberTickingNow`：按时刻算的显示（剩余时间、已重置）用的本地钟。
   显示规则（认得哪些窗口、重置已过按 0%、剩余时间与用完警告的写法）是纯函数 `chat/AccountUsageModel.kt`，带测试；分档配色与上下文进度条共用 `usageToneFor` / `ContextTone.color()`。
 - **SearchEntry / SearchField**（`ui/SearchScreen.kt`，parity-1-discover 04）：搜索框两形态，见 frontmatter `search-box`。
   搜索页 = 返回钮 + 输入框 + 两组结果（SectionHeader「会话」= SessionCard，Inbox 同序摊平不带组标题；「空间」= SpaceRow），
@@ -241,8 +242,9 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   触发 / 抑制 / 替换是纯函数与小状态机 `chat/Banner.kt`（`bannerFor` / `BannerGate` / `TopSlot`），带测试。
 - **SpaceAvatar**（`ui/Common.kt`）：36dp 空间头像（身份色底 + 首字），会话卡与横幅共用；认得出的 agent 种类叠 AgentBadge（agent-adapters 02，横幅不叠）。
 - **AgentBadge**（`ui/Common.kt`）：agent 小角标，见 frontmatter `agent-badge`。
-- **HarnessLogo**（`ui/Common.kt`）：harness 品牌图形（品牌色原样、不带底），见 frontmatter `harness-logo`；只有 **SessionStatusRow**
-  （`ui/chat/SessionStatusRow.kt`，见 frontmatter `session-status-row`）在用——它是 chat-header 的最后一行，内容 = 纯函数 `chat/SessionStatus.kt`。
+- **HarnessLogo**（`ui/Common.kt`）：harness 品牌图形（品牌色原样、不带底），见 frontmatter `harness-logo`；会话页经 chat-header 的
+  `harness` 槽放在标题块最左边、跟标题同一行。**SessionStatusLine**（`ui/chat/SessionStatusLine.kt`，见 frontmatter
+  `session-status-line`）是会话页头部的第二行（经 chat-header 的 `status` 槽接入），内容 = 纯函数 `chat/SessionStatus.kt`。
 - **adapter-notice**（`chat/AdapterNotice.kt` + ChatScreen 消息区居中占位）：会话页看不到内容时的提示行，见 frontmatter `adapter-notice`；「版本旧」不走它，走 `AppToast` 进入时提示一次（`outdatedModsNotice`）。
 - **SpaceRow**（`ui/SpacesScreen.kt`）：空间行，Spaces 页与搜索页共用，见 frontmatter `space-row`。
 - **ScreenHeader / SectionHeader / DotLabel / Tag / IconBadge / EmptyState / LoadingState / SegmentedChoice**（`ui/Common.kt`）：

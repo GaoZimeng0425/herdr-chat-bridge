@@ -99,7 +99,7 @@ import dev.local.herdrchat.ui.chat.EarlierLoadingBadge
 import dev.local.herdrchat.ui.chat.FollowListTail
 import dev.local.herdrchat.ui.chat.NoticeRow
 import dev.local.herdrchat.ui.chat.SessionInfoDrawer
-import dev.local.herdrchat.ui.chat.SessionStatusRow
+import dev.local.herdrchat.ui.chat.SessionStatusLine
 import dev.local.herdrchat.ui.chat.StreamingCursorLine
 import dev.local.herdrchat.ui.chat.TextWithCursor
 import dev.local.herdrchat.ui.chat.ThinkingBlock
@@ -228,7 +228,7 @@ fun ChatScreen(
             ToolDetailDialog(tool, snapshot.openTerminal.orEmpty(), load = loadTool, onClose = { detailFor = null })
         }
     }
-    // 头部状态行的内容（session-status-row）：harness · 模型 · effort · 上下文用量，四样都没有时不出这一行
+    // 头部里的 harness · 模型 · effort · 上下文用量（session-status-line）：四样都没有时头部只有标题与副标题
     val sessionStatus = remember(agent) { agent?.let(::sessionStatusFor) }
     Column(Modifier.fillMaxSize().imePadding()) {
         // 头部见 ChatHeader（双栏不显返回箭头）；顶栏属于输入框外面，按下即失焦
@@ -239,7 +239,8 @@ fun ChatScreen(
             onBack = onBack,
             modifier = Modifier.blurOnPress(),
             onOpenInfo = if (agent != null) ({ infoOpen = true }) else null,
-            status = sessionStatus?.let { status -> { chevron -> SessionStatusRow(status, chevron) } },
+            harness = sessionStatus?.kind?.let { kind -> { HarnessLogo(kind) } },
+            status = sessionStatus?.let { status -> { text, chevron -> SessionStatusLine(text, status, chevron) } },
         )
 
         // 消息区：失败重试 > 加载中 > 看不到内容的提示 > 空会话 > 消息列表（快照黑洞/断流时不再无声空白）。
