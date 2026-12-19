@@ -274,8 +274,11 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 2. **包装而非重绘**：新标准件优先包装 M3 官方组件（如 `Surface(onClick=…)` 自带
    裁形与无障碍语义），保持官方 API 习惯面；官方没有的形态才用 Foundation 自绘，
    自绘必须 `clip(shape)` 先于 `clickable`（总规矩 7）。存量自绘件补裁形即可，不重写。
-3. **图标集中**（= NIA 的 NiaIcons）：新建 `ui/Icons.kt` 收口全部图标，组合代码里
-   不散落 glyph 字符串；存量文字图标（✋/⋯）在下次动到所在屏时迁移。
+3. **图标集中**（= NIA 的 NiaIcons）：`ui/HerdrIcons.kt` 收口全部图标，组合代码里
+   不散落 glyph 字符串；存量文字图标（✋/⋯）在下次动到所在屏时迁移。图标全在
+   `ui/IconVectors.kt`（31 枚，从 AndroidX 图标库搬过来的路径数据，逐节点照搬；2026-12-20）。
+   **不引任何 Material 图标库**：全量库 material-icons-extended 有 10660 枚、约 24 MB 代码，
+   material3 本身也不带图标库；要加图标就往 `IconVectors.kt` 里搬那一枚。
 4. **标准件带 Preview + 截图回归**（2026-11-21 起升级）：每个标准件配 `@Preview` 变体
    （dim / identity 色 / 长文本），Roborazzi 把 Preview 自动变截图测试——基线入仓
    `app/src/test/resources/roborazzi/`，`testDebugUnitTest` 默认 verify（改坏即红）；

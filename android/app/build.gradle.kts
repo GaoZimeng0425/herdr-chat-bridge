@@ -114,7 +114,6 @@ dependencies {
     val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons)
     // pad 双栏（android-pad 01 票铺路；消费者 02 票）
     implementation(libs.androidx.compose.material3.adaptive)
     implementation(libs.androidx.compose.material3.adaptive.navigation)
