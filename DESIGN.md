@@ -35,6 +35,7 @@ typography:
   row-meta: "11sp tertiary（会话卡第三行「分支 · 模型 · effort」/ 相对时间；单行省略）"
   section-header: "11.5sp tertiary（分组标题）"
   tag: "10.5sp（描边小签；tools 角标同字号 semibold）"
+  badge-text: "12sp（会话页头部第二行的模型小签：与同一行的文字同字号，签高 14sp——12sp 文字自己的字身框（ascent + descent），不吃这一行 16sp 行高多出来的上下留白，整块看着和一行字等高；用 sp、随字号缩放。2026-12-20 用户定「Badge 应该和文字等高」；浅底黑字、无描边、rounded.tag、左右内距 session-model-pad、没有上下内距）"
   bubble-user: "按 md-body 走 markdown（primary 色）"
   md-body: "16sp / 行高 23sp（markdown 正文与 AI 文本流，primary 色）"
   md-h1-h6: "21/19/17/15/15/15sp，行高 = 字号 ×1.35，bold，primary 色"
@@ -86,6 +87,7 @@ spacing:
   session-status-gap: 6dp       # 头部第二行各项之间的间距
   session-status-bar: "≥46dp × 5dp 全圆"  # 头部第二行里的上下文用量进度条（吃掉余下全部宽度、最小 46；components.session-status-line）
   session-model-max: 96dp      # 头部第二行里模型小签的最大宽（超出单行省略；再宽会把窄屏上的位置文字挤没）
+  session-model-pad: 6dp       # 头部第二行里模型小签的左右内距（没有上下内距——签高就是字身框 badge-text）
   child-connector: "线宽 1.5dp、底左圆角 7dp、缩进 20dp"  # 子会话竖折连线（session-card-v2）
   banner-outer: "16dp 水平 / 8dp 距顶（状态栏之下）"  # 顶部横幅外距（parity-1-discover 05）
   tab-badge-min: 16dp            # 胶囊 tab 角标最小宽高（超过 99 显「99+」；parity-1-discover 05）
@@ -147,10 +149,10 @@ components:
   screen-header: "三屏大标题"
   section-header: "分组小标题（间距单点 18dp）：左缩进 section-indent 34dp，面板里贴边的分组传 indent 0（new-space-and-session 03）"
   dot-label: "状态点+文案"
-  tag: "描边小签（Common.kt Tag）：默认 rounded.tag 7dp 圆角、1dp tag-border 描边、内距 6×1、10.5sp secondary；pill = true = 胶囊小签（rounded.pill 全圆、内距 8×3——命令面板行的来源签，2026-12-03 用户定「右侧标签应该是胶囊形状」）；highlight = true = 高亮小签（浅底黑字 semibold on-button-primary、无描边，rounded.tag 7dp 圆角与内距 6×1 同默认小签、单行省略——会话页头部第二行的模型名：2026-12-19 用户定「模型加高亮」，12-20 定「用 Badge、小的」）"
+  tag: "描边小签（Common.kt Tag）：默认 rounded.tag 7dp 圆角、1dp tag-border 描边、内距 6×1、10.5sp secondary；pill = true = 胶囊小签（rounded.pill 全圆、内距 8×3——命令面板行的来源签，2026-12-03 用户定「右侧标签应该是胶囊形状」）"
   icon-badge: "图标徽（Common.kt IconBadge）：icon-badge 24dp 全圆玻璃底（glass-pill 材质）里一枚 icon-badge-glyph 14dp secondary 图标，标示一行的类别，不是按钮、没有按压态；命令面板行的来源图标（内置=终端 / 插件=拼图 / 技能=闪电 / MCP=集线器，2026-12-03 用户定「左侧有个 icon 标识」）"
   agent-badge: "agent 小角标（Common.kt AgentBadge，agent-adapters 02）：16dp 近白圆底（text-primary）+ 黑色（bg）agent 图形 11dp——Claude Code 星芒 / opencode 方框 / omp π（三家官方图形，单色化；`res/drawable/agent_badge_*.xml`）——叠在 36dp 头像右下角、右 / 下各出血 2dp。只有手机认得的种类（`AgentKind`：claude-code / omp / opencode）才叠；搜索行复用会话卡所以同样有。底与图形都是固定色、不跟卡片底色走：在身份色头像上和暗色卡片上对比度都在 17:1 以上。不是按钮、没有按压态"
-  session-status-line: "会话页头部的第二行（ui/chat/SessionStatusLine.kt，经 chat-header 的 `status` 槽接入；2026-12-19 用户定「加一个上下文进度条，显示 effort，模型加高亮」，12-20 定「其他放第二行，模型用 Badge、小的」）：一行里从左到右——位置文字「项目目录 · 分支」（12sp secondary、单行省略）· 模型（`tag` 的 highlight 形态——浅底黑字高亮小签，最宽 session-model-max、超出单行省略）· effort（bridge 给的原值，11sp secondary）· 上下文用量进度条（`UsageBar`：吃掉余下全部宽度、最小 session-status-bar 46dp、高 5dp 全圆，绿 / 黄 / 红分档与会话卡底部那条同一套）· 已用百分比（取整，11sp secondary）· 下箭头；各项之间 session-status-gap。宽度分配：模型 / effort / 百分比 / 箭头按内容定宽，位置文字最多用到「给进度条留下最小宽度」为止，进度条吃掉余下全部宽度。内容是纯函数 `chat/SessionStatus.kt`（`sessionStatusFor`）算的：认不出的 harness 没有 logo，上下文取不到（已用或窗口为 0）就没有条和百分比，模型 / effort 为空就不出；四样都没有时第二行只是纯文字副标题。读屏只在条上念一次「上下文已用 N%」"
+  session-status-line: "会话页头部的第二行（ui/chat/SessionStatusLine.kt，经 chat-header 的 `status` 槽接入；2026-12-19 用户定「加一个上下文进度条，显示 effort，模型加高亮」，12-20 定「其他放第二行，模型用 Badge、小的」）：一行里从左到右——位置文字「项目目录 · 分支」（12sp secondary、行高 16sp、单行省略；这一行的文字都是这一套刻度）· 模型（高亮小签 `badge-text`：与同一行文字同字号 12sp、签高 14sp（字身框）、浅底黑字、无描边，最宽 session-model-max、超出单行省略——2026-12-20 用户定「Badge 应该和文字等高」）· effort（bridge 给的原值，12sp secondary）· 上下文用量进度条（`UsageBar`：吃掉余下全部宽度、最小 session-status-bar 46dp、高 5dp 全圆，绿 / 黄 / 红分档与会话卡底部那条同一套）· 已用百分比（取整，12sp secondary）· 下箭头；各项之间 session-status-gap。宽度分配：模型 / effort / 百分比 / 箭头按内容定宽，位置文字最多用到「给进度条留下最小宽度」为止，进度条吃掉余下全部宽度。内容是纯函数 `chat/SessionStatus.kt`（`sessionStatusFor`）算的：认不出的 harness 没有 logo，上下文取不到（已用或窗口为 0）就没有条和百分比，模型 / effort 为空就不出；四样都没有时第二行只是纯文字副标题。读屏只在条上念一次「上下文已用 N%」"
   harness-logo: "harness logo（Common.kt HarnessLogo）：标一条会话是哪个 agent 跑的的品牌图形，品牌色原样、不带底、不上色，等比放进 spacing.harness-logo 20dp 的方块——Claude Code（橙色方块图形）与 opencode（白框 + 灰内框，深色底那一版）取自 svgl.app，omp（近白 π + 橙色插头）svgl 上没有、用 omp 仓库的官方图形（`res/drawable/logo_*.xml`）。只有手机认得的种类（`AgentKind`）才有。与 `agent-badge` 是同一批种类的另一套用法：那个是列表头像上的单色小角标，底与图形都是固定色；放在会话页头部标题块的最左边、跟标题同一行顶对齐（chat-header 的 `harness` 槽）。不是按钮、没有按压态"
   adapter-notice: "会话页看不到内容时的居中提示（agent-adapters 01 / 02，ChatScreen 消息区）：bridge 报的适配器状态为缺省 / 没报到 / 不可用时整串为空，消息区正中一行 13sp secondary 文字（左右内距 32dp、居中折行）说清是哪条会话、要做什么（`adapterNotice`：缺省 = 这种 agent 还没接入；没报到 / 不可用 = 按 agent 种类给要做的事）。适配器状态还有一种「版本旧」（mods-outdated）：那条会话历史照常、实时不完整，不出这个居中提示——进入时经 `AppToast` 提示一次（`outdatedModsNotice`，只有 Claude Code 出），换到同类会话再提示；看着会话的中途才得知版本不符（Mods 的心跳后到）时，这条流以会话换了收尾、重开后状态翻成版本旧，提示当场弹。同一个位置的「空会话 · 从手机发第一句」（同为 secondary，2026-12-04 从 tertiary 提上来）只留给真的还没有消息的会话（2026-12-04 用户真机反馈：opencode 正在干活，不能被说成空会话）"
   fading-edges: "列表上下缘渐隐 modifier（Offscreen+DstIn 真 mask 不依赖背景色；android-pad 03 票；聊天消息列表同挂 05 票）"

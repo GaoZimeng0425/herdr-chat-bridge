@@ -220,25 +220,17 @@ fun DotLabel(color: Color, text: String, dotSize: Int = 7) {
 
 /**
  * 描边小签（helpers / 排队小标，DESIGN.md `tag`）：默认 7dp 圆角、内距 6×1；
- * [pill] = 胶囊小签（全圆、内距 8×3——命令面板行的来源签，2026-12-03 用户定「右侧标签应该是胶囊形状」）；
- * [highlight] = 高亮小签（浅底黑字 semibold、无描边，7dp 圆角与内距同默认小签——会话页头部第二行的模型名：
- * 2026-12-19 用户定「模型加高亮」，12-20 定「用 Badge、小的」）。
+ * [pill] = 胶囊小签（全圆、内距 8×3——命令面板行的来源签，2026-12-03 用户定「右侧标签应该是胶囊形状」）。
  */
 @Composable
-fun Tag(text: String, modifier: Modifier = Modifier, pill: Boolean = false, highlight: Boolean = false) {
-    val capsule = pill && !highlight
-    val shape = if (capsule) S.pill else S.tag
+fun Tag(text: String, modifier: Modifier = Modifier, pill: Boolean = false) {
     Text(
         text,
         fontSize = 10.5.sp,
-        fontWeight = if (highlight) FontWeight.SemiBold else null,
-        color = if (highlight) C.OnLight else C.T2,
-        // 只有高亮小签限一行（它挤在会话页头部的第二行里、宽度有上限）；描边小签保持原样
-        maxLines = if (highlight) 1 else Int.MAX_VALUE,
-        overflow = if (highlight) TextOverflow.Ellipsis else TextOverflow.Clip,
+        color = C.T2,
         modifier = modifier
-            .then(if (highlight) Modifier.background(C.Light, shape) else Modifier.border(1.dp, C.TagBorder, shape))
-            .padding(horizontal = if (capsule) 8.dp else 6.dp, vertical = if (capsule) 3.dp else 1.dp),
+            .border(1.dp, C.TagBorder, if (pill) S.pill else S.tag)
+            .padding(horizontal = if (pill) 8.dp else 6.dp, vertical = if (pill) 3.dp else 1.dp),
     )
 }
 

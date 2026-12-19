@@ -128,6 +128,7 @@ object S {
     val sessionStatusBarMin = 46.dp // spacing.session-status-bar：第二行里上下文用量进度条的最小宽（吃掉余下全部宽度）
     val sessionStatusBarHeight = 5.dp // spacing.session-status-bar：同上，条高（全圆）
     val sessionModelMax = 96.dp // spacing.session-model-max：第二行里模型小签的最大宽（超出单行省略；再宽会把窄屏上的位置文字挤没）
+    val sessionModelPadX = 6.dp // spacing.session-model-pad：第二行里模型小签的左右内距（没有上下内距——签高就是字身框）
     val childConnectorRadius = 7.dp // spacing.child-connector：子会话竖折底左圆角
     val childConnectorStroke = 1.5.dp // spacing.child-connector：子会话竖折线宽
     val childRowIndent = 20.dp // spacing.child-connector：子会话行左侧竖折缩进
@@ -172,6 +173,7 @@ object S {
 /** 会话页文字刻度（DESIGN.md typography 的 md 行；数值取自 T3 Code 手机端 MOBILE_TYPOGRAPHY）。 */
 object Ty {
     val microSize = 11.sp // md.micro：「已复制」
+    val badgeHeight = 14.sp // typography.badge-text：会话页头部第二行模型小签的高——12sp 文字自己的字身框（ascent + descent ≈ 14sp），不吃这一行 16sp 行高多出来的上下留白；用 sp——随字号缩放
     val captionSize = 12.sp // md.caption：等宽——工具调用详情的正文（tool-detail）
     val captionLine = 16.sp
     val labelSize = 13.sp // md.label：次要标签（「展开」）
