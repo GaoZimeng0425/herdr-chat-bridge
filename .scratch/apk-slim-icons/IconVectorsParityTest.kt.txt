@@ -1,0 +1,157 @@
+package dev.local.herdrchat.ui
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.BrokenImage
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Construction
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.WrapText
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.VectorGroup
+import androidx.compose.ui.graphics.vector.VectorNode
+import androidx.compose.ui.graphics.vector.VectorPath
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 临时对照（跑完即删，不进仓）：搬进来的每一枚矢量，要和 AndroidX 图标库里原来那一枚逐节点相同。
+ * 借这个测试把「路径数据照搬」从口头保证变成断言；依赖删掉以后它编译不过，所以只在这里用一次。
+ */
+class IconVectorsParityTest {
+    private val pairs = listOf(
+        Icons.Rounded.Terminal to IconVectors.Terminal,
+        Icons.Rounded.SmartToy to IconVectors.SmartToy,
+        Icons.Rounded.Bolt to IconVectors.Bolt,
+        Icons.Rounded.WrapText to IconVectors.WrapText,
+        Icons.Rounded.Visibility to IconVectors.Visibility,
+        Icons.Rounded.Public to IconVectors.Public,
+        Icons.Rounded.Psychology to IconVectors.Psychology,
+        Icons.Rounded.Image to IconVectors.Image,
+        Icons.Rounded.Hub to IconVectors.Hub,
+        Icons.Rounded.Extension to IconVectors.Extension,
+        Icons.Rounded.Construction to IconVectors.Construction,
+        Icons.Rounded.ChatBubble to IconVectors.ChatBubble,
+        Icons.Rounded.BrokenImage to IconVectors.BrokenImage,
+        Icons.Outlined.ContentCopy to IconVectors.ContentCopy,
+        Icons.Filled.Stop to IconVectors.Stop,
+        Icons.Filled.Inbox to IconVectors.Inbox,
+        Icons.Filled.GridView to IconVectors.GridView,
+        Icons.AutoMirrored.Filled.ArrowBack to IconVectors.ArrowBack,
+        Icons.AutoMirrored.Filled.Send to IconVectors.Send,
+        Icons.AutoMirrored.Rounded.KeyboardArrowRight to IconVectors.KeyboardArrowRight,
+        Icons.Rounded.Search to IconVectors.Search,
+        Icons.Rounded.Close to IconVectors.Close,
+        Icons.Rounded.Check to IconVectors.Check,
+        Icons.Rounded.Warning to IconVectors.Warning,
+        Icons.Rounded.Refresh to IconVectors.Refresh,
+        Icons.Rounded.KeyboardArrowUp to IconVectors.KeyboardArrowUp,
+        Icons.Rounded.KeyboardArrowDown to IconVectors.KeyboardArrowDown,
+        Icons.Rounded.Edit to IconVectors.Edit,
+        Icons.Rounded.Build to IconVectors.Build,
+        Icons.Filled.Settings to IconVectors.Settings,
+        Icons.Filled.Add to IconVectors.Add,
+    )
+
+    @Test
+    fun `搬进来的 31 枚和库里原来那枚逐节点相同`() {
+        val problems = pairs.flatMap { (library, mine) -> differences(library, mine) }
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    @Test
+    fun `对照表里确实是 31 枚 名字不重复`() {
+        assertEquals(31, pairs.size)
+        assertEquals(31, pairs.map { it.second.name }.toSet().size)
+    }
+
+    /** 把两枚矢量的画布参数和每条路径的每个属性摆在一起比，不一样就记下来。 */
+    private fun differences(library: ImageVector, mine: ImageVector): List<String> {
+        val name = library.name
+        val out = mutableListOf<String>()
+        fun field(label: String, a: Any?, b: Any?) {
+            if (a != b) out.add("$name.$label: 库=$a 自带=$b")
+        }
+        field("name", library.name, mine.name)
+        field("defaultWidth", library.defaultWidth, mine.defaultWidth)
+        field("defaultHeight", library.defaultHeight, mine.defaultHeight)
+        field("viewportWidth", library.viewportWidth, mine.viewportWidth)
+        field("viewportHeight", library.viewportHeight, mine.viewportHeight)
+        field("autoMirror", library.autoMirror, mine.autoMirror)
+        field("tintColor", library.tintColor, mine.tintColor)
+        field("tintBlendMode", library.tintBlendMode, mine.tintBlendMode)
+        val group = library.root
+        val mineGroup = mine.root
+        field("root.name", group.name, mineGroup.name)
+        field("root.rotation", group.rotation, mineGroup.rotation)
+        field("root.pivotX", group.pivotX, mineGroup.pivotX)
+        field("root.pivotY", group.pivotY, mineGroup.pivotY)
+        field("root.scaleX", group.scaleX, mineGroup.scaleX)
+        field("root.scaleY", group.scaleY, mineGroup.scaleY)
+        field("root.translationX", group.translationX, mineGroup.translationX)
+        field("root.translationY", group.translationY, mineGroup.translationY)
+        field("root.clipPathData", group.clipPathData, mineGroup.clipPathData)
+        val nodes = group.nodes()
+        val mineNodes = mineGroup.nodes()
+        field("nodes.size", nodes.size, mineNodes.size)
+        if (nodes.size != mineNodes.size) return out
+        nodes.zip(mineNodes).forEachIndexed { index, (a, b) ->
+            if (a !is VectorPath || b !is VectorPath) {
+                out.add("$name.nodes[$index]: 不是平铺的路径（库=${a::class.simpleName} 自带=${b::class.simpleName}）")
+                return@forEachIndexed
+            }
+            fun p(label: String, x: Any?, y: Any?) {
+                if (x != y) out.add("$name.nodes[$index].$label: 库=$x 自带=$y")
+            }
+            // 路径数据可能很长：只报前 3 个不一样的节点
+            if (a.pathData.size != b.pathData.size) p("pathData.size", a.pathData.size, b.pathData.size)
+            a.pathData.zip(b.pathData).withIndex().filter { it.value.first != it.value.second }.take(3).forEach {
+                p("pathData[${it.index}]", it.value.first, it.value.second)
+            }
+            p("pathFillType", a.pathFillType, b.pathFillType)
+            p("name", a.name, b.name)
+            p("fill", (a.fill as? SolidColor)?.value, (b.fill as? SolidColor)?.value)
+            p("fillAlpha", a.fillAlpha, b.fillAlpha)
+            p("stroke", a.stroke, b.stroke)
+            p("strokeAlpha", a.strokeAlpha, b.strokeAlpha)
+            p("strokeLineWidth", a.strokeLineWidth, b.strokeLineWidth)
+            p("strokeLineCap", a.strokeLineCap, b.strokeLineCap)
+            p("strokeLineJoin", a.strokeLineJoin, b.strokeLineJoin)
+            p("strokeLineMiter", a.strokeLineMiter, b.strokeLineMiter)
+            p("trimPathStart", a.trimPathStart, b.trimPathStart)
+            p("trimPathEnd", a.trimPathEnd, b.trimPathEnd)
+            p("trimPathOffset", a.trimPathOffset, b.trimPathOffset)
+        }
+        return out
+    }
+
+    /** 组里的全部节点，按顺序（图标都是根组下的平铺路径，没有嵌套组）。 */
+    private fun VectorGroup.nodes(): List<VectorNode> = (0 until size).map { get(it) }
+}
