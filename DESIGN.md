@@ -195,7 +195,7 @@ components:
 2. **卡片底色统一 `surface-row`**——不用底色区分强调；强调只靠分组位置 + 状态点。
 3. **不用分割线**——分组靠留白 + SectionHeader。
 4. **tint 只做点缀**（勾/spinner/链接），不大面积铺；主按钮一律浅底黑字，次级按钮与选项一律玻璃胶囊（`glass-pill`，2026-12-02 用户拍板）。
-5. 状态色只用在 ≤8dp 的小点与圆环、用量进度条（`UsageBar`：会话卡底部上下文条、账户用量小条与用量页的窗口条，同一套分档）、用量页额度用完的警告行与用完窗口的百分比（err，session-info 03）、会话信息抽屉里「跳过所有确认」的权限模式值（err，session-info 02）、以及胶囊 Inbox 格的「需要你」计数角标（`tab-badge`）上。会话页消息件有几处例外，
+5. 状态色只用在 ≤8dp 的小点与圆环、用量进度条（`UsageBar`：会话卡底部上下文条、账户用量小条、用量页的窗口条、会话页状态行的上下文条，同一套分档）、用量页额度用完的警告行与用完窗口的百分比（err，session-info 03）、会话信息抽屉里「跳过所有确认」的权限模式值（err，session-info 02）、以及胶囊 Inbox 格的「需要你」计数角标（`tab-badge`）上。会话页消息件有几处例外，
    照 T3 Code：失败的工具用 `md-danger`（图标 40% 透明度 + 11dp 的 ✕）、「已复制」用 `md-success`
    文字；工具调用详情（`tool-detail`，2026-12-03）里失败段的小标题用 `md-danger`，改动段加的行用 `md-success`、删的行用 `md-danger`、
    `@@` 行头用 tint——它们是 `md-*` token，不是列表状态色。`tools-badge-*` 是浅橘专用色，也不占状态色。
@@ -230,7 +230,7 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   浅橘圆形 tools 角标、圆角竖折子会话区、以及裁进卡片圆角的底部 3dp 上下文用量进度条。
 - **SessionInfoSheet**（`ui/chat/SessionInfoSheet.kt`，session-info 02）：会话信息抽屉，见 frontmatter `session-info-sheet`；头部可点见 `chat-header`。
 - **UsageChip / UsageScreen**（`ui/InboxScreen.kt` / `ui/UsageScreen.kt`，session-info 03）：账户用量小条与用量页，见 frontmatter `usage-chip` / `usage-page`。
-- **UsageBar**（`ui/UsageBar.kt`）：用量进度条标准件——`context-bar-track` 底轨 + 按比例填充、按用量分档上色。会话卡上下文条、用量小条、用量页三处共用，尺寸与是否全圆由调用处的 Modifier 给；不再私写「轨道 + 填充」两层 Box。同文件 `rememberTickingNow`：按时刻算的显示（剩余时间、已重置）用的本地钟。
+- **UsageBar**（`ui/UsageBar.kt`）：用量进度条标准件——`context-bar-track` 底轨 + 按比例填充、按用量分档上色。会话卡上下文条、用量小条、用量页、会话页状态行（`session-status-row`，2026-12-19 起）四处共用，尺寸与是否全圆由调用处的 Modifier 给；不再私写「轨道 + 填充」两层 Box。同文件 `rememberTickingNow`：按时刻算的显示（剩余时间、已重置）用的本地钟。
   显示规则（认得哪些窗口、重置已过按 0%、剩余时间与用完警告的写法）是纯函数 `chat/AccountUsageModel.kt`，带测试；分档配色与上下文进度条共用 `usageToneFor` / `ContextTone.color()`。
 - **SearchEntry / SearchField**（`ui/SearchScreen.kt`，parity-1-discover 04）：搜索框两形态，见 frontmatter `search-box`。
   搜索页 = 返回钮 + 输入框 + 两组结果（SectionHeader「会话」= SessionCard，Inbox 同序摊平不带组标题；「空间」= SpaceRow），

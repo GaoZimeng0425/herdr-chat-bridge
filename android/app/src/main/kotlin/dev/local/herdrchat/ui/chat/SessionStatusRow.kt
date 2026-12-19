@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -45,7 +46,7 @@ fun SessionStatusRow(status: SessionStatus, chevron: Boolean, modifier: Modifier
             Text(status.effort, fontSize = 11.sp, color = C.T2, maxLines = 1)
         }
         status.usage?.let { usage ->
-            // 读屏念出用量（「上下文已用 N%」）；旁边写的百分比是同一个数，不重复念
+            // 读屏在条上念「上下文已用 N%」；旁边写的百分比是同一个数——清掉它的语义，不重复念
             val percent = (usage.ratio * 100).roundToInt()
             UsageBar(
                 usage.ratio,
@@ -57,7 +58,7 @@ fun SessionStatusRow(status: SessionStatus, chevron: Boolean, modifier: Modifier
                     .clip(S.pill)
                     .semantics { contentDescription = "上下文已用 $percent%" },
             )
-            Text("$percent%", fontSize = 11.sp, color = C.T2, maxLines = 1)
+            Text("$percent%", fontSize = 11.sp, color = C.T2, maxLines = 1, modifier = Modifier.clearAndSetSemantics { })
         }
         if (chevron) Icon(HerdrIcons.ExpandMore, contentDescription = null, tint = C.T3, modifier = Modifier.size(12.dp))
     }

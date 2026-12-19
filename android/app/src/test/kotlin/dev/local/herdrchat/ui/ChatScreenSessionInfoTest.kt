@@ -1,6 +1,9 @@
 package dev.local.herdrchat.ui
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -8,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.SessionInfo
 import dev.local.herdrchat.ui.chat.CHAT_HEADER_TAG
+import dev.local.herdrchat.ui.chat.SESSION_INFO_TAG
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -109,7 +113,8 @@ class ChatScreenSessionInfoTest {
         compose.onNodeWithTag(CHAT_HEADER_TAG).performClick()
         compose.waitForIdle()
         compose.onNodeWithText("会话信息").assertExists()
-        compose.onNodeWithText("main").assertExists()
+        // cwd 为空时头部副标题正好也是「main」，按文字全局找会撞上头部——限定在抽屉里找
+        compose.onNode(hasAnyAncestor(hasTestTag(SESSION_INFO_TAG)) and hasText("main")).assertExists()
     }
 }
 

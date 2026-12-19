@@ -18,7 +18,8 @@ import dev.local.herdrchat.ui.theme.C
 /**
  * 用量进度条标准件（DESIGN.md usage-bar）：`context-bar-track` 底轨 + 按 [ratio] 填充、按 [tone] 上色
  * （绿/黄/红，与会话卡上下文条同一套分档）。尺寸与圆角由 [modifier] 给：会话卡贴边 3dp 直角、
- * Inbox 小条 46×5dp 全圆、用量页整行 6dp 全圆——全圆的在调用处先 `clip(S.pill)`。
+ * Inbox 小条 46×5dp 全圆、用量页整行 6dp 全圆、会话页状态行弹性宽 5dp 全圆（SessionStatusRow）——
+ * 全圆的在调用处先 `clip(S.pill)`。
  */
 @Composable
 fun UsageBar(ratio: Float, tone: ContextTone, modifier: Modifier = Modifier) {

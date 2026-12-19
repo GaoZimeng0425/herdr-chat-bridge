@@ -232,8 +232,9 @@ fun Tag(text: String, modifier: Modifier = Modifier, pill: Boolean = false, high
         fontSize = 10.5.sp,
         fontWeight = if (highlight) FontWeight.SemiBold else null,
         color = if (highlight) C.OnLight else C.T2,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+        // 只有高亮小胶囊限一行（它挤在会话页状态行里、宽度有上限）；描边小签保持原样
+        maxLines = if (highlight) 1 else Int.MAX_VALUE,
+        overflow = if (highlight) TextOverflow.Ellipsis else TextOverflow.Clip,
         modifier = modifier
             .then(if (highlight) Modifier.background(C.Light, shape) else Modifier.border(1.dp, C.TagBorder, shape))
             .padding(horizontal = if (capsule) 8.dp else 6.dp, vertical = if (capsule) 3.dp else 1.dp),
