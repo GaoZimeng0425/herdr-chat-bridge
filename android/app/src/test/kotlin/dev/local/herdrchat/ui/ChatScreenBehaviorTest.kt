@@ -139,10 +139,10 @@ class ChatScreenBehaviorTest {
         compose.onNodeWithText("发一句话 · 输入 / 选命令").assertIsDisplayed()
     }
 
-    // —— 会话头副标题（parity-1-discover 03；分支 session-info 01）——
+    // —— 会话头副标题（parity-1-discover 03；分支 session-info 01）：模型 2026-12-19 起不在副标题里，在状态行里高亮 ——
 
     @Test
-    fun `会话头标题下显示项目目录 分支和模型`() {
+    fun `会话头标题下显示项目目录和分支 模型在状态行里高亮`() {
         show(
             Snapshot(
                 agents = listOf(Agent(terminal = "t1", title = "重构签名", cwd = "/Users/x/octok-client", branch = "feature/x", model = "opus-5-5")),
@@ -150,7 +150,8 @@ class ChatScreenBehaviorTest {
             ),
         )
         compose.onNodeWithText("重构签名").assertIsDisplayed()
-        compose.onNodeWithText("octok-client · feature/x · opus-5-5").assertIsDisplayed()
+        compose.onNodeWithText("octok-client · feature/x").assertIsDisplayed()
+        compose.onNodeWithText("opus-5-5").assertIsDisplayed()
     }
 
     @Test

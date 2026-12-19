@@ -1,0 +1,19 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="19.4dp"
+    android:viewportWidth="304"
+    android:viewportHeight="368">
+    <!-- opencode 品牌图形，取自 svgl.app（library/opencode-dark.svg，深色底那一版；原 512 画布里图形外再留 24 的边，
+         整体平移到左上角：Android 的 viewport 没有偏移量，只能用 group 平移） -->
+    <group
+        android:translateX="-104"
+        android:translateY="-72">
+        <path
+            android:fillColor="#5A5858"
+            android:pathData="M320,224V352H192V224H320Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M384,416H128V96H384V416ZM320,160H192V352H320V160Z" />
+    </group>
+</vector>

@@ -92,8 +92,8 @@ object S {
     val tag = RoundedCornerShape(7.dp) // rounded.tag（描边小签；stateless-bridge 11 从 Common.Tag 内联迁入）
     val questionScrollMax = 380.dp // question-panel 内滚上限（多题超高在卡内滚，提交键常驻可见）
     val listClearance = 88.dp // glass.list-clearance：列表底部给悬浮胶囊留的空隙（Inbox / Spaces / 空间详情 / 搜索页）
-    val fab = 56.dp // spacing.fab：浮动操作按钮外径（全圆）
-    val fabGlyph = 22.dp // spacing.fab-glyph：按钮里的「+」
+    val fab = 48.dp // spacing.fab：浮动操作按钮外径（全圆；2026-12-19 用户嫌 56 大，缩到 48）
+    val fabGlyph = 20.dp // spacing.fab-glyph：按钮里的「+」
     val fabEnd = 16.dp // spacing.fab-end：按钮距屏幕（或 pad 左栏）右缘
     val fabBottom = listClearance // spacing.fab-bottom：按钮底边 = 悬浮胶囊之上再空 14（胶囊底距 14 + 高 60 + 空隙 14）
     val listClearanceWithFab = fabBottom + fab + 14.dp // spacing.list-clearance-with-fab：带浮动按钮的列表底部预留（末项完整滚出按钮范围；new-space-and-session 03）
@@ -120,6 +120,12 @@ object S {
     val agentBadge = 16.dp // spacing.agent-badge：agent 小角标外径（叠在 36dp 头像右下角；agent-adapters 02）
     val agentBadgeIcon = 11.dp // spacing.agent-badge-icon：角标里的 agent 图形（盒）
     val agentBadgeBleed = 2.dp // spacing.agent-badge-bleed：角标超出头像右 / 下边缘的量
+    val harnessLogo = 20.dp // spacing.harness-logo：会话页状态行的 harness 品牌图形外框（图形等比放进这个方块；session-status-row）
+    val sessionStatusTop = 4.dp // spacing.session-status-top：会话页状态行与上一行（副标题 / 标题）的距离
+    val sessionStatusGap = 6.dp // spacing.session-status-gap：会话页状态行各项之间的间距
+    val sessionStatusBarMin = 46.dp // spacing.session-status-bar：状态行里上下文用量进度条的最小宽（占满余下宽度）
+    val sessionStatusBarHeight = 5.dp // spacing.session-status-bar：同上，条高（全圆）
+    val sessionModelMax = 132.dp // spacing.session-model-max：状态行里模型小胶囊的最大宽（超出单行省略）
     val childConnectorRadius = 7.dp // spacing.child-connector：子会话竖折底左圆角
     val childConnectorStroke = 1.5.dp // spacing.child-connector：子会话竖折线宽
     val childRowIndent = 20.dp // spacing.child-connector：子会话行左侧竖折缩进

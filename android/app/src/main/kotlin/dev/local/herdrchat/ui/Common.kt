@@ -220,17 +220,23 @@ fun DotLabel(color: Color, text: String, dotSize: Int = 7) {
 
 /**
  * 描边小签（helpers / 排队小标，DESIGN.md `tag`）：默认 7dp 圆角、内距 6×1；
- * [pill] = 胶囊小签（全圆、内距 8×3——命令面板行的来源签，2026-12-03 用户定「右侧标签应该是胶囊形状」）。
+ * [pill] = 胶囊小签（全圆、内距 8×3——命令面板行的来源签，2026-12-03 用户定「右侧标签应该是胶囊形状」）；
+ * [highlight] = 高亮小胶囊（浅底黑字 semibold、无描边，外形与内距同胶囊签——会话页状态行的模型名，2026-12-19 用户定「模型加高亮」）。
  */
 @Composable
-fun Tag(text: String, modifier: Modifier = Modifier, pill: Boolean = false) {
+fun Tag(text: String, modifier: Modifier = Modifier, pill: Boolean = false, highlight: Boolean = false) {
+    val capsule = pill || highlight
+    val shape = if (capsule) S.pill else S.tag
     Text(
         text,
         fontSize = 10.5.sp,
-        color = C.T2,
+        fontWeight = if (highlight) FontWeight.SemiBold else null,
+        color = if (highlight) C.OnLight else C.T2,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier
-            .border(1.dp, C.TagBorder, if (pill) S.pill else S.tag)
-            .padding(horizontal = if (pill) 8.dp else 6.dp, vertical = if (pill) 3.dp else 1.dp),
+            .then(if (highlight) Modifier.background(C.Light, shape) else Modifier.border(1.dp, C.TagBorder, shape))
+            .padding(horizontal = if (capsule) 8.dp else 6.dp, vertical = if (capsule) 3.dp else 1.dp),
     )
 }
 
@@ -392,6 +398,28 @@ fun AgentBadge(kind: AgentKind, modifier: Modifier = Modifier) {
             modifier = Modifier.size(S.agentBadgeIcon),
         )
     }
+}
+
+/**
+ * harness logo（DESIGN.md `harness-logo`）：会话页状态行里标「这条会话是哪个 agent 跑的」的品牌图形，品牌色原样、
+ * 不带底（`res/drawable/logo_*.xml`：Claude Code 与 opencode 取自 svgl.app——opencode 用它的深色底版本；
+ * svgl 上没有 omp，用 omp 仓库的官方图形）。与 [AgentBadge] 是同一批种类的另一套用法：那个是列表头像上的单色小角标。
+ * 不是按钮、没有按压态。
+ */
+@Composable
+fun HarnessLogo(kind: AgentKind, modifier: Modifier = Modifier) {
+    val logo = when (kind) {
+        AgentKind.ClaudeCode -> R.drawable.logo_claude_code
+        AgentKind.Omp -> R.drawable.logo_omp
+        AgentKind.Opencode -> R.drawable.logo_opencode
+    }
+    // tint 不指定 = 保留图形自己的品牌色
+    Icon(
+        painterResource(logo),
+        contentDescription = kind.label,
+        tint = Color.Unspecified,
+        modifier = modifier.size(S.harnessLogo),
+    )
 }
 
 // —— 状态与时间的共享映射 ——

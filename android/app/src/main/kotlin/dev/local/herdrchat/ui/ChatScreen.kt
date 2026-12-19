@@ -70,6 +70,7 @@ import dev.local.herdrchat.chat.liveToolMessage
 import dev.local.herdrchat.chat.outdatedModsNotice
 import dev.local.herdrchat.chat.paletteQueryFor
 import dev.local.herdrchat.chat.projectedCursorAt
+import dev.local.herdrchat.chat.sessionStatusFor
 import dev.local.herdrchat.chat.showWaitingReply
 import dev.local.herdrchat.chat.shownLiveBlocks
 import dev.local.herdrchat.chat.splitPlaceholders
@@ -96,6 +97,7 @@ import dev.local.herdrchat.ui.chat.EarlierLoadingBadge
 import dev.local.herdrchat.ui.chat.FollowListTail
 import dev.local.herdrchat.ui.chat.NoticeRow
 import dev.local.herdrchat.ui.chat.SessionInfoDrawer
+import dev.local.herdrchat.ui.chat.SessionStatusRow
 import dev.local.herdrchat.ui.chat.StreamingCursorLine
 import dev.local.herdrchat.ui.chat.TextWithCursor
 import dev.local.herdrchat.ui.chat.ThinkingBlock
@@ -221,15 +223,18 @@ fun ChatScreen(
             ToolDetailDialog(tool, snapshot.openTerminal.orEmpty(), load = loadTool, onClose = { detailFor = null })
         }
     }
+    // 头部状态行的内容（session-status-row）：harness · 模型 · effort · 上下文用量，四样都没有时不出这一行
+    val sessionStatus = remember(agent) { agent?.let(::sessionStatusFor) }
     Column(Modifier.fillMaxSize().imePadding()) {
         // 头部见 ChatHeader（双栏不显返回箭头）；顶栏属于输入框外面，按下即失焦
         ChatHeader(
             title = agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
-            subtitle = agent?.let { chatSubtitle(it.cwd, it.branch, it.model, app = it.app) }.orEmpty(),
+            subtitle = agent?.let { chatSubtitle(it.cwd, it.branch) }.orEmpty(),
             showBack = showBack,
             onBack = onBack,
             modifier = Modifier.blurOnPress(),
             onOpenInfo = if (agent != null) ({ infoOpen = true }) else null,
+            status = sessionStatus?.let { status -> { chevron -> SessionStatusRow(status, chevron) } },
         )
 
         // 消息区：失败重试 > 加载中 > 看不到内容的提示 > 空会话 > 消息列表（快照黑洞/断流时不再无声空白）。
