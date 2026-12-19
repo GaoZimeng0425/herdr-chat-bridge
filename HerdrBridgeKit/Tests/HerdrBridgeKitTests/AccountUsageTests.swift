@@ -155,4 +155,41 @@ struct AccountUsageTests {
       return
     }
   }
+
+  /// 中途重推的快照（hc 重建、空间聚合变化）之后紧跟当时手上的读数。客户端把每条快照当全量替换、
+  /// 会清掉读数（Android `ChatStore`）：bridge 不补发的话小条要到下一次 Mods 上报才回来，
+  /// 快照晚于那次上报就一直没有（2026-12-20 用户报「首页额度时有时无」）。重推后补一条 gone 收尾：
+  /// 读数没跟在快照后面时第 5 条就是它，不用等超时。
+  @Test func watchResendsTheReadingAfterEveryResnapshot() async throws {
+    let board = AccountUsageBoard()
+    let t0 = Date(timeIntervalSince1970: 1_796_278_000)
+    await board.record([window("five_hour", 47.5)], at: t0)
+    let agents = InMemoryAgentSource()
+    let kinds = try await watchKinds(agents: agents, board: board, count: 5, after: 3) {
+      await agents.resnapshot(agents: [], spaces: [])
+      await agents.remove("t9")
+    }
+    guard kinds.count == 5, case .snapshot = kinds[0], case .status = kinds[1], case .usage = kinds[2],
+      case .snapshot = kinds[3], case .usage(let resent) = kinds[4]
+    else {
+      Issue.record("重推的快照后要紧跟手上的读数：\(kinds)")
+      return
+    }
+    #expect(resent.measuredAtMs == 1_796_278_000_000)
+    #expect(resent.windows.map(\.percentUsed) == [47.5])
+  }
+
+  @Test func watchResnapshotWithoutAReadingSendsNoUsage() async throws {
+    let agents = InMemoryAgentSource()
+    let kinds = try await watchKinds(agents: agents, board: AccountUsageBoard(), count: 4, after: 2) {
+      await agents.resnapshot(agents: [], spaces: [])
+      await agents.remove("t9")
+    }
+    guard kinds.count == 4, case .snapshot = kinds[0], case .status = kinds[1], case .snapshot = kinds[2],
+      case .gone = kinds[3]
+    else {
+      Issue.record("没有读数时重推的快照后不该有 usage：\(kinds)")
+      return
+    }
+  }
 }

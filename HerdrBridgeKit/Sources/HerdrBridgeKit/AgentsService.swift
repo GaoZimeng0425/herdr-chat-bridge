@@ -147,14 +147,22 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
   }
 
   /// 把用量读数并进 agent 增量流：任何一路结束（退订、源停止）整条结束，两路一起清理。
+  /// 每条快照之后补发手上的读数：客户端把快照当全量替换、会清掉读数，重推的快照（hc 重建、空间聚合
+  /// 变化）不补的话用量要等到下一次 Mods 上报才回来。
   private func merged(
     _ agents: CancellableEventStream<Bridge_V1_AgentEvent.OneOf_Kind>,
     usage: CancellableEventStream<AccountUsageReading>?
   ) -> CancellableEventStream<Bridge_V1_AgentEvent.OneOf_Kind> {
     guard let usage else { return agents }
+    let board = self.usage
     let (stream, continuation) = AsyncStream.makeStream(of: Bridge_V1_AgentEvent.OneOf_Kind.self)
     let forwardAgents = Task {
-      for await event in agents.stream { continuation.yield(event) }
+      for await event in agents.stream {
+        continuation.yield(event)
+        if case .snapshot = event, let board, let reading = await board.current() {
+          continuation.yield(.usage(Bridge_V1_AccountUsage(reading)))
+        }
+      }
       continuation.finish()
     }
     let forwardUsage = Task {

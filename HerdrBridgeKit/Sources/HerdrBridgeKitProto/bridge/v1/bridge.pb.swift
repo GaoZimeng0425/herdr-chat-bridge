@@ -1388,7 +1388,7 @@ public nonisolated struct Bridge_V1_AgentEvent: Sendable {
 
   public var kind: Bridge_V1_AgentEvent.OneOf_Kind? = nil
 
-  /// 首条与 hc 重建重推：全量替换
+  /// 首条与重推（hc 重建、空间聚合变化）：全量替换 agents 与 spaces；之后手上有读数会紧跟一条 usage
   public var snapshot: Bridge_V1_AgentSnapshot {
     get {
       if case .snapshot(let v)? = kind {return v}
@@ -1436,7 +1436,7 @@ public nonisolated struct Bridge_V1_AgentEvent: Sendable {
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Kind: Equatable, Sendable {
-    /// 首条与 hc 重建重推：全量替换
+    /// 首条与重推（hc 重建、空间聚合变化）：全量替换 agents 与 spaces；之后手上有读数会紧跟一条 usage
     case snapshot(Bridge_V1_AgentSnapshot)
     /// 按 terminal 覆盖单条
     case updated(Bridge_V1_Agent)
