@@ -1,6 +1,6 @@
 # Spec: 砍掉 Material 图标库，给 Android 安装包瘦身
 
-Status: done（2026-12-20；分支 `feature/drop-icons-extended`，提交 `19c100e`；待两轴评审后合 main）
+Status: done（2026-12-20；代码 ff 到 main `edac963` = `de62631` + 评审修改 `edac963`。两轴评审均 APPROVE-WITH-NITS：规范轴 4 条 P3——「逐字照搬」措辞已改成「转写、逐节点相同」，分支名改成与 worktree 目录同名，`.scratch` 材料已入库，DESIGN.md 跟代码同一个提交是有意的；规格轴 1 条 P2——HANDOFF 已在合并后补上。main 上干净构建的包 49,075,337 字节）
 
 **起因**：用户 2026-12-20 问 debug 安装包「86m？为什么这么大？」。实测 83,039,251 字节（`stat`），其中方法代码 50.3 MB，`material-icons-extended` 一家占 24.4 MB（10660 个图标类），而应用只引用 31 枚图标。给了两刀（去图标库 / release 开代码裁剪），用户回「砍」——按建议先做这一刀；release 裁剪没拍板，不在本 spec。
 
