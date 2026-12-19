@@ -46,7 +46,7 @@ typography:
   md-caption: "12sp / 行高 16sp 等宽刻度（只定字号与行高，颜色随用处定：工具调用详情的正文 primary / secondary，tool-detail；工具行里的内联预览 2026-12-03 已删）"
   md-label: "13sp medium 78% 白（「展开全文 / 收起」行）"
   md-micro: "11sp medium（「已复制」md-success 色）；代码块语言名 = 正文 ×0.9 ×0.85 medium，primary 色 60%"
-  micro-label: "11sp tertiary（微标注：发送中/展开收起/turn 耗时签/提示行 notice-row）"
+  micro-label: "11sp tertiary（微标注：发送中/展开收起/块下方的 block-meta（时间 / turn 耗时签）/提示行 notice-row）"
   thinking: "md-row 刻度（思考块：行头「思考中 / 已思考」；进行中先露至多 4 行思路 + 带微光的「思考中」行；展开后限高 336 内滚）"
   segmented-label: "13sp（分段钮文字；选中 semibold 浅底黑字 on-button-primary，未选 secondary）"
   font-scale: "app 内文字缩放四档（`ui/theme/Theme.kt` `FontScale`；桌面小部件与系统 Toast 不在其中）：小 0.875× / 标准 1.0×（默认）/ 大 1.15× / 特大 1.35×；`HerdrTheme` 在系统给的 sp→dp 换算结果上乘本档倍率（`LocalDensity`），只缩文字（sp）不缩间距与图标（dp），与系统字体大小叠乘——Android 14+ 系统字体放大后的换算是非线性的，所以是乘结果而不是按 fontScale 重算（重算会让倍率随字号漂移）；即刻生效、DataStore 持久化"
@@ -91,6 +91,7 @@ spacing:
   gap-inline: 13dp               # 头像与内容列
   question-scroll-max: 380dp     # 选择题卡多题内滚上限（stateless-bridge 11），提交键常驻可见
   block-gap: 10dp                # 会话页列表层块间距（User/AI/工具日志/思考块两两一致，05 票收编——组件不带块间外距）
+  block-meta-top: 2dp               # 块下方微标注行（时间 / turn 耗时签）与块的距离（components.block-meta，message-time）
   # 下面 md-* 尺寸换算自 T3 的 Tailwind 类名；T3 配置的 rem = 14（metro.config.js），不是网页默认的 16
   md-tool-icon-slot: 21dp         # 工具行图标格（h-6；图标本身 14dp），图标格与标签间距 5.25（gap-1.5）
   md-tool-row-min: 28dp           # 工具行最小高（min-h-8）；行左右内边距 1.75（px-0.5）；行距 1
@@ -172,6 +173,7 @@ components:
   image-viewer: "全屏看图（message-model 08，2026-12-03 用户定「固定框 + 点开全屏」）：整屏黑底（bg）对话框，图等比放满；双指缩放 1–5 倍、放大后可拖动；点一下或返回键收起；无动画、无保存 / 分享等其它操作（spec Out of Scope）"
   tool-detail: "工具调用详情（tool-detail，ui/chat/ToolDetailPage.kt）：点一张已落盘的工具行打开的整屏页（承载同 image-viewer：整屏 bg 对话框，返回键 / 返回箭头收起，无动画）。顶栏就是标准件 chat-header：返回钮 + 工具标签 + 副标题「工具名 · 成功 / 失败 / 没有结果」（secondary，不着色），标题右槽（trailing）放「已复制」与复制钮（取到前只有返回与标签）。正文按段竖排（左右 18，列表懒加载）：段标题 11sp medium tertiary（失败段 md-danger），上距 tool-detail-section-gap、到正文 tool-detail-title-gap；正文 12sp 等宽（md-caption 刻度）折行、不横向滚动，长文按行分块（每块至多 2000 字）；改动段逐行着色（+ md-success、- md-danger、@@ tint，其余 secondary），说明段 secondary，其余 primary。取的时候正文区是标准加载态 loading-state（「加载中…」）；拿不到 = 居中「拿不到这次调用的详情 · 点按重试」（13sp secondary，可点、按压裁 6dp 圆角，不自动重试）。复制 = 整份详情（每段标题 + 正文）进剪贴板"
   notice-row: "提示行（message-model 06）：会话里发生过的事，不是谁说的话——列表里独占一块、居中 micro-label（行高 caption 16），不带头像、不带按压态；不加分割线、不用状态色（总规矩 3 / 5）。三种：「已压缩上下文」、「已打断」、API 出错照原文（至多 3 行省略）。打断前后的工具不跨它合并；「仅最终回答」也留着它；它是末块且 Claude 又在回复时光标单独一行"
+  block-meta: "块下方的微标注行（message-time，ui/chat/BlockMeta.kt `BlockMetaLine`）：会话页每一块的下方、靠右一行 micro-label（行高 caption 16），上距块 spacing.block-meta-top——这一块的时间在前、turn 耗时签（⏱ Ns，仍只在该轮最后一块）在后，中间一个「·」（`14:02 · ⏱ 1m 03s`）。时间 = 块靠到的那条消息的 ts（协议 ProjectedEntry.ts，这一条第一行的时间戳）：用户气泡 / AI 正文 / 思考 / 图片 / 提示行取自己那条（思考跨消息合并的取首条），工具组取组里第一个工具所在的那条。写法按手机所在时区：今天「14:02」、昨天「昨天 23:50」、今年更早「12月18日 03:12」、不是今年带年份；不做日期分隔行。没有 ts 的块不出时间（进行中的块、手机本地占位——落盘后跟着正式那条出现）；时间与耗时签都没有时这一行不占位。时间取哪条、怎么写是纯函数 `chat/BlockTime.kt`，带测试"
   fab: "浮动操作按钮（Common.kt `Fab`，new-space-and-session 03）：列表页右下角的主按钮——spacing.fab 48dp 全圆、浅底黑字（button-primary / on-button-primary；总规矩 4：主按钮一律浅底黑字、tint 只点缀），里面一枚 spacing.fab-glyph 20dp「+」（HerdrIcons.Add）；按压裁进圆（总规矩 7）；悬浮不占布局位——距右缘 spacing.fab-end，底边在悬浮胶囊之上再空 14（spacing.fab-bottom），所在列表底部留 spacing.list-clearance-with-fab。手机上 Inbox / Spaces 两页有（设置页不放），pad 双栏在左栏，空间内页也有（点开默认就建在这个空间）。无障碍读法「新建会话」"
   text-field: "文本输入框（Common.kt `GhostField`，new-space-and-session 03 从配对页提上来）：M3 TextField 换皮——surface-row 底、rounded.text-field 16dp、无指示线、13sp primary、光标 tint；占位 12sp tertiary 单行。单行默认（配对页的地址 / token、面板里的目录与空间名），多行时至多 4 行再内滚（面板里的第一句）；键盘类型由调用方给（目录走默认的路径键盘，token 是密码键盘，其余普通文字）"
   create-session-sheet: "新建会话面板（ui/CreateSessionSheet.kt，new-space-and-session 03）：点列表页的 `fab` 弹出的底部抽屉——承载、外形、把手全同 `session-info-sheet`（M3 ModalBottomSheet：下滑 / 点遮罩 / 返回键关；Sheet 底 + confirm-panel-top 顶圆角 + sheet-grab 把手），标题「新建会话」14sp semibold primary，内容超高时整张面板内滚。正文（CreateSessionContent，行为测试对着它测）：「放进哪」逐行单选——每个现有空间一行（左 36dp SpaceAvatar、名 13.5sp semibold、「N 个会话」/「没有在跑的会话」11.5sp secondary、右 16dp 单选记号），末行「新空间…」（左 36dp 槽里一枚 `icon-badge` 的 +）；单选行 = `glass-pill` 材质 + `confirm-choice` 圆角全宽、内距 row-inner、头像槽与文字间距 gap-inline、行间 3dp，选中 = 记号转 tint 实心、名字转 tint（同选择题选项行）。选「新空间…」后多出：「目录」= 现有空间的目录去重后一排可横向滚的小胶囊（`glass-pill` 全圆、12sp、内距 14×8；选中浅底黑字 = chip 语言，同悬浮 Tab 栏）+ 下面的 `text-field`（点小胶囊即填入完整路径，也可以手输；以 ~ 开头的由 bridge 展开）、「空间名」= `text-field`（可空，不填按目录名）；再下面「第一句」= 多行 `text-field`（可空）。分区小标题用标准件 SectionHeader（indent 0）。底部「创建」= 主按钮（全圆浅底黑字 semibold 14sp、内距纵 13）：没选放进哪、或新空间没填目录时不可点（玻璃胶囊 + tertiary 字），提交中键里 12dp 转圈、不可点。面板内不加分割线（总规矩 3）、不用状态色（总规矩 5）。在空间内页点开时默认选中那个空间。没建成只提示（AppToast「没能新建：<原因>」），面板和填的内容都留着；建成即关面板、直接进这条会话"
@@ -289,7 +291,11 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   现在亮灭与落点照投影层给的光标，贴在最后一个字后面）。用户消息 = 靠右
   气泡（md-user-bubble 底、20 圆角、最大宽 85%），文字按 markdown 渲染（保留换行），总高达到 352dp 才
   折叠（露 176dp、底部渐隐 +「展开全文」行；展开后下面是「收起」）。工具调用 = 工作日志（`components.tool-log`）；
-  思考 = 思考块；工具调用按「聊天里的工具调用」设置过滤。**加载更早**（2026-12-02 用户反馈改自动）：
+  思考 = 思考块；工具调用按「聊天里的工具调用」设置过滤。
+  **每块的时间**（message-time，2026-12-19 用户要「每条信息都应该有时间展示」）：会话页每一块下方靠右一行微标注，
+  写这一块的时间，每轮最后一块后面再跟 turn 耗时签（`components.block-meta`）。时间取自 Mac 会话记录里这一条的
+  时间戳（协议早就带了，此前只用来算耗时）；正在生成中的块没有时间，落盘后出现。
+  **加载更早**（2026-12-02 用户反馈改自动）：
   滑到顶部附近（距顶 ≤ 2 块）自动拉取更早一页（`HistoryProjected`，带最上面那条的编号），加载中在消息区顶部居中悬浮一颗遮蔽胶囊
   （`glass.veil` + `glass.stroke` 裁 `pill`，内嵌 `LoadingState` compact 变体；不占列表槽位、不挤压消息、
   压在滚动正文之上仍清晰可读）；更早的消息从上面补进来后视口严格停在原消息原位不动（既不跳顶、

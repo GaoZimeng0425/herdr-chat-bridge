@@ -100,10 +100,12 @@ sealed interface DisplayBlock {
     /** 提示行（message-model 06：已压缩上下文 / 打断 / API 出错）：独占一块，打断前后的合并。 */
     data class Notice(override val key: String, val notice: NoticeValue) : DisplayBlock
 
-    /** 工具日志的一组（跨消息合并）。lastMessageId=最后加入工具的来源消息（07 票 turn 耗时锚）。 */
+    /** 工具日志的一组（跨消息合并）。firstMessageId=第一个工具所在的来源消息（message-time 时间签的锚）、
+     *  lastMessageId=最后加入工具的来源消息（07 票 turn 耗时锚）。 */
     data class Tools(
         override val key: String,
         val tools: List<Part.Tool>,
+        val firstMessageId: String = "",
         val lastMessageId: String = "",
     ) : DisplayBlock
 }
@@ -111,6 +113,7 @@ sealed interface DisplayBlock {
 fun displayBlocks(messages: List<UiMessage>): List<DisplayBlock> {
     val blocks = mutableListOf<DisplayBlock>()
     var pendingTools: MutableList<Part.Tool>? = null
+    var pendingToolsFirstMsg: String? = null
     var pendingToolsLastMsg: String? = null
     var pendingThinking: MutableList<Segment.Reasoning>? = null
     var pendingThinkingFirstMsg: String? = null
@@ -118,15 +121,18 @@ fun displayBlocks(messages: List<UiMessage>): List<DisplayBlock> {
     var pendingThinkingLastMsg: String? = null
 
     fun flushTools() {
+        val firstMsg = pendingToolsFirstMsg
         val lastMsg = pendingToolsLastMsg
         pendingTools?.takeIf { it.isNotEmpty() }?.let {
             blocks += DisplayBlock.Tools(
                 key = "tools:" + it.joinToString(",") { t -> t.toolUseId },
                 tools = it.toList(),
+                firstMessageId = firstMsg ?: "",
                 lastMessageId = lastMsg ?: "",
             )
         }
         pendingTools = null
+        pendingToolsFirstMsg = null
         pendingToolsLastMsg = null
     }
 
@@ -186,6 +192,7 @@ fun displayBlocks(messages: List<UiMessage>): List<DisplayBlock> {
                 }
                 is Segment.Tools -> {
                     flushThinking()
+                    if (pendingToolsFirstMsg == null) pendingToolsFirstMsg = message.id
                     pendingToolsLastMsg = message.id
                     (pendingTools ?: mutableListOf<Part.Tool>().also { pendingTools = it }).addAll(segment.tools)
                 }

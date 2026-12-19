@@ -44,7 +44,8 @@ private fun messageIdOf(block: DisplayBlock): String? = when (block) {
     is DisplayBlock.Images -> block.messageId
 }
 
-private fun parseTs(ts: String): Instant? = try {
+/** ISO 8601 时间戳 → 时刻；空或解析不了为 null（耗时签与时间签共用）。 */
+internal fun parseTs(ts: String): Instant? = try {
     if (ts.isBlank()) null else Instant.parse(ts)
 } catch (_: DateTimeParseException) {
     null

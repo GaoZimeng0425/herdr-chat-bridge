@@ -61,6 +61,7 @@ import dev.local.herdrchat.chat.StreamBlock
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.chat.adapterNotice
 import dev.local.herdrchat.chat.applyCommand
+import dev.local.herdrchat.chat.blockTimeLabels
 import dev.local.herdrchat.chat.chatSubtitle
 import dev.local.herdrchat.chat.composerButton
 import dev.local.herdrchat.chat.composerPlaceholder
@@ -90,6 +91,7 @@ import dev.local.herdrchat.net.SessionInfo
 import dev.local.herdrchat.net.ToolDetail
 import dev.local.herdrchat.net.ToolResult
 import dev.local.herdrchat.ui.chat.AutoLoadEarlier
+import dev.local.herdrchat.ui.chat.BlockMetaLine
 import dev.local.herdrchat.ui.chat.ChatHeader
 import dev.local.herdrchat.ui.chat.ChatImageColumn
 import dev.local.herdrchat.ui.chat.ChatImages
@@ -166,6 +168,8 @@ fun ChatScreen(
         visibleBlocks(displayBlocks(withLiveTools), snapshot.toolVisibility)
     }
     val turnLabelsMap = remember(snapshot.messages) { turnLabels(snapshot.messages) }
+    // 每块的时间签（message-time）：块靠到的那条消息的 ts；没有 ts 的块（进行中的块、本地占位）不在表里
+    val timeLabelsMap = remember(snapshot.messages) { blockTimeLabels(snapshot.messages) }
     val lastAssistantId = snapshot.messages.lastOrNull { it.role == "assistant" }?.id
     val working = agent?.state == "working"
     // 回复进行中（投影层给的）：思考中、进行中工具卡的微光跟着它
@@ -316,7 +320,7 @@ fun ChatScreen(
                         ),
                     ) {
                         items(blocks, key = { it.key }) { block ->
-                            // turn 耗时小签（07 票）：turn 尾块右下小字；working 中不显示（末块还在变）
+                            // 块下方的微标注行（message-time）：这一块的时间 + turn 尾块的耗时签（07 票；working 中不出，末块还在变）
                             // testTag 让行为测试能按整块量位置（滚到底时末块是否完整露出渐隐之上）
                             Column(Modifier.testTag(blockTestTag(block.key))) {
                                 when (block) {
@@ -361,15 +365,10 @@ fun ChatScreen(
                                     is DisplayBlock.Images -> block.messageId
                                 }
                                 val streamingTurn = working && blockMsgId == lastAssistantId
-                                turnLabelsMap[block.key]?.takeIf { !streamingTurn }?.let {
-                                    Text(
-                                        it,
-                                        fontSize = 11.sp,
-                                        color = C.T3,
-                                        textAlign = TextAlign.End,
-                                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                                    )
-                                }
+                                BlockMetaLine(
+                                    time = timeLabelsMap[block.key],
+                                    turn = turnLabelsMap[block.key]?.takeIf { !streamingTurn },
+                                )
                             }
                         }
                         // 进行中的块：各自和落盘后的正式消息同一个组件（正文两段式、思考折叠卡、你的话用户气泡），
