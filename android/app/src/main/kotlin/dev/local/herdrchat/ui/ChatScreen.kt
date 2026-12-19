@@ -168,7 +168,8 @@ fun ChatScreen(
         visibleBlocks(displayBlocks(withLiveTools), snapshot.toolVisibility)
     }
     val turnLabelsMap = remember(snapshot.messages) { turnLabels(snapshot.messages) }
-    // 每块的时间签（message-time）：块靠到的那条消息的 ts；没有 ts 的块（进行中的块、本地占位）不在表里
+    // 每块的时间签（message-time）：块靠到的那条消息的 ts；没有 ts 的块（进行中的块、手机自己临时显示的那句）不在表里。
+    // 只按正式消息算、不含进行中的工具卡：并进了进行中工具卡的工具组 key 对不上，整组暂不出时间，落盘后出现（规格的已知边界）
     val timeLabelsMap = remember(snapshot.messages) { blockTimeLabels(snapshot.messages) }
     val lastAssistantId = snapshot.messages.lastOrNull { it.role == "assistant" }?.id
     val working = agent?.state == "working"

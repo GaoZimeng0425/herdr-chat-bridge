@@ -86,7 +86,7 @@ class BlockTimeTest {
     fun `没有 ts 或解析不了的不出签`() {
         val labels = blockTimeLabels(
             listOf(
-                // 手机本地的发送中占位：没有 ts
+                // 手机发送请求返回前临时显示的那句：没有 ts
                 user("local:1", "").copy(sendState = SendState.Sending),
                 user("bad", "not-a-ts"),
                 // 组里第一条没有 ts：整组不出（只认第一条）

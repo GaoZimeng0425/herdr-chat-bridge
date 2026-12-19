@@ -7,7 +7,7 @@ import java.time.format.DateTimeFormatter
 /**
  * 每一块的时间签（message-time，规格 `.scratch/message-time/spec.md`）：块靠到它那条消息的 [UiMessage.ts]
  * （协议 ProjectedEntry.ts = 这一条第一行的时间戳，只用于显示）→ 写法见 [timeLabel]。
- * 没有 ts 的块（进行中的块、手机本地占位）不在返回里。纯函数，与 [turnLabels] 同一个缝、同用 [displayBlocks]。
+ * 没有 ts 的块（进行中的块、手机自己临时显示的那句）不在返回里。纯函数，与 [turnLabels] 同一个缝、同用 [displayBlocks]。
  */
 fun blockTimeLabels(
     messages: List<UiMessage>,

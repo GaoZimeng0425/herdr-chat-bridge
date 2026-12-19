@@ -13,7 +13,7 @@ import dev.local.herdrchat.ui.theme.Ty
 
 /**
  * 块下方的微标注行（DESIGN.md `block-meta`）：靠右一行，这一块的时间在前、turn 耗时签在后，中间一个「·」。
- * 两样都没有时（没有 ts 的块、也不是 turn 尾块）什么都不画、不占位。
+ * 两样都没有时（没有 ts 的块、也不是 turn 尾块）什么都不画、不占高度。
  */
 @Composable
 internal fun BlockMetaLine(time: String?, turn: String?, modifier: Modifier = Modifier) {
@@ -34,4 +34,4 @@ private fun MetaText(text: String) {
 }
 
 /** 时间与耗时签之间的分隔（前后各一个空格）。 */
-internal const val META_DOT = " · "
+private const val META_DOT = " · "
