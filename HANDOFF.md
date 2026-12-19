@@ -128,6 +128,10 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **首页额度小条「时有时无」已修并部署（2026-12-20，用户问「首页 5 小时和一周额度为什么有时有有时没有」；ff 到 `fa41a8a`：`37e21cb` + 评审返修 `fa41a8a`；只改 bridge、测试与文档，Android / Mods / iOS 没动，手机和 Pad 不用换包；03:55 从 main 部署，部署租约归 main）**：根因 = Android 把每条 Watch `snapshot` 当全量替换、清掉读数（session-info 03 为了「bridge 重启后不挂旧小条」定的），而 bridge 在空间聚合变化（会话开关、开始 / 结束一轮）与 hc 重建时都会重推 snapshot，读数却只在流开头发过一次——重推后小条消失，要等下一次 Mods 上报才回来，快照晚于那次上报就一直没有。修法 = 流上每条 snapshot 之后手上有读数就紧跟一条 `usage`（`AgentsService.merged`，经 `AccountUsageBoard.withCurrent` 在用量板上取并发出，与 `record` 排同一条队、不会拿旧的盖新的）；没有读数不发。契约写进 proto `Watch` 注释与技术方案 §5.3。
+  - 验证：回归 3 条（重推后有读数 / 没读数不发 / 普通增量后不重发），修复前第一条红（序列 `[snapshot, status, usage, snapshot, gone]`）；变异 4 个全杀；全量 `--no-parallel` 816 条绿（77 + 739，在 `37e21cb` 上），返修 `fa41a8a` 之后只跑了定向 24 条（全量没有重跑）；两轴评审一轮，都是 APPROVE-WITH-NITS（规范轴 P3 ×2：参数同名已改、理由句重复未改；规格轴 P3 ×1：补发与新读数交错，已修；返修增量规范轴复核通过，规格轴复核没跑完）。部署后对真实 bridge：新进程 03:55 起、两个地址在听、日志有新的启动行。iOS 编译没跑（用户规矩）、Android 没改没跑。
+  - **待用户**：真机眼验——开关会话、让会话跑一轮，首页小条不再消失；眼验完 `zsh mac/build.sh --release` 释放部署租约。
+  - 已知边界：bridge 重启后用量板是空的，小条要等任一会话的 Mods 报一次才有（沿用「不落盘、不挂旧小条」）；Android 收到 snapshot 与紧跟的 usage 是两次主线程派发，理论上可能有一帧看不到小条；App 被杀重开后读数从 bridge 重新拿（手机不存盘）。
 - **会话页头部两行（harness logo + 标题 / 目录 · 分支 · 模型 · effort · 上下文条）+ 浮动「+」缩到 28dp（2026-12-20，用户直报的 UI 改动；第一版 ff 到 `ca9f6cb`，用户看了截图后改定第二版 ff 到 `e412515`；只改 Android，bridge / 协议 / iOS 没动）**：
   ① 列表页右下角的浮动「+」56dp → 48dp → **28dp**（里面的「+」现在 14dp，带按钮的列表底部预留 130dp）。
   ② 会话页头部**只有两行**（用户定「一行标题加 harness，其他放第二行」）：第一行 = harness logo + 标题（`ChatHeader` 的 `harness` 槽，logo 跟标题行顶对齐）；第二行 = 「项目目录 · 分支」· 模型（浅底黑字的高亮小签，`Tag` 的 highlight 形态；最大宽 96dp）· effort · 上下文用量进度条（标准件 `UsageBar`，分档与会话卡底部那条同一套）· 已用百分比（`ui/chat/SessionStatusLine.kt`，内容 = 纯函数 `chat/SessionStatus.kt`）。第二行自己量宽度：模型 / effort / 百分比按内容定宽，位置文字最多用到「给进度条留下 46dp」为止，进度条吃掉余下全部。数据是协议里已有的 `Agent.model / effort / context_used_tokens / context_window_tokens`，缺哪项不出。logo：Claude Code 与 opencode 取自 svgl.app（opencode 用深色底版本），**svgl 上没有 omp**、omp 用它仓库的官方图形。规范在 DESIGN.md（`chat-header` / `session-status-line` / `harness-logo` / `tag` / `fab`）。

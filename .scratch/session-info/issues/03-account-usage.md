@@ -46,3 +46,11 @@
 - **评审**（项目版 code-review 两轴）：Spec 轴 4 条（旧小条残留、测得时刻只在变化时走、空读数心跳重读、小条不随重置翻 0）、Standards 轴（状态色白名单、glyph 收口、进度条三份重复、同步状态重置四处重复等）都已返修；未改：小条不加玻璃材质（标题行信息件，DESIGN 已登记形态）、`merged` 留在 AgentsService、`kind` 字符串透传（proto 有意为之）。
 - **Mods 生效**：Claude Code 直接从 marketplace 目录 `~/.config/herdr-chat-bridge/mods/plugins/herdr-chat-bridge` 读插件（`claude plugin list` 报 0.9.0；`installed_plugins.json` 里的 0.8.0 只是登记没跟着改）。**已开着的会话要在它自己的终端里 `/reload-plugins` 才会上报用量**；新开的会话直接是 0.9.0。
 - JS 侧无运行时测试：上报节奏（每分钟刷新、空读数不重读）靠契约测试 + 真机看「N 分钟前更新」核。
+
+## 2026-12-20 补记：小条「时有时无」（已修，main `fa41a8a`）
+
+- **现象**：用户问「首页 5 小时和一周额度为什么有时有有时没有」。
+- **根因**：本票的「每条新 Watch 流的快照先清掉旧读数」实现成了「每条 `snapshot` 事件都清」（`ChatStore.onEvent`）；而 bridge 在空间聚合变化（会话开关、开始 / 结束一轮）和 hc 重建时都会重推 snapshot，读数却只在流开头（快照、status 之后）发过一次，重推后不补。小条因此消失，要等下一次 Mods 上报才回来，快照晚于那次上报就一直没有。
+- **修法**：改在 bridge 侧——流上每条 snapshot 之后，手上有读数就紧跟一条 `usage`（`AgentsService.merged`，经 `AccountUsageBoard.withCurrent` 在用量板上取并发出，与 `record` 排同一条队）；没有读数不发。Android「收到快照就清」保持不变（它钉着「bridge 重启后不挂旧小条」），已装的包不用换。契约见 proto `Watch` 的注释与技术方案 §5.3 第 4 条。
+- **没改的**：bridge 重启后用量板是空的，要等任一会话报一次才有（沿用本票「不落盘」）。用户问过「哪怕不发送，不是应该也显示之前的吗」——两种做法的差别（重启后显示旧数还是空着、要不要换包）说明之后，用户选了 bridge 补发这条路。
+- 验证与待用户的事记在 HANDOFF「下一步」。
