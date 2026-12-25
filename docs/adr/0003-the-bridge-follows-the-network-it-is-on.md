@@ -1,6 +1,8 @@
 # bridge 跟着所在的网走：自动判网，只绑本机在那种网上的地址，飞连下按来源网段准入
 
 > 2026-12-18 起部分被 ADR 0004 取代：几种网改为同时监听、配对码带全部地址。本文里「一次只在一种网上」「两档互斥」「Tailscale 下只绑它的地址」「配对码的字段不改」「开关飞连要重新配对」不再是现状；准入、对端校验、地址变了重听这些仍然是。
+>
+> 2026-12-25 起实现换成了 `remote-link`（ADR 0005）：本文里的 `BridgeNetwork`、`NetPolicy`、`Admission`、`LocalAddresses` 都不在了，「先起缺的再停多余的」「跑 `tailscale ip -4` 判网」不再是现状。
 
 这台 Mac 上 Tailscale 应用已经删了，而 bridge 把「监听地址必须等于 `tailscale ip -4`」「非回环来源必须过 `tailscale whois`」写死在四处，于是只能绑回环、手机连不上。我们决定把「bridge 在哪种网上」做成一个显式的概念（`BridgeNetwork`：Tailscale 或飞连），由 bridge 自动判：`tailscale ip -4` 读得到地址就是 Tailscale，否则本机网卡上有私网 IPv4 就是飞连（飞连分给设备的地址取在公司自己选的私网网段里）。每种网各有一份准入（按来源地址所在的网段判放不放行，回环放行）和「本机在这种网上的地址」；Tailscale 照旧另有 whois，飞连没有，只认「令牌对 + 来源在私网网段」。bridge 只绑本机在当前这种网上的地址，地址变了先起缺的再停多余的——Tailscale 下是 Tailscale 地址一个；飞连下是隧道地址与局域网地址两个，因为一个地址伺候不了手机的两种状态：手机开着飞连时到不了 Mac 的局域网地址，没开时到不了隧道地址（2026-12-17 手机实测）。协议不改，配对码的字段不改。实现与用例表照搬 RemoteSync 在真机上走通过的连接层（`NetPolicy`、`Admission`、`LocalAddresses`）。取舍按 `.scratch/tailscale-feilian/handoff.md` 第 6 节的建议做法落地，2026-12-17。
 
