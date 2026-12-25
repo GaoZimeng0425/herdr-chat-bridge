@@ -3,7 +3,7 @@ import SwiftUI
 import HerdrChatClient
 
 /// 扫码配对 sheet（DESIGN.md scan-frame 的 iOS 同款）：AVFoundation QR 识别 →
-/// parsePairPayload → model.connect。手输仍是 fallback（引导页字段保留）。
+/// PairingCode.decode → model.connect。手输仍是 fallback（引导页字段保留）。
 struct ScanPairSheet: View {
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
@@ -52,14 +52,14 @@ struct ScanPairSheet: View {
   @MainActor
   private func handle(_ text: String) {
     guard !scanned else { return }
-    switch parsePairPayload(text) {
-    case .ok(let payload):
+    switch PairingCode.decode(text) {
+    case .ok(let pairing):
       scanned = true
-      model.connect(target: "\(payload.host):\(payload.port)", token: payload.token)
+      model.connect(target: "\(pairing.endpoints[0])", token: pairing.token)
       dismiss()
     case .newerVersion:
       notice = "配对码版本太新，请升级 app"
-    case .notPairCode:
+    case .notPairingCode:
       notice = "不是 herdr 配对码"
     }
   }

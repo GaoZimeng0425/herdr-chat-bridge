@@ -1,6 +1,7 @@
 import Foundation
 import HerdrBridgeKit
 import HerdrBridgeKitProto
+import RemoteLinkCore
 import Testing
 @testable import HerdrChatClient
 
@@ -20,7 +21,7 @@ import Testing
       entries: [.with { $0.id = "m1"; $0.ts = "2026-11-21T10:00:00.000Z"; $0.user = .with { $0.text = "问" } }])
     let server = try await BridgeServer.start(
       agents: agents, chat: chat,
-      config: .init(port: port, auth: .init(token: Self.testToken)))
+      config: .init(port: port, auth: .init(gate: Gate(token: Self.testToken, policy: LoopbackNetwork()))))
     return (server, chat)
   }
 

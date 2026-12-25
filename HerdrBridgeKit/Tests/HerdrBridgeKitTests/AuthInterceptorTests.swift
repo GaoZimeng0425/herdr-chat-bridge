@@ -3,6 +3,7 @@ import GRPCCore
 import GRPCNIOTransportHTTP2
 import HerdrBridgeKit
 import HerdrBridgeKitProto
+import RemoteLinkCore
 import Testing
 
 /// 鉴权拦截器——对齐 WS 时代的 token/whois 语义（错/无 token → UNAUTHENTICATED，
@@ -47,7 +48,7 @@ struct AuthInterceptorTests {
 
   /// 起带鉴权的服务端 + 客户端跑 body。peerVerify 传 nil 时只验 token。
   func withAuthedServer<R: Sendable>(
-    admission: (any Admission)? = nil,
+    policy: any SourcePolicy = LoopbackNetwork(),
     peerVerify: (@Sendable (String) async throws -> Bool)? = nil,
     isLoopback: @escaping @Sendable (String) -> Bool = isLoopbackIP,
     versions: @escaping @Sendable () -> (bridge: String, hc: String) = { ("0.2.0", "0.1.21") },
@@ -55,7 +56,7 @@ struct AuthInterceptorTests {
   ) async throws -> R {
     let config = BridgeServer.Config(
       auth: .init(
-        token: "secret-token", admission: admission, peerVerify: peerVerify, isLoopback: isLoopback,
+        gate: Gate(token: "secret-token", policy: policy), peerVerify: peerVerify, isLoopback: isLoopback,
         versions: versions)
     )
     let server = try await BridgeServer.start(
@@ -207,7 +208,7 @@ struct AuthInterceptorTests {
 
   /// 飞连：来源在私网网段、令牌对 → 放行
   @Test func feilianAdmitsAPrivateSourceWithAGoodToken() async throws {
-    try await withAuthedServer(admission: SimulatedSource("192.168.56.187", on: .feilian)) { client in
+    try await withAuthedServer(policy: SimulatedSource("192.168.56.187", on: LocalAreaNetwork())) { client in
       let agents = Bridge_V1_AgentsService.Client(wrapping: client)
       let first: Bridge_V1_AgentEvent? = try await agents.watch(
         request: watchRequest(token: "secret-token"), options: options
@@ -221,7 +222,7 @@ struct AuthInterceptorTests {
 
   /// 令牌先于来源：令牌不对就是 UNAUTHENTICATED，不看来源在哪个网段
   @Test func aWrongTokenIsUnauthenticatedBeforeTheSourceIsJudged() async throws {
-    try await withAuthedServer(admission: SimulatedSource("192.168.56.187", on: .feilian)) { client in
+    try await withAuthedServer(policy: SimulatedSource("192.168.56.187", on: LocalAreaNetwork())) { client in
       let agents = Bridge_V1_AgentsService.Client(wrapping: client)
       do {
         _ = try await agents.watch(request: watchRequest(token: "wrong"), options: options) { stream in
@@ -234,9 +235,9 @@ struct AuthInterceptorTests {
     }
   }
 
-  /// 两档互斥：当前是飞连，来源在 Tailscale 网段 → 拒，说法是飞连的
+  /// 两档互斥：当前是飞连或局域网，来源在 Tailscale 网段 → 拒
   @Test func feilianRejectsASourceFromTheTailscaleRange() async throws {
-    try await withAuthedServer(admission: SimulatedSource("100.64.0.1", on: .feilian)) { client in
+    try await withAuthedServer(policy: SimulatedSource("100.64.0.1", on: LocalAreaNetwork())) { client in
       let agents = Bridge_V1_AgentsService.Client(wrapping: client)
       do {
         _ = try await agents.watch(request: watchRequest(token: "secret-token"), options: options) { stream in
@@ -245,7 +246,6 @@ struct AuthInterceptorTests {
         Issue.record("Tailscale 网段的来源在飞连下应被拒")
       } catch let error as RPCError {
         #expect(error.code == .permissionDenied)
-        #expect(error.message == "只接受来自飞连或局域网的连接")
       }
     }
   }
@@ -254,7 +254,7 @@ struct AuthInterceptorTests {
   @Test func tailscaleRejectsAPrivateSourceWithoutRunningWhois() async throws {
     let calls = PeerVerifyCounter()
     try await withAuthedServer(
-      admission: SimulatedSource("192.168.56.187", on: .tailscale),
+      policy: SimulatedSource("192.168.56.187", on: TailscaleNetwork()),
       peerVerify: { _ in
         await calls.record()
         return true
@@ -269,7 +269,6 @@ struct AuthInterceptorTests {
         Issue.record("私网网段的来源在 Tailscale 下应被拒")
       } catch let error as RPCError {
         #expect(error.code == .permissionDenied)
-        #expect(error.message == "只接受来自 Tailscale 网络的连接")
       }
       let n = await calls.n
       #expect(n == 0)
@@ -280,7 +279,7 @@ struct AuthInterceptorTests {
   @Test func tailscaleRunsWhoisForASourceInItsRangeOnceThenCaches() async throws {
     let calls = PeerVerifyCounter()
     try await withAuthedServer(
-      admission: SimulatedSource("100.64.0.1", on: .tailscale),
+      policy: SimulatedSource("100.64.0.1", on: TailscaleNetwork()),
       peerVerify: { _ in
         await calls.record()
         return true
@@ -302,18 +301,16 @@ struct AuthInterceptorTests {
 }
 
 /// 测试用：不管真来源是哪，一律按「来源是 `address`」判，用的是那种网自己的准入
-struct SimulatedSource: Admission {
-  let address: String
-  let network: BridgeNetwork
+struct SimulatedSource: SourcePolicy {
+  let address: NetAddress
+  let network: any LinkNetwork
 
-  init(_ address: String, on network: BridgeNetwork) {
-    self.address = address
+  init(_ address: String, on network: any LinkNetwork) {
+    self.address = NetAddress(address)!
     self.network = network
   }
 
-  func admits(_ address: String) -> Bool { network.admission.admits(self.address) }
-
-  var rejection: String { network.admission.rejection }
+  func admits(_ source: NetAddress) -> Bool { network.admits(address) }
 }
 
 /// 计数器：peerVerify 闭包到底跑了几次。

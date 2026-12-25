@@ -1,4 +1,5 @@
 import Foundation
+import RemoteLinkCore
 
 public struct WhoisError: Error, CustomStringConvertible, Sendable {
   public let message: String
@@ -24,7 +25,8 @@ public struct WhoisVerifier: Sendable {
 
   public func verify(ip: String) async throws -> Bool {
     if isLoopbackIP(ip) { return true }
-    let text = try await runProcess(command + [ip])
+    // app 里的 Tailscale 和命令行是同一个程序，开机自启时没有终端环境，不说清楚它会当成要开图形界面而失败
+    let text = try await runProcess(command + [ip], environment: ["TAILSCALE_BE_CLI": "1"])
     guard let user = Self.parseUser(text) else { return false }  // 解析不出用户：当未知对端
     if let expected = expectedUser {
       return user == expected
@@ -44,25 +46,22 @@ public struct WhoisVerifier: Sendable {
   }
 }
 
-/// 回环（127.0.0.0/8、::1，IPv4-mapped IPv6 按 IPv4 判）
+/// 回环（127.0.0.0/8、::1，IPv4-mapped IPv6 按 IPv4 判）；不是 IP 的一律不算
 public func isLoopbackIP(_ ip: String) -> Bool {
-  NetPolicy.isLoopback(ip)
-}
-
-public func tailscaleIPv4(binary: String = "tailscale") async throws -> [String] {
-  let text = try await runProcess([binary, "ip", "-4"])
-  return text.split(whereSeparator: \.isWhitespace).map(String.init)
+  NetAddress(ip)?.isLoopback ?? false
 }
 
 /// 跑一个短命子进程拿 stdout；非零退出抛 ``WhoisError``。
 /// 09 票：terminationHandler 形（run 前挂回调）——原「先读完再 waitUntilExit」的
 /// 退出通知路径在满载并行下会丢通知（sample 栈实锤 1.5h 挂死）；退出回调时进程
 /// 已退、stdout 写端已关，此处读到 EOF 必然立刻返回（顺带排干，无管道缓冲互卡）。
-func runProcess(_ command: [String]) async throws -> String {
+/// `environment` 加在本进程的环境变量之上。
+func runProcess(_ command: [String], environment: [String: String] = [:]) async throws -> String {
   try await withCheckedThrowingContinuation { continuation in
     let process = Process()
     process.executableURL = URL(fileURLWithPath: command[0])
     process.arguments = Array(command.dropFirst())
+    process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
     let pipe = Pipe()
     process.standardOutput = pipe
     process.standardError = Pipe()

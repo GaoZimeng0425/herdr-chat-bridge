@@ -1,5 +1,6 @@
 import Foundation
 import NIOHTTP1
+import RemoteLinkCore
 
 /// bridge 的本机 hook 端点（09 票）：Unix 域套接字上的 HTTP/1，hook 脚本把
 /// PermissionRequest 负载 POST 上来，响应体原样成为 hook 的 stdout（空 = 不给 decision）。
@@ -45,7 +46,7 @@ public final class HookEndpoint: Sendable {
       guard
         let expected = secret(),
         let presented = head.headers.first(name: HookSecret.header),
-        constantTimeEqual(presented, expected)
+        AccessToken.matches(presented, expected)
       else {
         return HTTP1Reply(status: 401)
       }

@@ -6,7 +6,7 @@ import Foundation
 /// 忽略——Swift 版由 ChatService 固定默认 50。
 public struct BridgeConfig: Sendable, Equatable {
 
-  /// 监听地址。nil = 自动（tailscale-feilian）：绑本机在当前这种网上的地址，见 ``ListenPlan``。
+  /// 监听地址。nil = 自动：本机连着哪几种网就在哪几个地址上听，见 ``networks``。
   public var listenHost: String?
   public var listenPort: Int
   /// 可选：tailscale whois 登录名精确匹配（nil = 同 tailnet 任意设备放行）。
@@ -34,6 +34,12 @@ public struct BridgeConfig: Sendable, Equatable {
   public static func defaultConfigPath() -> URL {
     FileManager.default.homeDirectoryForCurrentUser
       .appendingPathComponent(".config/herdr-chat-bridge/config.json")
+  }
+
+  /// 手机配对用的令牌，换库以前生成的照样认
+  public static func defaultTokenPath() -> URL {
+    FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent(".config/herdr-chat-bridge/token")
   }
 
   /// 读取（或全默认）。`listen` 形如 "host:port"，只写端口（":port"）时主机自动判定；

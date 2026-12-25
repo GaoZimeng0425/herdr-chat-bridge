@@ -135,6 +135,7 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
     implementation(libs.zxing.core)
+    implementation(libs.remote.link)
     implementation(libs.grpc.kotlin.stub)
     implementation(libs.grpc.okhttp)
     implementation(libs.grpc.protobuf)

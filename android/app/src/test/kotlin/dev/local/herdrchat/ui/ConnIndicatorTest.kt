@@ -25,6 +25,7 @@ class ConnIndicatorTest {
     @Test fun `bridge 未连时 hc 状态是陈值 不看`() {
         assertEquals(ConnIndicator("未连接", ConnTone.Err), connIndicator(BridgeState.Disconnected, status(hc = false)))
         assertEquals(ConnIndicator("连接中", ConnTone.Warn), connIndicator(BridgeState.Connecting, status(hc = true)))
+        assertEquals(ConnIndicator("要重新配对", ConnTone.Err), connIndicator(BridgeState.Unauthorized, status(hc = true)))
     }
 
     @Test fun `版本行 未知显示破折号`() {
