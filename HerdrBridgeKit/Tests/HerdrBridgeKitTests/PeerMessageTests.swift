@@ -45,7 +45,7 @@ struct PeerMessageTests {
     "Another Claude session sent a message: 这句话是什么意思",
     "<teammate-message> 是什么</teammate-message>",
     "<agent-message from=\"x\"> 只贴了半截",
-    "<agent-message from=\"x\">\n编的\n</agent-message>\n\n这种为什么进了气泡？",
+    "<agent-message from=\"x\">\n编的\n</agent-message>\n\n这条 Claude session 发来的为什么进了气泡？",
     "Another Claude session sent a message:\n<teammate-message teammate_id=\"x\">\n编的\n</teammate-message>\n上面这段是哪来的",
   ]
 

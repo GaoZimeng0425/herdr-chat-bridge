@@ -1,7 +1,6 @@
 # 手机上的会话操作与用户消息指示条(交接)
 
-Status: 进行中 · 2026-12-26 由 Vela 仓库的会话交接过来,之后只由本仓库的会话继续。
-worktree:`/Users/gaozimeng/Learn/mine/herdr-session-actions`,分支 `feature/session-actions`(从 main 7d392f4 开)。原来写它的代理已停,没有别人在写。
+Status: done · 2026-12-26 做完、评审通过、合回 main(worktree 与分支已删)。**两端都还没更新**:等用户说「装」。结论与没验的见 HANDOFF.md「下一步」第一条。
 
 ## 用户原话(2026-12-26)
 
@@ -15,17 +14,15 @@ Vela 自己的 Mac / 手机两处指示条在 Vela 仓库另做,不归这里。
 
 | 件 | 状态 | 在哪 |
 |---|---|---|
-| 子代理 / 队友消息进了用户气泡 | 已提交,未评审 | e4dd9d1 |
-| 新建会话报错 | 已提交,未评审 | 9d519c7(bridge 等 Claude Code 就绪,`FreshSessions.swift`;手机打开失败带原因) |
-| 长按会话卡片:置顶 / 取消置顶、关闭标签页 | 已提交,未评审 | 86da924(新 RPC,`TabCloser.swift`,经 `herdr-app do tab.close`) |
-| 会话页左侧用户消息指示条(Android) | **写了没提交、没跑完验证** | 工作区改动:`UserMarks.kt`、`UserRail.kt`、两份测试、`ChatScreen.kt`、`Theme.kt`、`AgentKind.kt`、DESIGN.md、几张重录的截图基线 |
-
-上面的「已提交」只看过提交标题与文件清单,**测试结果没有交回来**,接手后自己跑一遍。截图在 `/tmp/bridge-shots/`。
+| 子代理 / 队友消息进了用户气泡 | 完成 | e4dd9d1,返修 0cecfaf 与其后一个提交(整条都是那个结构才算) |
+| 新建会话报错 | 完成 | 9d519c7(bridge 等 Claude Code 就绪,`FreshSessions.swift`),返修 0cecfaf(启动即退立刻报、手机退出就停等) |
+| 长按会话卡片:置顶 / 取消置顶、关闭标签页 | 完成 | 86da924(`TabCloser.swift`,经 `herdr-app do tab.close`),返修 0cecfaf(按终端清单核对、超时再查一遍) |
+| 会话页左侧用户消息指示条(Android) | 完成 | 650548e(接手后重写了手势、跳转与跟底的配合),返修 0cecfaf |
 
 ## 已查明的事实
 
-- 新建:`~/Library/Logs/herdr-chat-bridge.log` 里 12-26 21:08:49「新建会话:放进空间 … → terminal=t8q」,即 Mac 上建成了,没有「新建会话失败」;t8q 上的 Mods 21:08:55 才报到。推断(要看 9d519c7 的复现测试证没证实):手机立刻打开时终端还没被认成 agent,`HcChatSource.openProjected` 抛 notAnAgent。
-- 队友消息在会话文件里有两种 user 行:`Another Claude session sent a message:\n<agent-message from=…` 带 isMeta 与 origin.kind=peer;`…\n<teammate-message teammate_id=…` **两样都没有**,全漏成了气泡。实时路径(Mods 的 prompt / command 门、queue、占位)不带 isMeta,两种都会漏。
+- 新建(9d519c7 的回环测试照这个推断复现过:终端在表里、还没报状态时打开,修前报错、修后等到就绪):`~/Library/Logs/herdr-chat-bridge.log` 里 12-26 21:08:49「新建会话:放进空间 … → terminal=t8q」,即 Mac 上建成了,没有「新建会话失败」;t8q 上的 Mods 21:08:55 才报到。推断:手机立刻打开时终端还没被认成 agent,`HcChatSource.openProjected` 抛 notAnAgent。
+- 队友消息在会话文件里有两种 user 行:`Another Claude session sent a message:\n<agent-message from=…` 带 isMeta 与 origin.kind=peer;`…\n<teammate-message teammate_id=…` **两样都没有**,全漏成了气泡。后面跟的说明只有两种固定开头(本机 1229 条实测)。实时路径(Mods 的 prompt / command 门、queue、占位)不带 isMeta,两种都会漏。
 
 ## 指示条要求(与 Vela 两端统一)
 
@@ -36,7 +33,7 @@ Vela 自己的 Mac / 手机两处指示条在 Vela 仓库另做,不归这里。
 - 只列真正是用户说的话;往上翻页载进更早的就多出对应几条,列表不跳;滚动时不重组整列;与 `HistoryPager`、`TailFollow` 不打架;读屏逐条可达「跳到:…」。
 - 参照(同是 Compose,别改它):`/Users/gaozimeng/Learn/mine/Vela/.worktree/message-rail-phone/android/app/src/main/kotlin/com/gaozimeng/vela/android/ui/` 的 RailMarks.kt、RailGesture.kt、MessageRail.kt。它踩过的坑:快速一划即松手时,松手回调读到重组前的旧状态会不跳,要用手势里自己记的那份。
 
-## 剩下的
+## 接手时列的剩余事项(都已做完)
 
 1. 收完指示条:测试、截图逐张看过、提交。`UserMarks.kt` 等若与上面要求不一致就改到一致。
 2. 全量验证:`HerdrBridgeKit` 下 swift test;Android 单测与截图、spotless、assembleRelease;iOS 能编译(跑不了就说明)。

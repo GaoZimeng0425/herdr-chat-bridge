@@ -76,7 +76,7 @@ func spokenText(_ content: String) -> String? {
 
 /// 别的会话、队友发来的消息：Claude Code 以 user 身份写进会话（队友那种连 isMeta 与来源都不带），开头是固定结构——
 /// 可有可无的一句说明、紧接着带发送者的标签（一条里可以有好几段）、收尾标签之后要么没有字、要么是 Claude Code 加的
-/// 一段说明（现有两种，开头都提到「Claude session」）。返回（第一个）发送者；不是这种消息 → nil。
+/// 一段说明（`peerMessageFootnotes`）。返回（第一个）发送者；不是这种消息 → nil。
 /// 只认整条都是这个结构：你自己话里引用这些字样、贴一段再接着往下说，都不算。
 func peerMessageSender(_ content: String) -> String? {
   var rest = Substring(content)
@@ -86,12 +86,19 @@ func peerMessageSender(_ content: String) -> String? {
     let open = "<\(tag) \(attribute)=\""
     guard rest.hasPrefix(open), let close = rest.range(of: "</\(tag)>", options: .backwards) else { continue }
     let tail = rest[close.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
-    guard tail.isEmpty || tail.prefix(60).contains("Claude session") else { continue }
+    guard tail.isEmpty || peerMessageFootnotes.contains(where: tail.hasPrefix) else { continue }
     let sender = rest.dropFirst(open.count).prefix { $0 != "\"" }
     return sender.isEmpty ? nil : String(sender)
   }
   return nil
 }
+
+/// Claude Code 在队友消息后面加的那段说明的固定开头，按标签种类各一种（2026-12-26 本机 1229 条实测，没有第三种）。
+/// 认整句开头而不是认字样：接着说的话里提到「Claude session」的，还是你说的。
+private let peerMessageFootnotes = [
+  "This came from another Claude session",
+  "That \"other Claude session\" is an agent",
+]
 
 /// 正文的文字（字符串正文，或块数组里文字块拼起来的文本，用换行拼）；别的形状 → 空串。
 func plainText(_ content: HcJSON?) -> String {
