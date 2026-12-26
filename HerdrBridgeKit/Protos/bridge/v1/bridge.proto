@@ -33,6 +33,8 @@
 //                                   stream_cancelled 收尾）
 //   session_not_ready  → FAILED_PRECONDITION（刚由 CreateSession 建出来的终端，OpenProjected 会等它就绪（限时 45 秒）；
 //                                   到点仍不是 agent、或停在信任目录确认框 → 这一档，原因跟在 message 里）
+//   no_tab / tab_changed / close_tab_failed → NOT_FOUND / FAILED_PRECONDITION / FAILED_PRECONDITION（关标签页，见
+//                                   AgentsService.InspectTab / CloseTab）
 //   create_session_failed → FAILED_PRECONDITION（new-space-and-session 01：Mac 上的 Herdr 没能把新会话建出来——窗口程序
 //                                   不在、目录无效、命令非零退出或超时；原因跟在 message 里，前缀 "create_session_failed: "）
 syntax = "proto3";
@@ -138,6 +140,15 @@ service AgentsService {
   // （手机据此提示「Herdr 没开」）、目录无效、命令非零退出或超时、找不到可执行文件；参数不合法（没选位置、
   // 新空间没给目录、超长）→ INVALID_ARGUMENT。bridge 不拉起 Herdr，也不换别的方式起终端。
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionReply);
+
+  // 关标签页分两步，都经 Mac 上的 Herdr 窗口程序（不经 hc）。关掉撤不回，所以手机先用 InspectTab 问清这个终端所在
+  // 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那三样。
+  // InspectTab：找不到这个终端的标签页（终端已经不在，或它是没有标签页的子任务）→ NOT_FOUND（no_tab: 原因）。
+  rpc InspectTab(InspectTabRequest) returns (TabInfo);
+
+  // CloseTab：bridge 关之前重查一遍，标签页、终端数、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
+  // （tab_changed），什么都不关。其余失败（Herdr 没开、命令出错或超时）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+  rpc CloseTab(CloseTabRequest) returns (google.protobuf.Empty);
 }
 
 // 命令面板清单：列该终端由 Claude Code Mods（`$.command.list()`）上报的当前可用命令，
@@ -300,6 +311,32 @@ message CreateSessionReply {
   string terminal = 1;  // 新会话的终端地址（拿它调 ChatService.OpenProjected）
   string space = 2;     // 所在空间的 id
   string tab = 3;       // 所在标签页的 id
+}
+
+message InspectTabRequest {
+  string terminal = 1;
+}
+
+message TabInfo {
+  string tab = 1;                     // 标签页 id
+  string tab_name = 2;
+  string space_name = 3;
+  repeated TabTerminal terminals = 4; // 这个标签页里的终端
+  int32 sub_agents = 5;               // 这些终端派出的子任务数（跟着一起结束）
+  bool closes_space = 6;              // 是空间里最后一个标签页：关掉它空间也一起关
+}
+
+message TabTerminal {
+  string terminal = 1;
+  string app = 2;     // agent 种类；空串 = 普通程序
+  string status = 3;  // Herdr 给的状态原文（working / blocked / done / idle…）；空串 = 没有
+}
+
+message CloseTabRequest {
+  string terminal = 1;
+  string tab = 2;            // InspectTab 回的标签页 id；空串 → INVALID_ARGUMENT
+  int32 terminals = 3;       // 确认时看到的终端数
+  bool closes_space = 4;     // 确认时看到的「会不会连空间一起关」
 }
 
 message ListCommandsRequest {

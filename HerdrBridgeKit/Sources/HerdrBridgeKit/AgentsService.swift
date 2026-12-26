@@ -10,6 +10,8 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
   let usage: AccountUsageBoard?
   /// 新建会话的下游（new-space-and-session 01）；nil = 这台 Mac 上没有配 Herdr，新建一律回 FAILED_PRECONDITION。
   let sessionCreator: (any SessionCreator)?
+  /// 关标签页的下游；nil = 这台 Mac 上没有配 Herdr。
+  let tabCloser: (any TabCloser)?
   /// 新建会话的日志出口（每次新建一行，不带第一句内容）；nil = 不记。
   let log: (@Sendable (String) -> Void)?
   /// 建成的终端记在这里，打开它时等它就绪。
@@ -19,12 +21,14 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
     source: any AgentSource,
     usage: AccountUsageBoard? = nil,
     sessionCreator: (any SessionCreator)? = nil,
+    tabCloser: (any TabCloser)? = nil,
     log: (@Sendable (String) -> Void)? = nil,
     fresh: FreshSessions? = nil
   ) {
     self.source = source
     self.usage = usage
     self.sessionCreator = sessionCreator
+    self.tabCloser = tabCloser
     self.log = log
     self.fresh = fresh
   }
@@ -104,6 +108,69 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
     } catch let error as SessionCreatorError {
       log?("新建会话失败：\(Self.describe(newSession)) → \(error)")
       throw RPCError(code: .failedPrecondition, message: "create_session_failed: \(error)")
+    }
+  }
+
+  func inspectTab(
+    request: Bridge_V1_InspectTabRequest,
+    context: ServerContext
+  ) async throws -> Bridge_V1_TabInfo {
+    let closer = try requireTabCloser()
+    do {
+      let tab = try await closer.inspect(terminal: request.terminal)
+      return .with {
+        $0.tab = tab.tab
+        $0.tabName = tab.tabName
+        $0.spaceName = tab.spaceName
+        $0.subAgents = Int32(tab.subAgents)
+        $0.closesSpace = tab.closesSpace
+        $0.terminals = tab.terminals.map { row in
+          .with {
+            $0.terminal = row.terminal
+            $0.app = row.app
+            $0.status = row.status
+          }
+        }
+      }
+    } catch let error as TabCloserError {
+      throw Self.tabError(error)
+    }
+  }
+
+  func closeTab(
+    request: Bridge_V1_CloseTabRequest,
+    context: ServerContext
+  ) async throws -> Google_Protobuf_Empty {
+    let closer = try requireTabCloser()
+    // 空的 id 绝不往下传：Herdr 会把「没给」当成 Mac 上当前那个标签页
+    guard !request.tab.isEmpty else {
+      throw RPCError(code: .invalidArgument, message: "bad_request: 没说关哪个标签页")
+    }
+    do {
+      try await closer.close(
+        terminal: request.terminal,
+        confirmed: TabConfirmation(
+          tab: request.tab, terminals: Int(request.terminals), closesSpace: request.closesSpace))
+      log?("关标签页：terminal=\(request.terminal) tab=\(request.tab)")
+    } catch let error as TabCloserError {
+      log?("关标签页失败：terminal=\(request.terminal) → \(error)")
+      throw Self.tabError(error)
+    }
+    return Google_Protobuf_Empty()
+  }
+
+  private func requireTabCloser() throws -> any TabCloser {
+    guard let tabCloser else {
+      throw RPCError(code: .failedPrecondition, message: "close_tab_failed: 这台 Mac 上没有配 Herdr，关不了标签页")
+    }
+    return tabCloser
+  }
+
+  private static func tabError(_ error: TabCloserError) -> RPCError {
+    switch error {
+    case .noTab: RPCError(code: .notFound, message: "no_tab: \(error)")
+    case .changed: RPCError(code: .failedPrecondition, message: "tab_changed: \(error)")
+    default: RPCError(code: .failedPrecondition, message: "close_tab_failed: \(error)")
     }
   }
 

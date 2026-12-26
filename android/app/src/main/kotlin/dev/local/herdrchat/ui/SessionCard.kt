@@ -1,8 +1,10 @@
 package dev.local.herdrchat.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +58,7 @@ import kotlin.math.roundToInt
  * - 右：相对时间 / 四态状态标记（未读由绿点表达，无状态短字）/ 浅橘圆形 tools 角标
  * - 底：贴边 3dp 上下文用量进度条（裁进 16dp 卡片圆角；窗口为 0 不显示）
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SessionCard(
     item: SessionCardItem,
@@ -63,6 +66,7 @@ fun SessionCard(
     modifier: Modifier = Modifier,
 ) {
     val agent = item.agent
+    val menu = LocalSessionMenu.current
     val spacePrefix = whereSpace(agent.where)
     val whereText = formatWhere(agent.where)
     val metaText = formatCardMeta(agent.branch, agent.model, agent.effort)
@@ -80,7 +84,12 @@ fun SessionCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { onOpen(agent) }
+                .combinedClickable(
+                    onClick = { onOpen(agent) },
+                    onLongClickLabel = if (menu != null) "置顶或关闭" else null,
+                    // 子会话里的普通程序既置不了顶、也没有自己的标签页
+                    onLongClick = menu?.takeIf { agent.isAgent }?.let { open -> { open(agent) } },
+                )
                 .padding(
                     start = cardInnerPadding,
                     end = cardInnerPadding,

@@ -56,6 +56,7 @@ class GrpcBridgeClient(
         const val UNARY_DEADLINE_SECONDS = 10L
         const val HISTORY_DEADLINE_SECONDS = 15L
         const val CREATE_DEADLINE_SECONDS = 15L // 新建会话：bridge 那边限时 10 秒
+        const val TAB_DEADLINE_SECONDS = 20L // 关标签页：bridge 那边查一次、关一次，各限时 5 秒
     }
 
     /** 可以挨个试的地址（multi-network），排第一的先试；[token] 每个 RPC 上带 */
@@ -273,6 +274,38 @@ class GrpcBridgeClient(
         ).createSession(builder.build(), authMetadata())
         return reply.terminal
     }
+
+    /** 关标签页前问一遍里面有什么（unary；Mac 上要起一次子进程）。 */
+    suspend fun inspectTab(terminal: String): TabInfo {
+        val reply = agentsStub(TAB_DEADLINE_SECONDS)
+            .inspectTab(Bridge.InspectTabRequest.newBuilder().setTerminal(terminal).build(), authMetadata())
+        return TabInfo(
+            tab = reply.tab,
+            tabName = reply.tabName,
+            spaceName = reply.spaceName,
+            terminals = reply.terminalsList.map { TabTerminal(it.terminal, it.app, it.status) },
+            subAgents = reply.subAgents,
+            closesSpace = reply.closesSpace,
+        )
+    }
+
+    /** 关掉用户确认过的那个标签页；和确认时不一样了抛 FAILED_PRECONDITION（tab_changed）。 */
+    suspend fun closeTab(terminal: String, seen: TabInfo) {
+        agentsStub(TAB_DEADLINE_SECONDS).closeTab(
+            Bridge.CloseTabRequest.newBuilder()
+                .setTerminal(terminal)
+                .setTab(seen.tab)
+                .setTerminals(seen.terminals.size)
+                .setClosesSpace(seen.closesSpace)
+                .build(),
+            authMetadata(),
+        )
+    }
+
+    private suspend fun agentsStub(deadlineSeconds: Long) = AgentsServiceGrpcKt.AgentsServiceCoroutineStub(
+        requireChannel(),
+        CallOptions.DEFAULT.withDeadlineAfter(deadlineSeconds, TimeUnit.SECONDS),
+    )
 
     /** 回答工具权限确认（按 requestId；先答者生效，晚到的抛 ABORTED）。 */
     suspend fun answerPermission(terminal: String, requestId: String, allow: Boolean) {

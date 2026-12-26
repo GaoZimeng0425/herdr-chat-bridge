@@ -69,6 +69,19 @@ data class ChatMessage(
     val notice: Notice? = null,
 )
 
+/** 关标签页前问到的：这个终端所在的标签页里有什么。 */
+data class TabInfo(
+    val tab: String,
+    val tabName: String = "",
+    val spaceName: String = "",
+    val terminals: List<TabTerminal> = emptyList(),
+    val subAgents: Int = 0,
+    val closesSpace: Boolean = false,
+)
+
+/** [app] 空串 = 普通程序。 */
+data class TabTerminal(val terminal: String, val app: String = "", val status: String = "")
+
 /** 提示行（message-model 06）：会话里发生过的事，画成一行居中小字，不是谁说的话。API 出错带原文，队友消息带发送者名。 */
 data class Notice(val kind: Kind, val text: String = "") {
     enum class Kind { Compacted, Interrupted, ApiError, PeerMessage }

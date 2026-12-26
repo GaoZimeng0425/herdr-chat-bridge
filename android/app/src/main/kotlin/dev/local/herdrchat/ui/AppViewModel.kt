@@ -35,6 +35,7 @@ import dev.local.herdrchat.chat.dismiss
 import dev.local.herdrchat.chat.openFailureReason
 import dev.local.herdrchat.chat.show
 import dev.local.herdrchat.chat.toRequest
+import dev.local.herdrchat.chat.withPinOverrides
 import dev.local.herdrchat.fontScaleKey
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeEvent
@@ -47,6 +48,7 @@ import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.SessionInfo
 import dev.local.herdrchat.net.SessionSwitchReopener
+import dev.local.herdrchat.net.TabInfo
 import dev.local.herdrchat.net.ToolDetail
 import dev.local.herdrchat.net.candidateOrder
 import dev.local.herdrchat.net.encodeAddresses
@@ -182,7 +184,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private var terminalScreenTerminal: String? = null
     private var terminalScreenUi: TerminalScreenUi = TerminalScreenUi.Loading
     private var screenJob: Job? = null
-    private val client = GrpcBridgeClient(
+    private val client: GrpcBridgeClient = GrpcBridgeClient(
         viewModelScope,
         onEvent = { event ->
             // 同终端的新整串（重开、重连）：取消在途翻页并作废其代次，防止旧页晚到回灌
@@ -198,6 +200,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             if (event is BridgeEvent.AgentsSnapshot || event is BridgeEvent.AgentUpdated ||
                 event is BridgeEvent.AgentGone
             ) {
+                sessionActions.onAgents(store.agents, snapshot = event is BridgeEvent.AgentsSnapshot)
                 writeWidgetSnapshot()
                 markSeenIfDue()
             }
@@ -245,6 +248,38 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
     fun consumeCreatedTerminal() {
         _createdTerminal.value = null
+    }
+
+    /** 长按会话卡片的面板（置顶、关标签页）。 */
+    val sessionActions: SessionActionsController = SessionActionsController(
+        scope = viewModelScope,
+        calls = object : SessionActionCalls {
+            override suspend fun setLabel(terminal: String, key: String, value: String): Unit = client.setLabel(terminal, key, value)
+            override suspend fun inspectTab(terminal: String): TabInfo = client.inspectTab(terminal)
+            override suspend fun closeTab(terminal: String, seen: TabInfo): Unit = client.closeTab(terminal, seen)
+        },
+        say = { AppToast.show(context, it, Toast.LENGTH_LONG) },
+        onChanged = { publish() },
+        onClosed = ::onTabClosed,
+    )
+
+    /** 刚关掉标签页的终端：给根导航的一次性信号（开着它们的页面退回列表），拿走即清。 */
+    private val _closedTerminals = MutableStateFlow<Set<String>>(emptySet())
+    val closedTerminals: StateFlow<Set<String>> = _closedTerminals
+
+    fun consumeClosedTerminals() {
+        _closedTerminals.value = emptySet()
+    }
+
+    private fun onTabClosed(terminals: Set<String>) {
+        // 先收流：终端结束后流会以错误收尾，别让它变成「加载失败」
+        if (store.openTerminal in terminals) {
+            openJob?.cancel()
+            openJob = null
+            store.close()
+        }
+        _closedTerminals.value = terminals
+        publish()
     }
 
     private val sessionCreation = SessionCreation { request -> client.createSession(request) }
@@ -735,7 +770,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
         _snapshot.value = Snapshot(
             connState = connState,
             bridgeStatus = store.bridgeStatus,
-            agents = store.agents,
+            agents = store.agents.withPinOverrides(sessionActions.pinOverrides),
             spaces = store.spaces,
             openTerminal = store.openTerminal,
             messages = store.messages,

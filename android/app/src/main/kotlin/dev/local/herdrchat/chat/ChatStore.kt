@@ -143,6 +143,13 @@ class ChatStore {
         earlierAnchor = ""
     }
 
+    /** 这条会话被关掉了：不再算开着。 */
+    fun close() {
+        open("")
+        openTerminal = null
+        loading = false
+    }
+
     /** 整串没回来（超时/流错误）：停转圈，UI 出错误 + 重试。 */
     fun markOpenFailed(reason: String? = null) {
         if (!loading) return

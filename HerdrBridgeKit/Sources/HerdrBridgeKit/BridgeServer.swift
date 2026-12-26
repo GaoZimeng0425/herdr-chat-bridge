@@ -85,6 +85,7 @@ public struct BridgeServer: Sendable {
     usage: AccountUsageBoard? = nil,
     sessionCreator: (any SessionCreator)? = nil,
     sessionLog: (@Sendable (String) -> Void)? = nil,
+    tabCloser: (any TabCloser)? = nil,
     freshSessionWait: FreshSessionWait = FreshSessionWait(),
     config: Config = Config()
   ) async throws -> BridgeServer {
@@ -108,7 +109,8 @@ public struct BridgeServer: Sendable {
       )
       var services: [any RegistrableRPCService] = [
         ChatService(source: chat, fresh: fresh),
-        AgentsService(source: agents, usage: usage, sessionCreator: sessionCreator, log: sessionLog, fresh: fresh),
+        AgentsService(source: agents, usage: usage, sessionCreator: sessionCreator, tabCloser: tabCloser,
+          log: sessionLog, fresh: fresh),
       ]
       if let commands {
         services.append(CommandsService(agents: agents, commands: commands))

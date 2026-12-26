@@ -43,6 +43,8 @@
 ///                                   stream_cancelled 收尾）
 ///   session_not_ready  → FAILED_PRECONDITION（刚由 CreateSession 建出来的终端，OpenProjected 会等它就绪（限时 45 秒）；
 ///                                   到点仍不是 agent、或停在信任目录确认框 → 这一档，原因跟在 message 里）
+///   no_tab / tab_changed / close_tab_failed → NOT_FOUND / FAILED_PRECONDITION / FAILED_PRECONDITION（关标签页，见
+///                                   AgentsService.InspectTab / CloseTab）
 ///   create_session_failed → FAILED_PRECONDITION（new-space-and-session 01：Mac 上的 Herdr 没能把新会话建出来——窗口程序
 ///                                   不在、目录无效、命令非零退出或超时；原因跟在 message 里，前缀 "create_session_failed: "）
 
@@ -773,6 +775,83 @@ public nonisolated struct Bridge_V1_CreateSessionReply: Sendable {
 
   /// 所在标签页的 id
   public var tab: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Bridge_V1_InspectTabRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var terminal: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Bridge_V1_TabInfo: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// 标签页 id
+  public var tab: String = String()
+
+  public var tabName: String = String()
+
+  public var spaceName: String = String()
+
+  /// 这个标签页里的终端
+  public var terminals: [Bridge_V1_TabTerminal] = []
+
+  /// 这些终端派出的子任务数（跟着一起结束）
+  public var subAgents: Int32 = 0
+
+  /// 是空间里最后一个标签页：关掉它空间也一起关
+  public var closesSpace: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Bridge_V1_TabTerminal: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var terminal: String = String()
+
+  /// agent 种类；空串 = 普通程序
+  public var app: String = String()
+
+  /// Herdr 给的状态原文（working / blocked / done / idle…）；空串 = 没有
+  public var status: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Bridge_V1_CloseTabRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var terminal: String = String()
+
+  /// InspectTab 回的标签页 id；空串 → INVALID_ARGUMENT
+  public var tab: String = String()
+
+  /// 确认时看到的终端数
+  public var terminals: Int32 = 0
+
+  /// 确认时看到的「会不会连空间一起关」
+  public var closesSpace: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -2833,6 +2912,176 @@ nonisolated extension Bridge_V1_CreateSessionReply: SwiftProtobuf.Message, Swift
     if lhs.terminal != rhs.terminal {return false}
     if lhs.space != rhs.space {return false}
     if lhs.tab != rhs.tab {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_InspectTabRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".InspectTabRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.terminal) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.terminal.isEmpty {
+      try visitor.visitSingularStringField(value: self.terminal, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_InspectTabRequest, rhs: Bridge_V1_InspectTabRequest) -> Bool {
+    if lhs.terminal != rhs.terminal {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_TabInfo: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TabInfo"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}tab\0\u{3}tab_name\0\u{3}space_name\0\u{1}terminals\0\u{3}sub_agents\0\u{3}closes_space\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.tab) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.tabName) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.spaceName) }()
+      case 4: try { try decoder.decodeRepeatedMessageField(value: &self.terminals) }()
+      case 5: try { try decoder.decodeSingularInt32Field(value: &self.subAgents) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.closesSpace) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.tab.isEmpty {
+      try visitor.visitSingularStringField(value: self.tab, fieldNumber: 1)
+    }
+    if !self.tabName.isEmpty {
+      try visitor.visitSingularStringField(value: self.tabName, fieldNumber: 2)
+    }
+    if !self.spaceName.isEmpty {
+      try visitor.visitSingularStringField(value: self.spaceName, fieldNumber: 3)
+    }
+    if !self.terminals.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.terminals, fieldNumber: 4)
+    }
+    if self.subAgents != 0 {
+      try visitor.visitSingularInt32Field(value: self.subAgents, fieldNumber: 5)
+    }
+    if self.closesSpace != false {
+      try visitor.visitSingularBoolField(value: self.closesSpace, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_TabInfo, rhs: Bridge_V1_TabInfo) -> Bool {
+    if lhs.tab != rhs.tab {return false}
+    if lhs.tabName != rhs.tabName {return false}
+    if lhs.spaceName != rhs.spaceName {return false}
+    if lhs.terminals != rhs.terminals {return false}
+    if lhs.subAgents != rhs.subAgents {return false}
+    if lhs.closesSpace != rhs.closesSpace {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_TabTerminal: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TabTerminal"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}app\0\u{1}status\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.terminal) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.app) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.status) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.terminal.isEmpty {
+      try visitor.visitSingularStringField(value: self.terminal, fieldNumber: 1)
+    }
+    if !self.app.isEmpty {
+      try visitor.visitSingularStringField(value: self.app, fieldNumber: 2)
+    }
+    if !self.status.isEmpty {
+      try visitor.visitSingularStringField(value: self.status, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_TabTerminal, rhs: Bridge_V1_TabTerminal) -> Bool {
+    if lhs.terminal != rhs.terminal {return false}
+    if lhs.app != rhs.app {return false}
+    if lhs.status != rhs.status {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_CloseTabRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CloseTabRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}tab\0\u{1}terminals\0\u{3}closes_space\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.terminal) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.tab) }()
+      case 3: try { try decoder.decodeSingularInt32Field(value: &self.terminals) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.closesSpace) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.terminal.isEmpty {
+      try visitor.visitSingularStringField(value: self.terminal, fieldNumber: 1)
+    }
+    if !self.tab.isEmpty {
+      try visitor.visitSingularStringField(value: self.tab, fieldNumber: 2)
+    }
+    if self.terminals != 0 {
+      try visitor.visitSingularInt32Field(value: self.terminals, fieldNumber: 3)
+    }
+    if self.closesSpace != false {
+      try visitor.visitSingularBoolField(value: self.closesSpace, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_CloseTabRequest, rhs: Bridge_V1_CloseTabRequest) -> Bool {
+    if lhs.terminal != rhs.terminal {return false}
+    if lhs.tab != rhs.tab {return false}
+    if lhs.terminals != rhs.terminals {return false}
+    if lhs.closesSpace != rhs.closesSpace {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -33,6 +33,8 @@
 ///                                   stream_cancelled 收尾）
 ///   session_not_ready  → FAILED_PRECONDITION（刚由 CreateSession 建出来的终端，OpenProjected 会等它就绪（限时 45 秒）；
 ///                                   到点仍不是 agent、或停在信任目录确认框 → 这一档，原因跟在 message 里）
+///   no_tab / tab_changed / close_tab_failed → NOT_FOUND / FAILED_PRECONDITION / FAILED_PRECONDITION（关标签页，见
+///                                   AgentsService.InspectTab / CloseTab）
 ///   create_session_failed → FAILED_PRECONDITION（new-space-and-session 01：Mac 上的 Herdr 没能把新会话建出来——窗口程序
 ///                                   不在、目录无效、命令非零退出或超时；原因跟在 message 里，前缀 "create_session_failed: "）
 
@@ -2483,11 +2485,39 @@ public enum Bridge_V1_AgentsService: Sendable {
                 type: .unary
             )
         }
+        /// Namespace for "InspectTab" metadata.
+        public enum InspectTab: Sendable {
+            /// Request type for "InspectTab".
+            public typealias Input = Bridge_V1_InspectTabRequest
+            /// Response type for "InspectTab".
+            public typealias Output = Bridge_V1_TabInfo
+            /// Descriptor for "InspectTab".
+            public static let descriptor = GRPCCore.MethodDescriptor(
+                service: GRPCCore.ServiceDescriptor(fullyQualifiedService: "bridge.v1.AgentsService"),
+                method: "InspectTab",
+                type: .unary
+            )
+        }
+        /// Namespace for "CloseTab" metadata.
+        public enum CloseTab: Sendable {
+            /// Request type for "CloseTab".
+            public typealias Input = Bridge_V1_CloseTabRequest
+            /// Response type for "CloseTab".
+            public typealias Output = SwiftProtobuf.Google_Protobuf_Empty
+            /// Descriptor for "CloseTab".
+            public static let descriptor = GRPCCore.MethodDescriptor(
+                service: GRPCCore.ServiceDescriptor(fullyQualifiedService: "bridge.v1.AgentsService"),
+                method: "CloseTab",
+                type: .unary
+            )
+        }
         /// Descriptors for all methods in the "bridge.v1.AgentsService" service.
         public static let descriptors: [GRPCCore.MethodDescriptor] = [
             Watch.descriptor,
             Label.descriptor,
-            CreateSession.descriptor
+            CreateSession.descriptor,
+            InspectTab.descriptor,
+            CloseTab.descriptor
         ]
     }
 }
@@ -2590,6 +2620,45 @@ extension Bridge_V1_AgentsService {
             request: GRPCCore.StreamingServerRequest<Bridge_V1_CreateSessionRequest>,
             context: GRPCCore.ServerContext
         ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_CreateSessionReply>
+
+        /// Handle the "InspectTab" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 关标签页分两步，都经 Mac 上的 Herdr 窗口程序（不经 hc）。关掉撤不回，所以手机先用 InspectTab 问清这个终端所在
+        /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那三样。
+        /// > InspectTab：找不到这个终端的标签页（终端已经不在，或它是没有标签页的子任务）→ NOT_FOUND（no_tab: 原因）。
+        ///
+        /// - Parameters:
+        ///   - request: A streaming request of `Bridge_V1_InspectTabRequest` messages.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A streaming response of `Bridge_V1_TabInfo` messages.
+        func inspectTab(
+            request: GRPCCore.StreamingServerRequest<Bridge_V1_InspectTabRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_TabInfo>
+
+        /// Handle the "CloseTab" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > CloseTab：bridge 关之前重查一遍，标签页、终端数、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
+        /// > （tab_changed），什么都不关。其余失败（Herdr 没开、命令出错或超时）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+        ///
+        /// - Parameters:
+        ///   - request: A streaming request of `Bridge_V1_CloseTabRequest` messages.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A streaming response of `SwiftProtobuf.Google_Protobuf_Empty` messages.
+        func closeTab(
+            request: GRPCCore.StreamingServerRequest<Bridge_V1_CloseTabRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.StreamingServerResponse<SwiftProtobuf.Google_Protobuf_Empty>
     }
 
     /// Service protocol for the "bridge.v1.AgentsService" service.
@@ -2676,6 +2745,45 @@ extension Bridge_V1_AgentsService {
             request: GRPCCore.ServerRequest<Bridge_V1_CreateSessionRequest>,
             context: GRPCCore.ServerContext
         ) async throws -> GRPCCore.ServerResponse<Bridge_V1_CreateSessionReply>
+
+        /// Handle the "InspectTab" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 关标签页分两步，都经 Mac 上的 Herdr 窗口程序（不经 hc）。关掉撤不回，所以手机先用 InspectTab 问清这个终端所在
+        /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那三样。
+        /// > InspectTab：找不到这个终端的标签页（终端已经不在，或它是没有标签页的子任务）→ NOT_FOUND（no_tab: 原因）。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_InspectTabRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A response containing a single `Bridge_V1_TabInfo` message.
+        func inspectTab(
+            request: GRPCCore.ServerRequest<Bridge_V1_InspectTabRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.ServerResponse<Bridge_V1_TabInfo>
+
+        /// Handle the "CloseTab" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > CloseTab：bridge 关之前重查一遍，标签页、终端数、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
+        /// > （tab_changed），什么都不关。其余失败（Herdr 没开、命令出错或超时）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_CloseTabRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A response containing a single `SwiftProtobuf.Google_Protobuf_Empty` message.
+        func closeTab(
+            request: GRPCCore.ServerRequest<Bridge_V1_CloseTabRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.ServerResponse<SwiftProtobuf.Google_Protobuf_Empty>
     }
 
     /// Simple service protocol for the "bridge.v1.AgentsService" service.
@@ -2761,6 +2869,45 @@ extension Bridge_V1_AgentsService {
             request: Bridge_V1_CreateSessionRequest,
             context: GRPCCore.ServerContext
         ) async throws -> Bridge_V1_CreateSessionReply
+
+        /// Handle the "InspectTab" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 关标签页分两步，都经 Mac 上的 Herdr 窗口程序（不经 hc）。关掉撤不回，所以手机先用 InspectTab 问清这个终端所在
+        /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那三样。
+        /// > InspectTab：找不到这个终端的标签页（终端已经不在，或它是没有标签页的子任务）→ NOT_FOUND（no_tab: 原因）。
+        ///
+        /// - Parameters:
+        ///   - request: A `Bridge_V1_InspectTabRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A `Bridge_V1_TabInfo` to respond with.
+        func inspectTab(
+            request: Bridge_V1_InspectTabRequest,
+            context: GRPCCore.ServerContext
+        ) async throws -> Bridge_V1_TabInfo
+
+        /// Handle the "CloseTab" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > CloseTab：bridge 关之前重查一遍，标签页、终端数、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
+        /// > （tab_changed），什么都不关。其余失败（Herdr 没开、命令出错或超时）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+        ///
+        /// - Parameters:
+        ///   - request: A `Bridge_V1_CloseTabRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A `SwiftProtobuf.Google_Protobuf_Empty` to respond with.
+        func closeTab(
+            request: Bridge_V1_CloseTabRequest,
+            context: GRPCCore.ServerContext
+        ) async throws -> SwiftProtobuf.Google_Protobuf_Empty
     }
 }
 
@@ -2801,6 +2948,28 @@ extension Bridge_V1_AgentsService.StreamingServiceProtocol {
                 )
             }
         )
+        router.registerHandler(
+            forMethod: Bridge_V1_AgentsService.Method.InspectTab.descriptor,
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_InspectTabRequest>(),
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_TabInfo>(),
+            handler: { request, context in
+                try await self.inspectTab(
+                    request: request,
+                    context: context
+                )
+            }
+        )
+        router.registerHandler(
+            forMethod: Bridge_V1_AgentsService.Method.CloseTab.descriptor,
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_CloseTabRequest>(),
+            serializer: GRPCProtobuf.ProtobufSerializer<SwiftProtobuf.Google_Protobuf_Empty>(),
+            handler: { request, context in
+                try await self.closeTab(
+                    request: request,
+                    context: context
+                )
+            }
+        )
     }
 }
 
@@ -2834,6 +3003,28 @@ extension Bridge_V1_AgentsService.ServiceProtocol {
         context: GRPCCore.ServerContext
     ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_CreateSessionReply> {
         let response = try await self.createSession(
+            request: GRPCCore.ServerRequest(stream: request),
+            context: context
+        )
+        return GRPCCore.StreamingServerResponse(single: response)
+    }
+
+    public func inspectTab(
+        request: GRPCCore.StreamingServerRequest<Bridge_V1_InspectTabRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_TabInfo> {
+        let response = try await self.inspectTab(
+            request: GRPCCore.ServerRequest(stream: request),
+            context: context
+        )
+        return GRPCCore.StreamingServerResponse(single: response)
+    }
+
+    public func closeTab(
+        request: GRPCCore.StreamingServerRequest<Bridge_V1_CloseTabRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.StreamingServerResponse<SwiftProtobuf.Google_Protobuf_Empty> {
+        let response = try await self.closeTab(
             request: GRPCCore.ServerRequest(stream: request),
             context: context
         )
@@ -2880,6 +3071,32 @@ extension Bridge_V1_AgentsService.SimpleServiceProtocol {
     ) async throws -> GRPCCore.ServerResponse<Bridge_V1_CreateSessionReply> {
         return GRPCCore.ServerResponse<Bridge_V1_CreateSessionReply>(
             message: try await self.createSession(
+                request: request.message,
+                context: context
+            ),
+            metadata: [:]
+        )
+    }
+
+    public func inspectTab(
+        request: GRPCCore.ServerRequest<Bridge_V1_InspectTabRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.ServerResponse<Bridge_V1_TabInfo> {
+        return GRPCCore.ServerResponse<Bridge_V1_TabInfo>(
+            message: try await self.inspectTab(
+                request: request.message,
+                context: context
+            ),
+            metadata: [:]
+        )
+    }
+
+    public func closeTab(
+        request: GRPCCore.ServerRequest<Bridge_V1_CloseTabRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.ServerResponse<SwiftProtobuf.Google_Protobuf_Empty> {
+        return GRPCCore.ServerResponse<SwiftProtobuf.Google_Protobuf_Empty>(
+            message: try await self.closeTab(
                 request: request.message,
                 context: context
             ),
@@ -2987,6 +3204,55 @@ extension Bridge_V1_AgentsService {
             deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_CreateSessionReply>,
             options: GRPCCore.CallOptions,
             onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_CreateSessionReply>) async throws -> Result
+        ) async throws -> Result where Result: Sendable
+
+        /// Call the "InspectTab" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 关标签页分两步，都经 Mac 上的 Herdr 窗口程序（不经 hc）。关掉撤不回，所以手机先用 InspectTab 问清这个终端所在
+        /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那三样。
+        /// > InspectTab：找不到这个终端的标签页（终端已经不在，或它是没有标签页的子任务）→ NOT_FOUND（no_tab: 原因）。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_InspectTabRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_InspectTabRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_TabInfo` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        func inspectTab<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_InspectTabRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_InspectTabRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_TabInfo>,
+            options: GRPCCore.CallOptions,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_TabInfo>) async throws -> Result
+        ) async throws -> Result where Result: Sendable
+
+        /// Call the "CloseTab" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > CloseTab：bridge 关之前重查一遍，标签页、终端数、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
+        /// > （tab_changed），什么都不关。其余失败（Herdr 没开、命令出错或超时）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_CloseTabRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_CloseTabRequest` messages.
+        ///   - deserializer: A deserializer for `SwiftProtobuf.Google_Protobuf_Empty` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        func closeTab<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_CloseTabRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_CloseTabRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<SwiftProtobuf.Google_Protobuf_Empty>,
+            options: GRPCCore.CallOptions,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<SwiftProtobuf.Google_Protobuf_Empty>) async throws -> Result
         ) async throws -> Result where Result: Sendable
     }
 
@@ -3128,6 +3394,77 @@ extension Bridge_V1_AgentsService {
                 onResponse: handleResponse
             )
         }
+
+        /// Call the "InspectTab" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 关标签页分两步，都经 Mac 上的 Herdr 窗口程序（不经 hc）。关掉撤不回，所以手机先用 InspectTab 问清这个终端所在
+        /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那三样。
+        /// > InspectTab：找不到这个终端的标签页（终端已经不在，或它是没有标签页的子任务）→ NOT_FOUND（no_tab: 原因）。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_InspectTabRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_InspectTabRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_TabInfo` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        public func inspectTab<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_InspectTabRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_InspectTabRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_TabInfo>,
+            options: GRPCCore.CallOptions = .defaults,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_TabInfo>) async throws -> Result = { response in
+                try response.message
+            }
+        ) async throws -> Result where Result: Sendable {
+            try await self.client.unary(
+                request: request,
+                descriptor: Bridge_V1_AgentsService.Method.InspectTab.descriptor,
+                serializer: serializer,
+                deserializer: deserializer,
+                options: options,
+                onResponse: handleResponse
+            )
+        }
+
+        /// Call the "CloseTab" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > CloseTab：bridge 关之前重查一遍，标签页、终端数、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
+        /// > （tab_changed），什么都不关。其余失败（Herdr 没开、命令出错或超时）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_CloseTabRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_CloseTabRequest` messages.
+        ///   - deserializer: A deserializer for `SwiftProtobuf.Google_Protobuf_Empty` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        public func closeTab<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_CloseTabRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_CloseTabRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<SwiftProtobuf.Google_Protobuf_Empty>,
+            options: GRPCCore.CallOptions = .defaults,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<SwiftProtobuf.Google_Protobuf_Empty>) async throws -> Result = { response in
+                try response.message
+            }
+        ) async throws -> Result where Result: Sendable {
+            try await self.client.unary(
+                request: request,
+                descriptor: Bridge_V1_AgentsService.Method.CloseTab.descriptor,
+                serializer: serializer,
+                deserializer: deserializer,
+                options: options,
+                onResponse: handleResponse
+            )
+        }
     }
 }
 
@@ -3233,6 +3570,67 @@ extension Bridge_V1_AgentsService.ClientProtocol {
             request: request,
             serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_CreateSessionRequest>(),
             deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_CreateSessionReply>(),
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "InspectTab" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 关标签页分两步，都经 Mac 上的 Herdr 窗口程序（不经 hc）。关掉撤不回，所以手机先用 InspectTab 问清这个终端所在
+    /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那三样。
+    /// > InspectTab：找不到这个终端的标签页（终端已经不在，或它是没有标签页的子任务）→ NOT_FOUND（no_tab: 原因）。
+    ///
+    /// - Parameters:
+    ///   - request: A request containing a single `Bridge_V1_InspectTabRequest` message.
+    ///   - options: Options to apply to this RPC.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func inspectTab<Result>(
+        request: GRPCCore.ClientRequest<Bridge_V1_InspectTabRequest>,
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_TabInfo>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        try await self.inspectTab(
+            request: request,
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_InspectTabRequest>(),
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_TabInfo>(),
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "CloseTab" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > CloseTab：bridge 关之前重查一遍，标签页、终端数、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
+    /// > （tab_changed），什么都不关。其余失败（Herdr 没开、命令出错或超时）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+    ///
+    /// - Parameters:
+    ///   - request: A request containing a single `Bridge_V1_CloseTabRequest` message.
+    ///   - options: Options to apply to this RPC.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func closeTab<Result>(
+        request: GRPCCore.ClientRequest<Bridge_V1_CloseTabRequest>,
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<SwiftProtobuf.Google_Protobuf_Empty>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        try await self.closeTab(
+            request: request,
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_CloseTabRequest>(),
+            deserializer: GRPCProtobuf.ProtobufDeserializer<SwiftProtobuf.Google_Protobuf_Empty>(),
             options: options,
             onResponse: handleResponse
         )
@@ -3352,6 +3750,75 @@ extension Bridge_V1_AgentsService.ClientProtocol {
             metadata: metadata
         )
         return try await self.createSession(
+            request: request,
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "InspectTab" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 关标签页分两步，都经 Mac 上的 Herdr 窗口程序（不经 hc）。关掉撤不回，所以手机先用 InspectTab 问清这个终端所在
+    /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那三样。
+    /// > InspectTab：找不到这个终端的标签页（终端已经不在，或它是没有标签页的子任务）→ NOT_FOUND（no_tab: 原因）。
+    ///
+    /// - Parameters:
+    ///   - message: request message to send.
+    ///   - metadata: Additional metadata to send, defaults to empty.
+    ///   - options: Options to apply to this RPC, defaults to `.defaults`.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func inspectTab<Result>(
+        _ message: Bridge_V1_InspectTabRequest,
+        metadata: GRPCCore.Metadata = [:],
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_TabInfo>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        let request = GRPCCore.ClientRequest<Bridge_V1_InspectTabRequest>(
+            message: message,
+            metadata: metadata
+        )
+        return try await self.inspectTab(
+            request: request,
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "CloseTab" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > CloseTab：bridge 关之前重查一遍，标签页、终端数、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
+    /// > （tab_changed），什么都不关。其余失败（Herdr 没开、命令出错或超时）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+    ///
+    /// - Parameters:
+    ///   - message: request message to send.
+    ///   - metadata: Additional metadata to send, defaults to empty.
+    ///   - options: Options to apply to this RPC, defaults to `.defaults`.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func closeTab<Result>(
+        _ message: Bridge_V1_CloseTabRequest,
+        metadata: GRPCCore.Metadata = [:],
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<SwiftProtobuf.Google_Protobuf_Empty>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        let request = GRPCCore.ClientRequest<Bridge_V1_CloseTabRequest>(
+            message: message,
+            metadata: metadata
+        )
+        return try await self.closeTab(
             request: request,
             options: options,
             onResponse: handleResponse
