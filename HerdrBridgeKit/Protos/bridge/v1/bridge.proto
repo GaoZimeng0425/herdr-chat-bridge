@@ -31,6 +31,8 @@
 //   adapter_stream_ended   → UNAVAILABLE（agent-adapters 01：适配器交出的会话内容流没人停却自己走完了——适配器
 //                                   出了事，这条会话流随之结束，客户端重开。正常只会以 session_switched /
 //                                   stream_cancelled 收尾）
+//   session_not_ready  → FAILED_PRECONDITION（刚由 CreateSession 建出来的终端，OpenProjected 会等它就绪（限时 45 秒）；
+//                                   到点仍不是 agent、或停在信任目录确认框 → 这一档，原因跟在 message 里）
 //   create_session_failed → FAILED_PRECONDITION（new-space-and-session 01：Mac 上的 Herdr 没能把新会话建出来——窗口程序
 //                                   不在、目录无效、命令非零退出或超时；原因跟在 message 里，前缀 "create_session_failed: "）
 syntax = "proto3";

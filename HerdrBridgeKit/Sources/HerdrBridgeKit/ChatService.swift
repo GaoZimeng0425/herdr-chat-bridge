@@ -6,6 +6,8 @@ import SwiftProtobuf
 /// OpenProjected 流的「首条 = 整串」契约在这里钉住（服务层，不是数据源）。
 struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
   let source: any ChatSource
+  /// 刚新建的会话打开时要等它就绪（`FreshSessions`）。
+  let fresh: FreshSessions
 
   /// OpenProjected 的 limit 没给时取的条数（message-model 07）：打开给最后一屏够用的条数，更早的滑到顶自动翻。
   /// 一条至少占一行（AI 条目常是好几块），50 条盖得住 Pad 横竖屏一整屏还有余量，滑到顶的触发不会在打开时就点着。
@@ -14,8 +16,9 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
   /// HistoryProjected 的 limit 没给时一页取的条数（spec：翻页取之前 50 条）。
   static let defaultProjectedPageLimit = 50
 
-  init(source: any ChatSource) {
+  init(source: any ChatSource, fresh: FreshSessions = FreshSessions()) {
     self.source = source
+    self.fresh = fresh
   }
 
   func openProjected(
@@ -26,7 +29,7 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
     let limit = request.limit > 0 ? Int(request.limit) : Self.defaultProjectedLimit
     let subscription: ProjectedSubscription?
     do {
-      subscription = try await source.openProjected(terminal: request.terminal, limit: limit)
+      subscription = try await fresh.open(terminal: request.terminal, limit: limit, source: source)
     } catch ChatSourceError.notAnAgent(let terminal) {
       throw RPCError(code: .failedPrecondition, message: "not_an_agent: \(terminal)")
     }

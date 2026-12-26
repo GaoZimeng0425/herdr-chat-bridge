@@ -104,6 +104,10 @@ class ChatStore {
     var openFailed: Boolean = false
         private set
 
+    /** 打开失败的原因（给用户看的一句）；null = 没失败或说不出来。 */
+    var openError: String? = null
+        private set
+
     /** 当前会话的内容有没有人提供（agent-adapters 01，整串带来）：null = 缺省（这种 agent 没有适配器）；见 [unadaptedAgent]。 */
     var adapterState: String? = null
         private set
@@ -132,6 +136,7 @@ class ChatStore {
         answeringPromptId = null
         loading = true
         openFailed = false
+        openError = null
         adapterState = null
         moreHistory = false
         loadingEarlier = false
@@ -139,10 +144,11 @@ class ChatStore {
     }
 
     /** 整串没回来（超时/流错误）：停转圈，UI 出错误 + 重试。 */
-    fun markOpenFailed() {
+    fun markOpenFailed(reason: String? = null) {
         if (!loading) return
         loading = false
         openFailed = true
+        openError = reason
     }
 
     /** 本地占位一条 sending 气泡；unary 回执经 [markSendResult] 落状态。 */
@@ -220,6 +226,7 @@ class ChatStore {
                 projectedCursor = event.cursor
                 loading = false
                 openFailed = false
+                openError = null
                 adapterState = event.adapterState
                 moreHistory = event.more
                 loadingEarlier = false

@@ -22,6 +22,7 @@ import dev.local.herdrchat.chat.LiveBlock
 import dev.local.herdrchat.chat.NewSessionDraft
 import dev.local.herdrchat.chat.PaletteCommand
 import dev.local.herdrchat.chat.SEEN_LABEL
+import dev.local.herdrchat.chat.STARTING_FIRST_EVENT_TIMEOUT_MS
 import dev.local.herdrchat.chat.SeenMarker
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.SessionCreation
@@ -31,6 +32,7 @@ import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.chat.bannerFor
 import dev.local.herdrchat.chat.clearBanner
 import dev.local.herdrchat.chat.dismiss
+import dev.local.herdrchat.chat.openFailureReason
 import dev.local.herdrchat.chat.show
 import dev.local.herdrchat.chat.toRequest
 import dev.local.herdrchat.fontScaleKey
@@ -95,6 +97,10 @@ data class Snapshot(
     val promptError: String? = null,
     val loading: Boolean = false,
     val openFailed: Boolean = false,
+    /** 打开失败的原因，见 [dev.local.herdrchat.chat.openFailureReason]。 */
+    val openError: String? = null,
+    /** 打开着的是刚新建、还没来过整串的会话：转圈处写「正在启动」，先不让发话。 */
+    val starting: Boolean = false,
     /** 当前会话的内容有没有人提供（agent-adapters 01）：null = 这种 agent 没有适配器（或旧 bridge 不带）；会话页空列表时据此说实话。 */
     val adapterState: String? = null,
     /** 还有更早的可翻：滑到顶部自动触发加载。 */
@@ -138,6 +144,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private var connState = BridgeState.Disconnected
     private var openJob: Job? = null
 
+    /** 刚新建、还没来过整串的会话：打开它要等 Claude Code 启动。 */
+    private var startingTerminal: String? = null
+
     /** 退到后台时流是我们主动关的（不是断线）：回前台才自动重开，且只重开这一次。 */
     private var streamPausedByBackground = false
     private var historyJob: Job? = null
@@ -180,6 +189,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             if (event is BridgeEvent.ProjectedList && event.terminal == store.openTerminal) {
                 invalidateHistoryPaging()
                 switchReopener.onList()
+                if (event.terminal == startingTerminal) startingTerminal = null
             }
             // 横幅（parity-1-discover 05）：与事件到达前的会话表比较，先算再并入 store
             val banner = bannerFor(store.agents, event)
@@ -325,6 +335,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             when (outcome) {
                 is CreateSessionOutcome.Created -> {
                     _createSheet.value = CreateSheetUi()
+                    startingTerminal = outcome.terminal
                     _createdTerminal.value = outcome.terminal
                 }
                 is CreateSessionOutcome.Failed -> {
@@ -357,10 +368,14 @@ class AppViewModel(private val context: Context) : ViewModel() {
             if (restored != currentDraft) publish()
             try {
                 // 事件经 onEvent 回流 store
-                client.openProjectedSession(terminal)
+                if (terminal == startingTerminal) {
+                    client.openProjectedSession(terminal, STARTING_FIRST_EVENT_TIMEOUT_MS)
+                } else {
+                    client.openProjectedSession(terminal)
+                }
                 // 正常返回 = 服务端收流。整串到过就只是流结束（等 onReady 重开）；
                 // 仍在 loading 说明一个事件都没来——给错误态而不是无声转圈
-                if (store.loading) store.markOpenFailed()
+                if (store.loading) store.markOpenFailed("Mac 收了流但没给内容")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -371,7 +386,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
                     openChat(terminal)
                     return@launch
                 }
-                store.markOpenFailed()
+                store.markOpenFailed(openFailureReason(e))
             }
             publish()
         }
@@ -731,6 +746,8 @@ class AppViewModel(private val context: Context) : ViewModel() {
             promptError = store.promptError,
             loading = store.loading,
             openFailed = store.openFailed,
+            openError = store.openError,
+            starting = store.openTerminal != null && store.openTerminal == startingTerminal,
             adapterState = store.adapterState,
             moreHistory = store.moreHistory,
             loadingEarlier = store.loadingEarlier,

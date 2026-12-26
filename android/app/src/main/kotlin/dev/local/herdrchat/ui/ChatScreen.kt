@@ -255,6 +255,15 @@ fun ChatScreen(
                 snapshot.openFailed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("会话加载失败", fontSize = 13.sp, color = C.T2)
+                        snapshot.openError?.let { reason ->
+                            Text(
+                                reason,
+                                fontSize = 13.sp,
+                                color = C.T2,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(start = 32.dp, top = 8.dp, end = 32.dp),
+                            )
+                        }
                         Text(
                             "重试",
                             fontSize = 13.sp,
@@ -263,7 +272,7 @@ fun ChatScreen(
                         )
                     }
                 }
-                snapshot.loading -> LoadingState("会话加载中…")
+                snapshot.loading -> LoadingState(if (snapshot.starting) "正在启动 Claude Code…" else "会话加载中…")
                 // 看不到内容的三种情况（没接入 / 没接上 / 不可用）：整串必然是空的——说实话，不说「从手机发第一句」；
                 // 字色用 secondary：暗底上要读得清（agent-adapters 02，用户对低对比敏感）
                 notice != null && blocks.isEmpty() && live.isEmpty() ->
@@ -447,7 +456,8 @@ fun ChatScreen(
                 elapsed = elapsed,
                 onSend = { text ->
                     paletteOpenedByButton = false
-                    onSend(text)
+                    // 还没启动好就发会丢：拦下，草稿留着
+                    if (snapshot.starting) AppToast.show(context, "还在启动，好了再发") else onSend(text)
                 },
                 onInterrupt = onInterrupt,
                 onRetry = onRetry,

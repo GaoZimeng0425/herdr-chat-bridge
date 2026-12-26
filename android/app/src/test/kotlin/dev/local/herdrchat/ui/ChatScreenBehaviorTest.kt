@@ -31,6 +31,19 @@ class ChatScreenBehaviorTest {
 
     private val compose = createComposeRule()
 
+    @Test
+    fun `刚新建的会话转圈处说正在启动`() {
+        show(Snapshot(openTerminal = "t1", loading = true, starting = true))
+        compose.onNodeWithText("正在启动 Claude Code…").assertIsDisplayed()
+    }
+
+    @Test
+    fun `打开失败带得出原因`() {
+        show(Snapshot(openTerminal = "t1", openFailed = true, openError = "停在确认框"))
+        compose.onNodeWithText("停在确认框").assertIsDisplayed()
+        compose.onNodeWithText("重试").assertIsDisplayed()
+    }
+
     @get:Rule
     val rules: TestRule = RuleChain
         // 宿主注册必须先于 compose rule 起 Activity（@Before 晚于 @Rule，不行）

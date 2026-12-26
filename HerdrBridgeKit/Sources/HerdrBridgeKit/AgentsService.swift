@@ -12,17 +12,21 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
   let sessionCreator: (any SessionCreator)?
   /// 新建会话的日志出口（每次新建一行，不带第一句内容）；nil = 不记。
   let log: (@Sendable (String) -> Void)?
+  /// 建成的终端记在这里，打开它时等它就绪。
+  let fresh: FreshSessions?
 
   init(
     source: any AgentSource,
     usage: AccountUsageBoard? = nil,
     sessionCreator: (any SessionCreator)? = nil,
-    log: (@Sendable (String) -> Void)? = nil
+    log: (@Sendable (String) -> Void)? = nil,
+    fresh: FreshSessions? = nil
   ) {
     self.source = source
     self.usage = usage
     self.sessionCreator = sessionCreator
     self.log = log
+    self.fresh = fresh
   }
 
   func watch(
@@ -90,6 +94,7 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
     let newSession = try Self.validate(request)
     do {
       let created = try await creator.create(newSession)
+      await fresh?.note(created.terminal)
       log?("新建会话：\(Self.describe(newSession)) → terminal=\(created.terminal)（space=\(created.space) tab=\(created.tab)）")
       return .with {
         $0.terminal = created.terminal
