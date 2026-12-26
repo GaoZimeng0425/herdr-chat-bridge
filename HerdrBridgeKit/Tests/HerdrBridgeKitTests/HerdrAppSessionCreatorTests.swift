@@ -241,12 +241,15 @@ struct HerdrAppSessionCreatorTests {
 
   // MARK: - 超时
 
+  /// 假程序要来得及先记下自己的 pid：刚写出来的脚本头一次执行，系统会先扫一遍，机器忙时就要 0.4 秒。
+  static let hangTimeout: Duration = .milliseconds(1500)
+
   @Test func hangIsTimedOutAndTheProcessIsKilled() async throws {
     let log = FileManager.default.temporaryDirectory
       .appendingPathComponent("herdr-argv-\(UUID().uuidString).log")
     let exe = try makeExecutable(mode: "hang", argvLog: log)
     defer { try? FileManager.default.removeItem(at: exe) }
-    let creator = makeCreator(executable: exe, socketPath: silentSocket, timeout: .milliseconds(400))
+    let creator = makeCreator(executable: exe, socketPath: silentSocket, timeout: Self.hangTimeout)
     guard case .timedOut? = await failureOf("挂起", { try await creator.create(.inSpace(id: "sp9", firstMessage: nil)) })
     else {
       Issue.record("应判 .timedOut")
@@ -264,7 +267,7 @@ struct HerdrAppSessionCreatorTests {
       .appendingPathComponent("herdr-argv-\(UUID().uuidString).log")
     let exe = try makeExecutable(mode: "hang_ignore_term", argvLog: log)
     defer { try? FileManager.default.removeItem(at: exe) }
-    let creator = makeCreator(executable: exe, socketPath: silentSocket, timeout: .milliseconds(400))
+    let creator = makeCreator(executable: exe, socketPath: silentSocket, timeout: Self.hangTimeout)
     // create() 自己若挂住不返回，6 秒后判失败——不让一条用例卡住整个测试运行
     let verdict = await withTaskGroup(of: String.self) { group in
       group.addTask {
