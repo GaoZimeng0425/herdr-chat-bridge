@@ -2,6 +2,7 @@ import Foundation
 import GRPCCore
 import HerdrBridgeKit
 import HerdrBridgeKitProto
+import RemoteLinkCore
 import Testing
 @testable import HerdrChatClient
 
@@ -53,7 +54,7 @@ import Testing
     // 鉴权常开（live 对拍曾抓到 unary 裸奔不带 metadata 的真 P1——loopback 不许再裸奔）
     let server = try await BridgeServer.start(
       agents: agents, chat: chat,
-      config: .init(port: port, auth: .init(token: Self.testToken)))
+      config: .init(port: port, auth: .init(gate: Gate(token: Self.testToken, policy: LoopbackNetwork()))))
     return (server, agents, chat)
   }
 

@@ -246,7 +246,7 @@ fun RootNav(
                     composable<ScanPair> {
                         ScanPairScreen(
                             onBack = { nav.popBackStack() },
-                            onConnect = { url, token, alternates -> vm.connect(url, token, alternates) },
+                            onConnect = { pairing -> vm.connect(pairing) },
                         )
                     }
                     composable<Main> {

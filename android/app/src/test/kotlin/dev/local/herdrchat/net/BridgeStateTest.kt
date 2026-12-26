@@ -1,5 +1,6 @@
 package dev.local.herdrchat.net
 
+import dev.local.remotelink.core.Endpoint
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -9,15 +10,15 @@ class BridgeStateTest {
 
     @Test
     fun `旧 WS 地址剥协议与路径`() {
-        assertEquals("100.119.43.15" to 7790, parseTarget("ws://100.119.43.15:7790/v1"))
-        assertEquals("100.119.43.15" to 7790, parseTarget("ws://100.119.43.15:7790"))
-        assertEquals("100.119.43.15" to 7790, parseTarget("http://100.119.43.15:7790/v1"))
+        assertEquals(Endpoint.of("100.119.43.15", 7790), parseTarget("ws://100.119.43.15:7790/v1"))
+        assertEquals(Endpoint.of("100.119.43.15", 7790), parseTarget("ws://100.119.43.15:7790"))
+        assertEquals(Endpoint.of("100.119.43.15", 7790), parseTarget("http://100.119.43.15:7790/v1"))
     }
 
     @Test
     fun `新裸地址原样`() {
-        assertEquals("herdr.local" to 7001, parseTarget("herdr.local:7001"))
-        assertEquals("100.119.43.15" to 7790, parseTarget(" 100.119.43.15:7790 "))
+        assertEquals(Endpoint.of("herdr.local", 7001), parseTarget("herdr.local:7001"))
+        assertEquals(Endpoint.of("100.119.43.15", 7790), parseTarget(" 100.119.43.15:7790 "))
     }
 
     @Test

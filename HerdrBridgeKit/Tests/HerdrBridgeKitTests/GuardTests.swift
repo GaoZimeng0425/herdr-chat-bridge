@@ -2,8 +2,8 @@ import Foundation
 import HerdrBridgeKit
 import Testing
 
-/// whois 对端校验 / token——逐条移植 bridge/test/ws/guard.test.ts（bun 版为规格）。
-/// 监听地址的校验搬到了 ListenPlanTests。
+/// whois 对端校验——逐条移植 bridge/test/ws/guard.test.ts（bun 版为规格）。
+/// 令牌与来源准入的规则在 remote-link 里测。
 @Suite
 struct GuardTests {
 
@@ -33,19 +33,5 @@ struct GuardTests {
     await #expect(throws: (any Error).self) {
       _ = try await verify.verify(ip: "100.1.2.3")
     }
-  }
-
-  @Test func ensureTokenGeneratesOnceWith600Perms() throws {
-    let dir = FileManager.default.temporaryDirectory
-      .appendingPathComponent("tok-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: dir) }
-    let path = dir.appendingPathComponent("token")
-
-    let first = try TokenStore.ensureToken(at: path)
-    #expect(first.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil)
-    let attrs = try FileManager.default.attributesOfItem(atPath: path.path)
-    #expect((attrs[.posixPermissions] as? NSNumber)?.uint16Value == 0o600)
-    #expect(try TokenStore.ensureToken(at: path) == first)
   }
 }

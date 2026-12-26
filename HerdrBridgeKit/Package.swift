@@ -9,8 +9,6 @@ let package = Package(
   platforms: [.macOS(.v15), .iOS(.v18)],
   products: [
     // macOS 服务端全套（05 票由 mac app 依赖）
-    // 配对码格式：服务端与客户端 target 共用一份定义（M 票）
-    .library(name: "HerdrPairing", targets: ["HerdrPairing"]),
     .library(name: "HerdrBridgeKit", targets: ["HerdrBridgeKit"]),
     // proto 生成代码独立模块：iOS 客户端只 import 这份，不带服务端实现（07 票）
     .library(name: "HerdrBridgeKitProto", targets: ["HerdrBridgeKitProto"]),
@@ -25,6 +23,8 @@ let package = Package(
     .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.41.0"),
     // 09 票 hook 本机端点（HTTP/1）：grpc 传输层本就传递依赖它，这里显式声明直接用的产品
     .package(url: "https://github.com/apple/swift-nio.git", from: "2.105.0"),
+    // 在哪些地址上听、放谁进来、配对码（几个应用共用的私有库，git submodule，见 docs/adr/0005）
+    .package(path: "../remote-link"),
   ],
   targets: [
     .target(
@@ -36,13 +36,11 @@ let package = Package(
       ]
     ),
     .target(
-      name: "HerdrPairing"
-    ),
-    .target(
       name: "HerdrBridgeKit",
       dependencies: [
         "HerdrBridgeKitProto",
-        "HerdrPairing",
+        .product(name: "RemoteLinkCore", package: "remote-link"),
+        .product(name: "RemoteLinkHost", package: "remote-link"),
         .product(name: "GRPCCore", package: "grpc-swift-2"),
         .product(name: "GRPCNIOTransportHTTP2", package: "grpc-swift-nio-transport"),
         .product(name: "GRPCProtobuf", package: "grpc-swift-protobuf"),
@@ -55,7 +53,7 @@ let package = Package(
       name: "HerdrChatClient",
       dependencies: [
         "HerdrBridgeKitProto",
-        "HerdrPairing",
+        .product(name: "RemoteLinkCore", package: "remote-link"),
         .product(name: "GRPCCore", package: "grpc-swift-2"),
         .product(name: "GRPCNIOTransportHTTP2", package: "grpc-swift-nio-transport"),
         .product(name: "GRPCProtobuf", package: "grpc-swift-protobuf"),
@@ -66,6 +64,8 @@ let package = Package(
       dependencies: [
         "HerdrBridgeKit",
         "HerdrBridgeKitProto",
+        .product(name: "RemoteLinkCore", package: "remote-link"),
+        .product(name: "RemoteLinkHost", package: "remote-link"),
         .product(name: "GRPCCore", package: "grpc-swift-2"),
         .product(name: "GRPCNIOTransportHTTP2", package: "grpc-swift-nio-transport"),
       ],
@@ -83,6 +83,7 @@ let package = Package(
         "HerdrChatClient",
         // 恢复纪律测试要起真服务端（BridgeServer）走全链路（InMemory source，无子进程）
         "HerdrBridgeKit",
+        .product(name: "RemoteLinkCore", package: "remote-link"),
         .product(name: "GRPCCore", package: "grpc-swift-2"),
         .product(name: "GRPCNIOTransportHTTP2", package: "grpc-swift-nio-transport"),
       ]
@@ -96,7 +97,11 @@ let package = Package(
     // 符号链接进包，与 swift test 共用同一份 .build；iOS 工程也引用本包，源文件以 #if os(macOS) 包住
     .executableTarget(
       name: "HerdrChatBridge",
-      dependencies: ["HerdrBridgeKit"],
+      dependencies: [
+        "HerdrBridgeKit",
+        .product(name: "RemoteLinkCore", package: "remote-link"),
+        .product(name: "RemoteLinkHost", package: "remote-link"),
+      ],
       exclude: ["Info.plist"]
     ),
   ]

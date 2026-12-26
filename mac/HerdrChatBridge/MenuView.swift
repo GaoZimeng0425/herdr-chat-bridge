@@ -1,5 +1,6 @@
 #if os(macOS)
 import HerdrBridgeKit
+import RemoteLinkHost
 import SwiftUI
 
 struct MenuView: View {
@@ -13,26 +14,26 @@ struct MenuView: View {
             if runtime.running {
                 Text("agent \(runtime.agentsCount) 个 · 终端 \(runtime.terminalsCount) 个")
                     .font(.caption)
-                if let plan = runtime.listenPlan, let listen = runtime.listen {
-                    let network = plan.bindings[0].network.map { " · \($0.title)" } ?? ""
-                    Text("\(listen) (gRPC\(network))").font(.caption).foregroundStyle(.secondary)
-                    // 其余几种网也一并监听着（multi-network）：配对码按优先级带着全部地址，手机连不上前面的再试这些
-                    ForEach(plan.bindings.dropFirst(), id: \.host) { binding in
-                        if let port = runtime.listenPort {
-                            Text("\(binding.kind.title)也听着：\(binding.host):\(port)")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                } else {
-                    // 本机的地址去了还没回来（tailscale-feilian）：旧地址连不上，等它回来或换到新地址
-                    Text("本机没有可监听的地址 · 连上飞连或局域网后自动恢复")
+                let bindings = runtime.link.bindings
+                if let first = bindings.first {
+                    Text(verbatim: "\(first.endpoint) (gRPC · \(first.network.title))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    // 其余几种网也一并监听着（multi-network）：配对码按优先级带着全部地址，手机几个地址一起试
+                    ForEach(bindings.dropFirst(), id: \.self) { binding in
+                        Text(verbatim: "\(binding.network.title)也听着：\(binding.endpoint)")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                    ForEach(runtime.link.failures, id: \.self) { failure in
+                        Text(verbatim: "\(failure.network.title)没听成：\(failure.address)，原因见日志")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                } else if let problem = runtime.linkProblem {
+                    Text(problem).font(.caption).foregroundStyle(.secondary)
                 }
                 Text("bridge \(runtime.bridgeVersion)").font(.caption2).foregroundStyle(.tertiary)
-            } else if let error = runtime.startupError {
-                Text(error).font(.caption).foregroundStyle(.red)
             }
         }
         .padding(.horizontal, 4)
@@ -48,11 +49,12 @@ struct MenuView: View {
                 if runtime.running { await runtime.stop() } else { await runtime.start() }
             }
         }
+        .disabled(runtime.isStopping)
         Button("显示配对二维码") {
             NSApp.activate(ignoringOtherApps: true)
             openWindow(id: "pair-qr")
         }
-        .disabled(runtime.listen == nil)
+        .disabled(runtime.link.bindings.isEmpty)
         if runtime.hookInstalled {
             Button("卸载手机审批 hook") { runtime.uninstallHook() }
         } else {

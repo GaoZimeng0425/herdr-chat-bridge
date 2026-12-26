@@ -9,7 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dev.local.herdrchat.bridgeAddresses
+import dev.local.herdrchat.bridgePairing
 import dev.local.herdrchat.bridgePrefs
 import dev.local.herdrchat.bridgeTokenKey
 import dev.local.herdrchat.bridgeUrlKey
@@ -42,6 +42,7 @@ import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.net.GrpcBridgeClient
 import dev.local.herdrchat.net.ImageRef
+import dev.local.herdrchat.net.NetworkWatcher
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.ProjectedCursor
 import dev.local.herdrchat.net.Prompt
@@ -49,11 +50,10 @@ import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.SessionInfo
 import dev.local.herdrchat.net.SessionSwitchReopener
 import dev.local.herdrchat.net.ToolDetail
-import dev.local.herdrchat.net.candidateOrder
-import dev.local.herdrchat.net.encodeAddresses
 import dev.local.herdrchat.net.isCursorExpired
 import dev.local.herdrchat.net.isPromptResolved
 import dev.local.herdrchat.net.isSessionSwitched
+import dev.local.herdrchat.net.parseTarget
 import dev.local.herdrchat.ui.theme.FontScale
 import dev.local.herdrchat.usageReminderKey
 import dev.local.herdrchat.widget.WidgetRenderer
@@ -61,6 +61,7 @@ import dev.local.herdrchat.widget.WidgetState
 import dev.local.herdrchat.widget.markWidgetOffline
 import dev.local.herdrchat.widget.widgetRows
 import dev.local.herdrchat.widget.writeWidgetState
+import dev.local.remotelink.core.Pairing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -221,16 +222,19 @@ class AppViewModel(private val context: Context) : ViewModel() {
             // 重连成功：自动重开当前会话（整串回来前 UI 转圈——弱网恢复语义）
             store.openTerminal?.let(::openChat)
         },
-        onAddressReady = ::rememberAddress,
+        onReached = ::rememberReached,
     )
 
-    /** 当前连上的是哪个地址（multi-network）：记成「上次连上的」，下次先试它、设置页显示它。
-     *  配置随之重新发一遍，[connect] 认出是同一组地址只是换了排序，不会重连。 */
-    private fun rememberAddress(address: String) {
-        viewModelScope.launch {
-            context.bridgePrefs.edit { prefs ->
-                if (prefs[bridgeUrlKey] != address) prefs[bridgeUrlKey] = address
-            }
+    init {
+        addCloseable(NetworkWatcher(context, client::networkChanged))
+    }
+
+    /** 连上的不是排第一的地址（multi-network）：记成「上次连上的」，下次先试它、设置页显示它。
+     *  配置随之重新发一遍，客户端认出是同一组地址只是换了排序，不会重连。 */
+    private suspend fun rememberReached(pairing: Pairing) {
+        context.bridgePrefs.edit { prefs ->
+            // 用户可能刚扫了新码，那就别拿旧的盖上去
+            if (prefs[bridgeTokenKey] == pairing.token) prefs[bridgeUrlKey] = pairing.endpoints.first().toString()
         }
     }
 
@@ -289,11 +293,15 @@ class AppViewModel(private val context: Context) : ViewModel() {
             }
         }
         viewModelScope.launch {
+            var paired: Pairing? = null
             context.bridgePrefs.data.collect { prefs ->
                 val url = prefs[bridgeUrlKey].orEmpty()
                 val token = prefs[bridgeTokenKey].orEmpty()
-                // 几个地址挨个试（multi-network）：上次连上的排第一，其余按配对码给的优先级
-                if (url.isNotBlank() && token.isNotBlank()) client.connect(prefs.bridgeAddresses(), token)
+                // 几个地址错开着一起试（multi-network）：上次连上的排第一，其余按配对码给的优先级
+                // 存草稿、改字号也会走到这里，配对没变就不惊动：令牌被拒停下以后不能因此又去试
+                val pairing = prefs.bridgePairing()
+                if (pairing != null && pairing != paired) client.connect(pairing)
+                paired = pairing
                 toolVisibility = ToolVisibility.fromRaw(prefs[stringPreferencesKey("toolCallVisibility")])
                 fontScale = FontScale.fromRaw(prefs[fontScaleKey])
                 usageReminder = prefs[usageReminderKey] ?: false
@@ -307,24 +315,27 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     }
 
-    /** 手输、adb 直通：只有这一个地址 */
-    fun connect(url: String, token: String) = connect(url, token, alternates = emptyList())
+    /** 手输、adb 直通：只有这一个地址。认不出来的照样存下，设置页看得到填了什么、好改 */
+    fun connect(url: String, token: String) {
+        val pairing = parseTarget(url)?.let { Pairing.of(token.trim(), listOf(it)) }
+        if (pairing != null) return connect(pairing)
+        client.disconnect()
+        viewModelScope.launch { savePairing(url.trim(), token.trim(), addresses = listOf(url.trim())) }
+    }
 
-    /**
-     * 存配置并连接：`url` 排第一，`alternates` 是 Mac 配对码里带的其余地址（multi-network），连不上时挨个往下试。
-     * 配置落库后上面那个订阅也会再连一次——同一组地址、同一个 token，客户端认得出，不重连。
-     */
-    fun connect(url: String, token: String, alternates: List<String>) {
-        val first = url.trim()
-        val token = token.trim()
-        viewModelScope.launch {
-            context.bridgePrefs.edit {
-                it[bridgeUrlKey] = first
-                it[bridgeTokenKey] = token
-                it[bridgeUrlsKey] = encodeAddresses(listOf(first) + alternates)
-            }
+    /** 扫码：码里带着这台 Mac 全部能连的地址（multi-network）。配置落库后上面那个订阅也会再连一次，客户端认得出、不重连。 */
+    fun connect(pairing: Pairing) {
+        val addresses = pairing.endpoints.map { it.toString() }
+        viewModelScope.launch { savePairing(addresses.first(), pairing.token, addresses) }
+        client.connect(pairing)
+    }
+
+    private suspend fun savePairing(url: String, token: String, addresses: List<String>) {
+        context.bridgePrefs.edit {
+            it[bridgeUrlKey] = url
+            it[bridgeTokenKey] = token
+            it[bridgeUrlsKey] = addresses.joinToString("\n")
         }
-        client.connect(candidateOrder(listOf(first) + alternates, lastReady = first), token)
     }
 
     /** 断开 = 解除配对（对齐 iOS AppModel.disconnect 语义）：清配置回引导页。
@@ -482,6 +493,8 @@ class AppViewModel(private val context: Context) : ViewModel() {
      */
     fun setForeground(foreground: Boolean) {
         bannerGate.setForeground(foreground)
+        // 后台待久了连接可能早被系统断了，或者已经换了网，这边还没察觉
+        if (foreground) client.networkChanged()
         if (!foreground) {
             topSlot = topSlot.clearBanner()
             // 后台不留 OpenProjected 流：它会常驻一份整投影并跟着 Mods 上报一直收事件。

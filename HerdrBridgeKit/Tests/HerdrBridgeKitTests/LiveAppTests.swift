@@ -3,6 +3,7 @@ import GRPCCore
 import GRPCNIOTransportHTTP2
 import HerdrBridgeKit
 import HerdrBridgeKitProto
+import RemoteLinkHost
 import Testing
 
 /// 05 票验收：对**已部署运行的 mac app**（/Applications 的单进程版）做外连验证。
@@ -23,7 +24,7 @@ struct LiveAppTests {
   }
 
   static var token: String {
-    (try? TokenStore.ensureToken()) ?? ""
+    (try? FileTokenStore(url: BridgeConfig.defaultTokenPath()).load()) ?? ""
   }
 
   /// token 放进请求 metadata（对齐手机端：每 RPC 带 authorization）。

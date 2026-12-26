@@ -14,7 +14,7 @@ public struct BridgeServer: Sendable {
     /// 收方向（客户端→服务端）最大消息字节（05 票验收：显式配置，防默认 ~4MB
     /// 掐掉大 Send；发送方向的上限由各客户端自己的收向配置决定，06/07 票同款）。
     public var maxRequestPayloadBytes: Int
-    /// nil = 不鉴权（01 票契约测试用）；05 票 mac app 恒配 token + whois。
+    /// nil = 不鉴权（01 票契约测试用）；mac app 经 ``BridgeListeners`` 恒配令牌与来源准入，Tailscale 上另有 whois。
     public var auth: AuthServerInterceptor.Config?
 
     public init(
@@ -91,6 +91,7 @@ public struct BridgeServer: Sendable {
   ) async throws -> BridgeServer {
     let fresh = FreshSessions(wait: freshSessionWait)
     for attempt in 0..<5 {
+      try Task.checkCancellation()
       let transport = HTTP2ServerTransport.Posix(
         address: .ipv4(host: config.host, port: config.port),
         transportSecurity: .plaintext,
@@ -130,6 +131,7 @@ public struct BridgeServer: Sendable {
             serveTask: serveTask
           )
         }
+        if Task.isCancelled { break }
         try? await Task.sleep(for: .milliseconds(20))
       }
       serveTask.cancel()  // 本尝试失败（bind 被拒/未就绪）：拆掉换下一轮
@@ -150,10 +152,39 @@ public struct BridgeServer: Sendable {
     self.serveTask = serveTask
   }
 
-  /// 停机：关监听（新连接被拒）。不等 serve() 返回——连接上若仍有
-  /// 未收尾的流式 handler，serve 不会结束，死等会挂死 teardown；
-  /// 残留连接由进程退出回收（05 票的 app 场景服务端本就随进程走）。
+  /// 停机：关监听（新连接被拒），在飞的流以 UNAVAILABLE 收尾。只发起、不等；要等端口放出来用 ``shutDown()``。
   public func stop() {
     transport.beginGracefulShutdown()
+  }
+
+  /// 停机并等到连接断完、端口放出来才返回。先优雅停；`grace` 内没停完（对端没了、回不了 ACK，或流式 handler 不收尾）
+  /// 就硬断，硬断也最多再等 `grace`，不会一直挂着。
+  public func shutDown(grace: Duration = .seconds(2)) async {
+    stop()
+    if await serveEnds(within: grace) { return }
+    serveTask.cancel()
+    _ = await serveEnds(within: grace)
+  }
+
+  /// 在单独的任务里等：调用方多半正在被取消（HostLink 停机），取消会让等待当场返回
+  private func serveEnds(within limit: Duration) async -> Bool {
+    let serveTask = serveTask
+    return await Task {
+      let (ended, sink) = AsyncStream.makeStream(of: Bool.self)
+      let serving = Task {
+        _ = await serveTask.result
+        sink.yield(true)
+      }
+      let clock = Task {
+        try? await Task.sleep(for: limit)
+        sink.yield(false)
+      }
+      defer {
+        serving.cancel()
+        clock.cancel()
+      }
+      for await result in ended { return result }
+      return false
+    }.value
   }
 }

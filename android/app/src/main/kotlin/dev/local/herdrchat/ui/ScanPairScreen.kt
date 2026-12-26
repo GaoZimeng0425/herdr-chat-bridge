@@ -45,20 +45,20 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import dev.local.herdrchat.net.PairParseOutcome
 import dev.local.herdrchat.net.QrDecode
 import dev.local.herdrchat.net.YPlane
-import dev.local.herdrchat.net.parsePairPayload
 import dev.local.herdrchat.ui.theme.C
+import dev.local.remotelink.core.Pairing
+import dev.local.remotelink.core.PairingCode
 import java.util.concurrent.Executors
 import kotlin.math.min
 
 /**
  * 扫码配对页（DESIGN.md scan-frame）：扫 Mac 菜单栏的配对二维码直连，手输仍是 fallback。
- * `onConnect(排第一的地址, token, 其余地址)`：码里带着这台 Mac 全部能连的地址（multi-network），连不上时挨个往下试。
+ * 码里带着这台 Mac 全部能连的地址（multi-network），[onConnect] 原样交出去。
  */
 @Composable
-fun ScanPairScreen(onBack: () -> Unit, onConnect: (String, String, List<String>) -> Unit) {
+fun ScanPairScreen(onBack: () -> Unit, onConnect: (Pairing) -> Unit) {
     val context = LocalContext.current
     val mainExecutor = remember { ContextCompat.getMainExecutor(context) }
     var granted by remember {
@@ -78,18 +78,14 @@ fun ScanPairScreen(onBack: () -> Unit, onConnect: (String, String, List<String>)
 
     fun handleScanned(text: String) {
         if (consumed) return
-        when (val outcome = parsePairPayload(text)) {
-            is PairParseOutcome.Ok -> {
+        when (val outcome = PairingCode.decode(text)) {
+            is PairingCode.Outcome.Ok -> {
                 consumed = true
-                onConnect(
-                    "${outcome.payload.host}:${outcome.payload.port}",
-                    outcome.payload.token,
-                    outcome.payload.addresses.drop(1),
-                )
+                onConnect(outcome.pairing)
                 onBack() // 引导页入口：prefs 落库后 NavHost 自动切 Main；设置页入口：退回设置
             }
-            PairParseOutcome.NewerVersion -> notice = "配对码版本太新，请升级 app"
-            PairParseOutcome.NotPairCode -> notice = "不是 herdr 配对码"
+            PairingCode.Outcome.NewerVersion -> notice = "配对码版本太新，请升级 app"
+            PairingCode.Outcome.NotPairingCode -> notice = "不是 herdr 配对码"
         }
     }
 

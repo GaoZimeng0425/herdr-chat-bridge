@@ -22,6 +22,7 @@ fun connIndicator(state: BridgeState, status: BridgeStatus?): ConnIndicator = wh
         }
     BridgeState.Connecting -> ConnIndicator("连接中", ConnTone.Warn)
     BridgeState.Disconnected -> ConnIndicator("未连接", ConnTone.Err)
+    BridgeState.Unauthorized -> ConnIndicator("要重新配对", ConnTone.Err)
 }
 
 /** 设置页版本行：hc 从未握手成功显示「—」。 */

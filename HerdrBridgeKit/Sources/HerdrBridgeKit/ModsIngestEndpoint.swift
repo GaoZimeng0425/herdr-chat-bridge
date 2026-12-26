@@ -1,5 +1,6 @@
 import Foundation
 import NIOHTTP1
+import RemoteLinkCore
 
 /// Mods 上报入口（mods-live-channel 02）：`127.0.0.1` 回环端口上的 HTTP/1，收 Claude Code 里 Mods 的上报。
 /// 解析成功的交给 sink（真实现是实时会话台）；测试从解析之后那个口直接喂，HTTP 这一层只在
@@ -54,7 +55,7 @@ public final class ModsIngestEndpoint: Sendable {
       guard
         let expected = token(), !expected.isEmpty,
         let presented = head.headers.first(name: tokenHeader),
-        constantTimeEqual(presented, expected)
+        AccessToken.matches(presented, expected)
       else {
         log("mods: 拒绝一条上报：口令缺失或不对")
         return HTTP1Reply(status: 401)

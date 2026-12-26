@@ -255,6 +255,7 @@ fun noSessionsText(snapshot: Snapshot): String = when {
     snapshot.connState == BridgeState.Ready && snapshot.bridgeStatus?.hcConnected == false ->
         "hc 未连接（到 Mac 上检查 Herdr 是否在运行）"
     snapshot.connState == BridgeState.Ready -> "暂无 agent（Herdr 里没有在跑的 Claude Code、omp 或 opencode）"
+    snapshot.connState == BridgeState.Unauthorized -> "Mac 不认这台手机的令牌（在设置里断开，再扫一次配对二维码）"
     else -> "未连接"
 }
 

@@ -20,6 +20,9 @@ iOS(SwiftUI) ────────────┘                            
 ## 快速开始
 
 ```sh
+# 取公共连接库（私有仓库 remote-link 的子模块），没有它两端都编不过
+git submodule update --init
+
 # Mac bridge（菜单栏 app：构建 + 部署 /Applications + 拉起）
 zsh mac/build.sh
 
