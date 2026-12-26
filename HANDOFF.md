@@ -128,14 +128,17 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
-- **手机上的四件事已合回 main，两端都还没更新，等用户说「装」（2026-12-26；用户报「没法新建会话、没法关 tab、没法改置顶、子代理的会话跑进用户那一栏、没有 User Message 指示」；ff 到 `c24f17e`；bridge、协议、Android 都改了，iOS 只保证能编译，Mods 没动；spec 在 `.scratch/session-actions/`）**：
+- **手机上的四件事已合回 main；Mac 已更新（2026-12-27 00:42，从合并分支 `feature/actions-link` 装的），手机还没（2026-12-26；用户报「没法新建会话、没法关 tab、没法改置顶、子代理的会话跑进用户那一栏、没有 User Message 指示」；ff 到 `c24f17e`；bridge、协议、Android 都改了，iOS 只保证能编译，Mods 没动；spec 在 `.scratch/session-actions/`）**：
   ① **新建会话报错**：Mac 上其实建成了，是手机立刻打开时 Claude Code 还没启动完、hc 还没把它认成 agent，bridge 当场回 `not_an_agent`。现在 bridge 记着刚建出来的终端（`FreshSessions`），打开时等它就绪，最多 45 秒；停在「信任这个文件夹」、启动后就退出了立刻说，都带原因（`session_not_ready`）；手机退出会话页就停等。
   ② **长按会话卡片**：置顶 / 取消置顶（写 `herdr.pinned`，点了立刻生效、失败退回）、关闭标签页（先问清里面有几个终端、谁在回复、几个子任务、会不会连空间一起关，确认了才关）。关走 `herdr-app do tab.close`，**永远带标签页 id**（省了会关掉 Mac 上当前那个）；关之前重查一遍，标签页、里面是哪几个终端、是否连空间一起关有一样变了就不关；关的命令没等到回复再查一遍，说不准就说「不确定关没关」。
   ③ **队友 / 别的会话发来的消息不再进你的气泡**：改成一行居中的「<谁> 发来消息」，历史与实时同一口径，整条都是那个固定结构才算（你自己贴一段再接着说不受影响）；它开启的一轮，「正在回复」的计时从它算起。
   ④ **会话页左缘指示条**（`user-rail`）：一句你说过的话一条短横线，点一条跳到那句，按住上下滑先看开头再松手跳。只列已经载进来的，往上翻页就多出来。
   - 验证：Swift 全量 77 + 764 条、Android 全量 676 条（含截图比对）+ `spotlessCheck` + `assembleRelease`、iOS `xcodebuild` 都过；Android 那次在 `0cecfaf` 上跑，之后只改了 bridge 一处判断与文档。两轴评审第一轮都打回（最重一条：关之前只比终端数目，换了一个终端照样会关），返修后都通过。关键几处把修复拿掉重跑过，用例都会红。
-  - **没验的**：关标签页、新建、置顶一律用的假 Herdr，没对真 Herdr 发过；没装过手机，触摸手感、轻震、滑动顺不顺都没看过。
-  - **待用户说「装」**：**别直接从 main 部署**：Mac 上跑的是 `feature/remote-link`（2026-12-25 14:52 从分支部署、还没合进 main，部署租约也在它名下、等手机眼验），手机装的也是那条分支的包；从 main 装会把它的连接层退掉。要先把两边合起来再装（2026-12-27 试合：`BridgeRuntime.swift`、`GrpcBridgeClient.kt`、`MainActivity.kt`、技术方案、本文件有冲突），等用户定怎么装。用户 12-27 说只装 Mac、手机先不用。只更新一端也不会坏：新手机配旧 bridge，关标签页提示「Mac 上的 bridge 还是旧版，不支持」，新建仍会报错；旧手机配新 bridge，新建就好了，队友消息那一行不显示。
+  - **没验的**：真的关一个标签页、新建、置顶只对假 Herdr 做过，没对真 Herdr 发过（查标签页这一步对真的查过，见下）；手机没装新包，触摸手感、轻震、滑动顺不顺都没看过。
+  - **Mac 装的是哪一版（2026-12-27 00:42）**：用户说「装 mac，手机不用」。当时 Mac 上跑的是还没合进 main 的 `feature/remote-link`（12-25 14:52 装的），从 main 装会把它退掉；用户选了「两边合起来再装」并同意接管部署租约。合在 worktree `herdr-actions-link`、分支 `feature/actions-link` = main + `feature/remote-link` + `acb0f42`；**它没合回 main，等 remote-link 的手机眼验过了，把这一条合回来就行（两边都在里面），不用再单独合 `feature/remote-link`**。在那之前别从 main 或 `feature/remote-link` 部署，都会退掉一半。部署租约在 `feature/actions-link` 名下，验完在那个 worktree 里 `zsh mac/build.sh --release`。要退回 12-25 那版：`herdr-remote-link/mac/build/HerdrChatBridge.app` 就是它。
+  - 合并后的验证：Swift 全量 72 + 712 条、Android 661 条 + `spotlessCheck` + `assembleRelease` 都过；iOS 合并后没编、也没另开评审。部署后新进程在 Tailscale、飞连、局域网三个地址都在听，`LiveAppTests`（新加一条只读的：每条会话都查得到自己的标签页）对三个地址各跑一遍全过，10 条会话都找到。
+  - 顺带修了一处闪退（`acb0f42`，只在合并分支上，main 与 `feature/remote-link` 都有这个毛病）：偏好已经在内存里时（小部件刚在同一个进程里刷新过），`AppViewModel` 构造到一半就收到它、用到还没初始化的字段，打开 app 就崩；概率很低，加压反复构造才稳定复现。
+  - **待用户说「装手机」**：从 `feature/actions-link` 出包（手机上现在是 remote-link 那一版，从 main 出会退掉它）。这之前手机上能见到的变化：新建会话不再报错、队友消息不再混进气泡（但「<谁> 发来消息」那一行不显示）；长按、指示条都要等新包。
   - 真机眼验清单：新建一条会话直接进得去；挑一个不要的标签页长按关掉，再试一个空间里最后一个标签页；置顶后 Mac 上也置顶；有子代理的会话里你的气泡干净；指示条点、按住滑、从左缘横滑返回不被它抢；回复冒字时点指示条往上跳，不被拉回底部。
 - **首页额度小条「时有时无」已修并部署（2026-12-20，用户问「首页 5 小时和一周额度为什么有时有有时没有」；ff 到 `fa41a8a`：`37e21cb` + 评审返修 `fa41a8a`；只改 bridge、测试与文档，Android / Mods / iOS 没动，手机和 Pad 不用换包；03:55 从 main 部署，部署租约归 main）**：根因 = Android 把每条 Watch `snapshot` 当全量替换、清掉读数（session-info 03 为了「bridge 重启后不挂旧小条」定的），而 bridge 在空间聚合变化（会话开关、开始 / 结束一轮）与 hc 重建时都会重推 snapshot，读数却只在流开头发过一次——重推后小条消失，要等下一次 Mods 上报才回来，快照晚于那次上报就一直没有。修法 = 流上每条 snapshot 之后手上有读数就紧跟一条 `usage`（`AgentsService.merged`，经 `AccountUsageBoard.withCurrent` 在用量板上取并发出，与 `record` 排同一条队、不会拿旧的盖新的）；没有读数不发。契约写进 proto `Watch` 注释与技术方案 §5.3。
   - 验证：回归 3 条（重推后有读数 / 没读数不发 / 普通增量后不重发），修复前第一条红（序列 `[snapshot, status, usage, snapshot, gone]`）；变异 4 个全杀；全量 `--no-parallel` 816 条绿（77 + 739，在 `37e21cb` 上），返修 `fa41a8a` 之后只跑了定向 24 条（全量没有重跑）；两轴评审一轮，都是 APPROVE-WITH-NITS（规范轴 P3 ×2：参数同名已改、理由句重复未改；规格轴 P3 ×1：补发与新读数交错，已修；返修增量规范轴复核通过，规格轴复核没跑完）。部署后对真实 bridge：新进程 03:55 起、两个地址在听、日志有新的启动行。iOS 编译没跑（用户规矩）、Android 没改没跑。
