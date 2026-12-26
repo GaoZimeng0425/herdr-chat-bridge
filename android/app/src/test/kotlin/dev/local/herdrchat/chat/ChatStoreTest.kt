@@ -183,7 +183,8 @@ class ChatStoreTest {
         store.onEvent(BridgeEvent.PromptShown(permission("r1", "ls")))
 
         store.markAnswerFailed(
-            "r1", alreadyHandled = false,
+            "r1",
+            alreadyHandled = false,
             error = io.grpc.StatusException(
                 io.grpc.Status.INVALID_ARGUMENT.withDescription("bad_request: 这道题答不了：「北」打不进去"),
             ),
@@ -191,7 +192,8 @@ class ChatStoreTest {
         assertEquals("这道题答不了：「北」打不进去", store.promptError)
 
         store.markAnswerFailed(
-            "r1", alreadyHandled = false,
+            "r1",
+            alreadyHandled = false,
             error = io.grpc.StatusException(
                 io.grpc.Status.UNAVAILABLE.withDescription("answer_unconfirmed: 没等到 omp 收下的确认"),
             ),
@@ -199,18 +201,22 @@ class ChatStoreTest {
         assertEquals("没等到 omp 收下的确认", store.promptError)
 
         store.markAnswerFailed(
-            "r1", alreadyHandled = false,
+            "r1",
+            alreadyHandled = false,
             error = io.grpc.StatusException(io.grpc.Status.UNAVAILABLE.withDescription("hc keys: hc request timeout")),
         )
         assertEquals("作答没送达，请重试", store.promptError)
 
         store.markAnswerFailed(
-            "r1", alreadyHandled = false, error = java.io.IOException("boom"),
+            "r1",
+            alreadyHandled = false,
+            error = java.io.IOException("boom"),
         )
         assertEquals("作答没送达，请重试", store.promptError)
 
         store.markAnswerFailed(
-            "r1", alreadyHandled = true,
+            "r1",
+            alreadyHandled = true,
             error = io.grpc.StatusException(io.grpc.Status.ABORTED.withDescription("prompt_resolved: 该确认已被处理")),
         )
         assertEquals("这个确认已在别处处理", store.promptError)

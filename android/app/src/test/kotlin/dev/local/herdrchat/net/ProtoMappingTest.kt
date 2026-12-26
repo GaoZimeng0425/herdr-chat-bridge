@@ -151,14 +151,18 @@ class ProtoMappingTest {
         )
         assertEquals(
             Prompt(
-                "tA", "toolu_ask_1",
+                "tA",
+                "toolu_ask_1",
                 PromptContent.Questions(
                     listOf(
                         Question(
-                            "Which color?", "", listOf(QuestionOption("Red", ""), QuestionOption("Blue", "")),
-                            multiSelect = true, context = "Pick a color.",
-                        )
-                    )
+                            "Which color?",
+                            "",
+                            listOf(QuestionOption("Red", ""), QuestionOption("Blue", "")),
+                            multiSelect = true,
+                            context = "Pick a color.",
+                        ),
+                    ),
                 ),
                 createdAt = 1_764_498_400_000,
             ),

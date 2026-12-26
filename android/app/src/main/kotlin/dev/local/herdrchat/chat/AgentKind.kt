@@ -10,7 +10,8 @@ enum class AgentKind(val app: String, val label: String, val reconnectHint: Stri
     ClaudeCode("claude-code", "Claude Code", null),
     Omp("omp", "omp", "这条 omp 会话还没接上：在它的终端里重启 omp 后自动接入"),
     Opencode(
-        "opencode", "opencode",
+        "opencode",
+        "opencode",
         "这条 opencode 会话还没接上：在 Mac 菜单栏确认装着 opencode 插件（装上后不用重启 opencode、自动接入）；仍没接上就确认 opencode 的本机服务在运行",
     ),
     ;
