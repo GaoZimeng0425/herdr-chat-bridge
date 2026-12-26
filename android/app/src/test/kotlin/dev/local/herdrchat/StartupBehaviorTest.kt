@@ -14,6 +14,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -81,13 +82,11 @@ class StartupBehaviorTest {
     }
 
     @Test
-    fun `AppViewModel 空偏好时先 Pending 再落到 Onboarding`() = runBlocking {
+    fun `AppViewModel 空偏好时落到 Onboarding`() = runBlocking {
         context.bridgePrefs.edit { it.clear() }
         val vm = AppViewModel(context)
         try {
-            assertFalse(vm.snapshot.value.prefsLoaded)
-            assertEquals(StartGate.Pending, startGateFor(vm.snapshot.value))
-
+            assertNotEquals(StartGate.Main, startGateFor(vm.snapshot.value))
             awaitUntil("偏好首次读盘完成") {
                 shadowOf(Looper.getMainLooper()).idle()
                 vm.snapshot.value.prefsLoaded
@@ -100,7 +99,7 @@ class StartupBehaviorTest {
     }
 
     @Test
-    fun `AppViewModel 已配对时先 Pending 再直达 Main 不经过 Onboarding`() = runBlocking {
+    fun `AppViewModel 已配对时直达 Main 不经过 Onboarding`() = runBlocking {
         val url = "http://bridge.invalid:7790"
         val token = "tok-startup"
         context.bridgePrefs.edit {
@@ -108,20 +107,24 @@ class StartupBehaviorTest {
             it[bridgeUrlKey] = url
             it[bridgeTokenKey] = token
         }
-        val vm = AppViewModel(context)
         try {
-            assertFalse(vm.snapshot.value.prefsLoaded)
-            assertEquals(StartGate.Pending, startGateFor(vm.snapshot.value))
-
-            awaitUntil("已配对偏好读盘完成") {
-                shadowOf(Looper.getMainLooper()).idle()
-                vm.snapshot.value.prefsLoaded
+            // 偏好已经在内存里时（小部件刚在同一个进程里刷新过），读到它可能就在构造的半路上：多起几次才碰得到
+            repeat(40) { round ->
+                val vm = AppViewModel(context)
+                try {
+                    assertNotEquals("第 $round 次一上来就是引导页", StartGate.Onboarding, startGateFor(vm.snapshot.value))
+                    awaitUntil("已配对偏好读盘完成") {
+                        shadowOf(Looper.getMainLooper()).idle()
+                        vm.snapshot.value.prefsLoaded
+                    }
+                    assertEquals("第 $round 次", StartGate.Main, startGateFor(vm.snapshot.value))
+                    assertEquals(url, vm.snapshot.value.url)
+                    assertEquals(token, vm.snapshot.value.token)
+                } finally {
+                    vm.viewModelScope.cancel()
+                }
             }
-            assertEquals(StartGate.Main, startGateFor(vm.snapshot.value))
-            assertEquals(url, vm.snapshot.value.url)
-            assertEquals(token, vm.snapshot.value.token)
         } finally {
-            vm.viewModelScope.cancel()
             context.bridgePrefs.edit { it.clear() }
         }
     }

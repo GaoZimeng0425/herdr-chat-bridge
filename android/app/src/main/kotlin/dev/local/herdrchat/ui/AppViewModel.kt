@@ -177,6 +177,18 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private var fontScale: FontScale = FontScale.Standard
     private var usageReminder = false
 
+    // 下面几个也是 publish 与偏好订阅要用的，得排在 init 前面：偏好已经在内存里时（小部件刚在同一个进程里刷新过），
+    // 订阅会在构造的半路上就收到它，排在后面的字段那时还是 null，打开 app 就崩（2026-12-27 测试撞出来的）
+
+    /** 横幅抑制闸（parity-1-discover 05）与顶部插槽状态。 */
+    private val bannerGate = BannerGate()
+    private var topSlot = TopSlot()
+    private var bannerSeq = 0L
+
+    /** 写已读的决策器：只针对正开着的会话。 */
+    private val seenMarker = SeenMarker()
+    private var lastWidgetWrite = 0L
+
     /** 命令清单 UI 态（当前打开会话的）及请求代次保护，防旧慢回包覆写新清单。 */
     private var commandsUi: CommandCatalogUi = CommandCatalogUi.Idle
     private var commandsJob: Job? = null
@@ -482,11 +494,6 @@ class AppViewModel(private val context: Context) : ViewModel() {
         store.openTerminal?.let(::openChat)
     }
 
-    /** 横幅抑制闸（parity-1-discover 05）与顶部插槽状态。 */
-    private val bannerGate = BannerGate()
-    private var topSlot = TopSlot()
-    private var bannerSeq = 0L
-
     /**
      * app 前后台（RootNav 用生命周期收集如实报告）。退到后台即撤下横幅；后台期间的横幅被抑制闸丢弃，
      * 回到前台不补弹。
@@ -516,9 +523,6 @@ class AppViewModel(private val context: Context) : ViewModel() {
         topSlot = topSlot.dismiss(id)
         publish()
     }
-
-    /** 写已读的决策器：只针对正开着的会话。 */
-    private val seenMarker = SeenMarker()
 
     /**
      * 会话页可见性变化（ChatVisibility 如实报告：页面在组合中且 app 在前台，[terminal] 是它所示的会话）。
@@ -750,8 +754,6 @@ class AppViewModel(private val context: Context) : ViewModel() {
             publish()
         }
     }
-
-    private var lastWidgetWrite = 0L
 
     /** agent 面变化 → 写 widget 快照并推送重绘（2s 节流）。只在连得上时写；连不上走 [markWidgetOffline]。 */
     private fun writeWidgetSnapshot() {
