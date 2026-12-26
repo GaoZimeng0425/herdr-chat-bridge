@@ -308,6 +308,9 @@ func toProto(_ entry: ProjectedEntry) -> Bridge_V1_ProjectedEntry {
         case .apiError(let text):
           $0.kind = .apiError
           $0.text = text
+        case .peerMessage(let sender):
+          $0.kind = .peerMessage
+          $0.text = sender
         }
       }
     }
@@ -552,6 +555,8 @@ enum ProjectedNoticeValue: Equatable, Sendable {
   case interrupted
   /// Claude Code 合成的出错行，带原文
   case apiError(String)
+  /// 别的会话 / 队友发来了消息，带发送者
+  case peerMessage(String)
 }
 
 /// 整串里的一条：稳定编号 + 怎么画。

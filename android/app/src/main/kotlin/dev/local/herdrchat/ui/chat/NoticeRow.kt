@@ -27,6 +27,7 @@ fun NoticeRow(notice: Notice, modifier: Modifier = Modifier) {
         Notice.Kind.Compacted -> NOTICE_COMPACTED
         Notice.Kind.Interrupted -> NOTICE_INTERRUPTED
         Notice.Kind.ApiError -> notice.text
+        Notice.Kind.PeerMessage -> "${notice.text} 发来消息"
     }
     Text(
         text,

@@ -41,6 +41,8 @@
 ///   adapter_stream_ended   → UNAVAILABLE（agent-adapters 01：适配器交出的会话内容流没人停却自己走完了——适配器
 ///                                   出了事，这条会话流随之结束，客户端重开。正常只会以 session_switched /
 ///                                   stream_cancelled 收尾）
+///   session_not_ready  → FAILED_PRECONDITION（刚由 CreateSession 建出来的终端，OpenProjected 会等它就绪（限时 45 秒）；
+///                                   到点仍不是 agent、或停在信任目录确认框 → 这一档，原因跟在 message 里）
 ///   create_session_failed → FAILED_PRECONDITION（new-space-and-session 01：Mac 上的 Herdr 没能把新会话建出来——窗口程序
 ///                                   不在、目录无效、命令非零退出或超时；原因跟在 message 里，前缀 "create_session_failed: "）
 
@@ -242,6 +244,9 @@ public nonisolated enum Bridge_V1_NoticeKind: SwiftProtobuf.Enum, Swift.CaseIter
 
   /// API 出错（重试用尽、额度用完、未登录等，Claude Code 合成的那一行）
   case apiError // = 3
+
+  /// 别的会话 / 队友发来了消息（不是你说的话，不出气泡）；text = 发送者名
+  case peerMessage // = 4
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -254,6 +259,7 @@ public nonisolated enum Bridge_V1_NoticeKind: SwiftProtobuf.Enum, Swift.CaseIter
     case 1: self = .compacted
     case 2: self = .interrupted
     case 3: self = .apiError
+    case 4: self = .peerMessage
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -264,6 +270,7 @@ public nonisolated enum Bridge_V1_NoticeKind: SwiftProtobuf.Enum, Swift.CaseIter
     case .compacted: return 1
     case .interrupted: return 2
     case .apiError: return 3
+    case .peerMessage: return 4
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -274,6 +281,7 @@ public nonisolated enum Bridge_V1_NoticeKind: SwiftProtobuf.Enum, Swift.CaseIter
     .compacted,
     .interrupted,
     .apiError,
+    .peerMessage,
   ]
 
 }
@@ -1344,7 +1352,7 @@ public nonisolated struct Bridge_V1_ProjectedNotice: Sendable {
 
   public var kind: Bridge_V1_NoticeKind = .unspecified
 
-  /// API 出错时为 Claude Code 给的原文（如「API Error: …」「You've hit your limit…」）；其余为空
+  /// API 出错时为 Claude Code 给的原文（如「API Error: …」「You've hit your limit…」）；队友消息为发送者名；其余为空
   public var text: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -1927,7 +1935,7 @@ nonisolated extension Bridge_V1_AdapterState: SwiftProtobuf._ProtoNameProviding 
 }
 
 nonisolated extension Bridge_V1_NoticeKind: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0NOTICE_KIND_UNSPECIFIED\0\u{1}NOTICE_KIND_COMPACTED\0\u{1}NOTICE_KIND_INTERRUPTED\0\u{1}NOTICE_KIND_API_ERROR\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0NOTICE_KIND_UNSPECIFIED\0\u{1}NOTICE_KIND_COMPACTED\0\u{1}NOTICE_KIND_INTERRUPTED\0\u{1}NOTICE_KIND_API_ERROR\0\u{1}NOTICE_KIND_PEER_MESSAGE\0")
 }
 
 nonisolated extension Bridge_V1_AgentState: SwiftProtobuf._ProtoNameProviding {

@@ -66,11 +66,28 @@ func userInputText(_ r: [String: HcJSON]) -> String? {
 /// 一段用户原文里「你说的话」：剥掉系统标签后的正文；剥完是空的、或整条是后台任务通知，就不是你说的话（nil）。
 /// 历史（`userInputText`）与实时（Mods 报来的输入，mods-live-channel 05）共用这一个口径。
 func spokenText(_ content: String) -> String? {
+  if peerMessageSender(content) != nil { return nil }
   // 后台任务完成通知：宿主以 user 身份写进 transcript，正文是 <task-notification> 块，外面还包着
   // 一段「[SYSTEM NOTIFICATION…]」说明——整条都不是用户说的话（2026-11-28 pad 真机：原样成了用户气泡）
   if content.contains("<task-notification>") { return nil }
   let text = stripSystemTags(content)
   return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+}
+
+/// 别的会话、队友发来的消息：Claude Code 以 user 身份写进会话（队友那种连 isMeta 与来源都不带），开头是固定结构——
+/// 可有可无的一句说明、紧接着带发送者的标签、后面有对应的收尾标签。返回发送者；不是这种消息 → nil。
+/// 只认整条开头：你自己话里引用这些字样不算。
+func peerMessageSender(_ content: String) -> String? {
+  var rest = Substring(content)
+  let preamble = "Another Claude session sent a message:\n"
+  if rest.hasPrefix(preamble) { rest = rest.dropFirst(preamble.count) }
+  for (tag, attribute) in [("teammate-message", "teammate_id"), ("agent-message", "from")] {
+    let open = "<\(tag) \(attribute)=\""
+    guard rest.hasPrefix(open), rest.contains("</\(tag)>") else { continue }
+    let sender = rest.dropFirst(open.count).prefix { $0 != "\"" }
+    return sender.isEmpty ? nil : String(sender)
+  }
+  return nil
 }
 
 /// 正文的文字（字符串正文，或块数组里文字块拼起来的文本，用换行拼）；别的形状 → 空串。

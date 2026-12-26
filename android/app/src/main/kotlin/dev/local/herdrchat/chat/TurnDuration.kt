@@ -20,8 +20,13 @@ fun turnLabels(messages: List<UiMessage>): Map<String, String> {
         when (val block = blocks[i]) {
             is DisplayBlock.User -> turnStart = parseTs(block.message.ts)
             else -> {
+                if (block.startsTurn) {
+                    turnStart = parseTs(tsById[block.key].orEmpty())
+                    i++
+                    continue
+                }
                 val next = blocks.getOrNull(i + 1)
-                val isTurnTail = next is DisplayBlock.User || next == null
+                val isTurnTail = next?.startsTurn != false
                 val start = turnStart
                 if (isTurnTail && start != null) {
                     formatLabel(start, parseTs(tsById[messageIdOf(block)] ?: ""))?.let {

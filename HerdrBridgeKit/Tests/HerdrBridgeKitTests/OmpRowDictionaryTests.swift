@@ -25,6 +25,7 @@ struct OmpRowDictionaryTests {
       case .compacted: return "notice \(row.id) compacted"
       case .interrupted: return "notice \(row.id) interrupted"
       case .apiError(let text): return "notice \(row.id) apiError \(text)"
+      case .peerMessage(let sender): return "notice \(row.id) peer \(sender)"
       }
     }
   }

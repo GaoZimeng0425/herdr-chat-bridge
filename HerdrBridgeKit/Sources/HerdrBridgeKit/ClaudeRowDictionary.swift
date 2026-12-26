@@ -46,6 +46,10 @@ struct ClaudeRowDictionary: RowDictionary {
     if row["isCompactSummary"]?.bool == true { return nil }
     if isInterruptMarker(row) { return NeutralRow(id: id, ts: ts, kind: .notice(.interrupted)) }
     let content = row["message"]?["content"]
+    // 别的会话 / 队友发来的：不是你说的话，出一行提示（带不带 isMeta 都一样，实时一侧拿不到 isMeta）
+    if let sender = peerMessageSender(plainText(content)) {
+      return NeutralRow(id: id, ts: ts, kind: .notice(.peerMessage(sender)))
+    }
     if let text = slashCommand(row) ?? spoken(userInputText(row)) ?? pastedImageText(row) {
       // 你粘贴的图（08）：挂在这句话上，只给引用
       let images = row["isMeta"]?.bool == true ? [] : ImageRefValue.topLevel(content?.array ?? [], rowId: id)
@@ -249,6 +253,8 @@ struct ClaudeRowDictionary: RowDictionary {
       return [.landed(LandedRow(id: row.uuid, row: Self.row(file), effect: .entryOnly))]
     case "queue":
       let text = plainText(content)
+      // 队友的消息排队不是「你说的话在等」
+      guard peerMessageSender(text) == nil else { return [] }
       noteQueued(text)
       return [.queueReported(text)]
     case "delivery":

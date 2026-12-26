@@ -125,14 +125,14 @@ fun visibleBlocks(blocks: List<DisplayBlock>, visibility: ToolVisibility): List<
         val kept = mutableListOf<DisplayBlock>()
         var i = 0
         while (i < blocks.size) {
-            if (blocks[i] is DisplayBlock.User) {
+            if (blocks[i].startsTurn) {
                 kept += blocks[i]
                 i++
                 continue
             }
             var end = i
             var lastTool = -1
-            while (end < blocks.size && blocks[end] !is DisplayBlock.User) {
+            while (end < blocks.size && !blocks[end].startsTurn) {
                 if (blocks[end] is DisplayBlock.Tools) lastTool = end
                 end++
             }

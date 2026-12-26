@@ -44,6 +44,21 @@ class NoticeBlocksTest {
     }
 
     @Test
+    fun `队友消息开一个新的轮次 前一轮的最后回复与耗时照留`() {
+        val messages = listOf(
+            UiMessage("u1", "user", "2026-12-01T00:00:00Z", listOf(Part.Text("做"))),
+            UiMessage("a1", "assistant", "2026-12-01T00:00:10Z", listOf(Part.Text("第一轮做完"))),
+            UiMessage("p1", "notice", "2026-12-01T01:00:00Z", emptyList(), notice = Notice(Notice.Kind.PeerMessage, "builder-a")),
+            UiMessage("a2", "assistant", "2026-12-01T01:00:05Z", listOf(tool("t1"), Part.Text("第二轮做完"))),
+        )
+        assertEquals(
+            listOf("u1", "a1:0", "p1", "a2:1"),
+            visibleBlocks(displayBlocks(messages), ToolVisibility.Zen).map { it.key },
+        )
+        assertEquals(mapOf("a1:0" to "⏱ 10s", "a2:1" to "⏱ 5s"), turnLabels(messages))
+    }
+
+    @Test
     fun `仅最终回答也留着提示行`() {
         val blocks = displayBlocks(
             listOf(

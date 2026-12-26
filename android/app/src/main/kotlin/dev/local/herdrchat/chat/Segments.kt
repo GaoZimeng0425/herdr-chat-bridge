@@ -110,6 +110,10 @@ sealed interface DisplayBlock {
     ) : DisplayBlock
 }
 
+/** 这一块开启新的一轮：你说的话，或别的会话 / 队友发来的消息（它同样让 agent 开始干活）。 */
+val DisplayBlock.startsTurn: Boolean
+    get() = this is DisplayBlock.User || (this is DisplayBlock.Notice && notice.kind == NoticeValue.Kind.PeerMessage)
+
 fun displayBlocks(messages: List<UiMessage>): List<DisplayBlock> {
     val blocks = mutableListOf<DisplayBlock>()
     var pendingTools: MutableList<Part.Tool>? = null

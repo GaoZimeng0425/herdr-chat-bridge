@@ -69,9 +69,9 @@ data class ChatMessage(
     val notice: Notice? = null,
 )
 
-/** 提示行（message-model 06）：会话里发生过的事，画成一行居中小字，不是谁说的话。API 出错带原文。 */
+/** 提示行（message-model 06）：会话里发生过的事，画成一行居中小字，不是谁说的话。API 出错带原文，队友消息带发送者名。 */
 data class Notice(val kind: Kind, val text: String = "") {
-    enum class Kind { Compacted, Interrupted, ApiError }
+    enum class Kind { Compacted, Interrupted, ApiError, PeerMessage }
 }
 
 sealed interface Part {
