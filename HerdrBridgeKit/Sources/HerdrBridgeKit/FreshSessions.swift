@@ -42,30 +42,47 @@ actor FreshSessions {
   }
 
   /// 打开会话；刚建出来的终端等到就绪为止（限时 `wait.limit`）。不是刚建的照 source 原样回。
-  /// 到点 / 认出信任目录的确认框 → FAILED_PRECONDITION（`session_not_ready`）。
-  func open(terminal: String, limit: Int, source: any ChatSource) async throws -> ProjectedSubscription? {
+  /// 到点 / 认出信任目录的确认框 / 启动后就退出了 → FAILED_PRECONDITION（`session_not_ready`）。
+  /// `cancelled`：这次 RPC 被取消了没有——gRPC 不取消处理任务（见 ``CancellableEventStream``），手机退出会话页
+  /// 之后要靠它停下，不然每重进一次就多一个等到点的循环。
+  func open(
+    terminal: String, limit: Int, source: any ChatSource, cancelled: @Sendable () -> Bool = { false }
+  ) async throws -> ProjectedSubscription? {
     guard isFresh(terminal) else { return try await source.openProjected(terminal: terminal, limit: limit) }
     let deadline = ContinuousClock.now.advanced(by: wait.limit)
+    /// 见过它在 hc 表里：之后又没了是退出了，不是还没建好。
+    var seen = false
+    var screen: String?
     while true {
-      var known = true
       do {
         if let subscription = try await source.openProjected(terminal: terminal, limit: limit) {
           born[terminal] = nil
           return subscription
         }
-        known = false
+        if seen { throw exited(terminal, screen: screen) }
       } catch ChatSourceError.notAnAgent {
-        // 还在启动
+        // 还在启动；一时读不到屏幕就留着上一次的
+        seen = true
+        screen = (try? await source.readScreen(terminal: terminal, lines: Self.screenLines)) ?? screen
+      } catch ChatSourceError.finished {
+        let last = try? await source.readScreen(terminal: terminal, lines: Self.screenLines)
+        throw exited(terminal, screen: last ?? screen)
       }
-      let screen = known ? (try? await source.readScreen(terminal: terminal, lines: Self.screenLines)) : nil
       if let screen, Self.isTrustDialog(screen) {
         throw Self.notReady("Claude Code 停在「信任这个文件夹」的确认框。到 Mac 上这个标签页里选信任，再点重试")
       }
       guard ContinuousClock.now < deadline else {
-        throw Self.notReady(Self.timeoutReason(known: known, screen: screen, waited: wait.limit))
+        throw Self.notReady(Self.timeoutReason(known: seen, screen: screen, waited: wait.limit))
       }
       try await Task.sleep(for: wait.poll)
+      if cancelled() { throw RPCError(code: .unavailable, message: "stream_cancelled: 等会话就绪时连接断了") }
     }
+  }
+
+  /// 启动后就退出了：不用等到点。之后再打开它按普通终端回。
+  private func exited(_ terminal: String, screen: String?) -> RPCError {
+    born[terminal] = nil
+    return Self.notReady("Claude Code 启动后就退出了，到 Mac 上看一眼" + Self.lastLines(screen))
   }
 
   private static func notReady(_ reason: String) -> RPCError {
@@ -82,6 +99,11 @@ actor FreshSessions {
     guard known else {
       return "等了 \(seconds) 秒，Mac 上还是找不到这个新终端（可能启动就退出了，或标签页已经关掉）"
     }
+    return "等了 \(seconds) 秒，Claude Code 还没就绪。到 Mac 上看一眼，好了点重试" + lastLines(screen)
+  }
+
+  /// 屏幕上最后几行有字的，另起一段；没有就是空串。
+  private static func lastLines(_ screen: String?) -> String {
     let tail = (screen ?? "")
       .split(separator: "\n")
       .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -89,7 +111,6 @@ actor FreshSessions {
       .suffix(3)
       .map { String($0.prefix(120)) }
       .joined(separator: "\n")
-    let head = "等了 \(seconds) 秒，Claude Code 还没就绪。到 Mac 上看一眼，好了点重试"
-    return tail.isEmpty ? head : "\(head)\n终端最后几行：\n\(tail)"
+    return tail.isEmpty ? "" : "\n终端最后几行：\n\(tail)"
   }
 }

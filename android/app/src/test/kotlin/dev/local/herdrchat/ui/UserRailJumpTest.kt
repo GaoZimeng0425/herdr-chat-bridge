@@ -23,6 +23,7 @@ import dev.local.herdrchat.ui.chat.RAIL_TAG
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -141,6 +142,25 @@ class UserRailJumpTest {
                 compose.mainClock.advanceTimeByFrame()
                 compose.onNodeWithContentDescription("跳到：最后一问").assertIsSelected()
             }
+        }
+    }
+
+    @Test
+    fun `跳到最后几句时停得离底很近 也不往下贴着底把那句顶出去`() {
+        show(turns(1..3) + said("u8", "倒数第二问") + reply("a8", 40) + said("u9", "最后一问") + reply("a9", 30))
+        tap("倒数第二问")
+        settle()
+        val landing = topOf("u8")
+        // 最后一条回复从短到长：总有几种长度让落点离底只差一点点
+        for (lines in 10..60) {
+            val tail = UiMessage("a9", "assistant", "", listOf(Part.Text((1..lines).joinToString("  \n") { "第 $it 行" })))
+            snapshot = snapshot.copy(messages = snapshot.messages.dropLast(1) + tail)
+            settle()
+            tap("倒数第二问")
+            settle()
+            tap("最后一问")
+            settle()
+            assertTrue("回复 $lines 行：停在 ${topOf("u9")}，该不高于 $landing", topOf("u9") >= landing - 1f)
         }
     }
 

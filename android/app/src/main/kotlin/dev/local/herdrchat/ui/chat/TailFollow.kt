@@ -60,7 +60,8 @@ internal fun LazyListState.tail(): Tail {
  * - 一律瞬移，不起位移动画（DESIGN.md「无动画」）；拨动不起 scroll 作用域，所以不会被当成一次
  *   「滚动停下来」去重新裁定跟不跟。
  * - 用户的惯性还没停时不抢。
- * - 点左缘指示条跳走（[TailFollower.jump]）：跳的路上不跟，停下后同样按落点裁定。
+ * - 点左缘指示条跳走（[TailFollower.jump]）：跳的路上不跟；停下后只有真到了底才接着跟，不往下贴——差一点点到底也不贴，
+ *   贴了会把跳到的那句顶出去。
  * - 进入会话的首屏落点由列表初值定，不跟。
  */
 @Composable
@@ -112,14 +113,19 @@ internal class TailFollower(
     /** 上一次看到的本地占位（自己发的消息）。 */
     private var knownComeBackKeys: Set<String> = emptySet()
 
+    /** 刚跳到位、跟不跟已经定了：随后看见的那次「停下」不再裁定。 */
+    private var landed = false
+
     fun onScrollStarted() {
         moving = true
+        landed = false
     }
 
     /** 一次滚动停下来：按落点裁定还跟不跟。 */
     fun onScrollStopped() {
-        following = listState.nearBottom(slack)
         moving = false
+        if (landed) return
+        following = listState.nearBottom(slack)
         if (following) followToTail()
     }
 
@@ -130,7 +136,9 @@ internal class TailFollower(
     suspend fun jump(scroll: suspend LazyListState.() -> Unit) {
         following = false
         listState.scroll()
-        onScrollStopped()
+        following = !listState.canScrollForward
+        moving = false
+        landed = true
     }
 
     /**

@@ -75,15 +75,18 @@ func spokenText(_ content: String) -> String? {
 }
 
 /// 别的会话、队友发来的消息：Claude Code 以 user 身份写进会话（队友那种连 isMeta 与来源都不带），开头是固定结构——
-/// 可有可无的一句说明、紧接着带发送者的标签、后面有对应的收尾标签。返回发送者；不是这种消息 → nil。
-/// 只认整条开头：你自己话里引用这些字样不算。
+/// 可有可无的一句说明、紧接着带发送者的标签（一条里可以有好几段）、收尾标签之后要么没有字、要么是 Claude Code 加的
+/// 一段说明（现有两种，开头都提到「Claude session」）。返回（第一个）发送者；不是这种消息 → nil。
+/// 只认整条都是这个结构：你自己话里引用这些字样、贴一段再接着往下说，都不算。
 func peerMessageSender(_ content: String) -> String? {
   var rest = Substring(content)
   let preamble = "Another Claude session sent a message:\n"
   if rest.hasPrefix(preamble) { rest = rest.dropFirst(preamble.count) }
   for (tag, attribute) in [("teammate-message", "teammate_id"), ("agent-message", "from")] {
     let open = "<\(tag) \(attribute)=\""
-    guard rest.hasPrefix(open), rest.contains("</\(tag)>") else { continue }
+    guard rest.hasPrefix(open), let close = rest.range(of: "</\(tag)>", options: .backwards) else { continue }
+    let tail = rest[close.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+    guard tail.isEmpty || tail.prefix(60).contains("Claude session") else { continue }
     let sender = rest.dropFirst(open.count).prefix { $0 != "\"" }
     return sender.isEmpty ? nil : String(sender)
   }

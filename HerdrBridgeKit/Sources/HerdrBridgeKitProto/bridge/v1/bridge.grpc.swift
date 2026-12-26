@@ -33,8 +33,9 @@
 ///                                   stream_cancelled 收尾）
 ///   session_not_ready  → FAILED_PRECONDITION（刚由 CreateSession 建出来的终端，OpenProjected 会等它就绪（限时 45 秒）；
 ///                                   到点仍不是 agent、或停在信任目录确认框 → 这一档，原因跟在 message 里）
-///   no_tab / tab_changed / close_tab_failed → NOT_FOUND / FAILED_PRECONDITION / FAILED_PRECONDITION（关标签页，见
-///                                   AgentsService.InspectTab / CloseTab）
+///   no_tab             → NOT_FOUND（关标签页：找不到这个终端所在的标签页；这三档见 AgentsService.InspectTab / CloseTab）
+///   tab_changed / close_tab_failed → FAILED_PRECONDITION（关标签页：和确认时不一样了 / 没关成；都什么也没关）
+///   close_tab_unconfirmed → UNAVAILABLE（关标签页：命令发出去了没等到回复，再查一遍它还在——说不准关没关）
 ///   create_session_failed → FAILED_PRECONDITION（new-space-and-session 01：Mac 上的 Herdr 没能把新会话建出来——窗口程序
 ///                                   不在、目录无效、命令非零退出或超时；原因跟在 message 里，前缀 "create_session_failed: "）
 
@@ -2626,7 +2627,7 @@ extension Bridge_V1_AgentsService {
         /// > Source IDL Documentation:
         /// >
         /// > 关标签页分两步，都经 Mac 上的 Herdr 窗口程序（不经 hc）。关掉撤不回，所以手机先用 InspectTab 问清这个终端所在
-        /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那三样。
+        /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那几样。
         /// > InspectTab：找不到这个终端的标签页（终端已经不在，或它是没有标签页的子任务）→ NOT_FOUND（no_tab: 原因）。
         ///
         /// - Parameters:
@@ -2645,8 +2646,9 @@ extension Bridge_V1_AgentsService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > CloseTab：bridge 关之前重查一遍，标签页、终端数、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
-        /// > （tab_changed），什么都不关。其余失败（Herdr 没开、命令出错或超时）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+        /// > CloseTab：bridge 关之前重查一遍，标签页、里面是哪几个终端、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
+        /// > （tab_changed），什么都不关。没关成（Herdr 没开、查询超时、命令出错）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+        /// > 关的命令超时：再查一遍，已经没了就算关成；还在 → UNAVAILABLE（close_tab_unconfirmed: 说明）。
         ///
         /// - Parameters:
         ///   - request: A streaming request of `Bridge_V1_CloseTabRequest` messages.
@@ -2751,7 +2753,7 @@ extension Bridge_V1_AgentsService {
         /// > Source IDL Documentation:
         /// >
         /// > 关标签页分两步，都经 Mac 上的 Herdr 窗口程序（不经 hc）。关掉撤不回，所以手机先用 InspectTab 问清这个终端所在
-        /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那三样。
+        /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那几样。
         /// > InspectTab：找不到这个终端的标签页（终端已经不在，或它是没有标签页的子任务）→ NOT_FOUND（no_tab: 原因）。
         ///
         /// - Parameters:
@@ -2770,8 +2772,9 @@ extension Bridge_V1_AgentsService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > CloseTab：bridge 关之前重查一遍，标签页、终端数、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
-        /// > （tab_changed），什么都不关。其余失败（Herdr 没开、命令出错或超时）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+        /// > CloseTab：bridge 关之前重查一遍，标签页、里面是哪几个终端、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
+        /// > （tab_changed），什么都不关。没关成（Herdr 没开、查询超时、命令出错）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+        /// > 关的命令超时：再查一遍，已经没了就算关成；还在 → UNAVAILABLE（close_tab_unconfirmed: 说明）。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_CloseTabRequest` message.
@@ -2875,7 +2878,7 @@ extension Bridge_V1_AgentsService {
         /// > Source IDL Documentation:
         /// >
         /// > 关标签页分两步，都经 Mac 上的 Herdr 窗口程序（不经 hc）。关掉撤不回，所以手机先用 InspectTab 问清这个终端所在
-        /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那三样。
+        /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那几样。
         /// > InspectTab：找不到这个终端的标签页（终端已经不在，或它是没有标签页的子任务）→ NOT_FOUND（no_tab: 原因）。
         ///
         /// - Parameters:
@@ -2894,8 +2897,9 @@ extension Bridge_V1_AgentsService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > CloseTab：bridge 关之前重查一遍，标签页、终端数、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
-        /// > （tab_changed），什么都不关。其余失败（Herdr 没开、命令出错或超时）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+        /// > CloseTab：bridge 关之前重查一遍，标签页、里面是哪几个终端、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
+        /// > （tab_changed），什么都不关。没关成（Herdr 没开、查询超时、命令出错）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+        /// > 关的命令超时：再查一遍，已经没了就算关成；还在 → UNAVAILABLE（close_tab_unconfirmed: 说明）。
         ///
         /// - Parameters:
         ///   - request: A `Bridge_V1_CloseTabRequest` message.
@@ -3211,7 +3215,7 @@ extension Bridge_V1_AgentsService {
         /// > Source IDL Documentation:
         /// >
         /// > 关标签页分两步，都经 Mac 上的 Herdr 窗口程序（不经 hc）。关掉撤不回，所以手机先用 InspectTab 问清这个终端所在
-        /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那三样。
+        /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那几样。
         /// > InspectTab：找不到这个终端的标签页（终端已经不在，或它是没有标签页的子任务）→ NOT_FOUND（no_tab: 原因）。
         ///
         /// - Parameters:
@@ -3235,8 +3239,9 @@ extension Bridge_V1_AgentsService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > CloseTab：bridge 关之前重查一遍，标签页、终端数、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
-        /// > （tab_changed），什么都不关。其余失败（Herdr 没开、命令出错或超时）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+        /// > CloseTab：bridge 关之前重查一遍，标签页、里面是哪几个终端、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
+        /// > （tab_changed），什么都不关。没关成（Herdr 没开、查询超时、命令出错）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+        /// > 关的命令超时：再查一遍，已经没了就算关成；还在 → UNAVAILABLE（close_tab_unconfirmed: 说明）。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_CloseTabRequest` message.
@@ -3400,7 +3405,7 @@ extension Bridge_V1_AgentsService {
         /// > Source IDL Documentation:
         /// >
         /// > 关标签页分两步，都经 Mac 上的 Herdr 窗口程序（不经 hc）。关掉撤不回，所以手机先用 InspectTab 问清这个终端所在
-        /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那三样。
+        /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那几样。
         /// > InspectTab：找不到这个终端的标签页（终端已经不在，或它是没有标签页的子任务）→ NOT_FOUND（no_tab: 原因）。
         ///
         /// - Parameters:
@@ -3435,8 +3440,9 @@ extension Bridge_V1_AgentsService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > CloseTab：bridge 关之前重查一遍，标签页、终端数、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
-        /// > （tab_changed），什么都不关。其余失败（Herdr 没开、命令出错或超时）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+        /// > CloseTab：bridge 关之前重查一遍，标签页、里面是哪几个终端、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
+        /// > （tab_changed），什么都不关。没关成（Herdr 没开、查询超时、命令出错）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+        /// > 关的命令超时：再查一遍，已经没了就算关成；还在 → UNAVAILABLE（close_tab_unconfirmed: 说明）。
         ///
         /// - Parameters:
         ///   - request: A request containing a single `Bridge_V1_CloseTabRequest` message.
@@ -3580,7 +3586,7 @@ extension Bridge_V1_AgentsService.ClientProtocol {
     /// > Source IDL Documentation:
     /// >
     /// > 关标签页分两步，都经 Mac 上的 Herdr 窗口程序（不经 hc）。关掉撤不回，所以手机先用 InspectTab 问清这个终端所在
-    /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那三样。
+    /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那几样。
     /// > InspectTab：找不到这个终端的标签页（终端已经不在，或它是没有标签页的子任务）→ NOT_FOUND（no_tab: 原因）。
     ///
     /// - Parameters:
@@ -3610,8 +3616,9 @@ extension Bridge_V1_AgentsService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > CloseTab：bridge 关之前重查一遍，标签页、终端数、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
-    /// > （tab_changed），什么都不关。其余失败（Herdr 没开、命令出错或超时）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+    /// > CloseTab：bridge 关之前重查一遍，标签页、里面是哪几个终端、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
+    /// > （tab_changed），什么都不关。没关成（Herdr 没开、查询超时、命令出错）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+    /// > 关的命令超时：再查一遍，已经没了就算关成；还在 → UNAVAILABLE（close_tab_unconfirmed: 说明）。
     ///
     /// - Parameters:
     ///   - request: A request containing a single `Bridge_V1_CloseTabRequest` message.
@@ -3761,7 +3768,7 @@ extension Bridge_V1_AgentsService.ClientProtocol {
     /// > Source IDL Documentation:
     /// >
     /// > 关标签页分两步，都经 Mac 上的 Herdr 窗口程序（不经 hc）。关掉撤不回，所以手机先用 InspectTab 问清这个终端所在
-    /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那三样。
+    /// > 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那几样。
     /// > InspectTab：找不到这个终端的标签页（终端已经不在，或它是没有标签页的子任务）→ NOT_FOUND（no_tab: 原因）。
     ///
     /// - Parameters:
@@ -3795,8 +3802,9 @@ extension Bridge_V1_AgentsService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > CloseTab：bridge 关之前重查一遍，标签页、终端数、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
-    /// > （tab_changed），什么都不关。其余失败（Herdr 没开、命令出错或超时）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+    /// > CloseTab：bridge 关之前重查一遍，标签页、里面是哪几个终端、是否连空间一起关有一样对不上 → FAILED_PRECONDITION
+    /// > （tab_changed），什么都不关。没关成（Herdr 没开、查询超时、命令出错）→ FAILED_PRECONDITION（close_tab_failed: 原因）。
+    /// > 关的命令超时：再查一遍，已经没了就算关成；还在 → UNAVAILABLE（close_tab_unconfirmed: 说明）。
     ///
     /// - Parameters:
     ///   - message: request message to send.

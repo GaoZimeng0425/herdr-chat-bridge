@@ -27,13 +27,13 @@ public struct TabSnapshot: Sendable, Equatable {
   public let closesSpace: Bool
 }
 
-/// 用户在确认框上看到并同意的东西：哪个标签页、几个终端、会不会连空间一起关。
+/// 用户在确认框上看到并同意的东西：哪个标签页、里面是哪几个终端、会不会连空间一起关。
 public struct TabConfirmation: Sendable, Equatable {
   public let tab: String
-  public let terminals: Int
+  public let terminals: Set<String>
   public let closesSpace: Bool
 
-  public init(tab: String, terminals: Int, closesSpace: Bool) {
+  public init(tab: String, terminals: Set<String>, closesSpace: Bool) {
     self.tab = tab
     self.terminals = terminals
     self.closesSpace = closesSpace
@@ -46,7 +46,10 @@ public enum TabCloserError: Error, CustomStringConvertible, Sendable {
   case changed
   case herdrNotRunning
   case failed(detail: String)
+  /// 查标签页时超时：还没动手。
   case timedOut
+  /// 关的命令发出去了、没等到回复，再查也没见它没了。
+  case unconfirmed
 
   public var description: String {
     switch self {
@@ -55,7 +58,8 @@ public enum TabCloserError: Error, CustomStringConvertible, Sendable {
     case .changed: return "标签页和刚才确认时不一样了，什么都没关；请再长按看一次"
     case .herdrNotRunning: return "Mac 上的 Herdr 没开"
     case .failed(let detail): return "Herdr 没能关掉（\(detail)）"
-    case .timedOut: return "Herdr 超过限时没回复，不确定关没关，到 Mac 上看一眼"
+    case .timedOut: return "Herdr 超过限时没回复，什么都没关"
+    case .unconfirmed: return "Herdr 超过限时没回复，不确定关没关，到 Mac 上看一眼"
     }
   }
 }
@@ -87,14 +91,32 @@ public struct HerdrAppTabCloser: TabCloser {
 
   public func close(terminal: String, confirmed: TabConfirmation) async throws {
     let now = try await inspect(terminal: terminal)
-    guard !now.tab.isEmpty, now.tab == confirmed.tab, now.terminals.count == confirmed.terminals,
+    guard !now.tab.isEmpty, now.tab == confirmed.tab, Set(now.terminals.map(\.terminal)) == confirmed.terminals,
       now.closesSpace == confirmed.closesSpace
     else { throw TabCloserError.changed }
     // 确认已经在手机上做过：带 confirmed，免得 Mac 上再弹一个没人看的框
     let fields: HcJSON = ["id": .string(now.tab), "confirmed": true]
-    let stdout = try await run(["do", "tab.close", String(decoding: fields.encoded(), as: UTF8.self)])
+    let stdout: String
+    do {
+      stdout = try await run(["do", "tab.close", String(decoding: fields.encoded(), as: UTF8.self)])
+    } catch TabCloserError.timedOut {
+      // 命令可能已经生效、只是没回话：再查一遍，确实没了才算关成
+      guard await isGone(terminal) else { throw TabCloserError.unconfirmed }
+      return
+    }
     if let error = HcJSON.parse(Data(stdout.utf8))?["error"]?.string {
       throw TabCloserError.failed(detail: error)
+    }
+  }
+
+  private func isGone(_ terminal: String) async -> Bool {
+    do {
+      _ = try await inspect(terminal: terminal)
+      return false
+    } catch TabCloserError.noTab {
+      return true
+    } catch {
+      return false
     }
   }
 

@@ -9,13 +9,17 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import dev.local.herdrchat.chat.SessionCardItem
 import dev.local.herdrchat.chat.SessionMenu
+import dev.local.herdrchat.chat.closeTabFailure
 import dev.local.herdrchat.chat.closeTabLines
 import dev.local.herdrchat.net.Agent
+import dev.local.herdrchat.net.SessionActionCalls
 import dev.local.herdrchat.net.TabInfo
 import dev.local.herdrchat.net.TabTerminal
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import io.grpc.Status
 import io.grpc.StatusException
+import io.grpc.StatusRuntimeException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
@@ -60,7 +64,7 @@ class SessionActionsTest {
     private val said = mutableListOf<String>()
     private val closed = mutableListOf<Set<String>>()
 
-    private fun controller(calls: Calls) =
+    private fun controller(calls: SessionActionCalls) =
         SessionActionsController(CoroutineScope(Dispatchers.Unconfined), calls, { said += it }, {}, { closed += it })
 
     @Test
@@ -95,6 +99,65 @@ class SessionActionsTest {
         failing.setPinned("t1", true)
         assertTrue(failing.pinOverrides.isEmpty())
         assertEquals(listOf("没能置顶：连不上 Mac"), said)
+    }
+
+    /** 每次下游调用都等测试放行。 */
+    private class Held(private val tab: TabInfo) : SessionActionCalls {
+        val labels = mutableListOf<CompletableDeferred<Unit>>()
+        val inspects = mutableListOf<CompletableDeferred<TabInfo>>()
+        override suspend fun setLabel(terminal: String, key: String, value: String) =
+            CompletableDeferred<Unit>().also { labels += it }.await()
+        override suspend fun inspectTab(terminal: String) = CompletableDeferred<TabInfo>().also { inspects += it }.await()
+        override suspend fun closeTab(terminal: String, seen: TabInfo) = error("用不到")
+    }
+
+    @Test
+    fun `刚置顶又取消 路上推来的旧样子不闪回 各次的回执只算自己那次`() {
+        val calls = Held(tab)
+        val controller = controller(calls)
+        fun push(pinned: Boolean) = controller.onAgents(listOf(Agent(terminal = "t1", pinned = pinned)), snapshot = false)
+
+        controller.setPinned("t1", true)
+        controller.setPinned("t1", false)
+        push(false) // 别的会话有动静带来的一次，还是点之前的样子
+        calls.labels[0].complete(Unit)
+        push(true) // 第一次点的结果
+        assertEquals(mapOf("t1" to false), controller.pinOverrides)
+        push(false)
+        calls.labels[1].complete(Unit) // 推来的比回执先到，也算数
+        assertTrue(controller.pinOverrides.isEmpty())
+
+        controller.setPinned("t1", true)
+        controller.setPinned("t1", false)
+        calls.labels[2].completeExceptionally(StatusException(Status.UNAVAILABLE))
+        assertEquals(mapOf("t1" to false), controller.pinOverrides)
+    }
+
+    @Test
+    fun `查标签页的失败回来晚了 不关掉已经换成别的会话的面板`() {
+        val calls = Held(tab)
+        val controller = controller(calls)
+        controller.askClose("t1")
+        controller.dismiss()
+        controller.open("t2")
+        calls.inspects.single().completeExceptionally(StatusException(Status.UNAVAILABLE))
+        assertEquals(SessionMenu.Actions("t2"), controller.menu.value)
+        assertTrue(said.isEmpty())
+    }
+
+    @Test
+    fun `关的时候断线或超时 说不准关没关 其余才说没关成`() {
+        val unsure = "和 Mac 的连接断了，不确定关没关，到 Mac 上看一眼"
+        assertEquals(unsure, closeTabFailure(StatusException(Status.UNAVAILABLE)))
+        assertEquals(unsure, closeTabFailure(StatusRuntimeException(Status.DEADLINE_EXCEEDED)))
+        assertEquals(
+            "编的说明",
+            closeTabFailure(StatusException(Status.UNAVAILABLE.withDescription("close_tab_unconfirmed: 编的说明"))),
+        )
+        assertEquals(
+            "没关成：编的原因",
+            closeTabFailure(StatusException(Status.FAILED_PRECONDITION.withDescription("close_tab_failed: 编的原因"))),
+        )
     }
 
     @Test

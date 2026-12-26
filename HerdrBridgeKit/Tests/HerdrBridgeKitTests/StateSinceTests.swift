@@ -80,6 +80,22 @@ struct StateSinceTests {
     #expect(try await stateSince(state: "working", claudeDir: dir) == epochMs("2026-11-23T02:00:00.500Z"))
   }
 
+  /// 队友 / 别的会话发来的消息同样开启一轮：「正在回复」从它算起，不从你上一句（可能是几小时前）算起。
+  @Test(arguments: [false, true])
+  func workingStartsAtAPeerMessageToo(isMeta: Bool) async throws {
+    let row: HcJSON = [
+      "type": "user", "uuid": "peer", "isMeta": .bool(isMeta), "timestamp": "2026-11-23T09:00:00.000Z",
+      "message": ["role": "user", "content": .string(PeerMessageTests.teammate)],
+    ]
+    let dir = try makeClaudeDir(lines: [
+      userInput("很早的一句", "2026-11-23T01:00:00.000Z"),
+      assistant("好", "2026-11-23T01:00:03.000Z"),
+      String(decoding: row.encoded(), as: UTF8.self),
+      assistant("在看", "2026-11-23T09:00:05.000Z"),
+    ])
+    #expect(try await stateSince(state: "working", claudeDir: dir) == epochMs("2026-11-23T09:00:00.000Z"))
+  }
+
   @Test func workingIgnoresIsMetaUserRecords() async throws {
     // isMeta 的 user 记录（贴图的图片元信息等）是系统注入，不算用户输入（05 票的统一口径）
     let dir = try makeClaudeDir(lines: [

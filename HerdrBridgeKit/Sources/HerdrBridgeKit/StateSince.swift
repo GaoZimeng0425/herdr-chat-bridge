@@ -32,7 +32,7 @@ public struct TranscriptTail: Equatable, Sendable {
 /// 坏行、半行、未知格式一律跳过，永不抛错。
 ///
 /// 状态起点（stateless-bridge 06：服务端不存锚，bridge 重启不归零）：
-/// - working → 当前轮最后一条用户输入的时间戳
+/// - working → 当前轮起点的时间戳：最后一条用户输入，或最后一条队友 / 别的会话发来的消息（它同样让 agent 开始干活）
 /// - 其余状态 → 最后一条记录的时间戳（blocked 有挂起审批时由调用方改取其产生时刻，10 票）
 /// - 会话文件不存在 / 无带时间戳的记录 → 0（客户端不显示计时）
 ///
@@ -46,7 +46,7 @@ public func deriveTranscriptTail(
     let path = resolveSession(pid: pid, claudeDir: claudeDir)?.transcriptPath
   else { return TranscriptTail() }
   let accept: (HcJSON) -> Bool =
-    state == .working ? { $0.object.flatMap(userInputText) != nil } : { _ in true }
+    state == .working ? { $0.object.map(startsTurn) == true } : { _ in true }
   var stateSince: Int64?
   var model: String?
   var effort: String?
@@ -79,6 +79,13 @@ public func deriveTranscriptTail(
     contextUsedTokens: resolvedUsed,
     contextWindowTokens: resolvedWindow
   )
+}
+
+/// 这一行开启新的一轮（手机上的耗时签同一口径：`DisplayBlock.startsTurn`）。
+private func startsTurn(_ row: [String: HcJSON]) -> Bool {
+  if userInputText(row) != nil { return true }
+  return row["type"]?.string == "user" && row["isSidechain"]?.bool != true
+    && peerMessageSender(plainText(row["message"]?["content"])) != nil
 }
 
 /// 找模型名最多回看的字节数（从文件末尾算）。末条助手消息离文件尾 p99 267KB、最大 320KB

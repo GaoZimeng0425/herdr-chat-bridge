@@ -15,9 +15,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -99,9 +97,9 @@ internal fun SessionActionContent(
                     LoadingState("正在关…")
                 } else {
                     // 两键同确认卡：等宽玻璃胶囊，动手的那个字色 tint（总规矩 4、5：不用状态色）
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ConfirmKey("取消", C.T1, Modifier.weight(1f), onDismiss)
-                        ConfirmKey("关闭", C.Tint, Modifier.weight(1f), onConfirmClose)
+                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        ConfirmChoice("取消", C.T1, Modifier.weight(1f), onClick = onDismiss)
+                        ConfirmChoice("关闭", C.Tint, Modifier.weight(1f), onClick = onConfirmClose)
                     }
                 }
             }
@@ -121,18 +119,6 @@ private fun ActionRow(label: String, onClick: () -> Unit) {
             .pillGlass(S.confirmChoice) // 选项 = 玻璃胶囊（总规矩 4），自带裁形
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 14.dp),
-    )
-}
-
-@Composable
-private fun ConfirmKey(label: String, color: Color, modifier: Modifier, onClick: () -> Unit) {
-    Text(
-        label,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = color,
-        textAlign = TextAlign.Center,
-        modifier = modifier.pillGlass().clickable(onClick = onClick).padding(vertical = 13.dp),
     )
 }
 

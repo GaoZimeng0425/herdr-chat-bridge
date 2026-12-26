@@ -8,7 +8,8 @@ import HerdrBridgeKitProto
 public protocol ChatSource: Sendable {
   /// 打开会话（message-model 02）：原子地取整串（投影层算好、按 limit 取最后几条，带 more）并订阅之后的事件
   /// （四种操作与确认卡）。消费方释放流或调用 cancel() = 退订。
-  /// 返回 nil = 无此终端；终端在但非 agent 抛 ``ChatSourceError/notAnAgent``（服务层映射 NOT_FOUND / FAILED_PRECONDITION）。
+  /// 返回 nil = 无此终端；终端在但非 agent 抛 ``ChatSourceError/notAnAgent``，程序已退出抛 ``ChatSourceError/finished``
+  /// （服务层映射 NOT_FOUND / FAILED_PRECONDITION）。
   func openProjected(terminal: String, limit: Int) async throws -> ProjectedSubscription?
 
   /// 往上翻页（message-model 07）：整串里编号 `before` 那条之前的至多 `limit` 条，取自开着的 OpenProjected 流
@@ -80,6 +81,8 @@ extension ChatSource {
 public enum ChatSourceError: Error, Equatable, Sendable {
   case noSuchTerminal(String)
   case notAnAgent(String)
+  /// 终端还在 hc 表里，但里面的程序已经退出（只有 openProjected 区分它；对手机与 notAnAgent 是同一档）。
+  case finished(String)
 }
 
 /// 内存假会话源：loopback 测试用。appended / updated / liveDelta / liveReset / prompt / resolve 是测试驱动口，

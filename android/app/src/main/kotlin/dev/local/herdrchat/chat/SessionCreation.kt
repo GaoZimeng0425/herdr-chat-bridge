@@ -1,8 +1,6 @@
 package dev.local.herdrchat.chat
 
 import io.grpc.Status
-import io.grpc.StatusException
-import io.grpc.StatusRuntimeException
 import kotlinx.coroutines.CancellationException
 
 /** 「放进哪」里「新空间…」那一项的身份（面板草稿用，不是任何空间的身份）。 */
@@ -81,12 +79,8 @@ class SessionCreation(private val send: suspend (NewSessionRequest) -> String) {
             CreateSessionOutcome.Created(send(request))
         } catch (e: CancellationException) {
             throw e
-        } catch (e: StatusException) {
-            CreateSessionOutcome.Failed(createFailureReason(e.status))
-        } catch (e: StatusRuntimeException) {
-            CreateSessionOutcome.Failed(createFailureReason(e.status))
         } catch (e: Exception) {
-            CreateSessionOutcome.Failed(createFailureReason(Status.UNAVAILABLE))
+            CreateSessionOutcome.Failed(createFailureReason(e.grpcStatus() ?: Status.UNAVAILABLE))
         }
     }
 }

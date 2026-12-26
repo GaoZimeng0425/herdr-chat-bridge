@@ -56,6 +56,7 @@ public actor HcChatSource: ChatSource {
   /// 读不下去 → UNAVAILABLE（`read_transcript_failed`），不给半截整串。
   public func openProjected(terminal: String, limit: Int) async throws -> ProjectedSubscription? {
     guard let row = await hc.get(terminal) else { return nil }
+    guard row.state != .finished else { throw ChatSourceError.finished(terminal) }
     guard row.isAgent else { throw ChatSourceError.notAnAgent(terminal) }
     let (stream, continuation) = AsyncStream.makeStream(of: Bridge_V1_ProjectedEvent.OneOf_Kind.self)
     let failure = StreamFailure { continuation.finish() }

@@ -24,9 +24,11 @@ struct TabCloserLoopbackTests {
       {"id":"tbB","name":"2","terminals":[{"terminal":"t3","app":null,"status":null,"sub_agents":[]}]}]}]}
     """
 
-  /// 假 herdr-app：`ls` 吐 `ls.json`，别的命令照 `reply`/`code` 回；参数逐行记进 `argv.log`。
+  /// 假 herdr-app：`ls` 吐 `ls.json`（先跑 `beforeLs`），别的命令先跑 `beforeReply`、再照 `reply`/`code` 回；
+  /// 参数逐行记进 `argv.log`。脚本在自己的目录里跑。`socket` 缺省是没人听的路径（=「Herdr 没开」）。
   func withFake<R: Sendable>(
-    ls: String = twoTabs, reply: String = "{}", code: Int = 0,
+    ls: String = twoTabs, reply: String = "{}", code: Int = 0, beforeLs: String = ":", beforeReply: String = ":",
+    socket: String? = nil, timeout: Duration = .seconds(5),
     _ body: (BridgeServer, _ calls: () -> [String], _ setLs: (String) throws -> Void) async throws -> R
   ) async throws -> R {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tab-\(UUID().uuidString)")
@@ -38,15 +40,18 @@ struct TabCloserLoopbackTests {
     let exe = dir.appendingPathComponent("herdr-app")
     try """
       #!/bin/sh
+      cd '\(dir.path)'
       echo "$*" >> '\(argv.path)'
-      if [ "$1" = ls ]; then cat '\(lsFile.path)'; exit 0; fi
+      if [ "$1" = ls ]; then \(beforeLs); cat '\(lsFile.path)'; exit 0; fi
+      \(beforeReply)
       echo '\(reply)'
       exit \(code)
       """.write(to: exe, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exe.path)
     let server = try await BridgeServer.start(
       agents: InMemoryAgentSource(), chat: InMemoryChatSource(),
-      tabCloser: HerdrAppTabCloser(executable: exe.path, socketPath: dir.appendingPathComponent("no.sock").path))
+      tabCloser: HerdrAppTabCloser(
+        executable: exe.path, socketPath: socket ?? dir.appendingPathComponent("no.sock").path, timeout: timeout))
     defer { server.stop() }
     return try await body(
       server,
@@ -73,7 +78,7 @@ struct TabCloserLoopbackTests {
         .with {
           $0.terminal = terminal
           $0.tab = info.tab
-          $0.terminals = Int32(info.terminals.count)
+          $0.terminals = info.terminals.map(\.terminal)
           $0.closesSpace = info.closesSpace
         }, options: options)
     }
@@ -154,13 +159,63 @@ struct TabCloserLoopbackTests {
     }
   }
 
+  /// 确认之后换了一个终端、数目没变：里面有你没见过的，不关。
+  @Test func swappedTerminalIsNotClosed() async throws {
+    try await withFake { server, calls, setLs in
+      let info = try await inspect(server, "t1")
+      try setLs(Self.twoTabs.replacingOccurrences(of: #""terminal":"t2""#, with: #""terminal":"t7""#))
+      let error = await failure { try await close(server, "t1", info) }
+      #expect(error?.message.hasPrefix("tab_changed: ") == true, "\(error?.message ?? "")")
+      #expect(!calls().contains { $0.hasPrefix("do ") })
+    }
+  }
+
   @Test func herdrErrorComesBackWithItsReason() async throws {
-    try await withFake(reply: #"{"error":"编的原因"}"#, code: 1) { server, _, _ in
+    let sockets = HerdrAppSessionCreatorTests()
+    let path = sockets.listeningPath()
+    let stopListening = try sockets.listeningSocket(at: path)
+    defer { stopListening() }
+    try await withFake(reply: #"{"error":"编的原因"}"#, code: 1, socket: path) { server, _, _ in
       let info = try await inspect(server, "t3")
       let error = await failure { try await close(server, "t3", info) }
       #expect(error?.code == .failedPrecondition)
-      // 套接字探测不到 = 按「Herdr 没开」说
-      #expect(error?.message.hasPrefix("close_tab_failed: ") == true, "\(error?.message ?? "")")
+      #expect(error?.message == "close_tab_failed: Herdr 没能关掉（编的原因）")
+    }
+  }
+
+  @Test func herdrNotRunningSaysSo() async throws {
+    try await withFake(code: 1) { server, _, _ in
+      let info = try await inspect(server, "t3")
+      let error = await failure { try await close(server, "t3", info) }
+      #expect(error?.message == "close_tab_failed: Mac 上的 Herdr 没开")
+    }
+  }
+
+  /// 关的命令没等到回复：再查一遍，标签页确实没了就算关成。
+  @Test func timedOutCloseCountsWhenTheTabIsGone() async throws {
+    let gone = #"echo '{"spaces":[]}' > ls.json; exec sleep 20"#
+    try await withFake(beforeReply: gone, timeout: .milliseconds(1500)) { server, _, _ in
+      try await close(server, "t3", try await inspect(server, "t3"))
+    }
+  }
+
+  /// 还在：说不准关没关，不说「没关成」。
+  @Test func timedOutCloseThatCannotBeConfirmedSaysSo() async throws {
+    try await withFake(beforeReply: "exec sleep 20", timeout: .milliseconds(1500)) { server, _, _ in
+      let info = try await inspect(server, "t3")
+      let error = await failure { try await close(server, "t3", info) }
+      #expect(error?.code == .unavailable)
+      #expect(error?.message.hasPrefix("close_tab_unconfirmed: ") == true, "\(error?.message ?? "")")
+    }
+  }
+
+  /// 查的那一步就超时：还没动手，话要说死。
+  @Test func timedOutInspectClosesNothing() async throws {
+    try await withFake(beforeLs: "exec sleep 20", timeout: .milliseconds(1500)) { server, calls, _ in
+      let info = Bridge_V1_TabInfo.with { $0.tab = "tbB" }
+      let error = await failure { try await close(server, "t3", info) }
+      #expect(error?.message == "close_tab_failed: Herdr 超过限时没回复，什么都没关")
+      #expect(!calls().contains { $0.hasPrefix("do ") })
     }
   }
 }

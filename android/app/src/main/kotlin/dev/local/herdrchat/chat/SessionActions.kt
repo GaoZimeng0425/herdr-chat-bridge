@@ -3,7 +3,6 @@ package dev.local.herdrchat.chat
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.TabInfo
 import io.grpc.Status
-import io.grpc.StatusException
 
 /** 置顶用的 label 键；值 "1" = 置顶，空串 = 删掉。 */
 const val PINNED_LABEL = "herdr.pinned"
@@ -48,12 +47,29 @@ fun closeTabLines(tab: TabInfo, titleOf: (String) -> String?): List<String> = bu
 
 private val actionErrorPrefixes = listOf("no_tab: ", "tab_changed: ", "close_tab_failed: ", "bad_request: ")
 
-/** 置顶 / 关标签页没成时给用户看的原因。 */
+/** 没等到「关掉了」的答复：bridge 说的（协议头部状态码表），或连接自己断了。 */
+private const val UNCONFIRMED_PREFIX = "close_tab_unconfirmed: "
+
+private val Status.connectionLost: Boolean
+    get() = code == Status.Code.UNAVAILABLE || code == Status.Code.DEADLINE_EXCEEDED
+
+/** 置顶 / 查标签页 / 关标签页没成时给用户看的原因。 */
 fun sessionActionFailure(error: Throwable): String {
-    val status = (error as? StatusException)?.status ?: return "连不上 Mac"
+    val status = error.grpcStatus() ?: return "连不上 Mac"
     if (status.code == Status.Code.UNIMPLEMENTED) return "Mac 上的 bridge 还是旧版，不支持"
-    if (status.code == Status.Code.UNAVAILABLE || status.code == Status.Code.DEADLINE_EXCEEDED) return "连不上 Mac"
+    if (status.connectionLost) return "连不上 Mac"
     val detail = status.description.orEmpty()
     val stripped = actionErrorPrefixes.firstOrNull { detail.startsWith(it) }?.let { detail.removePrefix(it) } ?: detail
     return stripped.ifBlank { status.code.name }
+}
+
+/** 点了「关闭」之后没成时说的整句。请求已经发出去了：断线、超时说不准关没关，不能说成「没关成」。 */
+fun closeTabFailure(error: Throwable): String {
+    val status = error.grpcStatus()
+    val detail = status?.description.orEmpty()
+    return when {
+        detail.startsWith(UNCONFIRMED_PREFIX) -> detail.removePrefix(UNCONFIRMED_PREFIX)
+        status?.connectionLost == true -> "和 Mac 的连接断了，不确定关没关，到 Mac 上看一眼"
+        else -> "没关成：${sessionActionFailure(error)}"
+    }
 }

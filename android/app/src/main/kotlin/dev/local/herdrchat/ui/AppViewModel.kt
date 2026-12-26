@@ -48,7 +48,6 @@ import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.SessionInfo
 import dev.local.herdrchat.net.SessionSwitchReopener
-import dev.local.herdrchat.net.TabInfo
 import dev.local.herdrchat.net.ToolDetail
 import dev.local.herdrchat.net.candidateOrder
 import dev.local.herdrchat.net.encodeAddresses
@@ -253,11 +252,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
     /** 长按会话卡片的面板（置顶、关标签页）。 */
     val sessionActions: SessionActionsController = SessionActionsController(
         scope = viewModelScope,
-        calls = object : SessionActionCalls {
-            override suspend fun setLabel(terminal: String, key: String, value: String): Unit = client.setLabel(terminal, key, value)
-            override suspend fun inspectTab(terminal: String): TabInfo = client.inspectTab(terminal)
-            override suspend fun closeTab(terminal: String, seen: TabInfo): Unit = client.closeTab(terminal, seen)
-        },
+        calls = client,
         say = { AppToast.show(context, it, Toast.LENGTH_LONG) },
         onChanged = { publish() },
         onClosed = ::onTabClosed,

@@ -1,7 +1,6 @@
 package dev.local.herdrchat.chat
 
 import io.grpc.Status
-import io.grpc.StatusException
 
 /** 刚新建的会话：bridge 会等 Claude Code 就绪（它那边限时 45 秒），首条整串的限时要比它长。 */
 const val STARTING_FIRST_EVENT_TIMEOUT_MS = 60_000L
@@ -13,7 +12,7 @@ private const val READ_FAILED_PREFIX = "read_transcript_failed: "
 
 /** 会话没打开成时给用户看的原因。 */
 fun openFailureReason(error: Throwable): String {
-    val status = (error as? StatusException)?.status ?: return "一直没收到会话内容"
+    val status = error.grpcStatus() ?: return "一直没收到会话内容"
     val detail = status.description.orEmpty()
     return when {
         detail.startsWith(NOT_READY_PREFIX) -> detail.removePrefix(NOT_READY_PREFIX)

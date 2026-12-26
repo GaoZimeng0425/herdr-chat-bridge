@@ -29,8 +29,10 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
     let limit = request.limit > 0 ? Int(request.limit) : Self.defaultProjectedLimit
     let subscription: ProjectedSubscription?
     do {
-      subscription = try await fresh.open(terminal: request.terminal, limit: limit, source: source)
-    } catch ChatSourceError.notAnAgent(let terminal) {
+      subscription = try await fresh.open(terminal: request.terminal, limit: limit, source: source) {
+        context.cancellation.isCancelled
+      }
+    } catch ChatSourceError.notAnAgent(let terminal), ChatSourceError.finished(let terminal) {
       throw RPCError(code: .failedPrecondition, message: "not_an_agent: \(terminal)")
     }
     guard let subscription else {

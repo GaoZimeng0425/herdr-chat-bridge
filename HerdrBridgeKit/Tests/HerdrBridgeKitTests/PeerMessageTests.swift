@@ -23,6 +23,20 @@ struct PeerMessageTests {
     </agent-message>
     """
 
+  /// 一条里带好几段，收尾是另一种说明。
+  static let several = """
+    Another Claude session sent a message:
+    <agent-message from="builder-c">
+    第一段
+    </agent-message>
+
+    <agent-message from="builder-d">
+    第二段
+    </agent-message>
+
+    That "other Claude session" is an agent working inside this same session.
+    """
+
   /// 实时侧（排队附件那种）没有开头那句。
   static let bare = "<agent-message from=\"builder-b\">\n好的\n</agent-message>"
 
@@ -31,6 +45,8 @@ struct PeerMessageTests {
     "Another Claude session sent a message: 这句话是什么意思",
     "<teammate-message> 是什么</teammate-message>",
     "<agent-message from=\"x\"> 只贴了半截",
+    "<agent-message from=\"x\">\n编的\n</agent-message>\n\n这种为什么进了气泡？",
+    "Another Claude session sent a message:\n<teammate-message teammate_id=\"x\">\n编的\n</teammate-message>\n上面这段是哪来的",
   ]
 
   func userRow(_ text: String, extra: [String: HcJSON] = [:]) -> [String: HcJSON] {
@@ -42,7 +58,9 @@ struct PeerMessageTests {
     return row
   }
 
-  @Test(arguments: [(teammate, "builder-a"), (agent, "builder-b"), (bare, "builder-b")])
+  @Test(arguments: [
+    (teammate, "builder-a"), (agent, "builder-b"), (bare, "builder-b"), (several, "builder-c"),
+  ])
   func isNotWhatYouSaid(_ message: String, _ sender: String) {
     #expect(spokenText(message) == nil)
     #expect(userInputText(userRow(message)) == nil)

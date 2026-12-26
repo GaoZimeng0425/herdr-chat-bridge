@@ -150,7 +150,7 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
       try await closer.close(
         terminal: request.terminal,
         confirmed: TabConfirmation(
-          tab: request.tab, terminals: Int(request.terminals), closesSpace: request.closesSpace))
+          tab: request.tab, terminals: Set(request.terminals), closesSpace: request.closesSpace))
       log?("关标签页：terminal=\(request.terminal) tab=\(request.tab)")
     } catch let error as TabCloserError {
       log?("关标签页失败：terminal=\(request.terminal) → \(error)")
@@ -170,6 +170,7 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
     switch error {
     case .noTab: RPCError(code: .notFound, message: "no_tab: \(error)")
     case .changed: RPCError(code: .failedPrecondition, message: "tab_changed: \(error)")
+    case .unconfirmed: RPCError(code: .unavailable, message: "close_tab_unconfirmed: \(error)")
     default: RPCError(code: .failedPrecondition, message: "close_tab_failed: \(error)")
     }
   }

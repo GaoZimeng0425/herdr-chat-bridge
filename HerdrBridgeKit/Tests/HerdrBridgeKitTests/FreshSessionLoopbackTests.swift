@@ -176,4 +176,44 @@ struct FreshSessionLoopbackTests {
       #expect(error?.message.contains("找不到") == true, "\(error?.message ?? "")")
     }
   }
+
+  func frame(_ type: String, _ data: HcJSON) -> HcJSON {
+    [
+      "jsonrpc": "2.0", "method": "event",
+      "params": ["seq": 101, "terminal": "t9new", "type": .string(type), "data": data],
+    ]
+  }
+
+  /// claude 启动后就退出了（终端还在表里、标成结束；或干脆从表里拿掉了）：不等到点，带上最后一屏。
+  @Test(arguments: ["finished", "removed"])
+  func programThatExitsRightAwayFailsFast(_ how: String) async throws {
+    let wait = FreshSessionWait(limit: .seconds(12), poll: .milliseconds(50))
+    try await withWorld(
+      terminals: [booting("t9new")], frames: [frame(how, ["exit_code": 1])],
+      screen: "编的出错原因：配置读不了\n", wait: wait
+    ) { server, release in
+      let began = ContinuousClock.now
+      do {
+        _ = try await createThenOpen(server, afterOpening: release)
+        Issue.record("应返回错误")
+      } catch let error as RPCError {
+        #expect(error.message.hasPrefix("session_not_ready: Claude Code 启动后就退出了"), "\(error.message)")
+        #expect(error.message.contains("配置读不了"), "\(error.message)")
+      }
+      #expect(ContinuousClock.now - began < .seconds(6))
+    }
+  }
+
+  /// 手机退出会话页（RPC 取消）：等待跟着停，不留一个等到点的循环。
+  @Test func cancelledOpenStopsWaiting() async throws {
+    let fresh = FreshSessions(wait: FreshSessionWait(limit: .seconds(12), poll: .milliseconds(20)))
+    await fresh.note("t9new")
+    let began = ContinuousClock.now
+    await #expect(throws: RPCError.self) {
+      _ = try await fresh.open(terminal: "t9new", limit: 1, source: InMemoryChatSource()) {
+        ContinuousClock.now - began > .milliseconds(200)
+      }
+    }
+    #expect(ContinuousClock.now - began < .seconds(6))
+  }
 }

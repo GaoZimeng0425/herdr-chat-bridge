@@ -49,14 +49,14 @@ class GrpcBridgeClient(
     private val onReady: () -> Unit = {},
     /** 当前连上的地址（multi-network）：上层把它记成「上次连上的」，下次先试它。 */
     private val onAddressReady: (String) -> Unit = {},
-) {
+) : SessionActionCalls {
     private companion object {
         const val TAG = "GrpcBridge"
         const val OPEN_FIRST_EVENT_TIMEOUT_MS = 15_000L
         const val UNARY_DEADLINE_SECONDS = 10L
         const val HISTORY_DEADLINE_SECONDS = 15L
         const val CREATE_DEADLINE_SECONDS = 15L // 新建会话：bridge 那边限时 10 秒
-        const val TAB_DEADLINE_SECONDS = 20L // 关标签页：bridge 那边查一次、关一次，各限时 5 秒
+        const val TAB_DEADLINE_SECONDS = 25L // 关标签页：bridge 那边查、关、（关的超时了）再查，各限时 5 秒
     }
 
     /** 可以挨个试的地址（multi-network），排第一的先试；[token] 每个 RPC 上带 */
@@ -240,7 +240,7 @@ class GrpcBridgeClient(
      * 设置 / 删除自定义 label（unary，快败；值空串 = 删除该键）。写已读（`herdr.seen`）走这里：
      * 回执只代表 hc 收下，新值经 Watch 流的 updated 推回来，界面以推回的为准。
      */
-    suspend fun setLabel(terminal: String, key: String, value: String) {
+    override suspend fun setLabel(terminal: String, key: String, value: String) {
         val ch = requireChannel()
         AgentsServiceGrpcKt.AgentsServiceCoroutineStub(
             ch,
@@ -276,7 +276,7 @@ class GrpcBridgeClient(
     }
 
     /** 关标签页前问一遍里面有什么（unary；Mac 上要起一次子进程）。 */
-    suspend fun inspectTab(terminal: String): TabInfo {
+    override suspend fun inspectTab(terminal: String): TabInfo {
         val reply = agentsStub(TAB_DEADLINE_SECONDS)
             .inspectTab(Bridge.InspectTabRequest.newBuilder().setTerminal(terminal).build(), authMetadata())
         return TabInfo(
@@ -290,12 +290,12 @@ class GrpcBridgeClient(
     }
 
     /** 关掉用户确认过的那个标签页；和确认时不一样了抛 FAILED_PRECONDITION（tab_changed）。 */
-    suspend fun closeTab(terminal: String, seen: TabInfo) {
+    override suspend fun closeTab(terminal: String, seen: TabInfo) {
         agentsStub(TAB_DEADLINE_SECONDS).closeTab(
             Bridge.CloseTabRequest.newBuilder()
                 .setTerminal(terminal)
                 .setTab(seen.tab)
-                .setTerminals(seen.terminals.size)
+                .addAllTerminals(seen.terminals.map { it.terminal })
                 .setClosesSpace(seen.closesSpace)
                 .build(),
             authMetadata(),

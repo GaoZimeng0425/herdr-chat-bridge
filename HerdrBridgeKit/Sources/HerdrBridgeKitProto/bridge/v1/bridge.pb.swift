@@ -43,8 +43,9 @@
 ///                                   stream_cancelled 收尾）
 ///   session_not_ready  → FAILED_PRECONDITION（刚由 CreateSession 建出来的终端，OpenProjected 会等它就绪（限时 45 秒）；
 ///                                   到点仍不是 agent、或停在信任目录确认框 → 这一档，原因跟在 message 里）
-///   no_tab / tab_changed / close_tab_failed → NOT_FOUND / FAILED_PRECONDITION / FAILED_PRECONDITION（关标签页，见
-///                                   AgentsService.InspectTab / CloseTab）
+///   no_tab             → NOT_FOUND（关标签页：找不到这个终端所在的标签页；这三档见 AgentsService.InspectTab / CloseTab）
+///   tab_changed / close_tab_failed → FAILED_PRECONDITION（关标签页：和确认时不一样了 / 没关成；都什么也没关）
+///   close_tab_unconfirmed → UNAVAILABLE（关标签页：命令发出去了没等到回复，再查一遍它还在——说不准关没关）
 ///   create_session_failed → FAILED_PRECONDITION（new-space-and-session 01：Mac 上的 Herdr 没能把新会话建出来——窗口程序
 ///                                   不在、目录无效、命令非零退出或超时；原因跟在 message 里，前缀 "create_session_failed: "）
 
@@ -847,8 +848,8 @@ public nonisolated struct Bridge_V1_CloseTabRequest: Sendable {
   /// InspectTab 回的标签页 id；空串 → INVALID_ARGUMENT
   public var tab: String = String()
 
-  /// 确认时看到的终端数
-  public var terminals: Int32 = 0
+  /// 确认时看到的终端（不分先后）；只比数目的话，换了一个你没见过的也会被关掉
+  public var terminals: [String] = []
 
   /// 确认时看到的「会不会连空间一起关」
   public var closesSpace: Bool = false
@@ -3054,7 +3055,7 @@ nonisolated extension Bridge_V1_CloseTabRequest: SwiftProtobuf.Message, SwiftPro
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.terminal) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.tab) }()
-      case 3: try { try decoder.decodeSingularInt32Field(value: &self.terminals) }()
+      case 3: try { try decoder.decodeRepeatedStringField(value: &self.terminals) }()
       case 4: try { try decoder.decodeSingularBoolField(value: &self.closesSpace) }()
       default: break
       }
@@ -3068,8 +3069,8 @@ nonisolated extension Bridge_V1_CloseTabRequest: SwiftProtobuf.Message, SwiftPro
     if !self.tab.isEmpty {
       try visitor.visitSingularStringField(value: self.tab, fieldNumber: 2)
     }
-    if self.terminals != 0 {
-      try visitor.visitSingularInt32Field(value: self.terminals, fieldNumber: 3)
+    if !self.terminals.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.terminals, fieldNumber: 3)
     }
     if self.closesSpace != false {
       try visitor.visitSingularBoolField(value: self.closesSpace, fieldNumber: 4)
