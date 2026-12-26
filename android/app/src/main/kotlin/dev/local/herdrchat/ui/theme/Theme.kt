@@ -105,6 +105,17 @@ object S {
     val fadeListBottom = 28.dp // fade.list-bottom：列表下缘渐隐（fadingEdges 的刻度；聊天列表底部预留要盖过它）
     val chatListBottom = fadeListBottom + 6.dp // spacing.chat-list-bottom：聊天列表底部预留（渐隐高度 + 余量 6，滚到底时末块完整露出渐隐之上）
     val cursorWidth = 2.dp // spacing.streaming-cursor-width：打字光标竖条宽（mods-live-channel 07）
+
+    // spacing.user-rail-*：会话页左缘指示条
+    val railTouchWidth = 28.dp
+    val railInset = 4.dp
+    val railTickWidth = 6.dp
+    val railTickCurrentWidth = 12.dp
+    val railTickHeight = 2.dp
+    val railSpacing = 12.dp
+    val railMinSpacing = 6.dp
+    const val RAIL_HEIGHT_FRACTION = 0.6f
+
     val followSlack = 32.dp // spacing.follow-slack：会话页跟随列表末尾——一次滚动停下来时末项底下藏着不超过这么多就继续跟（TailFollow）
     val blockMetaTop = 2.dp // spacing.block-meta-top：块下方微标注行（时间 / turn 耗时签）与块的距离（message-time）
     val usageChipBarWidth = 46.dp // spacing.usage-chip-bar：Inbox 标题行用量小条里的进度条宽（session-info 03）

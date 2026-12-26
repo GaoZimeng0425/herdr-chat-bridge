@@ -5,8 +5,11 @@ import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalDensity
@@ -57,19 +60,20 @@ internal fun LazyListState.tail(): Tail {
  * - 一律瞬移，不起位移动画（DESIGN.md「无动画」）；拨动不起 scroll 作用域，所以不会被当成一次
  *   「滚动停下来」去重新裁定跟不跟。
  * - 用户的惯性还没停时不抢。
+ * - 点左缘指示条跳走（[TailFollower.jump]）：跳的路上不跟，停下后同样按落点裁定。
  * - 进入会话的首屏落点由列表初值定，不跟。
  */
 @Composable
-internal fun FollowListTail(listState: LazyListState, contentKey: Any?, comeBackKeys: Set<String>) {
-    val slack = with(LocalDensity.current) { S.followSlack.toPx() }
-    val follower = remember(listState) { TailFollower(listState, slack) }
+internal fun FollowListTail(follower: TailFollower, contentKey: Any?, comeBackKeys: Set<String>) {
+    val listState = follower.listState
     val landingKey = remember(listState) { contentKey }
     LaunchedEffect(listState) {
         // 只认「滚动 → 停下」这个边沿：首次读取不算一次停下，进入会话的落点不参与裁定
         // （落在一条高过屏幕的旧回复开头时，看起来「离底很远」，但那不是用户翻走的）
         var wasScrolling = false
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (wasScrolling && !scrolling) follower.onUserScrollStopped()
+            if (scrolling) follower.onScrollStarted()
+            if (wasScrolling && !scrolling) follower.onScrollStopped()
             wasScrolling = scrolling
         }
     }
@@ -82,19 +86,51 @@ internal fun FollowListTail(listState: LazyListState, contentKey: Any?, comeBack
     }
 }
 
-private class TailFollower(
+@Composable
+internal fun rememberTailFollower(listState: LazyListState): TailFollower {
+    val slack = with(LocalDensity.current) { S.followSlack.toPx() }
+    return remember(listState) { TailFollower(listState, slack) }
+}
+
+/** 列表末尾的跟随状态，规则见 [FollowListTail]。 */
+@Stable
+internal class TailFollower(
     val listState: LazyListState,
-    val slack: Float,
+    private val slack: Float,
 ) {
-    private var following = true
+    private var following by mutableStateOf(true)
+
+    /** 正在滚、还没裁定跟不跟。 */
+    private var moving by mutableStateOf(false)
+
+    /**
+     * 停在底：真的到底了，或正跟着末尾。只看「到没到底」不够——每来一段新内容，拨过去之前总有一帧没到底。
+     */
+    val atLatest: Boolean
+        get() = !listState.canScrollForward || (following && !moving)
 
     /** 上一次看到的本地占位（自己发的消息）。 */
     private var knownComeBackKeys: Set<String> = emptySet()
 
-    /** 一次用户的滚动停下来。 */
-    fun onUserScrollStopped() {
+    fun onScrollStarted() {
+        moving = true
+    }
+
+    /** 一次滚动停下来：按落点裁定还跟不跟。 */
+    fun onScrollStopped() {
         following = listState.nearBottom(slack)
+        moving = false
         if (following) followToTail()
+    }
+
+    /**
+     * 跳到别处去看（[scroll] 里滚）。自己裁定，不等「滚动 → 停下」那个边沿：一步到位的跳（系统关了动画）
+     * 开始与结束挤在同一刻，边沿看不见，就会还当作在跟、被下一段新内容拉回底部。
+     */
+    suspend fun jump(scroll: suspend LazyListState.() -> Unit) {
+        following = false
+        listState.scroll()
+        onScrollStopped()
     }
 
     /**

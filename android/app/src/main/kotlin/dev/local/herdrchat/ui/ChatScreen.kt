@@ -70,6 +70,7 @@ import dev.local.herdrchat.chat.isLiveTool
 import dev.local.herdrchat.chat.liveToolMessage
 import dev.local.herdrchat.chat.outdatedModsNotice
 import dev.local.herdrchat.chat.paletteQueryFor
+import dev.local.herdrchat.chat.placeholderMarks
 import dev.local.herdrchat.chat.projectedCursorAt
 import dev.local.herdrchat.chat.sessionStatusFor
 import dev.local.herdrchat.chat.showWaitingReply
@@ -77,6 +78,7 @@ import dev.local.herdrchat.chat.shownLiveBlocks
 import dev.local.herdrchat.chat.splitPlaceholders
 import dev.local.herdrchat.chat.streamingBlocks
 import dev.local.herdrchat.chat.turnLabels
+import dev.local.herdrchat.chat.userMarks
 import dev.local.herdrchat.chat.visibleBlocks
 import dev.local.herdrchat.chat.workingElapsed
 import dev.local.herdrchat.net.Agent
@@ -106,7 +108,9 @@ import dev.local.herdrchat.ui.chat.ThinkingBlock
 import dev.local.herdrchat.ui.chat.ToolDetailDialog
 import dev.local.herdrchat.ui.chat.ToolLogGroup
 import dev.local.herdrchat.ui.chat.UserBubble
+import dev.local.herdrchat.ui.chat.UserRail
 import dev.local.herdrchat.ui.chat.WaitingReplyRow
+import dev.local.herdrchat.ui.chat.rememberTailFollower
 import dev.local.herdrchat.ui.markdown.MarkdownContent
 import dev.local.herdrchat.ui.markdown.MdBody
 import dev.local.herdrchat.ui.markdown.MdCode
@@ -308,7 +312,8 @@ fun ChatScreen(
                     // 自己发了一句（或重发）：不管刚才翻到哪，回到末尾——发完要看得见自己那条。
                     // 本地占位的 id 每次发送都是新的；跟随器看到上一刻不在列表里的占位才反应
                     val comeBackKeys = snapshot.messages.filter { it.sendState != null }.map { it.id }.toSet()
-                    FollowListTail(listState, contentKey = contentKey, comeBackKeys = comeBackKeys)
+                    val follower = rememberTailFollower(listState)
+                    FollowListTail(follower, contentKey = contentKey, comeBackKeys = comeBackKeys)
                     // 自动加载的「同游标只试一次」闸门键：往前翻的编号（最上面那条）
                     AutoLoadEarlier(
                         listState = listState,
@@ -398,6 +403,13 @@ fun ChatScreen(
                             }
                         }
                     }
+                    // 左缘指示条压在列表上、不占排版；弹窗和看大图是独立窗口，自然在它上面
+                    val saidMarks = remember(blocks) { userMarks(blocks) }
+                    val placeholdersFrom = blocks.size + liveSplit.reply.size + (if (cursorAt == CursorAt.Alone) 1 else 0)
+                    val marks = remember(saidMarks, liveSplit.placeholders, placeholdersFrom) {
+                        saidMarks + placeholderMarks(liveSplit.placeholders, placeholdersFrom) { liveBlockKey(it.id) }
+                    }
+                    UserRail(marks, follower, Modifier.fillMaxSize())
                     if (snapshot.loadingEarlier) {
                         EarlierLoadingBadge(Modifier.align(Alignment.TopCenter))
                     }
