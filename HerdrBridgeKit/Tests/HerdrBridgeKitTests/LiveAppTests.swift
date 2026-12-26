@@ -57,6 +57,35 @@ struct LiveAppTests {
     }
   }
 
+  /// 关标签页之前的那次查询（只读：Herdr 的 `ls`）：真 Herdr 打印的树认得出来，每条会话都找得到自己的标签页。
+  /// 只查不关——不要在这里发 CloseTab。
+  @Test func inspectTabFindsEverySessionsTab() async throws {
+    try await withGRPCClient(
+      transport: .http2NIOPosix(
+        target: .ipv4(host: Self.host, port: Self.port), transportSecurity: .plaintext
+      )
+    ) { grpc in
+      let agents = Bridge_V1_AgentsService.Client(wrapping: grpc)
+      let first: Bridge_V1_AgentEvent? = try await agents.watch(request: Self.authedRequest()) { stream in
+        for try await event in stream.messages { return event }
+        return nil
+      }
+      let sessions = (first?.snapshot.agents ?? []).filter { $0.isAgent && $0.parent.isEmpty }
+      #expect(!sessions.isEmpty)
+      var metadata = Metadata()
+      metadata.addString(Self.token, forKey: "authorization")
+      var shared = 0
+      for session in sessions {
+        let info = try await agents.inspectTab(
+          request: .init(message: .with { $0.terminal = session.terminal }, metadata: metadata))
+        #expect(!info.tab.isEmpty)
+        #expect(info.terminals.contains { $0.terminal == session.terminal })
+        if info.terminals.count > 1 { shared += 1 }
+      }
+      print("LIVE-APP 查标签页：\(sessions.count) 条会话都找到了，其中 \(shared) 条所在的标签页里不止一个终端")
+    }
+  }
+
   @Test func wrongTokenIsUnauthenticated() async throws {
     var metadata = Metadata()
     metadata.addString("not-the-token", forKey: "authorization")
