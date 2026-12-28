@@ -26,7 +26,7 @@ HerdrBridgeKitProto 契约 / HerdrChatClient 客户端，mac app 与 iOS app 共
 - proto 是三端契约的单一源（符号链接同一文件）；`HerdrBridgeKit/Tests/Fixtures/` 是 Swift 测试
   的仓内输入（缺失要大声死，别静默空数组）。
 - git 提交身份：`-c user.name=GaoZimeng0425 -c user.email=gaozimeng0425@gmail.com`（个人仓库惯例，不改全局配置）。
-- **每次提交就推送**（2026-12-28 用户拍板）：commit 完立刻 `git push` 所在分支，文档直接在 main 上的提交也一样，不留「本地领先 origin」的尾巴；worktree 分支合并回 main 后推 main，删分支时把远端同名分支一并删掉。
+- **每次提交就推送**（2026-12-28 用户拍板）：commit 完立刻 `git push` 所在分支，文档直接在 main 上的提交也一样，不留「本地领先 origin」的尾巴；worktree 分支合并回 main 后推 main，删分支时把远端同名分支一并删掉。推送被门禁拦下（如 Mimosa 安全扫描）就停下来如实说明，不绕过、不改门禁配置。
 - 代码实施一律在 **worktree** 分支隔离，完成后合并回 main：worktree 建在仓库同级目录、按 `herdr-<slug>` 命名（分支 `feature/<slug>`；throwaway spike 可短名），多线并行互不踩；spec/工单/文档改动直接在 main。合并条件 = 验收标准过 + 整块做完后统一做一次两轴 `/code-review` 过（不按单个 commit 或中间小切片逐次评审）；合并后删 worktree 和分支。
 - `remote-link/` 是 git submodule（几个应用共用的私有库：监听哪些地址、来源准入、令牌、配对码、挑地址与重连，ADR 0005）：新克隆、新建 worktree 后先 `git submodule update --init`，否则两端都编不过；要改它先在它自己的仓库里提交并推送，再在这里更新指针；带着它的 worktree 要 `git worktree remove --force` 才删得掉。
 - 改 UI 一律遵循 **`DESIGN.md`**（单点规范：token + 总规矩 + 交互态裁形 + Do's/Don'ts 全在表里）：token 改动与 `ui/theme/Theme.kt` 同 commit；标准件（Common/RowCard）覆盖不了的形态先补表再造，不私开同义新件；按压/涟漪/选中底必须裁进组件圆角（`DESIGN.md` 总规矩 7）。
