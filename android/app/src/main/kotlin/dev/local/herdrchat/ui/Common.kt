@@ -1,10 +1,13 @@
 package dev.local.herdrchat.ui
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,11 +25,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -450,20 +455,35 @@ fun relTime(ms: Long): String {
 
 /**
  * 浮动操作按钮（DESIGN.md `fab`）：右下角的主按钮，浅底黑字全圆（总规矩 4），按压裁进圆（总规矩 7）。
+ * 触达分层：外层是最小交互尺寸（48dp）的触达层，自己 clickable——只有真占布局位的可点节点才拿得住视觉圆外那一圈
+ * （普通 clickable 的 48dp 兜底、minimumInteractiveComponentSize 都会让给底下被直接点中的列表行）；内层是 spacing.fab
+ * 的视觉圆，按压反馈经共用的 InteractionSource 画在这里（外层 indication 置空），裁进圆。
+ * 调用方 padding（fab-end / fab-bottom）量的是视觉圆，offset 把它推回去。
  * 悬浮不占布局位——所在列表的底部留白用 `S.listClearanceWithFab`，末项才滚得出它的范围。
  */
 @Composable
 fun Fab(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val touch = LocalMinimumInteractiveComponentSize.current
+    val touchInset = (touch - S.fab).coerceAtLeast(0.dp) / 2
+    val interactions = remember { MutableInteractionSource() }
     Box(
         modifier
-            .size(S.fab)
-            .clip(CircleShape) // 总规矩 7：裁形在 background / clickable 之前
-            .background(C.Light, CircleShape)
-            .clickable(onClickLabel = "新建会话", onClick = onClick)
+            .offset(x = touchInset, y = touchInset)
+            .size(touch)
+            .clickable(interactionSource = interactions, indication = null, onClickLabel = "新建会话", onClick = onClick)
             .semantics { contentDescription = "新建会话" },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(HerdrIcons.Add, contentDescription = null, tint = C.OnLight, modifier = Modifier.size(S.fabGlyph))
+        Box(
+            Modifier
+                .size(S.fab)
+                .clip(CircleShape) // 总规矩 7：裁形在 background / indication 之前
+                .background(C.Light, CircleShape)
+                .indication(interactions, LocalIndication.current),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(HerdrIcons.Add, contentDescription = null, tint = C.OnLight, modifier = Modifier.size(S.fabGlyph))
+        }
     }
 }
 

@@ -92,10 +92,10 @@ object S {
     val tag = RoundedCornerShape(7.dp) // rounded.tag（描边小签；stateless-bridge 11 从 Common.Tag 内联迁入）
     val questionScrollMax = 380.dp // question-panel 内滚上限（多题超高在卡内滚，提交键常驻可见）
     val listClearance = 88.dp // glass.list-clearance：列表底部给悬浮胶囊留的空隙（Inbox / Spaces / 空间详情 / 搜索页）
-    val fab = 28.dp // spacing.fab：浮动操作按钮外径（全圆；2026-12-19 用户嫌 56 大缩到 48，12-20 定 28）
-    val fabGlyph = 14.dp // spacing.fab-glyph：按钮里的「+」
-    val fabEnd = 16.dp // spacing.fab-end：按钮距屏幕（或 pad 左栏）右缘
-    val fabBottom = listClearance // spacing.fab-bottom：按钮底边 = 悬浮胶囊之上再空 14（胶囊底距 14 + 高 60 + 空隙 14）
+    val fab = 40.dp // spacing.fab：浮动操作按钮的视觉外径（全圆；2026-12-19 用户嫌 56 大缩到 48，12-20 定 28，12-28 用户嫌小定 40；触达层另算，见 Common.kt Fab）
+    val fabGlyph = 20.dp // spacing.fab-glyph：按钮里的「+」（与输入栏的 + 同大）
+    val fabEnd = 16.dp // spacing.fab-end：按钮视觉圆距屏幕（或 pad 左栏）右缘（触达层比它再往外多 4dp）
+    val fabBottom = listClearance // spacing.fab-bottom：按钮视觉圆底边 = 悬浮胶囊之上再空 14（胶囊底距 14 + 高 60 + 空隙 14；触达层再往下多 4dp，离胶囊顶还有 10dp）
     val listClearanceWithFab = fabBottom + fab + 14.dp // spacing.list-clearance-with-fab：带浮动按钮的列表底部预留（末项完整滚出按钮范围；new-space-and-session 03）
     val rowInnerH = 12.dp // spacing.row-inner：选项行内距，横向（DESIGN.md 既有 token，new-space-and-session 03 收编）
     val rowInnerV = 10.dp // spacing.row-inner：同上，纵向
