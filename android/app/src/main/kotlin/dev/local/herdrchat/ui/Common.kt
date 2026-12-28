@@ -463,13 +463,14 @@ fun relTime(ms: Long): String {
  */
 @Composable
 fun Fab(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val touch = LocalMinimumInteractiveComponentSize.current
-    val touchInset = (touch - S.fab).coerceAtLeast(0.dp) / 2
+    val touchSize = LocalMinimumInteractiveComponentSize.current
+    // 触达层比视觉圆大出的部分对半，就是 offset 要推回去的量；视觉圆不该大过最小交互尺寸，真大过了 offset 归零、不倒着推
+    val touchInset = (touchSize - S.fab).coerceAtLeast(0.dp) / 2
     val interactions = remember { MutableInteractionSource() }
     Box(
         modifier
             .offset(x = touchInset, y = touchInset)
-            .size(touch)
+            .size(touchSize)
             .clickable(interactionSource = interactions, indication = null, onClickLabel = "新建会话", onClick = onClick)
             .semantics { contentDescription = "新建会话" },
         contentAlignment = Alignment.Center,
