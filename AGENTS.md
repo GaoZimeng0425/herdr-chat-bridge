@@ -36,6 +36,8 @@ HerdrBridgeKitProto 契约 / HerdrChatClient 客户端，mac app 与 iOS app 共
 
 ## Agent skills（mattpocock 套件，`.agents/skills/`）
 
+更新用 `bunx skills update -p --source mattpocock/skills`。`code-review`（整块做完才评一次）和 `to-tickets`（工单写 Touches）有本仓自己的改动，更新会冲掉，更新后要合回去。
+
 ### Issue tracker
 
 本地 markdown：工单/spec 放 `.scratch/<feature-slug>/`（一个 feature 一个目录，spec 是 `spec.md`，一票一文件 `issues/NN-slug.md`，`Status:` 行记 triage 状态）。见 `docs/agents/issue-tracker.md`。
