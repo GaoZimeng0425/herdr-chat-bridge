@@ -76,3 +76,7 @@ single-context：根 `GLOSSARY.md` + `docs/adr/`，由 `/domain-modeling` 在术
 - 长任务/无人值守留决策审计 → `/show-me-your-work`。
 - 收尾不变：`/code-review` + `/retro` 照旧；PR 推进/落栈用 poteto-mode 的 babysit/shipping playbook（走 `gh`）。
 
+## 共用工具包 `.kit/`
+
+- 签名、装机、提交检查和 AI 护栏来自 `macos-playbook/kit`,各 Mac 项目共用。不在这里手改,用那边的 `kit.sh sync` 更新;本项目的差异写在 `kit.conf`。
+- 签名只走 `.kit/sign.sh`,装机只走 `.kit/install-app.sh`:统一的苹果开发证书,签名失败就停,不换别的证书。

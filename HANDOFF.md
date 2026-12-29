@@ -617,7 +617,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 ## mac app 备注
 
 - 构建+部署：`zsh mac/build.sh` 一条命令——`swift build -c release --product HerdrChatBridge` → `mac/scripts/assemble-app.sh` 组 .app（暂存在 `mac/build/`，行为测试 `zsh mac/scripts/assemble-app.test.sh`）→ **稳定身份重签** → 退出旧实例 → **替换 /Applications/HerdrChatBridge.app** → 拉起。日常换新版就跑它；空 worktree 首次构建约 15 分钟。
-- **签名体系**（照搬 pulse/NemoNotch 实战）：登录钥匙串里的稳定自签证书 `HerdrChatBridge Local Code Signing`（10 年，`mac/scripts/make-signing-cert.sh` 生成，首次已导入）。为什么不用 ad-hoc：每次重建换 cdhash，TCC/Keychain 授权全丢、syspolicyd 重复评估。临时回退：`HERDR_SIGNING_IDENTITY=-`（ad-hoc 签名；组出来的包本身没有整体签名，回退时同样会真的签一次）。证书丢失/换机：重跑 make-signing-cert.sh 并接受授权重新授予一次。
+- **签名体系**（2026-12-29 起）：`mac/build.sh` 走 `.kit/sign.sh`，用各 Mac 项目统一的苹果开发证书，取代原来的自签证书。没有有效证书就停。为什么不用 ad-hoc：每次重建换 cdhash，TCC/Keychain 授权全丢、syspolicyd 重复评估。临时改用 ad-hoc：`KIT_SIGN_IDENTITY=-`。换证书后第一次装机，系统授权要重新允许一次。
 - mac app 没有 Xcode 工程（2026-11-25 起 SwiftPM 构建）：`mac/HerdrChatBridge/Info.plist` 是无占位符的字面文件，bundle 信息直接改它；`HerdrBridgeKit/Sources/HerdrChatBridge` 是指向 `mac/HerdrChatBridge` 的符号链接；`mac/build/`（暂存包）不进 git（.gitignore）。
 - 换签名身份后若登录项失效：菜单里取消再勾一次「开机自动启动」。
 
