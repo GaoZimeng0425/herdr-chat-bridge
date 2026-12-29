@@ -27,7 +27,7 @@ APP_NAME="HerdrChatBridge"
 KIT="$REPO/HerdrBridgeKit"
 STAGE="$REPO/mac/build/$APP_NAME.app"
 
-sh "$REPO/.kit/sign.sh" check
+sh "$REPO/.kit/sign.sh" check "$APP_NAME"
 
 echo "① swift build Release…"
 # @executable_path 搜索路径：让嵌入包内的 Swift 兼容库在 /Applications 里也加载得到（assemble-app.sh 会校验）
