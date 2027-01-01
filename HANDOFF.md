@@ -132,7 +132,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   ① 用户问「为什么工具调用没有用切换组件」：设置页「工具调用」改成与「字体大小」同一种分段钮，档名缩短为 全部 / 精简 / 隐藏 / 仅回答，灰字只说明选中的那一档（已存的选择不丢）；「保持屏幕常亮」「额度恢复时提醒我」改用新标准件滑动开关（`Common.ToggleSwitch` + `SwitchRow`，DESIGN.md `toggle-switch`，瞬切无动画）。
   ② 用户问「Inbox 上下文进度为什么全是灰的」：bridge 的 `contextWindowTokens(forModel:)` 逐个列型号，没有 opus-5-6 / sonnet-5-6，窗口回 0，环与会话页头用量条都不画。改成 5 系整体认 1,000,000（官方模型页核过 5.6 两款）；没见过的大版本仍回 0——**出 6 系时要来补**。
   - 验证：窗口表用例先红后绿；预览截图重录（变 6 张、新 1 张）与相关 Android 定向测试、`spotlessCheck` 过；两边全量都没跑。评审无 P1，P2 已处理（360dp 窄屏下分段钮换行 / 极端字号截断记成已知边界，写在 DESIGN.md）。
-  - **待用户**：①已装机的是评审返修前的包（差别只有长标签折行）；② **②要重新部署 Mac app 才生效**（`zsh mac/build.sh`），手机不用重装。
+  - **待用户**：①已装机的是评审返修前的包（差别只有长标签折行）；② Mac app 已于 2027-01-01 15:38 从 `0127137` 部署，三个地址在监听、hc 连接就绪；这是换统一证书后第一次装机（用户确认后加 `KIT_ACCEPT_NEW_IDENTITY=1`），以后部署不用再加。还差：手机打开 Inbox 看环有颜色和百分比、菜单栏看一眼「开机自动启动」还勾着没有；看完 `zsh mac/build.sh --release` 释放部署租约。
 
 - **对标 Moshi 第一批（01–07）已合回 main（2027-01-01；用户拿来 https://getmoshi.app/ 说「查看功能与 UI 上的不同，开始全面抄袭」；ff 到 `80c8629`；只改 Android，bridge / 协议 / iOS 没动；spec 与工单在 `.scratch/moshi-parity/`，样稿与截图页 `prototype/moshi-parity.html`——七张票各自改前 / 改后，真截图冻结拷贝在 `prototype/moshi-parity/`，截图拍不到的状态用 HTML/CSS 仿画并标明）**：
   ① 抄录边界：第一批 = 纯 Android、协议数据已有的七件；08 语音输入 / 09 后台本地通知挪到第三批（要新开基础设施）；不抄 SSH / Mosh 终端、外网推送中继、Live Activity / Watch、浏览器预览、内嵌 HTML、主题字体图标定制、手势绑定（理由见 spec 差异表）。
