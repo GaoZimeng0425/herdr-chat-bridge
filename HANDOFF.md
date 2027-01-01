@@ -128,6 +128,15 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **对标 Moshi 第一批（01–07）已合回 main（2027-01-01；用户拿来 https://getmoshi.app/ 说「查看功能与 UI 上的不同，开始全面抄袭」；ff 到 `80c8629`；只改 Android，bridge / 协议 / iOS 没动；spec 与工单在 `.scratch/moshi-parity/`，样稿与截图页 `prototype/moshi-parity.html`——七张票各自改前 / 改后，真截图冻结拷贝在 `prototype/moshi-parity/`，截图拍不到的状态用 HTML/CSS 仿画并标明）**：
+  ① 抄录边界：第一批 = 纯 Android、协议数据已有的七件；08 语音输入 / 09 后台本地通知挪到第三批（要新开基础设施）；不抄 SSH / Mosh 终端、外网推送中继、Live Activity / Watch、浏览器预览、内嵌 HTML、主题字体图标定制、手势绑定（理由见 spec 差异表）。
+  ② 七件事：设置页「屏幕 / 保持屏幕常亮」开关（开着时列表页与会话页 `keepScreenOn`，偏好 `keepScreenOnKey`）· 会话页不在底部时右下浮出「跳到底部」钮（`FloatingGlassButton`，`TailFollower.returnToTail`）· 长按 AI 正文 / 气泡文字复制原文（挂在 markdown 段落上：`MarkdownContent.longPressCopyText`；按在链接上不复制）· 会话卡左侧空间头像换成上下文环（`ContextRing`，环心写**已用**），底部横条撤掉，身份色挪到第二行行首 8dp 小点 · Inbox「完成」拆成「完成」与「已归档」（完成超 10 分钟且已读才沉，`chat/Grouping.kt` `isArchived`；已归档默认收起，标题行带条数与箭头）· Edit / Write 类工具行点开原地展开红绿 diff（`InlineDiff`，限高内滚，末行「完整详情 ›」）· 会话页头部活动 pill「N 个在跑」+ 底部面板「在跑的事」（`chat/SessionActivity.kt` `activityFor`）。规则都在 DESIGN.md 对应条目，token 与 `Theme.kt` 同 commit。
+  ③ **替用户定的两处**（已汇报，想改说一声）：环写「已用」不写「剩余」（全 app 口径一致）；头像撤掉换环、身份色挪小点。
+  ④ 长按复制踩的坑：最初挂在外层 Box 上，带链接的段落整段不响应——`Text` 自带 `LinkAnnotation` 的点按处理会先把整段的按下消费掉。改成段落级 + `awaitFirstDown(requireUnconsumed = false)` + 超时判定；探针又发现长按在链接上会同时复制并打开链接，加 `skipAt`（用 `TextLayoutResult.getOffsetForPosition` + `getLinkAnnotations` 查按下位置在不在链接范围里）。一次性探针核过六种情形后删掉，按「样式不加测试」不入库。
+  ⑤ 评审与合并：两轴均 APPROVE-WITH-NITS（无 P0/P1），小项全部返修。合并时 main 已被另一会话推进（下面「重开不清屏」那批）：5 个文件两边都改，文本自动合并无冲突，只补了一处语义——`returnToTail` 置 `untouched = false`，与左缘指示条的跳转同口径；合并后没有重新派评审。
+  ⑥ 验证：定向 38 条（Grouping 11 / ToolPresentation 16 / Activity 3 / 另一会话的 ChatScreenReopen 8）+ 合并后交叉面 134 条（17 类：UserRail / ChatScreen* / ChatVisibility / ui.chat.* / 气泡 / 工具详情 / 翻页）全绿；预览截图重录 83 张 0 失败——变 10 张（全是带「已归档」标题行的页面：条数挪到行末）、新 2 张（整页设置 390×1500、聊天头带活动 pill，之前没有任何预览拍得到 01 的开关行和 07 的 pill），其余 71 张字节不变。**Android 全量套件 + `spotlessCheck` + `assembleRelease` 没跑**（机器整段被别的会话占满，按「交付优先」放到出包之后）。
+  - **待用户**：① APK 从 main 出（见本条末尾的记录）；② 真机眼验：环的读数与会话页头部第二行对得上 · 完成超 10 分钟的会话沉进「已归档」、点开能展开 · 翻上去出「跳到底部」钮、点了回底并恢复跟底 · 长按正文出「已复制」、长按链接不复制 · 改文件的工具行点开见红绿 diff · 有子会话在跑时头部出 pill、点开面板 · 常亮开关开着不锁屏；③ 全量套件等机器空了跑一次。
+  - 候补（不阻塞、未开票）：RetryLabel 与 SectionHeader 两处度量小重复；`FloatingGlassButton` 没有 Preview；InlineDiff 几处间距未入 token；长按链接松手会打开链接（改动前就有）。
 - **手机重开同一条会话不再清屏、不丢滚动位置（2027-01-01，用户报「重新进入老是 loading，看到一半锁屏回来又重新加载」；ff 到 `bc887d0`；只改 Android，bridge / 协议 / iOS 没动）**：
   ① 根因：退到后台会主动关会话流（不变），回来 `ChatStore.open` 先清空消息再等整串，列表连同滚动状态被拆掉重建；断线重连同一条路。
   ② 现在同一条会话重开时画面留着（`refreshing`），新整串到了按编号接上（翻出来的更早消息也留着）；离开时停在底部才跟到最新，其余原地不动；从列表点进来的落在最新一条。超过 1 秒没更新成才出顶部「更新中…」，失败是「没更新成 · 点按重试」。规则在 DESIGN.md「重开不丢画面」与 `ui/chat/TailFollow.kt`。

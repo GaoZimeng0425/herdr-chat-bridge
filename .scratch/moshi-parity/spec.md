@@ -1,6 +1,6 @@
 # 对标 Moshi：功能与 UI 差异清单与抄录计划
 
-Status: in-progress · 2027-01-01 立项。第一批 01–07（纯 Android）在 worktree `herdr-moshi-parity` 做完，评审已过，待合 main。08 / 09 挪到第三批（见「抄录计划」）。
+Status: in-progress · 2027-01-01 立项。第一批 01–07（纯 Android）已合 main（ff 到 `80c8629`，真机眼验待用户）。08 / 09 挪到第三批（见「抄录计划」）。
 
 ## 用户原话（2027-01-01）
 
