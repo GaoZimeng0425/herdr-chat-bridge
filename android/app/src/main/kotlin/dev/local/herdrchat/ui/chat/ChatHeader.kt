@@ -24,9 +24,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.chat.AgentKind
-import dev.local.herdrchat.chat.ContextTone
-import dev.local.herdrchat.chat.ContextUsage
-import dev.local.herdrchat.chat.SessionStatus
 import dev.local.herdrchat.ui.HarnessLogo
 import dev.local.herdrchat.ui.HerdrIcons
 import dev.local.herdrchat.ui.theme.C
@@ -36,11 +33,9 @@ import dev.local.herdrchat.ui.theme.S
 /**
  * 会话页头部（DESIGN.md chat-header）：返回（双栏不显）+ 标题块（两行）。第一行 = 标题（13.5sp semibold）；
  * 第二行 = 副标题「项目目录 · 分支」（parity-1-discover 03；分支 session-info 01）。两行都单行省略；
- * 副标题为空且没有 [status] 时不出第二行。
- * [harness] = 标题块最左边的东西（会话页放 harness logo，与文字之间隔 `harness-gap`）；
- * [status] = 第二行的画法（null = 副标题按纯文字画），入参是副标题文字与要不要下箭头——会话页把模型 / effort /
- * 上下文用量进度条排在副标题后面（[SessionStatusLine]）。给了 [onOpenInfo] 时标题块可点（session-info 02，
- * 打开会话信息抽屉），下箭头跟在标题块最后一行的末尾（第二行 / 标题）；标题右边可以放东西（[trailing]，
+ * 副标题为空时不出第二行。模型 / effort / 上下文用量不在这里，在输入框下面（[ComposerStatusLine]，2027-01-01 用户定）。
+ * [harness] = 标题块最左边的东西（会话页放 harness logo，与文字之间隔 `harness-gap`）。给了 [onOpenInfo] 时标题块
+ * 可点（session-info 02，打开会话信息抽屉），下箭头跟在标题块最后一行的末尾（第二行 / 标题）；标题右边可以放东西（[trailing]，
  * tool-detail 放复制钮）。
  */
 @Composable
@@ -56,8 +51,6 @@ fun ChatHeader(
     trailing: @Composable RowScope.() -> Unit = {},
     /** 标题块最左边的东西（会话页放 harness logo）；null = 没有。 */
     harness: (@Composable () -> Unit)? = null,
-    /** 第二行的画法（null = 副标题按纯文字画）；入参 = 副标题文字与要不要下箭头。 */
-    status: (@Composable (subtitle: String, chevron: Boolean) -> Unit)? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -83,7 +76,7 @@ fun ChatHeader(
             }
             Column(Modifier.weight(1f)) {
                 // 下箭头跟在最后一行后面：有第二行跟第二行，没有跟标题
-                HeaderLine(chevron = onOpenInfo != null && subtitle.isEmpty() && status == null) {
+                HeaderLine(chevron = onOpenInfo != null && subtitle.isEmpty()) {
                     Text(
                         title,
                         fontSize = 13.5.sp,
@@ -94,10 +87,8 @@ fun ChatHeader(
                         modifier = Modifier.weight(1f, fill = false),
                     )
                 }
-                if (status != null) {
-                    status.invoke(subtitle, onOpenInfo != null)
-                } else if (subtitle.isNotEmpty()) {
-                    HeaderLine(chevron = onOpenInfo != null) {
+                if (subtitle.isNotEmpty()) {
+                    HeaderLine(chevron = onOpenInfo != null, modifier = Modifier.padding(top = S.headerSubTop)) {
                         Text(
                             subtitle,
                             fontSize = 12.sp,
@@ -117,8 +108,8 @@ fun ChatHeader(
 
 /** 头部一行：文字（单行省略）+ 可选的下箭头。 */
 @Composable
-private fun HeaderLine(chevron: Boolean, text: @Composable RowScope.() -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun HeaderLine(chevron: Boolean, modifier: Modifier = Modifier, text: @Composable RowScope.() -> Unit) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         text()
         if (chevron) Icon(HerdrIcons.ExpandMore, contentDescription = null, tint = C.T3, modifier = Modifier.size(12.dp))
     }
@@ -126,21 +117,13 @@ private fun HeaderLine(chevron: Boolean, text: @Composable RowScope.() -> Unit) 
 
 const val CHAT_HEADER_TAG = "chat-header"
 
-// —— Roborazzi 基线：「logo + 标题 + 第二行（目录 · 分支 · 模型 / effort / 上下文条）」与「只有目录」，手机单栏（带返回）600 / pad 右栏（不带返回）840 ——
-
-/** 第二行样例：Claude Code + 模型 + effort + 上下文 73%（黄档）。 */
-private val previewStatus = SessionStatus(
-    kind = AgentKind.ClaudeCode,
-    model = "opus-5-5",
-    effort = "high",
-    usage = ContextUsage(ratio = 0.73f, tone = ContextTone.Medium),
-)
+// —— Roborazzi 基线：「logo + 标题 + 目录 · 分支」与「没有 logo、只有目录」，手机单栏（带返回）600 / pad 右栏（不带返回）840 ——
 
 @Composable
 private fun chatHeaderPreview(
     subtitle: String,
     showBack: Boolean,
-    status: SessionStatus? = null,
+    harness: AgentKind? = null,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     HerdrTheme {
@@ -151,8 +134,7 @@ private fun chatHeaderPreview(
             onBack = {},
             modifier = Modifier.background(C.Bg),
             onOpenInfo = {},
-            harness = status?.kind?.let { kind -> { HarnessLogo(kind) } },
-            status = status?.let { s -> { text, chevron -> SessionStatusLine(text, s, chevron) } },
+            harness = harness?.let { kind -> { HarnessLogo(kind) } },
             trailing = trailing,
         )
     }
@@ -160,13 +142,13 @@ private fun chatHeaderPreview(
 
 @Preview(widthDp = 600)
 @Composable
-internal fun ChatHeaderStatus600() = chatHeaderPreview("octok-client · main", showBack = true, status = previewStatus)
+internal fun ChatHeaderBranch600() = chatHeaderPreview("octok-client · main", showBack = true, harness = AgentKind.ClaudeCode)
 
 /** 标题右边带活动 pill（moshi-parity 07）：有在跑的子会话 / 后台命令时才出，点开「在跑的事」面板。 */
 @Preview(widthDp = 600)
 @Composable
 internal fun ChatHeaderActivityPill600() =
-    chatHeaderPreview("octok-client · main", showBack = true, status = previewStatus) { ActivityPill(2) {} }
+    chatHeaderPreview("octok-client · main", showBack = true, harness = AgentKind.ClaudeCode) { ActivityPill(2) {} }
 
 @Preview(widthDp = 600)
 @Composable
@@ -174,8 +156,8 @@ internal fun ChatHeaderDirOnly600() = chatHeaderPreview("octok-client", showBack
 
 @Preview(widthDp = 840)
 @Composable
-internal fun ChatHeaderStatus840() =
-    chatHeaderPreview("octok-client · feature/si-01-git-branch", showBack = false, status = previewStatus)
+internal fun ChatHeaderBranch840() =
+    chatHeaderPreview("octok-client · feature/si-01-git-branch", showBack = false, harness = AgentKind.ClaudeCode)
 
 @Preview(widthDp = 840)
 @Composable

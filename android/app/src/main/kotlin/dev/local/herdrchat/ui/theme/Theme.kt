@@ -145,14 +145,14 @@ object S {
     val agentBadge = 16.dp // spacing.agent-badge：agent 小角标外径（叠在 36dp 头像右下角；agent-adapters 02）
     val agentBadgeIcon = 11.dp // spacing.agent-badge-icon：角标里的 agent 图形（盒）
     val agentBadgeBleed = 2.dp // spacing.agent-badge-bleed：角标超出头像右 / 下边缘的量
-    val harnessLogo = 20.dp // spacing.harness-logo：会话页头部标题块最左边的 harness 品牌图形外框（图形等比放进这个方块；session-status-line）
+    val harnessLogo = 20.dp // spacing.harness-logo：会话页头部标题块最左边的 harness 品牌图形外框（图形等比放进这个方块；harness-logo）
     val harnessGap = 8.dp // spacing.harness-gap：harness logo 与右边两行文字的间距
-    val sessionStatusTop = 3.dp // spacing.session-status-top：头部第二行与标题行的距离
-    val sessionStatusGap = 6.dp // spacing.session-status-gap：头部第二行各项之间的间距
-    val sessionStatusBarMin = 46.dp // spacing.session-status-bar：第二行里上下文用量进度条的最小宽（吃掉余下全部宽度）
-    val sessionStatusBarHeight = 5.dp // spacing.session-status-bar：同上，条高（全圆）
-    val sessionModelMax = 96.dp // spacing.session-model-max：第二行里模型小签的最大宽（超出单行省略；再宽会把窄屏上的位置文字挤没）
-    val sessionModelPadX = 6.dp // spacing.session-model-pad：第二行里模型小签的左右内距（没有上下内距——签高就是字身框）
+    val headerSubTop = 3.dp // spacing.header-sub-top：头部第二行与标题行的距离
+    val composerStatusSide = 16.dp // spacing.composer-status-side：输入框下面状态行左右外距（与输入框同缘）
+    val composerStatusPadX = 12.dp // spacing.composer-status-pad：状态行可点区的左右内距
+    val composerStatusPadY = 3.dp // spacing.composer-status-pad：同上，上下内距
+    val composerStatusBottom = 5.dp // spacing.composer-status-bottom：状态行与屏幕底边的距离
+    val composerStatusGap = 8.dp // spacing.composer-status-gap：状态行各项之间的间距
     val childConnectorRadius = 7.dp // spacing.child-connector：子会话竖折底左圆角
     val childConnectorStroke = 1.5.dp // spacing.child-connector：子会话竖折线宽
     val childRowIndent = 20.dp // spacing.child-connector：子会话行左侧竖折缩进
@@ -202,7 +202,6 @@ object S {
 /** 会话页文字刻度（DESIGN.md typography 的 md 行；数值取自 T3 Code 手机端 MOBILE_TYPOGRAPHY）。 */
 object Ty {
     val microSize = 11.sp // md.micro：「已复制」
-    val badgeHeight = 14.sp // typography.badge-text：会话页头部第二行模型小签的高——12sp 文字自己的字身框（ascent + descent ≈ 14sp），不吃这一行 16sp 行高多出来的上下留白；用 sp——随字号缩放
     val captionSize = 12.sp // md.caption：等宽——工具调用详情的正文（tool-detail）
     val captionLine = 16.sp
     val ringNumberSize = 11.sp // typography.ring-number：会话卡上下文环心的已用百分比（semibold；moshi-parity 04）

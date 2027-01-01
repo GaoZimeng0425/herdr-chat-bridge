@@ -91,11 +91,16 @@ public struct CardFacts: Sendable, Equatable {
   public var tail: TranscriptTail
   /// 角标数：正在跑的命令与子代理。
   public var tools: Int32
+  /// 会话实际所在的目录；nil = 适配器不知道，用终端登记的目录。
+  public var cwd: String?
 
-  public init(hasTranscript: Bool = false, tail: TranscriptTail = TranscriptTail(), tools: Int32 = 0) {
+  public init(
+    hasTranscript: Bool = false, tail: TranscriptTail = TranscriptTail(), tools: Int32 = 0, cwd: String? = nil
+  ) {
     self.hasTranscript = hasTranscript
     self.tail = tail
     self.tools = tools
+    self.cwd = cwd
   }
 }
 

@@ -181,4 +181,27 @@ struct GitBranchLoopbackTests {
       throw error
     }
   }
+
+  /// 会话实际所在的目录以 Claude 自己的进程文件为准：终端登记的是它打开时的目录，之后在别的项目里起 Claude 就对不上。
+  /// 进程文件没写目录、或写的不是绝对路径时退回终端登记的那个。
+  @Test(arguments: [true, false])
+  func sessionDirectoryComesFromClaudeProcessFile(recorded: Bool) async throws {
+    let repos = try makeRepos()
+    defer {
+      try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: repos.locked.path)
+      try? FileManager.default.removeItem(at: repos.root)
+    }
+    let claudeDir = repos.root.appendingPathComponent("claude")
+    let cwd = recorded ? repos.worktree.path : "不是路径"
+    try write(
+      #"{"pid":9999000,"sessionId":"s1","cwd":"\#(cwd)"}"#,
+      to: claudeDir.appendingPathComponent("sessions/9999000.json"))
+    let base = HcAgentSourceTests()
+    let env = base.snapshotEnv([agentTerm("t1", cwd: repos.mainRepo.path)])
+    let agent = try await base.withSource(env: env, claudeDir: claudeDir) { source in
+      await source.snapshot().agents.first
+    }
+    #expect(agent?.cwd == (recorded ? repos.worktree.path : repos.mainRepo.path))
+    #expect(agent?.branch == (recorded ? "feature/si-01-git-branch" : "main"))
+  }
 }

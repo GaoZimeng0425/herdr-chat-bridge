@@ -2,17 +2,25 @@ package dev.local.herdrchat.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.chat.displayBlocks
+import dev.local.herdrchat.net.AccountUsage
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.UsageWindow
+import dev.local.herdrchat.ui.chat.CHAT_HEADER_TAG
+import dev.local.herdrchat.ui.chat.COMPOSER_STATUS_TAG
+import dev.local.herdrchat.ui.chat.SESSION_INFO_TAG
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
 import org.junit.Assert.assertTrue
@@ -154,19 +162,33 @@ class ChatScreenBehaviorTest {
         compose.onNodeWithText("发一句话 · 输入 / 选命令").assertIsDisplayed()
     }
 
-    // —— 会话头副标题（parity-1-discover 03；分支 session-info 01）：模型 2026-12-19 起不在副标题里，在第二行里高亮 ——
+    // —— 会话头副标题（parity-1-discover 03；分支 session-info 01）：模型 2027-01-01 起在输入框下面的状态行里 ——
 
     @Test
-    fun `会话头标题下显示项目目录和分支 模型在第二行里高亮`() {
+    fun `会话头标题下只显示项目目录和分支 模型与额度在输入框下面 点那行打开会话信息`() {
         show(
             Snapshot(
-                agents = listOf(Agent(terminal = "t1", title = "重构签名", cwd = "/Users/x/octok-client", branch = "feature/x", model = "opus-5-5")),
+                agents = listOf(
+                    Agent(
+                        terminal = "t1",
+                        title = "重构签名",
+                        cwd = "/Users/x/octok-client",
+                        branch = "feature/x",
+                        model = "opus-5-5",
+                        app = "claude-code",
+                    ),
+                ),
                 openTerminal = "t1",
+                accountUsage = AccountUsage(listOf(UsageWindow("five_hour", 7.0, 0)), measuredAtMs = 1),
             ),
         )
         compose.onNodeWithText("重构签名").assertIsDisplayed()
         compose.onNodeWithText("octok-client · feature/x").assertIsDisplayed()
-        compose.onNodeWithText("opus-5-5").assertIsDisplayed()
+        compose.onNode(hasText("opus-5-5") and hasAnyAncestor(hasTestTag(CHAT_HEADER_TAG))).assertDoesNotExist()
+        compose.onNodeWithText("5h 7%").assertIsDisplayed()
+        compose.onNodeWithText("opus-5-5").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag(SESSION_INFO_TAG).assertExists()
     }
 
     @Test
@@ -175,17 +197,19 @@ class ChatScreenBehaviorTest {
         compose.onNodeWithText("octok-client").assertIsDisplayed()
     }
 
-    /** 第二行自己量宽度，模型 / effort / 上下文条缺哪段都不出——只有 harness、其余全缺时也照常画，不崩（2026-12-20 实锤过会抛）。 */
+    /** 模型 / effort / 上下文 / 额度一项都没有：输入框下面那行整行不出；额度是 Claude 账户的，别的 agent 也不显示。 */
     @Test
-    fun `只有认得出的 harness 没有模型与上下文读数时 头部第二行只剩项目目录 不崩`() {
+    fun `别的 agent 没有模型与上下文读数时 输入框下面不出状态行 也不显示 Claude 的额度`() {
         show(
             Snapshot(
                 agents = listOf(Agent(terminal = "t1", title = "重构签名", cwd = "/Users/x/octok-client", app = "omp")),
                 openTerminal = "t1",
+                accountUsage = AccountUsage(listOf(UsageWindow("five_hour", 7.0, 0)), measuredAtMs = 1),
             ),
         )
         compose.onNodeWithText("重构签名").assertIsDisplayed()
         compose.onNodeWithText("octok-client").assertIsDisplayed()
         compose.onNodeWithContentDescription("omp").assertIsDisplayed()
+        compose.onNodeWithTag(COMPOSER_STATUS_TAG).assertDoesNotExist()
     }
 }

@@ -87,4 +87,16 @@ class AccountUsageModelTest {
         assertEquals("3 小时前更新", usagePageFor(usage(one, measuredAt = now - 3 * hour - minute), now, zone).updatedText)
         assertEquals("12月1日 09:30 更新", usagePageFor(usage(one, measuredAt = now - 2 * 24 * hour - 4 * hour - 30 * minute), now, zone).updatedText)
     }
+
+    @Test
+    fun `输入框下面那行 两个窗口都列 到 80% 才标红 重置过的按 0% 算`() {
+        val both = usage(
+            UsageWindow("seven_day", 79.9, now + 50 * hour),
+            UsageWindow("spend_limit", 99.0, 0),
+            UsageWindow("five_hour", 80.0, now + hour),
+        )
+        assertEquals(listOf(UsageBrief("5h 80%", hot = true), UsageBrief("7d 80%", hot = false)), usageBriefsFor(both, now))
+        assertEquals(listOf(UsageBrief("5h 0%", hot = false)), usageBriefsFor(usage(UsageWindow("five_hour", 95.0, now - minute)), now))
+        assertEquals(emptyList<UsageBrief>(), usageBriefsFor(null, now))
+    }
 }

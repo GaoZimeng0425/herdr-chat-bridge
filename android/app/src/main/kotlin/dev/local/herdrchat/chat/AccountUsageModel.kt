@@ -28,6 +28,9 @@ private const val DAY_MS = 24 * HOUR_MS
 /** 标题行小条：[label] 如「5h 47%」，[ratio] 画条，[tone] 上色。 */
 data class UsageChipModel(val label: String, val ratio: Float, val tone: ContextTone)
 
+/** 会话页输入框下面那行的一个窗口：[label] 如「5h 47%」，[hot] = 已用到红档（80% 起），字标红。 */
+data class UsageBrief(val label: String, val hot: Boolean)
+
 /** 用量页的一行窗口。[exhausted] = 已用满且还没到重置时刻。 */
 data class UsageWindowRow(
     val title: String,
@@ -40,6 +43,13 @@ data class UsageWindowRow(
 
 /** 用量页：两行窗口、额度用完的警告（没有为 null）、读数的测得时刻。 */
 data class UsagePageModel(val rows: List<UsageWindowRow>, val warning: String?, val updatedText: String)
+
+/** 会话页输入框下面那行（composer-status）：认得的窗口都列，5 小时在前；没有读数返回空表。 */
+fun usageBriefsFor(usage: AccountUsage?, nowMs: Long): List<UsageBrief> = knownWindows.mapNotNull { known ->
+    val window = usage?.windows?.firstOrNull { it.kind == known.kind } ?: return@mapNotNull null
+    val percent = effectivePercent(window, nowMs)
+    UsageBrief("${known.short} ${percent.roundToInt()}%", hot = usageToneFor(ratioOf(percent)) == ContextTone.High)
+}
 
 /** 小条取 5 小时窗口，没有就取 7 天；都没有（或还没读数）返回 null = 不显示小条。 */
 fun usageChipFor(usage: AccountUsage?, nowMs: Long): UsageChipModel? {
@@ -111,7 +121,7 @@ private val clock = DateTimeFormatter.ofPattern("HH:mm")
 private val dayClock = DateTimeFormatter.ofPattern("M月d日 HH:mm")
 
 /** 当天只写钟点，别的日子带日期。 */
-private fun clockText(atMs: Long, nowMs: Long, zone: ZoneId): String {
+internal fun clockText(atMs: Long, nowMs: Long, zone: ZoneId): String {
     val at = Instant.ofEpochMilli(atMs).atZone(zone)
     val sameDay = at.toLocalDate() == Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
     return (if (sameDay) clock else dayClock).format(at)

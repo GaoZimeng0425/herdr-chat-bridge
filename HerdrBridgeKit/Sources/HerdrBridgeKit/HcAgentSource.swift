@@ -143,7 +143,7 @@ public actor HcAgentSource: AgentSource {
   /// Claude 一次倒读会话 jsonl 末尾取齐状态起点、模型、effort 与上下文用量，角标取它上报给 hc 的记录条数；
   /// 没有适配器的 agent 计时取 hc 的状态时刻、不挂角标）。
   /// blocked 有挂起审批时状态起点改取最早那条的产生时刻（10 票；挂起审批表各 agent 共用）。
-  /// 分支每次现读 cwd 所在仓库的 HEAD（session-info 01，随 hc 事件重算、无定时器）。
+  /// 会话目录取适配器给的（Claude 的进程文件），没有才用终端登记的。分支每次现读这个目录所在仓库的 HEAD（session-info 01，随 hc 事件重算、无定时器）。
   /// 非 agent 子终端不读会话文件、不读分支。
   /// 存在性检查只查 hc 终端表：不能走 ``snapshot``（那会为每条终端倒读会话、读 git HEAD）。
   public func hasTerminal(_ terminal: String) async -> Bool {
@@ -159,9 +159,10 @@ public actor HcAgentSource: AgentSource {
       facts.tail.stateSince = since
     }
     // 读 HEAD 与倒读会话一样是同步磁盘 I/O：卸出 actor，别堵住 Watch 的事件扇出。
-    let branch = await Self.readBranch(cwd: t.sessionCwd)
+    let cwd = facts.cwd ?? t.sessionCwd
+    let branch = await Self.readBranch(cwd: cwd)
     return toAgent(
-      t, hasTranscript: facts.hasTranscript, tail: facts.tail, branch: branch, tools: facts.tools)
+      t, hasTranscript: facts.hasTranscript, tail: facts.tail, branch: branch, tools: facts.tools, cwd: cwd)
   }
 
   /// 同步读盘放到并发执行器上（与 ClaudeAdapter 的 nonisolated 读法一致）。

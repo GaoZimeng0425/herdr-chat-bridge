@@ -43,6 +43,9 @@ object ProtoMapping {
         cacheReadTokens = r.cacheReadTokens,
         permissionMode = r.permissionMode,
         skills = r.skillsList.toList(),
+        outputTokens = r.outputTokens,
+        compactions = r.compactions,
+        cacheExpiresAtMs = r.cacheExpiresAtMs,
     )
 
     /** 工具调用详情（tool-detail）：ok 缺省 = 结果还没到；对端以后新增的段种类按正文画。 */

@@ -223,18 +223,34 @@ struct StateSinceTests {
     #expect(try await view(state: "idle", claudeDir: onlySynthetic)?.model == "")
   }
 
-  @Test func modelGivesUpBeyondLookbackWhileStateSinceStillScans() async throws {
-    // 末条助手消息被 ~600KB 的工具结果挡在回看上限（512KB）之外：模型留空、不再为它往回读；
-    // working 的状态起点不受上限约束，照旧走回上一条用户输入
-    let bulky = String(repeating: "y", count: 60_000)
+  @Test func modelIsFoundBehindMegabytesOfImages() async throws {
+    // 读图的结果一行就是几百 KB 到一两 MB（2027-01-01 实测末条助手消息离文件尾 2.5MB）：模型、effort、上下文照样取得到
+    let image = String(repeating: "y", count: 1_200_000)
+    var lines = [
+      userInput("看图", "2026-11-23T06:00:00.000Z"),
+      #"{"type":"assistant","uuid":"a1","effort":"high","timestamp":"2026-11-23T06:00:02.000Z","message":{"id":"m1","role":"assistant","model":"claude-opus-5-5","content":[],"usage":{"input_tokens":10,"cache_read_input_tokens":90}}}"#,
+    ]
+    for i in 3..<6 {
+      let ts = "2026-11-23T06:00:0\(i).000Z"
+      lines.append(#"{"type":"user","uuid":"r-\#(ts)","timestamp":"\#(ts)","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":"\#(image)"}]}}"#)
+    }
+    let dir = try makeClaudeDir(lines: lines)
+    let agent = try await view(state: "working", claudeDir: dir)
+    #expect(agent?.model == "opus-5-5")
+    #expect(agent?.effort == "high")
+    #expect(agent?.contextUsedTokens == 100)
+    #expect(agent?.contextWindowTokens == 1_000_000)
+    #expect(agent?.stateSince == epochMs("2026-11-23T06:00:00.000Z"))
+  }
+
+  @Test func modelGivesUpAfterManyUnreadableAssistantRecordsWhileStateSinceStillScans() async throws {
+    // 连着许多条助手消息都认不出模型（比如 Claude 改了字段名）：留空收手，不为它把整个文件读穿；
+    // working 的状态起点不受这个上限约束，照旧走回上一条用户输入
     var lines = [
       userInput("长任务", "2026-11-23T06:00:00.000Z"),
       assistant("开始", "2026-11-23T06:00:02.000Z", model: "claude-opus-5-5"),
     ]
-    for i in 0..<10 {
-      let ts = String(format: "2026-11-23T06:00:%02d.000Z", i)
-      lines.append(#"{"type":"user","uuid":"r-\#(ts)","timestamp":"\#(ts)","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":"\#(bulky)"}]}}"#)
-    }
+    for _ in 0..<80 { lines.append(assistant("认不出", "2026-11-23T06:00:03.000Z")) }
     let dir = try makeClaudeDir(lines: lines)
     let agent = try await view(state: "working", claudeDir: dir)
     #expect(agent?.model == "")

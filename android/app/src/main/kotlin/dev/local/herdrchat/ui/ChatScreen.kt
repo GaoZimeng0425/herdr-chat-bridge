@@ -81,6 +81,7 @@ import dev.local.herdrchat.chat.shownLiveBlocks
 import dev.local.herdrchat.chat.splitPlaceholders
 import dev.local.herdrchat.chat.streamingBlocks
 import dev.local.herdrchat.chat.turnLabels
+import dev.local.herdrchat.chat.usageBriefsFor
 import dev.local.herdrchat.chat.userMarks
 import dev.local.herdrchat.chat.visibleBlocks
 import dev.local.herdrchat.chat.workingElapsed
@@ -104,6 +105,7 @@ import dev.local.herdrchat.ui.chat.ChatHeader
 import dev.local.herdrchat.ui.chat.ChatImageColumn
 import dev.local.herdrchat.ui.chat.ChatImages
 import dev.local.herdrchat.ui.chat.ChatSkeleton
+import dev.local.herdrchat.ui.chat.ComposerStatusLine
 import dev.local.herdrchat.ui.chat.FollowListTail
 import dev.local.herdrchat.ui.chat.HistoryLoadingBadge
 import dev.local.herdrchat.ui.chat.Landing
@@ -111,7 +113,6 @@ import dev.local.herdrchat.ui.chat.ListArrival
 import dev.local.herdrchat.ui.chat.NoticeRow
 import dev.local.herdrchat.ui.chat.RefreshBadge
 import dev.local.herdrchat.ui.chat.SessionInfoDrawer
-import dev.local.herdrchat.ui.chat.SessionStatusLine
 import dev.local.herdrchat.ui.chat.StreamingCursorLine
 import dev.local.herdrchat.ui.chat.TextWithCursor
 import dev.local.herdrchat.ui.chat.ThinkingBlock
@@ -120,6 +121,7 @@ import dev.local.herdrchat.ui.chat.ToolLogGroup
 import dev.local.herdrchat.ui.chat.UserBubble
 import dev.local.herdrchat.ui.chat.UserRail
 import dev.local.herdrchat.ui.chat.WaitingReplyRow
+import dev.local.herdrchat.ui.chat.rememberKeyboardUp
 import dev.local.herdrchat.ui.chat.rememberTailFollower
 import dev.local.herdrchat.ui.markdown.MarkdownContent
 import dev.local.herdrchat.ui.markdown.MdBody
@@ -260,7 +262,7 @@ fun ChatScreen(
             ToolDetailDialog(tool, snapshot.openTerminal.orEmpty(), load = loadTool, onClose = { detailFor = null })
         }
     }
-    // 头部里的 harness · 模型 · effort · 上下文用量（session-status-line）：四样都没有时头部只有标题与副标题
+    // 头部的 harness logo，输入框下面的模型 · effort · 上下文用量（composer-status）
     val sessionStatus = remember(agent) { agent?.let(::sessionStatusFor) }
     Column(Modifier.fillMaxSize().imePadding()) {
         // 头部见 ChatHeader（双栏不显返回箭头）；顶栏属于输入框外面，按下即失焦
@@ -272,7 +274,6 @@ fun ChatScreen(
             modifier = Modifier.blurOnPress(),
             onOpenInfo = if (agent != null) ({ infoOpen = true }) else null,
             harness = sessionStatus?.kind?.let { kind -> { HarnessLogo(kind) } },
-            status = sessionStatus?.let { status -> { text, chevron -> SessionStatusLine(text, status, chevron) } },
             // 标题右边：有在跑的事时一颗活动 pill（moshi-parity 07）
             trailing = activity?.let { current -> { ActivityPill(current.running) { activityOpen = true } } } ?: {},
         )
@@ -554,9 +555,22 @@ fun ChatScreen(
                     null
                 },
             )
+            // 状态行（composer-status）：键盘弹着时收起，把高度让给聊天内容。额度是 Claude 账户的，别的 agent 不显示
+            if (!rememberKeyboardUp()) {
+                val quotaNow = rememberTickingNow(QUOTA_REFRESH_MS, System::currentTimeMillis)
+                val quotas = if (sessionStatus?.kind == AgentKind.ClaudeCode) {
+                    usageBriefsFor(snapshot.accountUsage, quotaNow)
+                } else {
+                    emptyList()
+                }
+                ComposerStatusLine(sessionStatus, quotas, onClick = { infoOpen = true })
+            }
         }
     }
 }
+
+/** 状态行里额度的重算间隔：过了重置时刻自己翻成 0%，不向 bridge 取数。 */
+private const val QUOTA_REFRESH_MS = 30_000L
 
 /** 列表末尾「等待回复…」微光行的稳定 key。 */
 internal const val WAITING_REPLY_KEY = "waiting-reply"

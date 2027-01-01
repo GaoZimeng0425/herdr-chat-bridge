@@ -36,8 +36,8 @@ public struct TranscriptTail: Equatable, Sendable {
 /// - 其余状态 → 最后一条记录的时间戳（blocked 有挂起审批时由调用方改取其产生时刻，10 票）
 /// - 会话文件不存在 / 无带时间戳的记录 → 0（客户端不显示计时）
 ///
-/// 模型名、effort、上下文用量都搭状态起点那次读盘的便车，受 ``modelLookback`` 回看上限约束
-/// （超过上限未命中即收手留空/0，绝不为它们读穿几百 MB 的大文件）；状态起点的扫描不受上限约束。
+/// 模型名、effort、上下文用量都搭状态起点那次读盘的便车，受 ``modelLookback`` / ``modelLookbackReplies`` 两道回看上限
+/// 约束（超过任一道仍未命中即收手留空/0，绝不为它们读穿几百 MB 的大文件）；状态起点的扫描不受上限约束。
 public func deriveTranscriptTail(
   pid: Int32?, state: HcAgentState?, claudeDir: URL? = nil
 ) -> TranscriptTail {
@@ -51,9 +51,11 @@ public func deriveTranscriptTail(
   var model: String?
   var effort: String?
   var contextUsed: Int64?
+  var replies = 0
   scanBack(path: path) { record, scanned in
-    if scanned <= modelLookback {
+    if scanned <= modelLookback, replies < modelLookbackReplies {
       if let obj = record.object {
+        if obj["type"]?.string == "assistant", obj["isSidechain"]?.bool != true { replies += 1 }
         if model == nil { model = assistantModel(obj) }
         if effort == nil { effort = recordEffort(obj) }
         if contextUsed == nil { contextUsed = assistantContextUsed(obj) }
@@ -88,10 +90,14 @@ private func startsTurn(_ row: [String: HcJSON]) -> Bool {
     && peerMessageSender(plainText(row["message"]?["content"])) != nil
 }
 
-/// 找模型名最多回看的字节数（从文件末尾算）。末条助手消息离文件尾 p99 267KB、最大 320KB
-/// （本机 600 个真实会话实测），512KB 全覆盖。上限防的是「模型名一直认不出」（比如 Claude 改了
-/// 字段名）：没有它，每次出 Agent 视图都会把整个会话文件读穿（大文件上百 MB）。
-private let modelLookback = 512 * 1024
+/// 找模型名最多回看的字节数（从文件末尾算）。读图的结果一行就有几百 KB 到一两 MB，末条助手消息离文件尾可以到
+/// 好几 MB（2027-01-01 实测 2.5MB，原先的 512KB 够不着，手机上模型和上下文用量就时有时无）。平时第一条助手消息就命中，
+/// 读不到这么远。
+private let modelLookback = 32 * 1024 * 1024
+
+/// 找模型名最多看的助手消息条数。防的是「字段一直认不出」（比如 Claude 改了字段名，或模型没有 effort）：
+/// 没有它，每次出 Agent 视图都要读满上面那个字节数。
+private let modelLookbackReplies = 40
 
 /// 倒序扫完整行（64KB 一块；未读到文件头时块首的半行留给下一块拼接），逐行喂给 visit，
 /// visit 返回 true 即停。scanned = 这一行所在块的块首离文件末尾的字节数（已回看的量）。
@@ -109,8 +115,9 @@ func scanBack(path: URL, until visit: (HcJSON, Int) -> Bool) {
     guard let chunk = try? handle.read(upToCount: Int(end - start)) else { return }
     var buffer = chunk + carry
     end = start
-    // 未读到文件头时，首段可能是半行：留给下一块拼接
-    if start > 0, let firstNewline = buffer.firstIndex(of: UInt8(ascii: "\n")) {
+    // 未读到文件头时，首段可能是半行：留给下一块拼接。carry 里没有换行，只在新读的这块里找（一行几 MB 时不重复扫）
+    if start > 0, let newline = chunk.firstIndex(of: UInt8(ascii: "\n")) {
+      let firstNewline = buffer.startIndex + (newline - chunk.startIndex)
       carry = buffer[buffer.startIndex..<firstNewline]
       buffer = buffer[buffer.index(after: firstNewline)...]
     } else if start > 0 {

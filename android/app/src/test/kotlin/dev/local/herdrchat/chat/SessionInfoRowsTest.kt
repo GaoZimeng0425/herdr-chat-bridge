@@ -4,6 +4,7 @@ import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.SessionInfo
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.ZoneOffset
 
 /** 会话信息抽屉的行规则（session-info 02，DESIGN.md session-info-sheet）。 */
 class SessionInfoRowsTest {
@@ -12,6 +13,7 @@ class SessionInfoRowsTest {
 
     private val full = Agent(
         terminal = "t1",
+        cwd = "/Users/me/Learn/herdr-chat-bridge",
         model = "opus-5-5",
         effort = "medium",
         branch = "main",
@@ -26,6 +28,9 @@ class SessionInfoRowsTest {
         cacheReadTokens = 197_000,
         permissionMode = "bypassPermissions",
         skills = listOf("tdd", "diagnosing-bugs", "grilling"),
+        outputTokens = 1_500,
+        compactions = 2,
+        cacheExpiresAtMs = now + 25 * 60_000L,
     )
 
     @Test
@@ -33,15 +38,32 @@ class SessionInfoRowsTest {
         assertEquals(
             listOf(
                 InfoRow("模型", "opus-5-5 · medium"),
-                InfoRow("分支", "main"),
+                InfoRow("项目", "herdr-chat-bridge", maxLines = 2),
+                InfoRow("分支", "main", maxLines = 2),
                 InfoRow("上下文", "73%（730k / 1M）"),
+                InfoRow("总 token", "201k（输出 1k）"),
+                InfoRow("压缩次数", "2 次"),
                 InfoRow("会话时长", "27 小时 35 分"),
                 InfoRow("缓存命中", "98.5%"),
+                InfoRow("缓存到期", "17:00"),
                 InfoRow("权限模式", "跳过所有确认", danger = true),
                 InfoRow("后台", "1 个在跑"),
                 InfoRow("用过的技能", "tdd · diagnosing-bugs · grilling", maxLines = 3),
             ),
-            sessionInfoRows(full, info, now),
+            sessionInfoRows(full, info, now, ZoneOffset.UTC),
+        )
+    }
+
+    @Test
+    fun expiredCacheSaysSoAndOldBridgeOmitsOutput() {
+        assertEquals(
+            listOf(InfoRow("总 token", "200k"), InfoRow("缓存命中", "50.0%"), InfoRow("缓存到期", "已过期")),
+            sessionInfoRows(
+                Agent(terminal = "t1"),
+                SessionInfo(inputTokens = 200_000, cacheReadTokens = 100_000, cacheExpiresAtMs = now),
+                now,
+                ZoneOffset.UTC,
+            ),
         )
     }
 

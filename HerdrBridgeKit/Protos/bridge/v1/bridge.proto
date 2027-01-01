@@ -284,6 +284,13 @@ message SessionInfoReply {
   string permission_mode = 4;
   // 用过的技能：Skill 工具调用的 input.skill，去重，按首次出现排序
   repeated string skills = 5;
+  // 输出累计：口径同 input_tokens（主线、同一 message.id 取最大）；总 token = input_tokens + output_tokens
+  int64 output_tokens = 6;
+  // 压缩过几次上下文（compact_boundary 记录数）；0 = 没压缩过
+  int32 compactions = 7;
+  // 提示缓存到期的时刻（epoch 毫秒）= 最近一条用到缓存的主线回复的时刻 + 缓存时长（最近一次写缓存的那一档：1 小时或
+  // 5 分钟）；0 = 取不到。过没过期由客户端拿「现在」比
+  int64 cache_expires_at_ms = 8;
 }
 
 message WatchRequest {}
@@ -609,7 +616,7 @@ message Agent {
   string title = 2;
   string where = 3;   // labels.where，如 "MEETING / 2"（space 名 / tab 号）
   string space = 4;   // labels["herdr.space"]（space id，分组用，重名也稳）
-  string cwd = 5;
+  string cwd = 5;      // 会话实际所在的目录：适配器给（Claude 取它的进程文件 sessions/<pid>.json），没有才用 hc 终端登记的
   string app = 6;     // 如 "claude-code"
   AgentState state = 7;         // UNSPECIFIED = 无状态（WS 的 null）
   int64 state_since = 8;        // 当前状态的起点（epoch 毫秒），服务端不存锚（bridge 重启不归零不跳变；stateless-bridge 06）。

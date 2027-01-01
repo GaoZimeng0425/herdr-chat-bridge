@@ -7,6 +7,9 @@ struct SessionFacts: Equatable, Sendable {
   var cacheReadTokens: Int64 = 0
   var permissionMode = ""
   var skills: [String] = []
+  var outputTokens: Int64 = 0
+  var compactions: Int32 = 0
+  var cacheExpiresAtMs: Int64 = 0
 }
 
 /// 一个会话文件读到哪儿、累计到什么程度（session-info 02 增量续读）：下次从 offset 接着读新追加的完整行。
@@ -18,7 +21,7 @@ struct SessionFactsScan: Sendable {
 }
 
 /// 顺读会话文件（1MB 一块）取齐 `SessionFacts`：给了上一次的进度就从那里续读，文件比上次读到的短（被截短重写）
-/// 就从头重算。每行先按字节看 type 与 timestamp，只完整解析助手行与权限模式行；坏行、未知类型跳过；
+/// 就从头重算。每行先按字节看 type 与 timestamp，只完整解析助手行与权限模式行，压缩边界只数个数；坏行、未知类型跳过；
 /// 末尾不完整的半行留到下次。读不了（文件不存在、无权限）= 进度原样（从头时即全空）。
 func scanSessionFacts(path: URL, resuming previous: SessionFactsScan? = nil) -> SessionFactsScan {
   var scan = previous ?? SessionFactsScan()
@@ -33,10 +36,19 @@ private func fileSize(_ path: URL) -> UInt64? {
 
 /// 逐行累计；同一 message.id 的多行（一次回复的各个块）usage 逐字段取最大，最后再求和（同 claude-hud）。
 struct SessionFactsTally: Sendable {
+  private struct Usage: Sendable {
+    var input: Int64 = 0
+    var read: Int64 = 0
+    var output: Int64 = 0
+  }
+
   private var startedAtMs: Int64?
-  private var usageById: [String: (input: Int64, read: Int64)] = [:]
-  private var idlessInput: Int64 = 0
-  private var idlessRead: Int64 = 0
+  private var usageById: [String: Usage] = [:]
+  private var idless = Usage()
+  private var compactions: Int32 = 0
+  /// 最近一次写缓存用的时长档（毫秒）；0 = 还没写过
+  private var cacheLifeMs: Int64 = 0
+  private var cacheExpiresAtMs: Int64 = 0
   private var permissionMode = ""
   private var skills: [String] = []
   private var seenSkills: Set<String> = []
@@ -45,10 +57,13 @@ struct SessionFactsTally: Sendable {
     let byId = usageById.values
     return SessionFacts(
       startedAtMs: startedAtMs ?? 0,
-      inputTokens: idlessInput + byId.reduce(0) { $0 + $1.input },
-      cacheReadTokens: idlessRead + byId.reduce(0) { $0 + $1.read },
+      inputTokens: idless.input + byId.reduce(0) { $0 + $1.input },
+      cacheReadTokens: idless.read + byId.reduce(0) { $0 + $1.read },
       permissionMode: permissionMode,
-      skills: skills
+      skills: skills,
+      outputTokens: idless.output + byId.reduce(0) { $0 + $1.output },
+      compactions: compactions,
+      cacheExpiresAtMs: cacheExpiresAtMs
     )
   }
 
@@ -57,6 +72,10 @@ struct SessionFactsTally: Sendable {
       startedAtMs = parseIsoMs(ts)
     }
     let type = topLevelStringField("type", in: line, earlyExit: { _ in true })
+    if type == "system" {
+      if topLevelStringField("subtype", in: line) == "compact_boundary" { compactions += 1 }
+      return
+    }
     guard type == nil || type == "assistant" || type == "permission-mode" else { return }
     guard let record = HcJSON.parse(line) else { return }
     switch record["type"]?.string {
@@ -65,6 +84,7 @@ struct SessionFactsTally: Sendable {
     case "assistant":
       guard record["isSidechain"]?.bool != true, let message = record["message"] else { return }
       countUsage(message)
+      trackCache(message, at: record["timestamp"]?.string)
       collectSkills(message)
     default:
       return
@@ -75,13 +95,28 @@ struct SessionFactsTally: Sendable {
     guard let usage = message["usage"] else { return }
     let read = tokenCount(usage["cache_read_input_tokens"])
     let input = tokenCount(usage["input_tokens"]) + tokenCount(usage["cache_creation_input_tokens"]) + read
+    let output = tokenCount(usage["output_tokens"])
     guard let id = message["id"]?.string, !id.isEmpty else {
-      idlessInput += input
-      idlessRead += read
+      idless = Usage(input: idless.input + input, read: idless.read + read, output: idless.output + output)
       return
     }
-    let previous = usageById[id] ?? (0, 0)
-    usageById[id] = (max(previous.input, input), max(previous.read, read))
+    let previous = usageById[id] ?? Usage()
+    usageById[id] = Usage(
+      input: max(previous.input, input), read: max(previous.read, read), output: max(previous.output, output))
+  }
+
+  /// 提示缓存的到期时刻：写缓存的回复定时长档（1 小时 / 5 分钟），之后每条读到或写了缓存的回复都把它往后续一档。
+  private mutating func trackCache(_ message: HcJSON, at timestamp: String?) {
+    guard let usage = message["usage"] else { return }
+    let written = usage["cache_creation"]
+    if tokenCount(written?["ephemeral_1h_input_tokens"]) > 0 {
+      cacheLifeMs = 60 * 60 * 1000
+    } else if tokenCount(written?["ephemeral_5m_input_tokens"]) > 0 {
+      cacheLifeMs = 5 * 60 * 1000
+    }
+    let touched = tokenCount(usage["cache_read_input_tokens"]) + tokenCount(usage["cache_creation_input_tokens"]) > 0
+    guard touched, cacheLifeMs > 0, let at = timestamp.flatMap(parseIsoMs) else { return }
+    cacheExpiresAtMs = at + cacheLifeMs
   }
 
   private mutating func collectSkills(_ message: HcJSON) {

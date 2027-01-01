@@ -155,4 +155,61 @@ struct SessionInfoLoopbackTests {
       #expect(reply == Bridge_V1_SessionInfoReply())
     }
   }
+
+  /// 一行主线助手回复，带缓存写入的时长档。
+  func cached(id: String, at ts: String, output: Int, read: Int, hour: Int = 0, fiveMinutes: Int = 0) -> String {
+    line([
+      "type": "assistant", "uuid": .string("u-\(id)-\(output)"), "isSidechain": false, "timestamp": .string(ts),
+      "message": [
+        "id": .string(id), "role": "assistant", "model": "claude-opus-5-5", "content": [],
+        "usage": [
+          "input_tokens": 1, "output_tokens": .number(Double(output)),
+          "cache_creation_input_tokens": .number(Double(hour + fiveMinutes)),
+          "cache_read_input_tokens": .number(Double(read)),
+          "cache_creation": [
+            "ephemeral_1h_input_tokens": .number(Double(hour)),
+            "ephemeral_5m_input_tokens": .number(Double(fiveMinutes)),
+          ],
+        ],
+      ],
+    ])
+  }
+
+  /// 输出累计（同一回复的多行取最大）、压缩次数、缓存到期 = 最近一条用到缓存的回复 + 最近一次写缓存的时长档
+  /// （只读不写的回复也会续期，时长档沿用上一次的）。
+  @Test func replyCarriesOutputCompactionsAndCacheExpiry() async throws {
+    let compact = line([
+      "type": "system", "subtype": "compact_boundary", "uuid": "c1", "timestamp": "2026-11-20T13:04:00.000Z",
+    ])
+    let other = line(["type": "system", "subtype": "turn_duration", "timestamp": "2026-11-20T13:04:01.000Z"])
+    let synthetic = line([
+      "type": "assistant", "uuid": "syn", "timestamp": "2026-11-20T14:00:00.000Z",
+      "message": ["id": "syn", "role": "assistant", "model": "<synthetic>", "content": [],
+                  "usage": ["input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0]],
+    ])
+    try await withChat(lines: [
+      base.userMsg("开工", "0001"),
+      cached(id: "m0", at: "2026-11-20T13:01:00.000Z", output: 5, read: 0, fiveMinutes: 10),
+      cached(id: "m1", at: "2026-11-20T13:02:00.000Z", output: 3, read: 0, hour: 10),
+      cached(id: "m1", at: "2026-11-20T13:02:01.000Z", output: 40, read: 0, hour: 10),
+      compact, other,
+      cached(id: "m2", at: "2026-11-20T13:05:00.000Z", output: 7, read: 90),
+      compact, synthetic,
+    ]) { chat in
+      let reply = try await info(chat)
+      #expect(reply.outputTokens == 52)
+      #expect(reply.compactions == 2)
+      #expect(reply.cacheExpiresAtMs == 1_795_179_900_000 + 3_600_000)  // 13:05 + 1 小时
+    }
+  }
+
+  @Test func cacheExpiryIsUnknownWithoutCacheWrites() async throws {
+    try await withChat(lines: [
+      base.userMsg("开工", "0001"),
+      cached(id: "m1", at: "2026-11-20T13:02:00.000Z", output: 3, read: 0),
+    ]) { chat in
+      let reply = try await info(chat)
+      #expect(reply.cacheExpiresAtMs == 0)
+    }
+  }
 }

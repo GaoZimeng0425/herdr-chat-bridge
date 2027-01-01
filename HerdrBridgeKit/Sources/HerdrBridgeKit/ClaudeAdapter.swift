@@ -163,7 +163,8 @@ public actor ClaudeAdapter: AgentAdapter {
     return CardFacts(
       hasTranscript: pid.map(hasTranscript) ?? false,
       tail: deriveTranscriptTail(pid: pid, state: row.status?.state, claudeDir: options.claudeDir),
-      tools: Int32(row.tools ?? 0))
+      tools: Int32(row.tools ?? 0),
+      cwd: pid.flatMap { sessionDirectory(pid: $0, claudeDir: options.claudeDir) })
   }
 
   // MARK: - 其余
@@ -186,6 +187,9 @@ public actor ClaudeAdapter: AgentAdapter {
       $0.cacheReadTokens = facts.cacheReadTokens
       $0.permissionMode = facts.permissionMode
       $0.skills = facts.skills
+      $0.outputTokens = facts.outputTokens
+      $0.compactions = facts.compactions
+      $0.cacheExpiresAtMs = facts.cacheExpiresAtMs
     }
   }
 

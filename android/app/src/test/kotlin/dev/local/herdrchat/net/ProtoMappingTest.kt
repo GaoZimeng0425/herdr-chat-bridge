@@ -208,6 +208,9 @@ class ProtoMappingTest {
             .setCacheReadTokens(900)
             .setPermissionMode("bypassPermissions")
             .addAllSkills(listOf("tdd", "grilling"))
+            .setOutputTokens(70)
+            .setCompactions(2)
+            .setCacheExpiresAtMs(1_763_647_201_000)
             .build()
         assertEquals(
             SessionInfo(
@@ -216,6 +219,9 @@ class ProtoMappingTest {
                 cacheReadTokens = 900,
                 permissionMode = "bypassPermissions",
                 skills = listOf("tdd", "grilling"),
+                outputTokens = 70,
+                compactions = 2,
+                cacheExpiresAtMs = 1_763_647_201_000,
             ),
             ProtoMapping.sessionInfo(proto),
         )

@@ -5,12 +5,14 @@ import HerdrBridgeKitProto
 /// 列表过滤由调用方定，这里只做字段映射）。
 /// tail：调用方（HcAgentSource）从该终端的 agent 适配器拿到后传入（Claude：deriveTranscriptTail）。
 /// tools：角标数，同由适配器给；nil = 取 hc 的记录条数（Claude 上报给 hc 的就是它）。
+/// cwd：会话实际所在的目录，同由适配器给；nil = 用终端登记的目录。
 public func toAgent(
   _ t: HcTerminal,
   hasTranscript: Bool,
   tail: TranscriptTail = TranscriptTail(),
   branch: String = "",
-  tools: Int32? = nil
+  tools: Int32? = nil,
+  cwd: String? = nil
 ) -> Bridge_V1_Agent {
   let labels = t.labels
   // 非 agent 子会话名字：hc 终端名 → 终端标题 → 前台程序名（session-card-v2）
@@ -32,7 +34,7 @@ public func toAgent(
     $0.branch = branch
     $0.where = labels["where"] ?? ""
     $0.space = labels["herdr.space"] ?? ""
-    $0.cwd = t.sessionCwd
+    $0.cwd = cwd ?? t.sessionCwd
     $0.app = agentKind(of: t)
     $0.state = t.isAgent ? mapAgentState(t.status?.state) : .unspecified
     $0.stateSince = tail.stateSince
@@ -50,7 +52,7 @@ public func agentKind(of t: HcTerminal) -> String {
 }
 
 extension HcTerminal {
-  /// 会话所在目录：hc 终端 cwd，缺省取前台程序的 cwd；都没有为空串。
+  /// 终端登记的目录：hc 终端 cwd，缺省取前台程序的 cwd；都没有为空串。会话实际所在的目录先问适配器（`CardFacts.cwd`）。
   var sessionCwd: String { cwd ?? foreground?.cwd ?? "" }
 }
 

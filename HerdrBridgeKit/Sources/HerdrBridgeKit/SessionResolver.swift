@@ -54,14 +54,22 @@ public func pids(forSession sessionId: String, claudeDir: URL? = nil) -> [Int32]
   }.sorted()
 }
 
+/// pid → 会话所在的目录（`sessions/<pid>.json` 的 cwd）。终端登记的目录是它打开时的那个，在里面换了目录再起 Claude
+/// 就对不上，以这里为准。没有文件、没写、不是绝对路径 → nil（调用方退回终端登记的目录）。
+public func sessionDirectory(pid: Int32, claudeDir: URL? = nil) -> String? {
+  let file = (claudeDir ?? defaultClaudeDir()).appendingPathComponent("sessions/\(pid).json")
+  guard let cwd = readPidFile(file)?["cwd"] as? String, cwd.hasPrefix("/") else { return nil }
+  return cwd
+}
+
 private func readSessionId(pidFile: URL) -> String? {
-  guard
-    let data = try? Data(contentsOf: pidFile),
-    let json = (try? JSONSerialization.jsonObject(with: firstTopLevelObject(data))) as? [String: Any],
-    let sessionId = json["sessionId"] as? String,
-    !sessionId.isEmpty
-  else { return nil }
+  guard let sessionId = readPidFile(pidFile)?["sessionId"] as? String, !sessionId.isEmpty else { return nil }
   return sessionId
+}
+
+private func readPidFile(_ file: URL) -> [String: Any]? {
+  guard let data = try? Data(contentsOf: file) else { return nil }
+  return (try? JSONSerialization.jsonObject(with: firstTopLevelObject(data))) as? [String: Any]
 }
 
 /// Claude 偶发原地覆写 pid 文件、新内容比旧的短 → 合法 JSON 后留残尾（实测多一个 `}`）。

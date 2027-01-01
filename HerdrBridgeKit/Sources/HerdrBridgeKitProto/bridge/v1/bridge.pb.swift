@@ -675,6 +675,16 @@ public nonisolated struct Bridge_V1_SessionInfoReply: Sendable {
   /// 用过的技能：Skill 工具调用的 input.skill，去重，按首次出现排序
   public var skills: [String] = []
 
+  /// 输出累计：口径同 input_tokens（主线、同一 message.id 取最大）；总 token = input_tokens + output_tokens
+  public var outputTokens: Int64 = 0
+
+  /// 压缩过几次上下文（compact_boundary 记录数）；0 = 没压缩过
+  public var compactions: Int32 = 0
+
+  /// 提示缓存到期的时刻（epoch 毫秒）= 最近一条用到缓存的主线回复的时刻 + 缓存时长（最近一次写缓存的那一档：1 小时或
+  /// 5 分钟）；0 = 取不到。过没过期由客户端拿「现在」比
+  public var cacheExpiresAtMs: Int64 = 0
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1688,6 +1698,7 @@ public nonisolated struct Bridge_V1_Agent: @unchecked Sendable {
     set {_uniqueStorage()._space = newValue}
   }
 
+  /// 会话实际所在的目录：适配器给（Claude 取它的进程文件 sessions/<pid>.json），没有才用 hc 终端登记的
   public var cwd: String {
     get {_storage._cwd}
     set {_uniqueStorage()._cwd = newValue}
@@ -2693,7 +2704,7 @@ nonisolated extension Bridge_V1_SessionInfoRequest: SwiftProtobuf.Message, Swift
 
 nonisolated extension Bridge_V1_SessionInfoReply: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SessionInfoReply"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}started_at_ms\0\u{3}input_tokens\0\u{3}cache_read_tokens\0\u{3}permission_mode\0\u{1}skills\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}started_at_ms\0\u{3}input_tokens\0\u{3}cache_read_tokens\0\u{3}permission_mode\0\u{1}skills\0\u{3}output_tokens\0\u{1}compactions\0\u{3}cache_expires_at_ms\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -2706,6 +2717,9 @@ nonisolated extension Bridge_V1_SessionInfoReply: SwiftProtobuf.Message, SwiftPr
       case 3: try { try decoder.decodeSingularInt64Field(value: &self.cacheReadTokens) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.permissionMode) }()
       case 5: try { try decoder.decodeRepeatedStringField(value: &self.skills) }()
+      case 6: try { try decoder.decodeSingularInt64Field(value: &self.outputTokens) }()
+      case 7: try { try decoder.decodeSingularInt32Field(value: &self.compactions) }()
+      case 8: try { try decoder.decodeSingularInt64Field(value: &self.cacheExpiresAtMs) }()
       default: break
       }
     }
@@ -2727,6 +2741,15 @@ nonisolated extension Bridge_V1_SessionInfoReply: SwiftProtobuf.Message, SwiftPr
     if !self.skills.isEmpty {
       try visitor.visitRepeatedStringField(value: self.skills, fieldNumber: 5)
     }
+    if self.outputTokens != 0 {
+      try visitor.visitSingularInt64Field(value: self.outputTokens, fieldNumber: 6)
+    }
+    if self.compactions != 0 {
+      try visitor.visitSingularInt32Field(value: self.compactions, fieldNumber: 7)
+    }
+    if self.cacheExpiresAtMs != 0 {
+      try visitor.visitSingularInt64Field(value: self.cacheExpiresAtMs, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -2736,6 +2759,9 @@ nonisolated extension Bridge_V1_SessionInfoReply: SwiftProtobuf.Message, SwiftPr
     if lhs.cacheReadTokens != rhs.cacheReadTokens {return false}
     if lhs.permissionMode != rhs.permissionMode {return false}
     if lhs.skills != rhs.skills {return false}
+    if lhs.outputTokens != rhs.outputTokens {return false}
+    if lhs.compactions != rhs.compactions {return false}
+    if lhs.cacheExpiresAtMs != rhs.cacheExpiresAtMs {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

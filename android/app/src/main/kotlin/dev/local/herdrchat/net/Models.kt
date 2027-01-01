@@ -57,6 +57,12 @@ data class SessionInfo(
     val permissionMode: String = "",
     // 用过的技能，去重按首次出现
     val skills: List<String> = emptyList(),
+    // 主线助手回复累计的输出；总 token = inputTokens + outputTokens
+    val outputTokens: Long = 0,
+    // 压缩过几次上下文；0 = 没压缩过
+    val compactions: Int = 0,
+    // 提示缓存到期的时刻（epoch 毫秒）；0 = 取不到
+    val cacheExpiresAtMs: Long = 0,
 )
 
 data class ChatMessage(

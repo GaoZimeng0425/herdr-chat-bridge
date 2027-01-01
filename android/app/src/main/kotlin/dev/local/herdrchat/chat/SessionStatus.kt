@@ -3,8 +3,8 @@ package dev.local.herdrchat.chat
 import dev.local.herdrchat.net.Agent
 
 /**
- * 会话页状态行的内容（session-status-row，2026-12-19）：harness、模型、effort、上下文用量四样，
- * 缺哪项为 null / 空串。四样都没有时 [sessionStatusFor] 回 null，状态行整行不出。
+ * 会话页上这条会话的状态：harness（头部的 logo）、模型、effort、上下文用量（输入框下面的状态行，composer-status）四样，
+ * 缺哪项为 null / 空串。四样都没有时 [sessionStatusFor] 回 null。
  */
 data class SessionStatus(
     val kind: AgentKind? = null,

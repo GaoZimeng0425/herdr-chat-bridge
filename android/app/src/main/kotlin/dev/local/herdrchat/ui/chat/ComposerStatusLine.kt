@@ -1,0 +1,141 @@
+package dev.local.herdrchat.ui.chat
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.local.herdrchat.chat.ContextTone
+import dev.local.herdrchat.chat.ContextUsage
+import dev.local.herdrchat.chat.SessionStatus
+import dev.local.herdrchat.chat.UsageBrief
+import dev.local.herdrchat.ui.UsageBar
+import dev.local.herdrchat.ui.theme.C
+import dev.local.herdrchat.ui.theme.HerdrTheme
+import dev.local.herdrchat.ui.theme.S
+import kotlin.math.roundToInt
+
+/**
+ * 输入框下面的状态行（DESIGN.md `composer-status`）：左边模型 · effort · 上下文用量短条与百分比，右边账户额度
+ * （[quotas]，用到 80% 起标红）。缺哪项不显示哪项，一项都没有时整行不出。点它打开会话信息抽屉。
+ * 放不下时先省略模型名，其余按内容定宽。
+ */
+@Composable
+fun ComposerStatusLine(status: SessionStatus?, quotas: List<UsageBrief>, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val usage = status?.usage
+    if (status?.model.isNullOrEmpty() && status?.effort.isNullOrEmpty() && usage == null && quotas.isEmpty()) return
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(start = S.composerStatusSide, end = S.composerStatusSide, bottom = S.composerStatusBottom)
+            .clip(S.childRow)
+            .clickable(onClickLabel = "会话信息", onClick = onClick)
+            .padding(horizontal = S.composerStatusPadX, vertical = S.composerStatusPadY)
+            .testTag(COMPOSER_STATUS_TAG),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(S.composerStatusGap),
+    ) {
+        Row(
+            Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(S.composerStatusGap),
+        ) {
+            status?.model?.takeIf { it.isNotEmpty() }?.let { StatusText(it, Modifier.weight(1f, fill = false)) }
+            status?.effort?.takeIf { it.isNotEmpty() }?.let { StatusText(it) }
+            if (usage != null) {
+                // 读屏在条上念「上下文已用 N%」；旁边写的百分比是同一个数——清掉它的语义，不重复念
+                val percent = (usage.ratio * 100).roundToInt()
+                UsageBar(
+                    usage.ratio,
+                    usage.tone,
+                    Modifier
+                        .size(S.usageChipBarWidth, S.usageChipBarHeight)
+                        .clip(S.pill)
+                        .semantics { contentDescription = "上下文已用 $percent%" },
+                )
+                StatusText("$percent%", Modifier.clearAndSetSemantics { })
+            }
+        }
+        quotas.forEach { StatusText(it.label, color = if (it.hot) C.Err else C.T2) }
+    }
+}
+
+/** 这一行的文字：11sp secondary，单行省略。 */
+@Composable
+private fun StatusText(text: String, modifier: Modifier = Modifier, color: Color = C.T2) {
+    Text(
+        text,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+/**
+ * 软键盘是否弹着。只看 isImeVisible 不够：窗口还没派发过 insets 时它缺省为 true，状态行会先缺席一下；
+ * 所以再要求键盘真的占了高度。收键盘时 isImeVisible 一开始就翻回 false，状态行跟着输入框一起落下去，不在末尾跳一下。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun rememberKeyboardUp(): Boolean {
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val takesSpace by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    return WindowInsets.isImeVisible && takesSpace
+}
+
+const val COMPOSER_STATUS_TAG = "composer-status"
+
+// —— Roborazzi 基线：360 宽手机上的全项 / 额度标红与长模型名 / 只有模型 ——
+
+@Preview(widthDp = 360)
+@Composable
+internal fun ComposerStatusLinePreview() {
+    HerdrTheme {
+        Column(Modifier.background(C.Bg).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ComposerStatusLine(
+                SessionStatus(model = "opus-5-6", effort = "high", usage = ContextUsage(0.03f, ContextTone.Low)),
+                listOf(UsageBrief("5h 7%", hot = false), UsageBrief("7d 76%", hot = false)),
+                onClick = {},
+            )
+            ComposerStatusLine(
+                SessionStatus(
+                    model = "some-gateway-model-with-a-long-name",
+                    effort = "medium",
+                    usage = ContextUsage(0.73f, ContextTone.Medium),
+                ),
+                listOf(UsageBrief("5h 100%", hot = true), UsageBrief("7d 76%", hot = false)),
+                onClick = {},
+            )
+            ComposerStatusLine(SessionStatus(model = "sonnet-5-6"), emptyList(), onClick = {})
+        }
+    }
+}
