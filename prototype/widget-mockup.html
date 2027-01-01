@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<!--
+  PROTOTYPE（throwaway）— Android 桌面小部件布局重设计 · 3 方案 × 2 尺寸
+  纪律：色值/字号全部引自 DESIGN.md v1.1 frontmatter（见页脚对照）；
+  状态色映射与 app Common.kt stateColor() 一致（working→tint / idle·done→ok /
+  blocked·error→warn / 离线→err）；强调=位置+状态点（总规矩 2），无分割线（总规矩 3）。
+  spec.md「blocked 置顶加底色」按总规矩 2 收编为「置顶位置 + warn 点」。
+  启动：双击本文件（手机可直接打开）。
+-->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>herdr chat — 桌面小部件布局重设计（prototype）</title>
+<style>
+  /* ==== token（DESIGN.md v1.1 frontmatter，零新增色值）==== */
+  :root{
+    --bg:#000000;            /* bg */
+    --surf:#17171B;          /* surface-row */
+    --surf2:#1F1F24;         /* surface-emphasis */
+    --sheet:#131316;         /* surface-sheet */
+    --tint:#7AB6FF;          /* tint */
+    --ok:#4ADE80;            /* state-ok */
+    --warn:#FBBF24;          /* state-warn */
+    --err:#F87171;           /* state-err */
+    --t1:#F4F4F5;            /* text-primary */
+    --t2:#9B9BA3;            /* text-secondary */
+    --t3:#5F5F66;            /* text-tertiary */
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
+  body{font-family:-apple-system,"SF Pro Text","PingFang SC",sans-serif;background:var(--bg);color:var(--t1);padding:34px 22px 64px;max-width:880px;margin:0 auto}
+  h1{font-size:19px;font-weight:650;letter-spacing:-.2px}          /* screen-title */
+  .sub{font-size:12px;color:var(--t3);margin-top:5px;line-height:1.7} /* row-sub 尺 */
+
+  /* ==== 方案块与三行小字注解 ==== */
+  .option{margin-top:46px}
+  .option h2{font-size:15px;font-weight:650;margin-bottom:9px}      /* md-heading H3 */
+  .notes p{font-size:12px;color:var(--t2);line-height:1.8;margin-bottom:2px}
+  .notes b{font-size:10.5px;color:var(--t3);font-weight:600;letter-spacing:1px;margin-right:8px} /* tag 尺 */
+  .notes em{font-style:normal;color:var(--t1)}
+
+  /* ==== 壁纸舞台（深色渐变：token 色相 + tint/ok 低透明度光晕）==== */
+  .stagewrap{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start;margin-top:14px}
+  .stage{width:min(342px,100%);border-radius:30px;padding:24px 14px 20px;
+    background:
+      radial-gradient(120% 85% at 14% 0%, rgba(122,182,255,.10), transparent 55%),
+      radial-gradient(130% 100% at 92% 100%, rgba(74,222,128,.06), transparent 52%),
+      linear-gradient(168deg, var(--surf2) 0%, var(--bg) 58%, var(--surf) 100%);}
+  .wlabel{font-size:10.5px;color:var(--t3);margin:2px 3px 6px}      /* tag 尺，舞台注记 */
+
+  /* ==== 小部件基座 ==== */
+  .wg{width:100%;border-radius:16px;overflow:hidden;line-height:1.3} /* rounded:row-card 16；行高定死防面板继承 */
+  .wg.h2{height:200px}
+  .wg.h1{height:104px;margin-top:14px}
+  .wg.wash{background:rgba(0,0,0,.45);padding:8px}                  /* A/C：透明感黑底 */
+  .wg.card{background:var(--surf);padding:8px 12px}                 /* B：单块大卡 */
+  .wg.h1.wash{padding:8px}
+  .wg.h1.card{padding:8px 12px}
+  /* 透明底部件：顶栏/摘要/折叠行与卡内文字对齐（容器 8 + 卡内距 12 = 20） */
+  .wash .whdr{padding:0 20px}
+  .wash .sum{padding:3px 20px 0}
+  .wash .fold{margin:9px 20px 0}
+
+  /* 顶栏：连接点 + 数据年龄 + 刷新（文字按钮） */
+  .whdr{display:flex;align-items:center;gap:6px;margin-bottom:5px}
+  .whdr .sp{flex:1}
+  .dot{width:7px;height:7px;border-radius:50%;flex:none}            /* 状态点 ≤7dp */
+  .ok{background:var(--ok)} .warn{background:var(--warn)}
+  .tint{background:var(--tint)} .err{background:var(--err)}
+  .age{font-size:11.5px;color:var(--t3)}                            /* section-header 尺 */
+  .ref{font-size:11.5px;color:var(--t2);cursor:pointer}             /* 刷新=文字按钮 */
+
+  /* 组头：11.5sp tertiary，左缩进 34（对齐卡内文字，DESIGN spacing.section-indent） */
+  .sect{font-size:11.5px;color:var(--t3);letter-spacing:.3px}
+  .wash .sect{margin:7px 0 4px 26px}   /* 8 + 26 = 34 */
+  .card .sect{margin:6px 0 3px 22px}   /* 12 + 22 = 34（widget 行距压缩档） */
+
+  /* 行卡（A/C 需要你组）：surface-row / 16 圆角 / 内距 12·10 / 外距 3（row-inner·row-outer） */
+  .rowcard{display:flex;align-items:center;gap:8px;background:var(--surf);border-radius:16px;padding:10px 12px;margin:3px 0;cursor:pointer}
+  .wg.h1 .rowcard{padding:8px 12px}
+  /* 平铺行（B 卡内）：不单独起卡，留白分组（总规矩 3） */
+  .frow{display:flex;align-items:center;gap:8px;padding:3.5px 0;cursor:pointer}
+  .rt{flex:1;min-width:0;font-size:12.5px;font-weight:550;color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} /* tool-line 尺=行名 */
+  .whr{flex:none;font-size:10.5px;color:var(--t3)}                  /* tag 尺=where */
+
+  /* C 摘要行：色点 + tertiary 数字（11.5sp） */
+  .sum{display:flex;align-items:center;gap:14px;font-size:11.5px;color:var(--t2);padding:3px 2px 0}
+  .sum .si{display:flex;align-items:center;gap:5px}
+  .sum b{color:var(--t3);font-weight:600}
+  .fold{font-size:11.5px;color:var(--t3);margin:9px 2px 0}          /* 折叠计数行 */
+
+  /* ==== 推荐段 ==== */
+  .rec{margin-top:52px}
+  .rec .panel{background:var(--surf);border-radius:16px;padding:18px 20px;font-size:12.5px;color:var(--t2);line-height:1.95}
+  .rec .panel b{color:var(--t1);font-weight:650}
+  .rec .panel .h{font-size:15px;font-weight:650;color:var(--t1);margin-bottom:8px}
+
+  /* ==== 页脚：token 对照 ==== */
+  .legend{margin-top:48px;background:var(--sheet);border-radius:16px;padding:16px 20px;font-size:12px;color:var(--t2);line-height:1.9}
+  .legend b{color:var(--t1)}
+  .legend i{font-style:normal;color:var(--t3)}
+</style>
+</head>
+<body>
+
+<h1>herdr chat — 桌面小部件布局重设计</h1>
+<div class="sub">3 方案 × 两档尺寸（4×2 主形态 / 4×1 紧凑），摆在深色壁纸上的观感。WidgetState：online · snapshotAt · rows（terminal / title / where / state）。分组序与 app Inbox 一致：需要你 → 置顶 → 回复中 → 空闲 → 完成。</div>
+
+<!-- ================= 方案 A ================= -->
+<div class="option">
+  <h2>方案 A · 同构 Inbox</h2>
+  <div class="notes">
+    <p><b>展示</b>顶栏（在线点 + 数据年龄 + 刷新）→ 需要你 ×2 → 回复中 ×1。每行=独立小卡（<em>surface-row / 16 圆角 / 内距 12·10 / 外距 3</em>），头像省略、左端状态点替代；组头 11.5sp tertiary 左缩进 34——与 app Inbox 完全同构。</p>
+    <p><b>取舍</b>4×2 行预算 ≈ 顶栏 + 2 组头 + 3 行卡：先砍完成组，再砍空闲组（置顶不单列、沉入其后各组）。4×1 只剩需要你 2 行，连组头都砍（排序+点色即语义）。</p>
+    <p><b>优缺</b>优：零学习成本（打开 app 就是同一个列表）、行卡整块即点击目标、语言 100% 同源。缺：行卡缝隙 + 双倍内外距吃预算，同高度比 B 少 1–2 行；卡片间 3dp 缝在小尺寸上显碎。</p>
+  </div>
+  <div class="stagewrap">
+    <div class="stage">
+      <div class="wlabel">4×2 · 主形态 · 在线</div>
+      <div class="wg h2 wash">
+        <div class="whdr"><span class="dot ok"></span><span class="age">2 分钟前</span><span class="sp"></span><span class="ref">刷新</span></div>
+        <div class="sect" style="margin-top:2px">需要你</div>
+        <div class="rowcard" title="点击直达会话页"><span class="dot warn"></span><span class="rt">登录页 loading 态修复</span><span class="whr">UI / 2</span></div>
+        <div class="rowcard" title="点击直达会话页"><span class="dot warn"></span><span class="rt">AAA-12224 问题分析</span><span class="whr">MEETING / 1</span></div>
+        <div class="sect">回复中</div>
+        <div class="rowcard" title="点击直达会话页"><span class="dot tint"></span><span class="rt">三张票修法核查</span><span class="whr">UI / 1</span></div>
+      </div>
+      <div class="wlabel" style="margin-top:16px">4×1 · 紧凑 · 在线</div>
+      <div class="wg h1 wash">
+        <div class="whdr"><span class="dot ok"></span><span class="age">2 分钟前</span><span class="sp"></span><span class="ref">刷新</span></div>
+        <div class="rowcard" title="点击直达会话页"><span class="dot warn"></span><span class="rt">登录页 loading 态修复</span><span class="whr">UI / 2</span></div>
+        <div class="rowcard" title="点击直达会话页"><span class="dot warn"></span><span class="rt">AAA-12224 问题分析</span><span class="whr">MEETING / 1</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 方案 B ================= -->
+<div class="option">
+  <h2>方案 B · 单卡分层</h2>
+  <div class="notes">
+    <p><b>展示</b>整体一块 <em>surface-row 大卡（16 圆角）</em>，卡内：顶栏 → 需要你 ×2 → 回复中 ×1 → 空闲 ×1。行平铺不单独起卡（点 + 题名 + where），分组只靠组头 + 留白（总规矩 3 原生语法）。</p>
+    <p><b>取舍</b>4×2 装 4 行 + 3 组头（组头间距压到 6/3，比 app 单点 18 紧）：先砍完成组、再砍空闲组。4×1 = 顶栏 + 需要你 ×2，组头砍掉。</p>
+    <p><b>优缺</b>优：同高度信息密度最高（无卡壳缝隙）；整卡在壁纸上存在感强，像一块系统面板；分组语言与 app「留白分组」同构。缺：平铺行的点击目标窄一行、无卡壳包裹；与 app 行卡形态有一层转译。</p>
+  </div>
+  <div class="stagewrap">
+    <div class="stage">
+      <div class="wlabel">4×2 · 主形态 · 在线</div>
+      <div class="wg h2 card">
+        <div class="whdr" style="margin-bottom:4px"><span class="dot ok"></span><span class="age">2 分钟前</span><span class="sp"></span><span class="ref">刷新</span></div>
+        <div class="sect" style="margin-top:2px">需要你</div>
+        <div class="frow" title="点击直达会话页"><span class="dot warn"></span><span class="rt">登录页 loading 态修复</span><span class="whr">UI / 2</span></div>
+        <div class="frow" title="点击直达会话页"><span class="dot warn"></span><span class="rt">AAA-12224 问题分析</span><span class="whr">MEETING / 1</span></div>
+        <div class="sect">回复中</div>
+        <div class="frow" title="点击直达会话页"><span class="dot tint"></span><span class="rt">三张票修法核查</span><span class="whr">UI / 1</span></div>
+        <div class="sect">空闲</div>
+        <div class="frow" title="点击直达会话页"><span class="dot ok"></span><span class="rt">Meeting 技术方案需求梳理</span><span class="whr">MEETING / 3</span></div>
+      </div>
+      <div class="wlabel" style="margin-top:16px">4×1 · 紧凑 · 在线</div>
+      <div class="wg h1 card">
+        <div class="whdr" style="margin-bottom:4px"><span class="dot ok"></span><span class="age">2 分钟前</span><span class="sp"></span><span class="ref">刷新</span></div>
+        <div class="frow" title="点击直达会话页"><span class="dot warn"></span><span class="rt">登录页 loading 态修复</span><span class="whr">UI / 2</span></div>
+        <div class="frow" title="点击直达会话页"><span class="dot warn"></span><span class="rt">AAA-12224 问题分析</span><span class="whr">MEETING / 1</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 方案 C ================= -->
+<div class="option">
+  <h2>方案 C · 摘要 + 需要你</h2>
+  <div class="notes">
+    <p><b>展示</b>顶栏 → 摘要行「<em>● 需要 2 · ● 回复 1 · ● 完成 11</em>」（色点 + tertiary 数字，11.5sp）→ 只展开「需要你」组逐行卡（同 A 行卡）→ 其余组折叠为一行计数「置顶 1 · 空闲 2」。</p>
+    <p><b>取舍</b>4×2 装摘要 + 2 行卡 + 折叠行仍有余量（需要你组永不被挤掉）；4×1 = 顶栏 + 摘要行 + 最急一条的标题行。若需要你超过 3 条：行卡封顶 3、其余并入摘要计数。</p>
+    <p><b>优缺</b>优：一行读完全局（等几人 / 跑几个 / 攒多少完成）；需要你组永远第一且展开；剩余空间=呼吸感。缺：非 blocked 会话只剩数字，看不到 working 在跑什么；折叠计数行不可直达具体会话（点整部件兜底进 app）。</p>
+  </div>
+  <div class="stagewrap">
+    <div class="stage">
+      <div class="wlabel">4×2 · 主形态 · 在线</div>
+      <div class="wg h2 wash">
+        <div class="whdr"><span class="dot ok"></span><span class="age">2 分钟前</span><span class="sp"></span><span class="ref">刷新</span></div>
+        <div class="sum">
+          <span class="si"><span class="dot warn"></span>需要 <b>2</b></span>
+          <span class="si"><span class="dot tint"></span>回复 <b>1</b></span>
+          <span class="si"><span class="dot ok"></span>完成 <b>11</b></span>
+        </div>
+        <div class="rowcard" style="margin-top:7px" title="点击直达会话页"><span class="dot warn"></span><span class="rt">登录页 loading 态修复</span><span class="whr">UI / 2</span></div>
+        <div class="rowcard" title="点击直达会话页"><span class="dot warn"></span><span class="rt">AAA-12224 问题分析</span><span class="whr">MEETING / 1</span></div>
+        <div class="fold">置顶 1 · 空闲 2</div>
+      </div>
+      <div class="wlabel" style="margin-top:16px">4×1 · 紧凑 · 在线</div>
+      <div class="wg h1 wash">
+        <div class="whdr"><span class="dot ok"></span><span class="age">2 分钟前</span><span class="sp"></span><span class="ref">刷新</span></div>
+        <div class="sum">
+          <span class="si"><span class="dot warn"></span>需要 <b>2</b></span>
+          <span class="si"><span class="dot tint"></span>回复 <b>1</b></span>
+          <span class="si"><span class="dot ok"></span>完成 <b>11</b></span>
+        </div>
+        <div class="frow" style="padding:6px 20px 0" title="点击直达会话页"><span class="dot warn"></span><span class="rt">登录页 loading 态修复</span><span class="whr">UI / 2</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 设计者推荐 ================= -->
+<div class="rec">
+  <h2 style="font-size:15px;font-weight:650;margin-bottom:9px">设计者推荐</h2>
+  <div class="panel">
+    <div class="h">杂交：<b>4×2 主形态取 B（单卡分层）</b>，<b>4×1 紧凑档取 C（摘要行）</b>；离线态零改版。</div>
+    <p><b>① 核心诉求是「blocked 一眼可见」，最强的可见 = 永远第一组 + warn 状态点</b>（总规矩 2：强调靠分组位置 + 状态点，不换底色）。B 的密度保证需要你之后还看得见回复中/空闲——widget 的价值不只是报警，还有「一切正常跑着」的安心感；A 在 4×2 里只装得下 3 行，安心感信息全被砍掉。</p>
+    <p><b>② 同语言 ≠ 同卡片。</b>app Inbox 的分组语言本质是「组头 + 留白」（总规矩 3），B 的单卡内部正是这套语法的压缩；A 把行卡原样搬进小尺寸，卡片缝隙在小高度上变成噪音。且 Android widget 在用户认知里本就是「一块面板」，B 的整卡更符合平台惯例。</p>
+    <p><b>③ 4×1 的最优解是摘要不是列表</b>：一行读完「等几人 / 跑几个」，需要 &gt; 0 时再给出最急一条标题——这是 C 的摘要行，恰好补上 B 砍到底只剩 2 行时的全局感。</p>
+    <p><b>④ 离线态（约束演示见下）零改版</b>：左上点 ok→err 红 + 「离线」字样 + 数据年龄继续走旧（快照仍展示，通路 2 刷新失败回写 offline）。行区完全不动。</p>
+    <div class="stagewrap" style="margin-top:16px">
+      <div class="stage">
+        <div class="wlabel">推荐 · 4×2 = B · 在线</div>
+        <div class="wg h2 card">
+          <div class="whdr" style="margin-bottom:4px"><span class="dot ok"></span><span class="age">2 分钟前</span><span class="sp"></span><span class="ref">刷新</span></div>
+          <div class="sect" style="margin-top:2px">需要你</div>
+          <div class="frow" title="点击直达会话页"><span class="dot warn"></span><span class="rt">登录页 loading 态修复</span><span class="whr">UI / 2</span></div>
+          <div class="frow" title="点击直达会话页"><span class="dot warn"></span><span class="rt">AAA-12224 问题分析</span><span class="whr">MEETING / 1</span></div>
+          <div class="sect">回复中</div>
+          <div class="frow" title="点击直达会话页"><span class="dot tint"></span><span class="rt">三张票修法核查</span><span class="whr">UI / 1</span></div>
+          <div class="sect">空闲</div>
+          <div class="frow" title="点击直达会话页"><span class="dot ok"></span><span class="rt">Meeting 技术方案需求梳理</span><span class="whr">MEETING / 3</span></div>
+        </div>
+        <div class="wlabel" style="margin-top:16px">推荐 · 4×1 = C 摘要 · 在线</div>
+        <div class="wg h1 wash">
+          <div class="whdr"><span class="dot ok"></span><span class="age">2 分钟前</span><span class="sp"></span><span class="ref">刷新</span></div>
+          <div class="sum">
+            <span class="si"><span class="dot warn"></span>需要 <b>2</b></span>
+            <span class="si"><span class="dot tint"></span>回复 <b>1</b></span>
+            <span class="si"><span class="dot ok"></span>完成 <b>11</b></span>
+          </div>
+          <div class="frow" style="padding:6px 20px 0" title="点击直达会话页"><span class="dot warn"></span><span class="rt">登录页 loading 态修复</span><span class="whr">UI / 2</span></div>
+        </div>
+      </div>
+      <div class="stage">
+        <div class="wlabel">推荐 · 4×2 · 离线态（数据仍展示）</div>
+        <div class="wg h2 card">
+          <div class="whdr" style="margin-bottom:4px"><span class="dot err"></span><span class="age">离线 · 34 分钟前</span><span class="sp"></span><span class="ref">刷新</span></div>
+          <div class="sect" style="margin-top:2px">需要你</div>
+          <div class="frow" title="点击直达会话页"><span class="dot warn"></span><span class="rt">登录页 loading 态修复</span><span class="whr">UI / 2</span></div>
+          <div class="frow" title="点击直达会话页"><span class="dot warn"></span><span class="rt">AAA-12224 问题分析</span><span class="whr">MEETING / 1</span></div>
+          <div class="sect">回复中</div>
+          <div class="frow" title="点击直达会话页"><span class="dot tint"></span><span class="rt">三张票修法核查</span><span class="whr">UI / 1</span></div>
+          <div class="sect">空闲</div>
+          <div class="frow" title="点击直达会话页"><span class="dot ok"></span><span class="rt">Meeting 技术方案需求梳理</span><span class="whr">MEETING / 3</span></div>
+        </div>
+        <div class="wlabel" style="margin-top:16px">4×1 · 离线态</div>
+        <div class="wg h1 wash">
+          <div class="whdr"><span class="dot err"></span><span class="age">离线 · 34 分钟前</span><span class="sp"></span><span class="ref">刷新</span></div>
+          <div class="sum">
+            <span class="si"><span class="dot warn"></span>需要 <b>2</b></span>
+            <span class="si"><span class="dot tint"></span>回复 <b>1</b></span>
+            <span class="si"><span class="dot ok"></span>完成 <b>11</b></span>
+          </div>
+          <div class="frow" style="padding:6px 20px 0" title="点击直达会话页"><span class="dot warn"></span><span class="rt">登录页 loading 态修复</span><span class="whr">UI / 2</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= token 对照 ================= -->
+<div class="legend">
+  <b>token 引用（全部出自 DESIGN.md v1.1 frontmatter，零新增）</b><br>
+  色：底 <i>#000000</i> · 行卡/大卡 <i>surface-row #17171B</i> · 状态点 <i>ok #4ADE80 / warn #FBBF24 / tint #7AB6FF / err #F87171</i> · 文字 <i>#F4F4F5 / #9B9BA3 / #5F5F66</i>。壁纸渐变 = token 色相 + tint/ok 低透明度光晕（环境，非 UI token）。<br>
+  字号：行题 <i>12.5sp</i>（tool-line 档，widget 压缩行名）· 组头/年龄/摘要/刷新 <i>11.5sp</i>（section-header）· where <i>10.5sp</i>（tag）· 页面题 <i>19sp</i>。<br>
+  状态映射（与 app Common.kt stateColor 一致）：working→tint · idle/done→ok · blocked/error→warn · 离线→err。
+  <b>spec.md 的「blocked 红色、置顶加底色」按 DESIGN.md 总规矩 2 收编为「置顶位置 + warn 点」</b>——红色保留给离线/失败。<br>
+  间距适配披露：行卡内距 12·10、外距 3、组头缩进 34 均按 token；B 卡内组头间距与 4×1 行内距为行预算压缩档（色值字号零改动）。
+</div>
+
+</body>
+</html>
