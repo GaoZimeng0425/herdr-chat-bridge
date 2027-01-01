@@ -105,10 +105,10 @@ private fun summaryPriority(kind: ToolKind): Int = when (kind) {
  * 都不经过那条过滤——T3 的「审批、提问、错误始终显示」在这里天然成立。
  */
 enum class ToolVisibility(val label: String, val hint: String) {
-    ShowAll("全部显示", "每次调用都在"),
-    HideSuccessful("隐藏成功的", "只留进行中的和失败的"),
-    HideAll("全部隐藏", "工具调用都不显示，思考保留"),
-    Zen("仅最终回答", "每轮只留最后的回复"),
+    ShowAll("全部", "每次调用都显示"),
+    HideSuccessful("精简", "只留进行中的和失败的"),
+    HideAll("隐藏", "工具调用都不显示，思考保留"),
+    Zen("仅回答", "每轮只留最后的回复"),
     ;
 
     companion object {
@@ -118,9 +118,9 @@ enum class ToolVisibility(val label: String, val hint: String) {
 
 /**
  * 按可见性过滤要显示的块（语义照 T3）：
- * - 隐藏成功的：逐条隐藏——一组里只留没回结果的和失败的，全藏掉了才整组消失；
- * - 全部隐藏：只藏工具调用，思考照常；
- * - 仅最终回答：每一轮（两条用户消息之间的 AI 输出）只留该轮最后一次工具调用之后的文本，
+ * - 精简：逐条隐藏——一组里只留没回结果的和失败的，全藏掉了才整组消失；
+ * - 隐藏：只藏工具调用，思考照常；
+ * - 仅回答：每一轮（两条用户消息之间的 AI 输出）只留该轮最后一次工具调用之后的文本，
  *   思考与中间过程都不显示；没有工具调用的轮次整段保留。
  */
 fun visibleBlocks(blocks: List<DisplayBlock>, visibility: ToolVisibility): List<DisplayBlock> = when (visibility) {

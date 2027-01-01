@@ -8,7 +8,7 @@ import org.junit.Test
 
 /**
  * 提示行（message-model 06：已压缩上下文、打断、API 出错）在展示块里的位置：一条提示消息独占一块，
- * 打断前后工具的跨消息合并；「仅最终回答」也照样留着它；它是末块且 Claude 又在回复时，光标单独一行。
+ * 打断前后工具的跨消息合并；「仅回答」也照样留着它；它是末块且 Claude 又在回复时，光标单独一行。
  */
 class NoticeBlocksTest {
 
@@ -59,7 +59,7 @@ class NoticeBlocksTest {
     }
 
     @Test
-    fun `仅最终回答也留着提示行`() {
+    fun `仅回答也留着提示行`() {
         val blocks = displayBlocks(
             listOf(
                 UiMessage("u1", "user", "", listOf(Part.Text("做"))),

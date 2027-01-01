@@ -131,19 +131,20 @@ fun SettingsScreen(
         }
         SetHint("全局缩放文字，与系统字体大小叠乘。")
 
-        // 聊天里的工具调用（对齐 T3 Code）：四档单选；审批、提问、错误始终显示
-        SectionHeader("聊天里的工具调用")
-        ToolVisibility.entries.forEach { visibility ->
-            SetRow(onClick = { onToolVisibilityChange(visibility) }) {
-                Text(visibility.label, fontSize = 14.5.sp, color = C.T1)
-                Box(Modifier.weight(1f))
-                Text(visibility.hint, fontSize = 12.5.sp, color = C.T2, modifier = Modifier.padding(end = 10.dp))
-                if (visibility == toolVisibility) {
-                    Icon(HerdrIcons.Check, contentDescription = "已选中", tint = C.Tint, modifier = Modifier.size(18.dp))
-                }
-            }
-        }
-        SetHint("隐藏 agent 执行的命令、修改与搜索；审批、提问与失败提示始终显示。")
+        // 聊天里的工具调用（对齐 T3 Code）：四档，与「字体大小」同一种分段钮；下面只说明选中的那一档
+        Spacer(Modifier.height(12.dp))
+        LabelControlRow(
+            label = { SetLabel("工具调用") },
+            control = {
+                SegmentedChoice(
+                    options = ToolVisibility.entries,
+                    selected = toolVisibility,
+                    onSelect = onToolVisibilityChange,
+                    label = { it.label },
+                )
+            },
+        )
+        SetHint("${toolVisibility.hint}。审批、提问与失败提示始终显示。")
 
         // 屏幕（moshi-parity 01）：开着时列表页与会话页不熄屏——手机支在键盘边当状态板用（开关行同用量页的「提醒」行）
         SectionHeader("屏幕")
