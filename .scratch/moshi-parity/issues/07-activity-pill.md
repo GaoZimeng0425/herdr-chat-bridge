@@ -8,7 +8,7 @@ Status: ready-for-human · 代码在 `feature/moshi-parity`
 
 ## Touches
 
-- `chat/Activity.kt`：`SessionActivity` / `activityFor`（纯函数，`ActivityTest` 3 条）
+- `chat/SessionActivity.kt`：`SessionActivity` / `activityFor`（纯函数，`ActivityTest` 3 条）
 - `ui/chat/ActivitySheet.kt`：`ActivityPill` / `ActivitySheet` / `ActivityContent`（+ 截图基线一张）
 - `ui/ChatScreen.kt`：`onOpenAgent` 参数、头部 `trailing` 槽放 pill、面板
 - `MainActivity.kt` / `ui/MainShell.kt`：`onOpenAgent` 接 `agentRoute` / `onSelect`

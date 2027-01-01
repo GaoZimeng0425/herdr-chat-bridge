@@ -1,6 +1,6 @@
 # 对标 Moshi：功能与 UI 差异清单与抄录计划
 
-Status: in-progress · 2027-01-01 立项。第一批（纯 Android）在 worktree `herdr-moshi-parity` 做。
+Status: in-progress · 2027-01-01 立项。第一批 01–07（纯 Android）在 worktree `herdr-moshi-parity` 做完，评审已过，待合 main。08 / 09 挪到第三批（见「抄录计划」）。
 
 ## 用户原话（2027-01-01）
 
@@ -56,7 +56,7 @@ Status: in-progress · 2027-01-01 立项。第一批（纯 Android）在 worktre
 | 能力 | Moshi | 本仓 Android | 判定 |
 |---|---|---|---|
 | 贴图 / 文件 | 相机 / 相册 / 文件 / 剪贴板 → SCP 到 Mac → 路径进 prompt；可涂鸦标注 | 只能接收展示，不能发 | ❌ 需协议 + bridge（第二批） |
-| 语音 | Parakeet / Whisper / Apple / 云端；chat 模式先审再发 | 没有 | ❌（票 08：Android 系统语音识别，零依赖） |
+| 语音 | Parakeet / Whisper / Apple / 云端；chat 模式先审再发 | 没有 | ❌（第三批票 08：Android 系统语音识别，零依赖） |
 
 ### 「看它干了什么」
 
@@ -71,7 +71,7 @@ Status: in-progress · 2027-01-01 立项。第一批（纯 Android）在 worktre
 
 | 能力 | Moshi | 本仓 Android | 判定 |
 |---|---|---|---|
-| 通知 | 经 Moshi 服务器推送；锁屏 / 灵动岛 / 手表上直接批 | app 内顶部横幅 + 桌面小部件；**app 退到后台就没有提醒** | ❌（票 09：Android 本地通知，不走外网） |
+| 通知 | 经 Moshi 服务器推送；锁屏 / 灵动岛 / 手表上直接批 | app 内顶部横幅 + 桌面小部件；**app 退到后台就没有提醒** | ❌（第三批票 09：Android 本地通知，不走外网） |
 | 锁屏常驻 | Live Activity 显示当前轮 | 没有 | ⛔ iOS 专属 |
 | 手表 | Apple Watch 审批 | 没有 | ⛔ iOS 专属 |
 | 深链 | `moshi://herdr?workspace=…&tab=…` | widget 行直达会话 | ✅ 等价 |
@@ -101,6 +101,14 @@ Status: in-progress · 2027-01-01 立项。第一批（纯 Android）在 worktre
 | 05 | Inbox「完成」组拆成「完成」（10 分钟内）与「已归档」（更早，折叠带计数） | Active / Archived + decay rules | `Agent.state / state_since` |
 | 06 | Edit / Write 类工具行展开时内联显示红绿 diff（限高内滚，超出点开详情） | Patch card mini diff | `ToolDetailProjected` 的 DIFF 段 |
 | 07 | 会话页头部右上角活动 pill「N 个在跑」，点开列子会话 / 后台事 | Activity pill | `Agent.tools / parent` |
+
+第一批到此为止（工单 `issues/01–07`，2026-01-01 做完）：下面两张也是纯 Android、协议不用动，但要新开基础设施
+（麦克风权限与识别结果生命周期；前台服务或 WorkManager + 通知渠道 + 后台判定），各自是一块独立的活，另开工单再排。
+
+### 第三批：纯 Android、要新基础设施（另开工单，未排期）
+
+| 票 | 做什么 | Moshi 的做法 | 数据来源 |
+|---|---|---|---|
 | 08 | 输入栏加麦克风钮，Android 系统语音识别 → 填进草稿 | Voice-to-terminal | 系统 `SpeechRecognizer` |
 | 09 | app 在后台时「需要你 / 出错 / 完成」发本地通知，通知上直接「批准 / 拒绝」 | Push approvals | Watch 流（前台服务或 WorkManager） |
 
