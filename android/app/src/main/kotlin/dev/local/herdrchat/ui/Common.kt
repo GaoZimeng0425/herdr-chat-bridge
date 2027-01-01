@@ -107,7 +107,7 @@ fun Modifier.pillGlass(shape: Shape = S.pill): Modifier =
 /**
  * 单选分段钮（DESIGN.md `segmented-choice`）：一行里选一个、选项名都短的单选——玻璃胶囊容器里若干段，
  * 选中段浅底黑字（与悬浮 Tab 栏同一个「选中 = chip 语言」），未选段 secondary 色。按压裁进段的全圆
- * （总规矩 7），无动画；无障碍是单选钮组。选项名长、要带说明句的单选仍用逐行单选（设置页 `SetRow` + tint 对勾）。
+ * （总规矩 7），无动画；无障碍是单选钮组。选项要说明时缩短名字、在下面灰字只说明选中的那一档（设置页「工具调用」）。
  */
 @Composable
 fun <T> SegmentedChoice(
@@ -148,6 +148,23 @@ fun <T> SegmentedChoice(
                 )
             }
         }
+    }
+}
+
+/**
+ * 滑动开关的样子（DESIGN.md `toggle-switch`）：开 = 浅底黑钮靠右（与分段钮选中段同一种「选中」），
+ * 关 = 玻璃胶囊底灰钮靠左；瞬切无动画。只管画——点按与无障碍在整行上，见 `SwitchRow`。
+ */
+@Composable
+fun ToggleSwitch(checked: Boolean, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(S.switchWidth, S.switchHeight)
+            .then(if (checked) Modifier.background(C.Light, S.pill) else Modifier.pillGlass())
+            .padding(S.switchInset),
+        contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
+    ) {
+        Box(Modifier.size(S.switchThumb).background(if (checked) C.OnLight else C.T2, S.pill))
     }
 }
 

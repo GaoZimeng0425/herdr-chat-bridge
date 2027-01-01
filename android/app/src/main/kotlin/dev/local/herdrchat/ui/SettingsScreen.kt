@@ -13,9 +13,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -146,16 +147,9 @@ fun SettingsScreen(
         )
         SetHint("${toolVisibility.hint}。审批、提问与失败提示始终显示。")
 
-        // 屏幕（moshi-parity 01）：开着时列表页与会话页不熄屏——手机支在键盘边当状态板用（开关行同用量页的「提醒」行）
+        // 屏幕（moshi-parity 01）：开着时列表页与会话页不熄屏——手机支在键盘边当状态板用
         SectionHeader("屏幕")
-        SetRow(onClick = { onKeepScreenOnChange(!keepScreenOn) }) {
-            Text("保持屏幕常亮", fontSize = 14.5.sp, color = C.T1)
-            Box(Modifier.weight(1f))
-            Text(if (keepScreenOn) "开" else "关", fontSize = 12.5.sp, color = C.T2, modifier = Modifier.padding(end = 10.dp))
-            if (keepScreenOn) {
-                Icon(HerdrIcons.Check, contentDescription = "已开启", tint = C.Tint, modifier = Modifier.size(18.dp))
-            }
-        }
+        SwitchRow("保持屏幕常亮", checked = keepScreenOn, onChange = onKeepScreenOnChange)
         SetHint("开着时这个 app 在前台就不自动锁屏；离开 app 或切到后台照常。")
 
         SectionHeader("关于")
@@ -179,6 +173,23 @@ internal fun SetRow(onClick: (() -> Unit)? = null, content: @Composable androidx
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
+}
+
+/** 开关行：label 在左、滑动开关在右，点整行都切换；内外距同 [SetRow]，按压裁进行卡圆角。 */
+@Composable
+internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 2.dp)
+            .clip(S.rowCard)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f).padding(end = 12.dp)) { SetLabel(label) }
+        ToggleSwitch(checked)
+    }
 }
 
 /** 设置行的 label（14.5sp primary，单行）。 */

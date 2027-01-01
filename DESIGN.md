@@ -136,6 +136,9 @@ spacing:
   segment-outer: 4dp            # 分段钮玻璃胶囊容器内距
   segment-gap: 2dp              # 分段钮段间距
   segment-padding: "12dp 横 / 8dp 纵"  # 分段钮段内距
+  switch-track: "44×26dp"        # 滑动开关轨道（Common.ToggleSwitch）
+  switch-thumb: 18dp             # 滑动开关圆钮
+  switch-inset: 4dp              # 圆钮离轨道边
 fade:
   list-top: 20dp                 # 列表上缘渐隐（android-pad 03 票；真 alpha mask 标准件）
   list-bottom: 28dp              # 列表下缘渐隐
@@ -176,10 +179,11 @@ components:
   glass-pill: "玻璃胶囊控件材质（Common.kt `Modifier.pillGlass`；2026-12-02 用户拍板「button 和 tab 都改成玻璃胶囊」的第一步——只换皮不动结构）：clip → 半透明提亮底（glass.pill-fill）→ 1dp 发丝描边（glass.pill-stroke），按压反馈裁进胶囊（总规矩 7）。单行的用全圆 `pill`（确认卡作答键与读屏选项、设置「断开连接」、引导页「连接」、扫码页「手动输入」），输入坞用 `input-field`（命令面板打开时合成同一个胶囊的上半截，中间的发丝线也用 `glass.pill-stroke`）、多行的选择题选项行与文本框用 `confirm-choice`。不走 Haze——这些控件背后没有内容。主按钮（发送键 / 选中 tab / 引导页「扫码配对」/ 终端页「重试」）仍浅底黑字；Tab 栏外层已是玻璃胶囊，里面的 tab 不单独套玻璃（套了只是多盖一层黑）。第二步（输入栏浮到消息列表之上、真模糊）另立票"
   empty-state: "空态占位"
   usage-chip: "账户用量小条（session-info 03）：Inbox 标题行右侧、连接状态之前；bridge 给过读数才出。全圆可点（按压裁进 pill），左 usage-chip-bar 进度条（context-bar-track 轨道，填充按用量分档：<50% 绿 / 50–80% 黄 / ≥80% 红，与上下文进度条同一套）+ 11.5sp secondary「5h 47%」+ tertiary 14dp 右箭头（HerdrIcons.Forward）；取 5 小时窗口，没有就取 7 天；重置时刻已过按 0% 算（本地钟每 30 秒重算，不向 bridge 取数）。点开进用量页"
-  usage-page: "用量页（session-info 03，取 parity-wireframe C4 的子集：整页推，不做线框里的刷新钮 / 套餐行 / 各会话上下文余量）：顶栏返回 + 「用量」；额度用完时顶部一行 15dp err 色警告图标（HerdrIcons.Warning）+ 13sp err 色「5 小时额度已用完，15:10 恢复」（隔天带日期）；SectionHeader「Claude 额度」下 5 小时 / 7 天各一行（14.5sp primary 标题 + 右侧 12.5sp secondary「47% · 1 小时 8 分后重置」，用完转 err 色；下面一条 usage-bar-height 全圆进度条，配色同 usage-chip）；一行 12sp tertiary「N 分钟前更新（来自 Claude Code 最近一次请求）」；SectionHeader「提醒」下「额度恢复时提醒我」开关行（设置页同款 SetRow，只存设置）。没有读数时 EmptyState。手机与 pad 都整页推（同 terminal-screen）"
+  usage-page: "用量页（session-info 03，取 parity-wireframe C4 的子集：整页推，不做线框里的刷新钮 / 套餐行 / 各会话上下文余量）：顶栏返回 + 「用量」；额度用完时顶部一行 15dp err 色警告图标（HerdrIcons.Warning）+ 13sp err 色「5 小时额度已用完，15:10 恢复」（隔天带日期）；SectionHeader「Claude 额度」下 5 小时 / 7 天各一行（14.5sp primary 标题 + 右侧 12.5sp secondary「47% · 1 小时 8 分后重置」，用完转 err 色；下面一条 usage-bar-height 全圆进度条，配色同 usage-chip）；一行 12sp tertiary「N 分钟前更新（来自 Claude Code 最近一次请求）」；SectionHeader「提醒」下「额度恢复时提醒我」开关行（`toggle-switch`，只存设置）。没有读数时 EmptyState。手机与 pad 都整页推（同 terminal-screen）"
   search-box: "搜索框（parity-1-discover 04）：surface-row 底 + input-field 24dp 圆角整条裁形，左 16dp 放大镜（text-tertiary）+ 14sp 文字；两种形态同一外形——Inbox 标题下常驻的入口（只读，占位「搜索会话、空间、目录」，整条可点进搜索页）与搜索页顶部的输入框（返回钮 + 输入框，进页自动聚焦弹键盘，回车只收起键盘，有词时右端圆形清除钮，按压裁进圆角）"
   space-row: "空间行（RowCard 消费者，Spaces 页与搜索页空间组共用）：空间头像 + 名 + 「N 个会话 · M 个终端 · 最热状态」/ 空空间置灰「M 个终端 · 没有在跑的会话」+ 最热状态点 + ›"
   loading-state: "标准加载态（ui/Common.kt 的 LoadingState，2026-12-02 统一）：16dp tint 转圈 + 13sp secondary 说明文字；整区居中（会话快照加载、终端读屏、Inbox 连接中空态）、面板内紧凑行（命令面板加载），或 compact 极轻变体（12dp 转圈 + 11.5sp secondary，供会话页顶部「加载更早…」「更新中…」悬浮胶囊）。同一条会话重开不用整区加载态，见「重开不丢画面」。所有「正在加载」一律用它，不再各处私写转圈或纯灰字"
+  toggle-switch: "滑动开关（ui/Common.kt `ToggleSwitch`，2027-01-01 用户定）：开 / 关两态一律用它，不再写「开 / 关」文字加对勾。全圆轨道 switch-track：开 = 浅底黑钮靠右（on-button-primary，同分段钮选中段），关 = `glass-pill` 底 secondary 钮靠左；瞬切无动画。放在 `SwitchRow`（ui/SettingsScreen.kt）行末：label 在左、点整行切换，按压裁进行卡圆角；无障碍 = Role.Switch。用处：设置页「保持屏幕常亮」、用量页「额度恢复时提醒我」"
   segmented-choice: "单选分段钮（ui/Common.kt `SegmentedChoice`，2026-12-02 用户定「选择应该是 toggle button」）：一行里选一个、选项名都短的单选——玻璃胶囊容器（`glass-pill` 材质，内距 segment-outer）里若干段，每段不窄于 segment-min、内距 segment-padding、段间 segment-gap；选中段 = 全圆浅底黑字（on-button-primary）semibold，未选段 = secondary 色；按压裁进段的全圆（总规矩 7），无动画；无障碍 = 单选钮组（selectableGroup + Role.RadioButton）。选项要说明时把名字缩短、在下面灰字只说明选中的那一档（设置页「工具调用」），不退回逐行打勾"
   markdown: "会话页 markdown 渲染器（ui/markdown）：commonmark 同步解析 + 自己逐块渲染，首帧即有真实高度；不用 compose-richtext（它的解析在副作用里异步做，首帧为空，「列表初值即末块」的落点会偏到更早的消息；且不公开语法树）"
   md-code-frame: "代码块：头部栏（语言名 + 自动换行开关 + 复制）+ 等宽正文；单遍线性扫描语法高亮（GitHub Dark 配色：注释/字符串/数字/关键字/函数调用五类）"
@@ -385,8 +389,8 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   全部 / 精简（逐条隐藏，只留进行中与失败的）/ 隐藏（只藏工具调用，思考
   保留）/ 仅回答（每一轮只留该轮最后一次工具调用之后的 AI 文本，用户消息照常）。
   审批、提问、失败提示是独立面板，始终显示。
-- **保持屏幕常亮**（设置页「屏幕」分组，moshi-parity 01，对标 Moshi 的 Keep Screen On）：一行开关（SetRow + 右侧
-  「开 / 关」+ 选中时 tint 对勾，同用量页「提醒」行），缺省关。开着时配对后的整棵树挂 `keepScreenOn`——列表页与
+- **保持屏幕常亮**（设置页「屏幕」分组，moshi-parity 01，对标 Moshi 的 Keep Screen On）：一行滑动开关
+  （`toggle-switch`，同用量页「提醒」行），缺省关。开着时配对后的整棵树挂 `keepScreenOn`——列表页与
   会话页都不熄屏，手机支在键盘边当状态板用；引导 / 扫码期间不挂，离开 app 或切后台照常。写 `bridgePrefs` 持久化。
 - **设置页整页可滚**：内容超过一屏，整页可滚、页尾留 `glass.list-clearance`（同列表页）。
 - **输入栏占位符**：idle =「发一句话 · 输入 / 选命令」——手打 `/` 搜索命令的提示（`+` 开面板 browse 全量，见「输入栏范式」）

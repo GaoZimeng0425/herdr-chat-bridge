@@ -84,14 +84,7 @@ fun UsageScreen(
                 modifier = Modifier.padding(horizontal = 30.dp, vertical = 6.dp),
             )
             SectionHeader("提醒")
-            SetRow(onClick = { onReminderChange(!reminder) }) {
-                Text("额度恢复时提醒我", fontSize = 14.5.sp, color = C.T1)
-                Box(Modifier.weight(1f))
-                Text(if (reminder) "开" else "关", fontSize = 12.5.sp, color = C.T2, modifier = Modifier.padding(end = 10.dp))
-                if (reminder) {
-                    Icon(HerdrIcons.Check, contentDescription = "已开启", tint = C.Tint, modifier = Modifier.size(18.dp))
-                }
-            }
+            SwitchRow("额度恢复时提醒我", checked = reminder, onChange = onReminderChange)
         }
     }
 }

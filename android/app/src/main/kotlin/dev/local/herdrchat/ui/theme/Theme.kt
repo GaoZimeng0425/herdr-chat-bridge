@@ -156,6 +156,11 @@ object S {
     val segmentPaddingH = 12.dp // spacing.segment-padding：分段钮段内距，横向
     val segmentPaddingV = 8.dp // spacing.segment-padding：分段钮段内距，纵向
 
+    val switchWidth = 44.dp // spacing.switch-track：滑动开关轨道宽（Common.ToggleSwitch）
+    val switchHeight = 26.dp // spacing.switch-track：滑动开关轨道高
+    val switchThumb = 18.dp // spacing.switch-thumb：滑动开关圆钮直径
+    val switchInset = 4.dp // spacing.switch-inset：圆钮离轨道边
+
     // 会话页消息样式尺寸（DESIGN.md md 尺寸表；数值取自 T3 Code 手机端）
     val codeFrame = RoundedCornerShape(8.dp) // rounded.md-code-frame：代码块 / 表格外框
     val toolRowPress = RoundedCornerShape(5.25.dp) // rounded.md-tool-row：工具行 / 「展开」行按下底（rounded-md）
