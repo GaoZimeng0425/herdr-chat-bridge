@@ -147,8 +147,8 @@ func assistantContextUsed(_ r: [String: HcJSON]) -> Int64? {
 }
 
 /// 按模型短名（已去掉 `claude-` 前缀）查上下文窗口大小；查不到为 0（客户端不显示进度条）。
-/// 表对照本机 Claude Code 内置模型能力表与真实状态栏核定（2026-12-01）：
-/// - 5.x / opus-4-7 / opus-4-8 / fable-5* / mythos-5* 以及带 `[1m]` 后缀 = 1,000,000
+/// 表对照本机 Claude Code 内置模型能力表与真实状态栏核定（2026-12-01；5.6 据官方模型页，2027-01-01）：
+/// - 5 系（含以后的小版本）/ opus-4-7 / opus-4-8 以及带 `[1m]` 后缀 = 1,000,000
 /// - 4.0–4.6 系默认 = 200,000
 public func contextWindowTokens(forModel model: String) -> Int64 {
   let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -159,12 +159,12 @@ public func contextWindowTokens(forModel model: String) -> Int64 {
   let base = strippedPrefix.replacingOccurrences(
     of: #"[-@]\d{8}$"#, with: "", options: .regularExpression
   )
+  // 5 系至今都是 100 万，按系列认：逐个列的话，每出一个小版本手机上的上下文环就灰一次
+  if base.range(of: #"^(opus|sonnet|haiku|fable|mythos)-5(-\d{1,2})?$"#, options: .regularExpression) != nil {
+    return 1_000_000
+  }
   switch base {
-  case "opus-5-5", "opus-5", "opus-4-8", "opus-4-7",
-    "sonnet-5-5", "sonnet-5",
-    "haiku-5-5",
-    "fable-5", "fable-5-1", "fable-5-2",
-    "mythos-5", "mythos-5-1", "mythos-5-2":
+  case "opus-4-8", "opus-4-7":
     return 1_000_000
   case "opus-4-6", "opus-4-5", "opus-4-1", "opus-4-0", "opus-4",
     "sonnet-4-6", "sonnet-4-5", "sonnet-4-0", "sonnet-4",
