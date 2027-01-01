@@ -44,6 +44,7 @@ import dev.local.herdrchat.chat.markdownSafe
 import dev.local.herdrchat.chat.sanitizeMarkdownLinks
 import dev.local.herdrchat.ui.AppToast
 import dev.local.herdrchat.ui.HerdrIcons
+import dev.local.herdrchat.ui.chat.longPressCopy
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
 import dev.local.herdrchat.ui.theme.Ty
@@ -75,10 +76,13 @@ fun MarkdownContent(
     modifier: Modifier = Modifier,
     tone: MarkdownTone = MarkdownTone.Assistant,
     preserveSoftBreaks: Boolean = false,
+    /** 长按段落 / 标题 / 列表项的文字要复制进剪贴板的原文（moshi-parity 03）；null = 不响应长按。 */
+    longPressCopyText: String? = null,
 ) {
     val renderable = remember(text) { markdownSafe(text) }
     if (!renderable) {
-        Text(text, style = MdBody, modifier = modifier)
+        val fallback = longPressCopyText?.let { copy -> modifier.longPressCopy(copy) } ?: modifier
+        Text(text, style = MdBody, modifier = fallback)
         return
     }
     val realHandler = LocalUriHandler.current
@@ -89,7 +93,14 @@ fun MarkdownContent(
         // 用户气泡里最后一块不留底距：气泡内边距上下各 8.75，多出的底距会让文字偏上
         RenderBlocks(
             root,
-            RenderScope(tight = false, tone = tone, preserveSoftBreaks = preserveSoftBreaks, openUrl = openUrl, trimTrailing = tone == MarkdownTone.User),
+            RenderScope(
+                tight = false,
+                tone = tone,
+                preserveSoftBreaks = preserveSoftBreaks,
+                openUrl = openUrl,
+                trimTrailing = tone == MarkdownTone.User,
+                longPressCopyText = longPressCopyText,
+            ),
         )
     }
 }

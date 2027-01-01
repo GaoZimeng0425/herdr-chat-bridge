@@ -114,7 +114,6 @@ import dev.local.herdrchat.ui.chat.ToolLogGroup
 import dev.local.herdrchat.ui.chat.UserBubble
 import dev.local.herdrchat.ui.chat.UserRail
 import dev.local.herdrchat.ui.chat.WaitingReplyRow
-import dev.local.herdrchat.ui.chat.longPressCopy
 import dev.local.herdrchat.ui.chat.rememberTailFollower
 import dev.local.herdrchat.ui.markdown.MarkdownContent
 import dev.local.herdrchat.ui.markdown.MdBody
@@ -587,13 +586,11 @@ private const val LIVE_TAIL_OFFSET = 1 shl 20
 
 /** AI = 无容器全文宽文字流。流式态走两段式（AiStreaming，02 票），完成态 / 历史消息整条 markdown。
  *  打字光标（mods-live-channel 07）：亮灭跟着 Mods 的「说完了」（turn_done），不再挂会话状态——2026-11-28 撤掉
- *  旧光标正是因为它单独占一行、消失时机做不准；现在贴在最后一个字后面，只在 [cursor] 时画。 */
+ *  旧光标正是因为它单独占一行、消失时机做不准；现在贴在最后一个字后面，只在 [cursor] 时画。
+ *  长按复制原文（moshi-parity 03）：挂在 markdown 的段落上（`MarkdownContent.longPressCopyText`），已闭合的块各自可复制。 */
 @Composable
-/** AI 正文（落盘的 markdown；流式时两段式）。长按复制原文（moshi-parity 03，[longPressCopy]）。 */
 private fun AiRich(text: String, streaming: Boolean, cursor: Boolean = false) {
-    Box(Modifier.longPressCopy(text)) {
-        if (streaming) AiStreaming(text, cursor) else MarkdownContent(text)
-    }
+    if (streaming) AiStreaming(text, cursor) else MarkdownContent(text, longPressCopyText = text)
 }
 
 /** 流式两段式（02 票）：已闭合块各自 Markdown——未变块靠 key(index, block) 整体 skip
@@ -605,7 +602,7 @@ private fun AiStreaming(text: String, cursor: Boolean = false) {
         blocks.forEachIndexed { index, block ->
             key(index, block) {
                 when (block) {
-                    is StreamBlock.Closed -> MarkdownContent(block.markdown)
+                    is StreamBlock.Closed -> MarkdownContent(block.markdown, longPressCopyText = text)
                     // 未闭合围栏：按完成态的代码块外形画（语言名取围栏行）
                     is StreamBlock.OpenCode -> {
                         val fence = block.content.substringBefore('\n').trimStart()

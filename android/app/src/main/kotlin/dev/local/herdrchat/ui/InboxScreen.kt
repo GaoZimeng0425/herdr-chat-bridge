@@ -89,8 +89,8 @@ fun InboxScreen(
 fun LazyListScope.sessionCardItems(
     groups: List<SessionCardGroup>,
     onOpen: (Agent) -> Unit,
-    expandedGroups: Set<String> = emptySet(),
-    onToggleGroup: (String) -> Unit = {},
+    expandedGroups: Set<String>,
+    onToggleGroup: (String) -> Unit,
 ) {
     for (group in groups) {
         item(key = "h:${group.title}") {
@@ -134,13 +134,13 @@ private fun CollapsibleGroupHeader(title: String, count: Int, expanded: Boolean,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, fontSize = 11.5.sp, color = C.T3)
-        Text("$count", fontSize = 11.5.sp, color = C.T3, modifier = Modifier.padding(start = 8.dp))
         Box(Modifier.weight(1f))
+        Text("$count", fontSize = 11.5.sp, color = C.T3)
         Icon(
             if (expanded) HerdrIcons.ExpandLess else HerdrIcons.ExpandMore,
             contentDescription = null,
             tint = C.T3,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.padding(start = 6.dp).size(16.dp),
         )
     }
 }

@@ -267,6 +267,11 @@ internal fun PhoneTabsSpaces600() = phoneTabsPreview(tab = 1)
 @Composable
 internal fun PhoneTabsSettings600() = phoneTabsPreview(tab = 2)
 
+/** 整页设置：moshi-parity 01 加的「屏幕」分区排在「聊天里的工具调用」之后，一屏装不下，这张拉高把它拍进来。 */
+@Preview(widthDp = 390, heightDp = 1500)
+@Composable
+internal fun PhoneTabsSettingsTall390() = phoneTabsPreview(tab = 2)
+
 @Composable
 private fun phoneTabsPreview(tab: Int, empty: Boolean = false) {
     HerdrTheme {

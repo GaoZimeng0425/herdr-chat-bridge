@@ -141,6 +141,7 @@ private fun chatHeaderPreview(
     subtitle: String,
     showBack: Boolean,
     status: SessionStatus? = null,
+    trailing: @Composable RowScope.() -> Unit = {},
 ) {
     HerdrTheme {
         ChatHeader(
@@ -152,6 +153,7 @@ private fun chatHeaderPreview(
             onOpenInfo = {},
             harness = status?.kind?.let { kind -> { HarnessLogo(kind) } },
             status = status?.let { s -> { text, chevron -> SessionStatusLine(text, s, chevron) } },
+            trailing = trailing,
         )
     }
 }
@@ -159,6 +161,12 @@ private fun chatHeaderPreview(
 @Preview(widthDp = 600)
 @Composable
 internal fun ChatHeaderStatus600() = chatHeaderPreview("octok-client · main", showBack = true, status = previewStatus)
+
+/** 标题右边带活动 pill（moshi-parity 07）：有在跑的子会话 / 后台命令时才出，点开「在跑的事」面板。 */
+@Preview(widthDp = 600)
+@Composable
+internal fun ChatHeaderActivityPill600() =
+    chatHeaderPreview("octok-client · main", showBack = true, status = previewStatus) { ActivityPill(2) {} }
 
 @Preview(widthDp = 600)
 @Composable

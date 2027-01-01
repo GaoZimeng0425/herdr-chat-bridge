@@ -55,7 +55,8 @@ internal fun UserBubble(
     images: ChatImages = ChatImages.Placeholder,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        // 长按气泡复制你说的原文（moshi-parity 03）：各段文字按空行接起来，图片不带
+        // 长按气泡里的文字复制你说的原文（moshi-parity 03）：各段文字按空行接起来，图片不带；
+        // 挂在 markdown 的段落上（不是气泡外层）——「展开全文」行、工具行各管各的，带链接的段落也吃得到
         val plainText = remember(message.id, message.parts) {
             message.parts.filterIsInstance<Part.Text>().joinToString("\n\n") { it.text }
         }
@@ -64,15 +65,14 @@ internal fun UserBubble(
             shape = S.userBubble,
             modifier = Modifier
                 .widthIn(max = maxWidth * USER_BUBBLE_MAX_WIDTH)
-                .alpha(if (waiting) C.WaitingAlpha else 1f)
-                .longPressCopy(plainText),
+                .alpha(if (waiting) C.WaitingAlpha else 1f),
         ) {
             Column(Modifier.padding(horizontal = S.userBubblePaddingH, vertical = S.userBubblePaddingV)) {
                 for (segment in segmentParts(message.parts)) {
                     when (segment) {
                         // T3：用户消息保留换行（preserveSoftBreaks），行内代码带浅底
                         is Segment.Text -> FoldableBody(stateKey = segment.text) {
-                            MarkdownContent(segment.text, tone = MarkdownTone.User, preserveSoftBreaks = true)
+                            MarkdownContent(segment.text, tone = MarkdownTone.User, preserveSoftBreaks = true, longPressCopyText = plainText)
                         }
                         is Segment.Reasoning -> ThinkingBlock(text = segment.text, streaming = false)
                         is Segment.Tools -> ToolLogGroup(tools = segment.tools, working = false)

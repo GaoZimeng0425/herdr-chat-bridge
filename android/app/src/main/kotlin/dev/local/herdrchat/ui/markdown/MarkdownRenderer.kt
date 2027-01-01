@@ -15,15 +15,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -36,6 +41,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import dev.local.herdrchat.chat.MARKDOWN_EXTENSIONS
 import dev.local.herdrchat.chat.isClickableLink
+import dev.local.herdrchat.ui.chat.longPressCopy
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
 import dev.local.herdrchat.ui.theme.Ty
@@ -92,12 +98,17 @@ internal class RenderScope(
     val trimTrailing: Boolean = false,
     /** 这一块下面留不留底距。 */
     val keepBottom: Boolean = true,
+    /** 长按一段文字要复制进剪贴板的原文（moshi-parity 03）；null = 这块不响应长按。 */
+    val longPressCopyText: String? = null,
 ) {
     /** 引用竖线与分隔线的颜色：AI 消息用边框色，用户气泡里 T3 用正文色。 */
     val accent: Color get() = if (tone == MarkdownTone.User) C.T1 else C.Border
 
     /** 顶层最后一块的渲染上下文：不留底距，往下也不再裁。 */
-    fun asLastBlock() = RenderScope(tight, tone, preserveSoftBreaks, openUrl, keepBottom = false)
+    fun asLastBlock() = RenderScope(tight, tone, preserveSoftBreaks, openUrl, keepBottom = false, longPressCopyText = longPressCopyText)
+
+    /** 嵌套一层（引用里、列表项里）：只换松紧，其余照旧。 */
+    fun nested(tight: Boolean) = RenderScope(tight, tone, preserveSoftBreaks, openUrl, longPressCopyText = longPressCopyText)
 }
 
 internal fun headingStyle(level: Int): TextStyle {
@@ -217,13 +228,26 @@ private fun RenderNode(node: Node, scope: RenderScope) {
     }
 }
 
-/** 一个块 / 单元格的行内文本：同步渲染成带样式的字符串；对齐随 [style] 的 textAlign（表格单元格用）。 */
+/** 一个块 / 单元格的行内文本：同步渲染成带样式的字符串；对齐随 [style] 的 textAlign（表格单元格用）。
+ *  段落 / 标题 / 列表项的文字挂长按复制（[RenderScope.longPressCopyText] 非空时）：挂在文字自己身上而不是外层，
+ *  带链接的段落才吃得到按下（Text 自带的链接点按处理会把整段的按下先消费掉）；按在链接上时不复制——拿排好的
+ *  版面查按下位置落在哪个字、那个字在不在链接范围里（[isOnLink]），链接归 Text 自己处理。 */
 @Composable
 private fun InlineText(node: Node, style: TextStyle, modifier: Modifier, scope: RenderScope) {
     val text = remember(node, scope.openUrl, scope.tone, scope.preserveSoftBreaks) {
         renderInline(node, scope.openUrl, scope.tone, scope.preserveSoftBreaks)
     }
-    Text(text, style = style, modifier = modifier, textAlign = style.textAlign)
+    var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+    val withCopy = scope.longPressCopyText?.let { copy ->
+        modifier.longPressCopy(copy) { position -> layout?.isOnLink(position) == true }
+    } ?: modifier
+    Text(text, style = style, modifier = withCopy, textAlign = style.textAlign, onTextLayout = { layout = it })
+}
+
+/** 版面上的某一点是不是落在链接文字上：先找它对应哪个字，再看那个字在不在链接范围里。 */
+private fun TextLayoutResult.isOnLink(position: Offset): Boolean {
+    val offset = getOffsetForPosition(position).coerceIn(0, layoutInput.text.length)
+    return layoutInput.text.getLinkAnnotations(offset, offset).any { it.start <= offset && offset < it.end }
 }
 
 /** 引用：左侧 2dp 竖线（边框色）+ 12 间距，里面的文字与正文同色（T3 的 mutedColor 就是正文色）；下距 8。 */
@@ -232,7 +256,7 @@ private fun MdQuote(node: BlockQuote, scope: RenderScope) {
     Row(Modifier.fillMaxWidth().padding(bottom = if (scope.keepBottom) 8.dp else 0.dp).height(IntrinsicSize.Min)) {
         Box(Modifier.width(2.dp).fillMaxHeight().background(scope.accent))
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            RenderBlocks(node, RenderScope(tight = false, tone = scope.tone, preserveSoftBreaks = scope.preserveSoftBreaks, openUrl = scope.openUrl))
+            RenderBlocks(node, scope.nested(tight = false))
         }
     }
 }
@@ -243,7 +267,7 @@ private fun MdQuote(node: BlockQuote, scope: RenderScope) {
 private fun MdList(node: ListBlock, scope: RenderScope) {
     val ordered = node is OrderedList
     val tight = node.isTight
-    val itemScope = RenderScope(tight = tight, tone = scope.tone, preserveSoftBreaks = scope.preserveSoftBreaks, openUrl = scope.openUrl)
+    val itemScope = scope.nested(tight = tight)
     Column(Modifier.fillMaxWidth().padding(bottom = if (scope.keepBottom) 8.dp else 0.dp)) {
         var number = if (ordered) (node as OrderedList).startNumber else 0
         var child = node.firstChild

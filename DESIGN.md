@@ -206,8 +206,8 @@ components:
   activity-pill: "活动 pill（ui/chat/ActivitySheet.kt `ActivityPill`，moshi-parity 07，对标 Moshi 右上角的 activity pill）：会话页头部标题右边（chat-header 的 `trailing` 槽）一颗玻璃胶囊（`glass-pill` 全圆，内距 10×5）——机器人图形 14dp secondary + 在跑的数（12sp semibold primary）；这条会话有在跑的事（`Agent.tools` > 0，子代理与后台命令）才出，空闲会话头部不放。点开 `activity-sheet`"
   activity-sheet: "「在跑的事」面板（ui/chat/ActivitySheet.kt `ActivitySheet`，moshi-parity 07）：承载与外形同 `session-info-sheet`（M3 ModalBottomSheet + Sheet 底 + confirm-panel-top + sheet-grab），标题「在跑的事」14sp semibold。先列直接子会话——每行子会话类型图标（agent = 机器人 / 普通程序 = 终端，14dp tertiary）+ 名（13sp primary，单行省略）+ 四态状态标记（compact），整行可点、按压裁进 `rounded.child-row`，点了打开那条会话并收起面板（agent 进会话页、普通程序进只读终端画面，同列表卡片的分法）；bridge 报的在跑的数扣掉还在回复的子会话还有剩时，末行「另有 N 个后台命令在跑」（终端图标 + 13sp secondary；命令本身协议里没有逐条，只给计数）。内容是纯函数 `chat/SessionActivity.kt`（`activityFor`），带测试"
   inline-diff: "行下的内联改动（ui/chat/WorkRows.kt `InlineDiff`，moshi-parity 06，对标 Moshi Patch 卡展开的红绿块）：改动类工具的行（`showsInlineDiff`：Edit / Write / apply-patch 等且已落盘）点一下在行下展开、再点收起（无动画；箭头读「展开 / 收起」而不是「查看详情」）。展开时按调用号取一次详情（`ToolDetailProjected`），只画改动段（`inlineDiffSections`：kind = Diff 的段，按先后）——等宽 md-caption 刻度 secondary 色，代码块底（md-card）+ 发丝边框（md-border）+ md-code-frame 圆角裁形、内距 10，限高 tool-group-max 内滚（只在溢出侧有 12 的边缘渐隐）；逐行着色同工具详情页（加 md-success、删 md-danger、`@@` tint）；缩进同思考块正文（thinking-indent）。取的时候 compact 加载态；拿不到「拿不到这次调用的详情 · 点按重试」（13sp secondary，可点、按压裁 6dp，不自动重试）；详情里没有改动段时只剩末行。末行「完整详情 ›」（13sp tint，可点、按压裁 6dp）开整屏 `tool-detail`"
-  collapsible-group-header: "可折叠分组的标题行（ui/InboxScreen.kt `CollapsibleGroupHeader`，moshi-parity 05，照 Moshi 的 WORKING / DONE / ARCHIVED 段头）：分组小标题的刻度与缩进（SectionHeader 同款：11.5sp tertiary、左缩进 34、上距 18 下距 8），行末条数（11.5sp tertiary）+ 展开箭头（16dp tertiary，收起 ExpandMore / 展开 ExpandLess）；整行可点，按压裁进 `rounded.child-row`；无动画，展开收起瞬切。收起时这一组不放卡片。现在只有「已归档」一组是可折叠的（`SessionCardGroup.collapsible`），默认全收起、页面存活期内记着展开过哪些（`rememberExpandedGroups`，旋转不丢）"
-  long-press-copy: "长按复制（ui/chat/WorkRows.kt `Modifier.longPressCopy`，moshi-parity 03，对标 Moshi Chat View 的长按消息）：按住 AI 正文或用户气泡，把原文（markdown 不转义；用户气泡各段文字按空行接起来）复制进剪贴板，Toast「已复制」（同工具行）。只认长按——不占点击、不画按压底、不进「可点」语义；手指一动超过触容差就撒手（列表照常滚）；里面有自己的可点件（链接、「展开全文」行、工具行、重试）时那些先吃到按下，这里不响应"
+  collapsible-group-header: "可折叠分组的标题行（ui/InboxScreen.kt `CollapsibleGroupHeader`，moshi-parity 05，照 Moshi 的 WORKING / DONE / ARCHIVED 段头）：分组小标题的刻度与缩进（SectionHeader 同款：11.5sp tertiary、左缩进 34、上距 18 下距 8），行末条数（11.5sp tertiary）+ 6 间距 + 展开箭头（16dp tertiary，收起 ExpandMore / 展开 ExpandLess）；整行可点，按压裁进 `rounded.child-row`；无动画，展开收起瞬切。收起时这一组不放卡片。现在只有「已归档」一组是可折叠的（`SessionCardGroup.collapsible`），默认全收起、页面存活期内记着展开过哪些（`rememberExpandedGroups`，旋转不丢）"
+  long-press-copy: "长按复制（ui/chat/WorkRows.kt `Modifier.longPressCopy`，moshi-parity 03，对标 Moshi Chat View 的长按消息）：按住 AI 正文或用户气泡的文字，把原文（markdown 不转义；用户气泡各段文字按空行接起来）复制进剪贴板，Toast「已复制」（同工具行）。只认长按——不占点击、不画按压底、不进「可点」语义；按住期间一动超过触容差就被列表滚动接手（算取消），提前抬起也算取消。**挂在 markdown 的段落 / 标题 / 列表项文字自己身上**（`MarkdownContent` 的 `longPressCopyText`），不挂外层：带链接的段落里 Text 自带的链接点按处理会先把整段的按下消费掉，所以识别器不要求「按下未被消费」；**按在链接上不复制**（用排好的版面查按下位置落在哪个字、在不在链接范围里，链接归 Text 自己处理）。「展开全文」行、工具行、重试这些可点件不在段落里，各管各的。一次性探针核过六种情形（纯正文 / 含链接段落的链接外 / 链接上 / 点一下链接 / 展开全文行 / 气泡正文），按规矩不加库测试"
 ---
 
 # herdr chat DESIGN.md
@@ -305,7 +305,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
    自绘必须 `clip(shape)` 先于 `clickable`（总规矩 7）。存量自绘件补裁形即可，不重写。
 3. **图标集中**（= NIA 的 NiaIcons）：`ui/HerdrIcons.kt` 收口全部图标，组合代码里
    不散落 glyph 字符串；存量文字图标（✋/⋯）在下次动到所在屏时迁移。图标全在
-   `ui/IconVectors.kt`（31 枚，从 AndroidX 图标库转写来的路径数据，与库里原来那一枚逐节点相同；2026-12-20）。
+   `ui/IconVectors.kt`（32 枚，从 AndroidX 图标库转写来的路径数据，与库里原来那一枚逐节点相同；2026-12-20 立，moshi-parity 02 加了第 32 枚 VerticalAlignBottom）。
    **不引任何 Material 图标库**：全量库 material-icons-extended 有 10660 枚、约 24 MB 代码，
    material3 本身也不带图标库；要加图标就往 `IconVectors.kt` 里搬那一枚。
 4. **标准件带 Preview + 截图回归**（2026-11-21 起升级）：每个标准件配 `@Preview` 变体
@@ -323,7 +323,9 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   前五组全部直显；置顶条目不重复进状态组。**「已归档」（moshi-parity 05，照 Moshi 的 decay）**：完成的会话
   完成至今超过 10 分钟且已读就沉进去（没看过的完成留在「完成」等你看；stateSince 取不到的不归档；规则是纯函数
   `chat/Grouping.kt` 的 `isArchived`，带测试），组内最近完成的在前；这一组默认收起、标题行带条数与箭头
-  （`collapsible-group-header`），点开才放卡片。归档只是列表里的收起，不关会话、不改标签。
+  （`collapsible-group-header`），点开才放卡片。归档只是列表里的收起，不关会话、不改标签。桌面小部件
+  （`widget/WidgetState.kt` 的 `widgetRows`）按同一分组序摊平、不带组标题，所以已归档的会话在小部件里
+  排在最后而不是消失——小部件没有折叠态，排在末尾就是它的「收起」。
 - **会话页**（消息样式对齐 T3 Code 手机端）：AI = 无气泡、全文宽文字流，primary 色
   16sp；块级流（working 末条为进行中的纯文本，两段式渲染）；**打字光标**见 `components.streaming-cursor`
   （mods-live-channel 07 加回：2026-11-28 撤掉旧光标是因为它单独占一行、不贴文字末尾，消失时机只能挂会话状态；

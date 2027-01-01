@@ -96,8 +96,8 @@ object S {
     val fabGlyph = 20.dp // spacing.fab-glyph：按钮里的「+」（与输入栏的 + 同大）
     val floatingGlyph = 36.dp // spacing.floating-glyph：玻璃浮动钮的视觉外径（全圆；次级，压在内容之上；触达层另算，见 Common.kt FloatingGlassButton；moshi-parity 02）
     val floatingGlyphIcon = 18.dp // spacing.floating-glyph-icon：玻璃浮动钮里的图形
-    val jumpBottomEnd = 16.dp // spacing.jump-bottom：会话页「跳到底部」钮的视觉圆距消息区右缘
-    val jumpBottomInset = 10.dp // spacing.jump-bottom：同上，距消息区底边（渐隐那一段之上）
+    val jumpBottomEnd = 16.dp // spacing.jump-bottom-end：会话页「跳到底部」钮的视觉圆距消息区右缘
+    val jumpBottomInset = 10.dp // spacing.jump-bottom-inset：同上，距消息区底边（渐隐那一段之上）
     val fabEnd = 16.dp // spacing.fab-end：按钮视觉圆距屏幕（或 pad 左栏）右缘（触达层比它再往外多 4dp）
     val fabBottom = listClearance // spacing.fab-bottom：按钮视觉圆底边 = 悬浮胶囊之上再空 14（胶囊底距 14 + 高 60 + 空隙 14；触达层再往下多 4dp，离胶囊顶还有 10dp）
     val listClearanceWithFab = fabBottom + fab + 14.dp // spacing.list-clearance-with-fab：带浮动按钮的列表底部预留（末项完整滚出按钮范围；new-space-and-session 03）

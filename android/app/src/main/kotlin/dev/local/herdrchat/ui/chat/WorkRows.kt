@@ -9,7 +9,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -69,6 +72,7 @@ import dev.local.herdrchat.ui.theme.S
 import dev.local.herdrchat.ui.theme.Ty
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** 工具种类的图标（T3 Code workRowSymbolName 的 Android 侧对应物）。 */
 internal fun toolIcon(kind: ToolKind): ImageVector = when (kind) {
@@ -457,16 +461,29 @@ internal fun copyText(context: Context, text: String) {
 }
 
 /**
- * 长按复制（moshi-parity 03，对标 Moshi Chat View 的长按消息）：按住这块正文把 [text] 复制进剪贴板（原文，
- * markdown 不转义）。只认长按——不占点击、不画按压底、不进「可点」语义；手指一动超过触容差就撒手
- * （列表照常滚动）。里面有自己的可点件（链接、「展开全文」行、工具行）时那些先吃到按下，这里不响应。
+ * 长按复制（moshi-parity 03，对标 Moshi Chat View 的长按消息）：按住这块文字把 [text] 复制进剪贴板（原文，
+ * markdown 不转义）。只认长按——不占点击、不画按压底、不进「可点」语义；按住期间一动超过触容差就被列表的滚动
+ * 接手（算取消），提前抬起也算取消。挂在 markdown 的段落 / 标题 / 列表项文字自己身上（[MarkdownContent] 的
+ * `longPressCopyText`），不挂外层：带链接的段落里 Text 自带的链接点按处理会先把整段的按下消费掉，外层的识别器
+ * 根本收不到——所以这里**不要求按下未被消费**。[skipAt] = 按下的位置要不要让给别人（段落用它判「按在链接上」：
+ * 链接归 Text 自己处理，长按在链接上不复制）。「展开全文」行、工具行、重试这些可点件不在段落里，各管各的。
  */
 @Composable
-internal fun Modifier.longPressCopy(text: String): Modifier {
+internal fun Modifier.longPressCopy(text: String, skipAt: (Offset) -> Boolean = { false }): Modifier {
     val context = LocalContext.current
     // 不拿 text 当 key：流式的正文每个片段都在变，手势识别器不能跟着一遍遍重起
     val current by rememberUpdatedState(text)
+    val currentSkip by rememberUpdatedState(skipAt)
     return pointerInput(Unit) {
-        detectTapGestures(onLongPress = { copyText(context, current) })
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var canceled = false
+            val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                // 抬起 = 返回那次变化；被别处接手（拖成了滚动）或移出这块 = null
+                waitForUpOrCancellation().also { if (it == null) canceled = true }
+            }
+            // 超时 = 长按成立；提前抬起、被接走、按在要让出去的位置都不算
+            if (released == null && !canceled && !currentSkip(down.position)) copyText(context, current)
+        }
     }
 }

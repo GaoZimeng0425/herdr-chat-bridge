@@ -93,7 +93,9 @@ fun SpaceRow(space: Space, onClick: () -> Unit) {
 @Composable
 fun SpaceInnerScreen(snapshot: Snapshot, space: String, onBack: () -> Unit, onOpen: (Agent) -> Unit) {
     val target = spaceByKey(snapshot.spaces, space)
-    val groups = if (target != null) spaceSessionGroups(snapshot.agents, target) else emptyList()
+    // 归档的 10 分钟线跟 Inbox 同一只本地钟走
+    val nowMs = rememberTickingNow(30_000, System::currentTimeMillis)
+    val groups = if (target != null) spaceSessionGroups(snapshot.agents, target, nowMs) else emptyList()
     // 「已归档」可折叠分组的展开状态（moshi-parity 05，与 Inbox 同一件）
     val (expandedGroups, toggleGroup) = rememberExpandedGroups()
     Column(Modifier.fillMaxSize()) {

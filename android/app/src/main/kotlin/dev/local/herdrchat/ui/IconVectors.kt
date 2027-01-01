@@ -12,8 +12,8 @@ import androidx.compose.ui.unit.dp
  * 从 AndroidX 图标库（material-icons-core / material-icons-extended 1.7.8）搬进来的图标矢量（路径数据，
  * Apache-2.0，The Android Open Source Project）。
  *
- * 应用一共只用 31 枚 Material 图标，全部在这里。原先依赖的全量图标库 material-icons-extended 有 10660 枚、
- * 要占约 24 MB 代码，而 material3 本身并不带任何图标库——为了 31 枚背上它不值，所以不再依赖图标库
+ * 应用一共只用 32 枚 Material 图标，全部在这里。原先依赖的全量图标库 material-icons-extended 有 10660 枚、
+ * 要占约 24 MB 代码，而 material3 本身并不带任何图标库——为了这几十枚背上它不值，所以不再依赖图标库
  * （2026-12-20 用户定「砍」）。路径数据是从库里的源码转写来的（画路径的调用串转成 SVG 路径字符串），
  * 和库里原来那一枚逐节点相同。
  *
