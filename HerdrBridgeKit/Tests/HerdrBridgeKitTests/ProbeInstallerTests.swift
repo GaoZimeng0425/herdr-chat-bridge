@@ -179,9 +179,17 @@ struct ProbeInstallerTests {
 
   /// 卸载过就不再自动装；各家各记各的，Mods 沿用它一直在用的键。
   @Test func autoInstallIsOffOnceUninstalledAndSeparatePerAgent() throws {
-    let suite = "probe-auto-install-\(UUID().uuidString)"
+    // 名字用绝对路径，落在本检出的 .build/tmp：普通名字固定写进 ~/Library/Preferences，
+    // 而 removePersistentDomain 只清空内容，空 plist 会永久留在那里。
+    let tmp = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .appendingPathComponent("../../.build/tmp").standardizedFileURL
+    try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    let suite = tmp.appendingPathComponent("probe-auto-install-\(UUID().uuidString)").path
     let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
+    defer {
+      defaults.removePersistentDomain(forName: suite)
+      try? FileManager.default.removeItem(atPath: suite + ".plist")
+    }
     #expect(ProbeAutoInstall.isEnabled("omp", defaults: defaults), "没设过 = 开")
 
     ProbeAutoInstall.setEnabled(false, for: "omp", defaults: defaults)
