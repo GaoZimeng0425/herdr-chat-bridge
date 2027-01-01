@@ -30,7 +30,6 @@ figure{display:flex;flex-direction:column;gap:8px}
 figure img{display:block;width:100%;height:auto;border-radius:12px;border:1px solid #222;background:#000}
 .w240{width:240px}.w300{width:300px}.w360{width:360px}.w420{width:420px}
 figcaption{font-size:12px;color:#9B9BA3;line-height:1.5}
-.miss{display:none;align-items:center;justify-content:center;width:100%;background:#131316;border:1px dashed #303036;border-radius:12px;color:#5F5F66;font-size:12px;line-height:1.6;text-align:center;padding:20px}
 .foot{color:#5F5F66;font-size:12px;line-height:1.7;max-width:1180px;border-top:1px solid #1c1c20;padding-top:14px}
 
 /* 手机壳 */
@@ -118,9 +117,8 @@ figcaption{font-size:12px;color:#9B9BA3;line-height:1.5}
 <figcaption><span class="tag mock">仿画</span>「屏幕」分区（开着时）</figcaption>
 </figure>
 <figure class="w240">
-<img src="../android/app/src/test/resources/roborazzi/dev.local.herdrchat.ui.MainShellKt.PhoneTabsSettingsTall390.W390dp_H1500dp.png" alt="整页设置（拉高）" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
-<div class="miss" style="aspect-ratio:390/640">真截图待重录<br>（评审返修后跑 recordRoborazziDebug 时生成）</div>
-<figcaption><span class="tag real">真截图</span>整页设置（390 × 1500dp 预览，这批新加的）。原来那张 600 × 832 的预览被浮动 Tab 栏截在「工具调用」分区，拍不到这一行。</figcaption>
+<img src="moshi-parity/after-01-settings-tall.png" alt="整页设置（拉高）">
+<figcaption><span class="tag real">真截图</span>整页设置（390 × 1500dp 预览，这批新加的；预览里开关是关着的）。原来那张 600 × 832 的预览被浮动 Tab 栏截在「工具调用」分区，拍不到这一行。</figcaption>
 </figure>
 </div>
 </section>
@@ -315,8 +313,7 @@ figcaption{font-size:12px;color:#9B9BA3;line-height:1.5}
 </div>
 <div class="cols">
 <figure class="w420">
-<img src="../android/app/src/test/resources/roborazzi/dev.local.herdrchat.ui.chat.ChatHeaderKt.ChatHeaderActivityPill600.W600dp.png" alt="头部带活动 pill" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
-<div class="miss" style="aspect-ratio:600/80">真截图待重录<br>（评审返修后跑 recordRoborazziDebug 时生成）</div>
+<img src="moshi-parity/after-07-header-pill.png" alt="头部带活动 pill">
 <figcaption><span class="tag real">真截图</span>头部：标题右边多一个 pill（机器人图形 + 在跑的数）——这批新加的预览</figcaption>
 </figure>
 <figure class="w420">
@@ -346,7 +343,7 @@ figcaption{font-size:12px;color:#9B9BA3;line-height:1.5}
 </section>
 
 <div class="foot">
-真截图都是这批落地时的基线图拷贝（在 <code>prototype/moshi-parity/</code>）：「改之前」两张取自 main 上这批之前的基线，「改之后」四张取自分支重录后的基线——冻结成拷贝是为了这页作为记录不跟着以后的基线漂移。<br>
+真截图都是这批落地时的基线图拷贝（在 <code>prototype/moshi-parity/</code>）：「改之前」两张取自 main 上这批之前的基线，「改之后」六张取自分支重录后的基线——冻结成拷贝是为了这页作为记录不跟着以后的基线漂移。<br>
 真机眼验清单（装机后）：环的读数与会话页头部第二行对得上 · 完成超 10 分钟的会话沉进「已归档」 · 翻上去出「跳到底部」钮、点了回底 · 长按正文出「已复制」 · 改文件的工具行点开见红绿 diff · 有子会话在跑时头部出 pill · 常亮开关开着不锁屏。
 </div>
 </body>
