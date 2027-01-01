@@ -173,7 +173,9 @@ internal fun ToolLogRow(
     // 点行：进行中的卡点不开；改动类工具开 / 收行下内联；其余开详情页
     val toggle: (() -> Unit)? = when {
         isLiveTool(tool) -> null
-        inline -> { { expanded = !expanded } }
+        inline -> {
+            { expanded = !expanded }
+        }
         else -> onOpen
     }
     Column(Modifier.fillMaxWidth()) {
