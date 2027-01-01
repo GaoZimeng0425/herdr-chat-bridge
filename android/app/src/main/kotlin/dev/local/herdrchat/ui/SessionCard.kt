@@ -10,8 +10,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -24,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -35,6 +37,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.local.herdrchat.chat.AgentKind
 import dev.local.herdrchat.chat.ContextTone
 import dev.local.herdrchat.chat.ContextUsage
 import dev.local.herdrchat.chat.SessionCardItem
@@ -48,15 +51,16 @@ import dev.local.herdrchat.chat.whereSpace
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
+import dev.local.herdrchat.ui.theme.Ty
 import kotlin.math.roundToInt
 
 /**
  * 会话卡片 v2（Inbox / 空间详情 / pad 左列共用，session-card-v2）：
- * - 左：36dp 空间首字母头像（空间身份色，不再挂点）
- * - 中：第一行 title / 第二行「空间 / tab」（纯数字显 #N）/ 第三行深灰小字「分支 · 模型 · effort」/
+ * - 左：36dp 上下文环（moshi-parity 04 换掉空间头像；环心写已用百分比，读不到只有轨道）+ 右下角 agent 小角标
+ * - 中：第一行 title / 第二行「空间身份点 + 空间 / tab」（纯数字显 #N）/ 第三行深灰小字「分支 · 模型 · effort」/
  *   单层子会话行（圆角竖折连线，每行独立可点）——全部单行省略、绝不折行
  * - 右：相对时间 / 四态状态标记（未读由绿点表达，无状态短字）/ 浅橘圆形 tools 角标
- * - 底：贴边 3dp 上下文用量进度条（裁进 16dp 卡片圆角；窗口为 0 不显示）
+ * - 底部贴边的上下文横条已撤（用量挪进左侧的环）
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -78,7 +82,7 @@ fun SessionCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 3.dp)
-            .clip(S.rowCard) // 总规矩 7：按压反馈与底部 3dp 进度条都裁进 16dp 圆角
+            .clip(S.rowCard) // 总规矩 7：按压反馈裁进 16dp 圆角
             .background(C.Surf, S.rowCard),
     ) {
         Row(
@@ -99,8 +103,8 @@ fun SessionCard(
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(cardInlineGap),
         ) {
-            // 左栏：空间头像（不挂点；认得出的 agent 右下角叠小角标）
-            SpaceAvatar(spacePrefix, Modifier.padding(top = 2.dp), app = agent.app)
+            // 左栏：上下文环（moshi-parity 04；读不到时只有轨道），认得出的 agent 右下角叠小角标
+            ContextRing(usage, app = agent.app, modifier = Modifier.padding(top = 2.dp))
 
             // 中栏：三行文字（全部单行截断）
             Column(Modifier.weight(1f)) {
@@ -113,14 +117,21 @@ fun SessionCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (whereText.isNotEmpty()) {
-                    Text(
-                        whereText,
-                        fontSize = 12.sp,
-                        color = C.T2,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(top = 3.dp),
-                    )
+                    ) {
+                        // 空间身份色（原在左侧头像上，头像换成环后挪到这里）：行首一枚小圆点，同名同色
+                        Box(Modifier.size(S.identityDot).background(spaceIdentityColor(spacePrefix), CircleShape))
+                        Text(
+                            whereText,
+                            fontSize = 12.sp,
+                            color = C.T2,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
+                    }
                 }
                 if (metaText.isNotEmpty()) {
                     Text(
@@ -171,10 +182,6 @@ fun SessionCard(
                     )
                 }
             }
-        }
-
-        if (usage != null) {
-            ContextUsageBar(usage)
         }
     }
 }
@@ -312,19 +319,63 @@ fun ToolsBadge(text: String) {
     }
 }
 
-/** 卡片底部贴边 3dp 上下文用量进度条：按用量上色（绿/黄/红），由外层卡片 clip 裁进底圆角。 */
+/**
+ * 上下文环（DESIGN.md `context-ring`，moshi-parity 04，对标 Moshi 卡片左侧的 context ring）：占原空间头像的位置
+ * （spacing.context-ring 36dp），轨道 context-bar-track、从 12 点顺时针按**已用**比例画弧——口径与全 app 一致
+ * （会话页头部第二行、用量页都写已用；Moshi 默认写剩余，这里不跟）；弧色 = 用量分档（`usageToneFor`，与原底部
+ * 横条同一套）。环心写已用百分比（取整）。读不到（窗口为 0）时只有轨道、不写字（安静留白）。
+ * 认得出的 agent 右下角照叠 agent 小角标（位置与原头像上一样）。不是按钮、没有按压态。
+ */
 @Composable
-private fun ContextUsageBar(usage: ContextUsage) {
-    // 读屏念出用量（「上下文已用 N%」）；没有窗口（usage 为 null）时整条不出现
-    val percent = (usage.ratio * 100).roundToInt()
-    UsageBar(
-        usage.ratio,
-        usage.tone,
-        Modifier
-            .fillMaxWidth()
-            .height(S.contextBarHeight)
-            .semantics { contentDescription = "上下文已用 $percent%" },
-    )
+fun ContextRing(usage: ContextUsage?, app: String, modifier: Modifier = Modifier) {
+    val percent = usage?.let { (it.ratio * 100).roundToInt() }
+    val label = percent?.let { "上下文已用 $it%" }
+    Box(
+        modifier = modifier
+            .size(S.contextRing)
+            .semantics { if (label != null) contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = S.contextRingStroke.toPx()
+            val inset = stroke / 2f
+            val arcSize = Size(size.width - stroke, size.height - stroke)
+            val topLeft = Offset(inset, inset)
+            drawArc(
+                color = C.ContextBarTrack,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke),
+            )
+            if (usage != null && usage.ratio > 0f) {
+                drawArc(
+                    color = usage.tone.color(),
+                    startAngle = -90f,
+                    sweepAngle = 360f * usage.ratio.coerceIn(0f, 1f),
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+            }
+        }
+        if (percent != null) {
+            Text(
+                "$percent",
+                fontSize = Ty.ringNumberSize,
+                fontWeight = FontWeight.SemiBold,
+                color = C.T1,
+                maxLines = 1,
+                style = LocalTextStyle.current.copy(lineHeightStyle = tightSingleLine),
+            )
+        }
+        AgentKind.of(app)?.let { kind ->
+            AgentBadge(kind, Modifier.align(Alignment.BottomEnd).offset(x = S.agentBadgeBleed, y = S.agentBadgeBleed))
+        }
+    }
 }
 
 /** 用量分档的颜色（上下文进度条与账户用量小条 / 用量页共用）：绿 / 黄 / 红。 */

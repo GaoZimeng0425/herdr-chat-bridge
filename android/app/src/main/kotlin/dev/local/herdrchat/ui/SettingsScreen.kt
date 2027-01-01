@@ -46,6 +46,8 @@ fun SettingsScreen(
     onToolVisibilityChange: (ToolVisibility) -> Unit = {},
     fontScale: FontScale = FontScale.Standard,
     onFontScaleChange: (FontScale) -> Unit = {},
+    keepScreenOn: Boolean = false,
+    onKeepScreenOnChange: (Boolean) -> Unit = {},
 ) {
     // 分组变多后小屏装不下：整页可滚
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -142,6 +144,18 @@ fun SettingsScreen(
             }
         }
         SetHint("隐藏 agent 执行的命令、修改与搜索；审批、提问与失败提示始终显示。")
+
+        // 屏幕（moshi-parity 01）：开着时列表页与会话页不熄屏——手机支在键盘边当状态板用（开关行同用量页的「提醒」行）
+        SectionHeader("屏幕")
+        SetRow(onClick = { onKeepScreenOnChange(!keepScreenOn) }) {
+            Text("保持屏幕常亮", fontSize = 14.5.sp, color = C.T1)
+            Box(Modifier.weight(1f))
+            Text(if (keepScreenOn) "开" else "关", fontSize = 12.5.sp, color = C.T2, modifier = Modifier.padding(end = 10.dp))
+            if (keepScreenOn) {
+                Icon(HerdrIcons.Check, contentDescription = "已开启", tint = C.Tint, modifier = Modifier.size(18.dp))
+            }
+        }
+        SetHint("开着时这个 app 在前台就不自动锁屏；离开 app 或切到后台照常。")
 
         SectionHeader("关于")
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

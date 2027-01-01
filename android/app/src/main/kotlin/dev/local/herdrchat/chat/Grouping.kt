@@ -8,6 +8,12 @@ data class AgentGroup(val title: String, val agents: List<Agent>)
 /** 「需要你」组标题：分组与胶囊角标计数共用，改文案不会让角标静默归零。 */
 const val NEEDS_YOU_GROUP = "需要你"
 
+/** 「已归档」组标题（moshi-parity 05）：分组与卡片组的可折叠标记共用。 */
+const val ARCHIVED_GROUP = "已归档"
+
+/** 完成的会话多久没人看就沉进「已归档」（照 Moshi 的 decay：完成 10 分钟后离开 Active）。 */
+const val DONE_ARCHIVE_AFTER_MS = 10 * 60_000L
+
 private val GROUP_ORDER = listOf(
     NEEDS_YOU_GROUP to listOf("blocked", "error"),
     "置顶" to listOf("__pinned__"),
@@ -23,15 +29,24 @@ private val GROUP_ORDER = listOf(
  */
 fun isUnread(a: Agent): Boolean = a.isAgent && a.state == "done" && a.turn > a.seen
 
+/**
+ * 完成的会话该不该归档（moshi-parity 05）：完成至今超过 [DONE_ARCHIVE_AFTER_MS] **且已读**——没看过的完成
+ * 留在「完成」等你看。stateSince 取不到（旧 bridge，为 0）不归档：说不准多久了，宁可留着。
+ */
+fun isArchived(a: Agent, nowMs: Long): Boolean =
+    a.state == "done" && !isUnread(a) && a.stateSince > 0 && nowMs - a.stateSince > DONE_ARCHIVE_AFTER_MS
+
 /** 组内未读在前、其余保持原序（稳定排序）。分组与组的顺序不受未读影响。 */
 private fun unreadFirst(list: List<Agent>): List<Agent> = list.sortedBy { if (isUnread(it)) 0 else 1 }
 
 /**
- * Inbox 分组（定稿 B）：需要你（blocked/error，blocked 在前）→ 置顶 → 回复中 → 空闲 → 完成。
+ * Inbox 分组（定稿 B）：需要你（blocked/error，blocked 在前）→ 置顶 → 回复中 → 空闲 → 完成 → 已归档。
  * 置顶条目只出现在置顶区；空组不出现。组内未读在前（见 [isUnread]）。
  * 无状态条目（如父会话已消失的孤儿非 agent 子终端）归入「空闲」，避免凭空消失。
+ * 「完成」一分为二（moshi-parity 05，见 [isArchived]）：10 分钟内或没看过的留在「完成」，更早的沉进「已归档」
+ * （组内最近完成的在前）；归档只是列表里的收起，不关会话、不改任何标签。[nowMs] 只为测试注入。
  */
-fun inboxGroups(agents: List<Agent>): List<AgentGroup> {
+fun inboxGroups(agents: List<Agent>, nowMs: Long = System.currentTimeMillis()): List<AgentGroup> {
     val groups = mutableListOf<AgentGroup>()
     val pinned = agents.filter { it.pinned }
     if (pinned.isNotEmpty()) groups += AgentGroup("置顶", unreadFirst(pinned))
@@ -41,6 +56,12 @@ fun inboxGroups(agents: List<Agent>): List<AgentGroup> {
             !a.pinned && (a.state in states || ("idle" in states && !a.isAgent && a.state == null))
         }
         if (inGroup.isEmpty()) continue
+        if (states == listOf("done")) {
+            val (archived, active) = inGroup.partition { isArchived(it, nowMs) }
+            if (active.isNotEmpty()) groups += AgentGroup(title, unreadFirst(active))
+            if (archived.isNotEmpty()) groups += AgentGroup(ARCHIVED_GROUP, archived.sortedByDescending { it.stateSince })
+            continue
+        }
         val sorted = if (states.first() == "blocked") {
             inGroup.sortedBy { if (it.state == "blocked") 0 else 1 } // blocked 在 error 前
         } else {

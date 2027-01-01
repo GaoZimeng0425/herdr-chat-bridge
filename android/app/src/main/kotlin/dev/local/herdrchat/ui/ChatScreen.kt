@@ -29,6 +29,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,6 +60,7 @@ import dev.local.herdrchat.chat.LiveBlock
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.StreamBlock
 import dev.local.herdrchat.chat.UiMessage
+import dev.local.herdrchat.chat.activityFor
 import dev.local.herdrchat.chat.adapterNotice
 import dev.local.herdrchat.chat.applyCommand
 import dev.local.herdrchat.chat.blockTimeLabels
@@ -92,6 +94,8 @@ import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.SessionInfo
 import dev.local.herdrchat.net.ToolDetail
 import dev.local.herdrchat.net.ToolResult
+import dev.local.herdrchat.ui.chat.ActivityPill
+import dev.local.herdrchat.ui.chat.ActivitySheet
 import dev.local.herdrchat.ui.chat.AutoLoadEarlier
 import dev.local.herdrchat.ui.chat.BlockMetaLine
 import dev.local.herdrchat.ui.chat.ChatHeader
@@ -110,6 +114,7 @@ import dev.local.herdrchat.ui.chat.ToolLogGroup
 import dev.local.herdrchat.ui.chat.UserBubble
 import dev.local.herdrchat.ui.chat.UserRail
 import dev.local.herdrchat.ui.chat.WaitingReplyRow
+import dev.local.herdrchat.ui.chat.longPressCopy
 import dev.local.herdrchat.ui.chat.rememberTailFollower
 import dev.local.herdrchat.ui.markdown.MarkdownContent
 import dev.local.herdrchat.ui.markdown.MdBody
@@ -120,6 +125,7 @@ import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * 会话页（消息样式对齐 T3 Code 手机端，2026-11-28）：AI 无气泡全文宽文字流（markdown 见
@@ -154,6 +160,8 @@ fun ChatScreen(
     loadToolDetail: (suspend (terminal: String, toolUseId: String) -> ToolDetail)?,
     showBack: Boolean = true,
     onRetryCommands: () -> Unit = {},
+    /** 活动 pill 的面板里点一条子会话：打开它（agent 进会话页、普通程序进只读终端画面，同列表卡片的分法；moshi-parity 07）。 */
+    onOpenAgent: (Agent) -> Unit = {},
 ) {
     val agent = snapshot.agents.firstOrNull { it.terminal == snapshot.openTerminal }
     // 确认卡标题里的名字（agent-adapters 02）：认不出的种类沿用「Claude」
@@ -161,6 +169,19 @@ fun ChatScreen(
     // 会话信息抽屉（session-info 02）：点头部开，取数时机见 SessionInfoDrawer
     var infoOpen by remember(snapshot.openTerminal) { mutableStateOf(false) }
     SessionInfoDrawer(open = infoOpen, agent = agent, load = loadSessionInfo, onDismiss = { infoOpen = false })
+    // 在跑的事（moshi-parity 07）：头部标题右边一颗 pill，点开列子会话与后台命令；换会话即关
+    val activity = remember(agent, snapshot.agents) { activityFor(agent, snapshot.agents) }
+    var activityOpen by remember(snapshot.openTerminal) { mutableStateOf(false) }
+    if (activityOpen && activity != null) {
+        ActivitySheet(
+            activity,
+            onOpenChild = { child ->
+                activityOpen = false
+                onOpenAgent(child)
+            },
+            onDismiss = { activityOpen = false },
+        )
+    }
     val context = LocalContext.current
     // `+` 开的面板（与手打 `/` 互不干扰）；换会话时关掉
     var paletteOpenedByButton by remember(snapshot.openTerminal) { mutableStateOf(false) }
@@ -245,6 +266,8 @@ fun ChatScreen(
             onOpenInfo = if (agent != null) ({ infoOpen = true }) else null,
             harness = sessionStatus?.kind?.let { kind -> { HarnessLogo(kind) } },
             status = sessionStatus?.let { status -> { text, chevron -> SessionStatusLine(text, status, chevron) } },
+            // 标题右边：有在跑的事时一颗活动 pill（moshi-parity 07）
+            trailing = activity?.let { current -> { ActivityPill(current.running) { activityOpen = true } } } ?: {},
         )
 
         // 消息区：失败重试 > 加载中 > 看不到内容的提示 > 空会话 > 消息列表（快照黑洞/断流时不再无声空白）。
@@ -366,6 +389,8 @@ fun ChatScreen(
                                         tools = block.tools,
                                         working = working || (replying && block.tools.any(::isLiveTool)),
                                         onOpen = if (loadTool != null) ({ tool -> detailFor = tool }) else null,
+                                        // 改动类工具的行点开先内联看 diff（moshi-parity 06）
+                                        loadDetail = loadTool?.let { load -> { id -> load(snapshot.openTerminal.orEmpty(), id) } },
                                     )
                                     is DisplayBlock.Notice -> NoticeRow(block.notice)
                                     is DisplayBlock.Images -> ChatImageColumn(block.refs, images)
@@ -410,6 +435,18 @@ fun ChatScreen(
                         saidMarks + placeholderMarks(liveSplit.placeholders, placeholdersFrom) { liveBlockKey(it.id) }
                     }
                     UserRail(marks, follower, Modifier.fillMaxSize())
+                    // 「跳到底部」（moshi-parity 02）：不贴着末尾时右下浮出，点一下回末尾并恢复跟底
+                    if (!follower.atLatest) {
+                        val scope = rememberCoroutineScope()
+                        FloatingGlassButton(
+                            icon = HerdrIcons.JumpToBottom,
+                            onClick = { scope.launch { follower.returnToTail() } },
+                            label = "跳到底部",
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = S.jumpBottomEnd, bottom = S.jumpBottomInset),
+                        )
+                    }
                     if (snapshot.loadingEarlier) {
                         EarlierLoadingBadge(Modifier.align(Alignment.TopCenter))
                     }
@@ -552,8 +589,11 @@ private const val LIVE_TAIL_OFFSET = 1 shl 20
  *  打字光标（mods-live-channel 07）：亮灭跟着 Mods 的「说完了」（turn_done），不再挂会话状态——2026-11-28 撤掉
  *  旧光标正是因为它单独占一行、消失时机做不准；现在贴在最后一个字后面，只在 [cursor] 时画。 */
 @Composable
+/** AI 正文（落盘的 markdown；流式时两段式）。长按复制原文（moshi-parity 03，[longPressCopy]）。 */
 private fun AiRich(text: String, streaming: Boolean, cursor: Boolean = false) {
-    if (streaming) AiStreaming(text, cursor) else MarkdownContent(text)
+    Box(Modifier.longPressCopy(text)) {
+        if (streaming) AiStreaming(text, cursor) else MarkdownContent(text)
+    }
 }
 
 /** 流式两段式（02 票）：已闭合块各自 Markdown——未变块靠 key(index, block) 整体 skip

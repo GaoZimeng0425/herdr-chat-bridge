@@ -105,6 +105,8 @@ internal fun MainShell(
                         onToolVisibilityChange = vm::setToolVisibility,
                         fontScale = snapshot.fontScale,
                         onFontScaleChange = vm::setFontScale,
+                        keepScreenOn = snapshot.keepScreenOn,
+                        onKeepScreenOnChange = vm::setKeepScreenOn,
                     )
                     sel == null -> EmptyState("从左侧选择一个会话")
                     else -> {
@@ -126,6 +128,8 @@ internal fun MainShell(
                             loadSessionInfo = vm::sessionInfo,
                             loadImage = vm::projectedImage,
                             loadToolDetail = vm::toolDetail,
+                            // 活动 pill 的面板里点子会话（moshi-parity 07）：双栏 = 选中它（普通程序子会话由 onSelect 整页推终端画面）
+                            onOpenAgent = onSelect,
                         )
                         // 右栏显示这个会话时才算「在眼前」（切到设置就不算）：写已读只认真可见
                         ChatVisibility(sel, onVisibleChange = vm::setChatVisible)
@@ -149,6 +153,7 @@ internal fun MainShell(
             onOpen = onOpen,
             onToolVisibilityChange = vm::setToolVisibility,
             onFontScaleChange = vm::setFontScale,
+            onKeepScreenOnChange = vm::setKeepScreenOn,
             onOpenSpace = onOpenSpace,
             onOpenSearch = onOpenSearch,
             onOpenUsage = onOpenUsage,
@@ -188,6 +193,7 @@ private fun PhoneTabs(
     onOpenUsage: () -> Unit = {},
     onToolVisibilityChange: (ToolVisibility) -> Unit = {},
     onFontScaleChange: (FontScale) -> Unit = {},
+    onKeepScreenOnChange: (Boolean) -> Unit = {},
     createSheet: CreateSheetUi = CreateSheetUi(),
     onOpenCreate: () -> Unit = {},
     onCreateSession: (NewSessionDraft) -> Unit = {},
@@ -214,6 +220,8 @@ private fun PhoneTabs(
                     onToolVisibilityChange = onToolVisibilityChange,
                     fontScale = snapshot.fontScale,
                     onFontScaleChange = onFontScaleChange,
+                    keepScreenOn = snapshot.keepScreenOn,
+                    onKeepScreenOnChange = onKeepScreenOnChange,
                 )
             }
         }

@@ -34,6 +34,7 @@ import dev.local.herdrchat.chat.Segment
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.chat.segmentParts
+import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.ui.markdown.MarkdownContent
 import dev.local.herdrchat.ui.markdown.MarkdownTone
 import dev.local.herdrchat.ui.theme.C
@@ -54,10 +55,17 @@ internal fun UserBubble(
     images: ChatImages = ChatImages.Placeholder,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        // 长按气泡复制你说的原文（moshi-parity 03）：各段文字按空行接起来，图片不带
+        val plainText = remember(message.id, message.parts) {
+            message.parts.filterIsInstance<Part.Text>().joinToString("\n\n") { it.text }
+        }
         Surface(
             color = C.Bubble,
             shape = S.userBubble,
-            modifier = Modifier.widthIn(max = maxWidth * USER_BUBBLE_MAX_WIDTH).alpha(if (waiting) C.WaitingAlpha else 1f),
+            modifier = Modifier
+                .widthIn(max = maxWidth * USER_BUBBLE_MAX_WIDTH)
+                .alpha(if (waiting) C.WaitingAlpha else 1f)
+                .longPressCopy(plainText),
         ) {
             Column(Modifier.padding(horizontal = S.userBubblePaddingH, vertical = S.userBubblePaddingV)) {
                 for (segment in segmentParts(message.parts)) {

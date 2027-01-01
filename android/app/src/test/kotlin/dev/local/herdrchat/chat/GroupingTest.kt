@@ -18,6 +18,7 @@ class GroupingTest {
         tools: Long = 0,
         turn: Long = 0,
         seen: Long = 0,
+        stateSince: Long = 0L,
     ) = Agent(
         terminal = t,
         title = t,
@@ -27,6 +28,7 @@ class GroupingTest {
         tools = tools,
         turn = turn,
         seen = seen,
+        stateSince = stateSince,
     )
 
     @Test
@@ -126,5 +128,48 @@ class GroupingTest {
             a("t3", where = "M / 3", state = "done", turn = 5, seen = 4),
         )
         assertEquals(listOf("t2", "t3", "t1"), spaceSessionGroups(agents, Space(name = "M")).single().cards.map { it.agent.terminal })
+    }
+
+    // 归档（moshi-parity 05，照 Moshi 的 decay）：完成的会话 10 分钟后离开「完成」沉进「已归档」；没看过的完成留着
+
+    @Test
+    fun `完成 10 分钟内留在完成组 超过且已读沉进已归档 没看过的留着`() {
+        val now = 1_000_000_000L
+        val fresh = a("d1", state = "done", turn = 1, seen = 1, stateSince = now - 5 * 60_000L)
+        val oldSeen = a("d2", state = "done", turn = 1, seen = 1, stateSince = now - DONE_ARCHIVE_AFTER_MS - 1)
+        val oldUnread = a("d3", state = "done", turn = 2, seen = 1, stateSince = now - DONE_ARCHIVE_AFTER_MS - 1)
+        val groups = inboxGroups(listOf(fresh, oldSeen, oldUnread), nowMs = now)
+        assertEquals(listOf("完成", "已归档"), groups.map { it.title })
+        assertEquals(listOf("d3", "d1"), groups[0].agents.map { it.terminal }) // 未读在前
+        assertEquals(listOf("d2"), groups[1].agents.map { it.terminal })
+    }
+
+    @Test
+    fun `stateSince 取不到的完成不归档 说不准多久了宁可留着`() {
+        val now = 1_000_000_000L
+        val unknown = a("d1", state = "done", turn = 1, seen = 1, stateSince = 0L)
+        val groups = inboxGroups(listOf(unknown), nowMs = now)
+        assertEquals(listOf("完成"), groups.map { it.title })
+    }
+
+    @Test
+    fun `已归档组排在最后 组内最近完成的在前`() {
+        val now = 1_000_000_000L
+        val older = a("d1", state = "done", turn = 1, seen = 1, stateSince = now - DONE_ARCHIVE_AFTER_MS * 3)
+        val newer = a("d2", state = "done", turn = 1, seen = 1, stateSince = now - DONE_ARCHIVE_AFTER_MS * 2)
+        val working = a("w", state = "working", stateSince = now)
+        val groups = inboxGroups(listOf(older, working, newer), nowMs = now)
+        assertEquals(listOf("回复中", "已归档"), groups.map { it.title })
+        assertEquals(listOf("d2", "d1"), groups[1].agents.map { it.terminal })
+    }
+
+    @Test
+    fun `已归档组带可折叠标记 其它组没有`() {
+        val now = 1_000_000_000L
+        val old = a("d1", state = "done", turn = 1, seen = 1, stateSince = now - DONE_ARCHIVE_AFTER_MS * 2)
+        val fresh = a("d2", state = "done", turn = 1, seen = 1, stateSince = now)
+        val groups = inboxSessionGroups(listOf(old, fresh))
+        assertEquals(listOf("完成", ARCHIVED_GROUP), groups.map { it.title })
+        assertEquals(listOf(false, true), groups.map { it.collapsible })
     }
 }

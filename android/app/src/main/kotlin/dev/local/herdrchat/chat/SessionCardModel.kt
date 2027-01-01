@@ -9,10 +9,11 @@ data class SessionCardItem(
     val children: List<Agent> = emptyList(),
 )
 
-/** 分组后的会话卡片列表（Inbox 与空间详情共用）。 */
+/** 分组后的会话卡片列表（Inbox 与空间详情共用）。[collapsible] = 默认收起、点标题展开（「已归档」，moshi-parity 05）。 */
 data class SessionCardGroup(
     val title: String,
     val cards: List<SessionCardItem>,
+    val collapsible: Boolean = false,
 )
 
 /** 会话卡右侧与子会话行的四态状态标记（不再显状态短字，未读由 DoneUnread 表达）。 */
@@ -35,6 +36,16 @@ enum class ContextTone { Low, Medium, High }
 
 data class ContextUsage(val ratio: Float, val tone: ContextTone)
 
+/** AgentGroup → 卡片组：带上各根的子会话；「已归档」那一组标成可折叠（moshi-parity 05）。 */
+private fun List<AgentGroup>.toCardGroups(childrenByRoot: Map<String, List<Agent>>): List<SessionCardGroup> =
+    map { g ->
+        SessionCardGroup(
+            title = g.title,
+            cards = g.agents.map { root -> SessionCardItem(root, childrenByRoot[root.terminal].orEmpty()) },
+            collapsible = g.title == ARCHIVED_GROUP,
+        )
+    }
+
 /**
  * 把完整终端列表归拢成「顶层卡 + 单层子会话」，并按 Inbox 分组序输出。
  *
@@ -44,14 +55,9 @@ data class ContextUsage(val ratio: Float, val tone: ContextTone)
  *   按列表出现顺序破环，绝不死循环、不丢条目。
  * - 子会话不参与顶层分组（跟着父卡走）。
  */
-fun inboxSessionGroups(agents: List<Agent>): List<SessionCardGroup> {
+fun inboxSessionGroups(agents: List<Agent>, nowMs: Long = System.currentTimeMillis()): List<SessionCardGroup> {
     val (roots, childrenByRoot) = nestSessions(agents)
-    return inboxGroups(roots).map { g ->
-        SessionCardGroup(
-            title = g.title,
-            cards = g.agents.map { root -> SessionCardItem(root, childrenByRoot[root.terminal].orEmpty()) },
-        )
-    }
+    return inboxGroups(roots, nowMs).toCardGroups(childrenByRoot)
 }
 
 /**
@@ -61,7 +67,7 @@ fun inboxSessionGroups(agents: List<Agent>): List<SessionCardGroup> {
  * - 若有跨空间孤儿（父卡不在这个空间，但子会话及其后代在这个空间或挂在它们下面），
  *   对这批孤儿集合再跑一次归拢，使孙辈挂回最近在这个空间成卡的祖先下面、不拆成多张卡。
  */
-fun spaceSessionGroups(allAgents: List<Agent>, space: Space): List<SessionCardGroup> {
+fun spaceSessionGroups(allAgents: List<Agent>, space: Space, nowMs: Long = System.currentTimeMillis()): List<SessionCardGroup> {
     val (allRoots, allChildren) = nestSessions(allAgents)
     val rootsInSpace = allRoots.filter { agentInSpace(it, space) }
     val ownedBySpaceRoots = HashSet<String>(rootsInSpace.size * 2).apply {
@@ -91,12 +97,7 @@ fun spaceSessionGroups(allAgents: List<Agent>, space: Space): List<SessionCardGr
 
     val combinedRoots = (rootsInSpace + orphanRoots).sortedBy { tabNo(it) }
     val combinedChildren = allChildren + orphanChildren
-    return inboxGroups(combinedRoots).map { g ->
-        SessionCardGroup(
-            title = g.title,
-            cards = g.agents.map { root -> SessionCardItem(root, combinedChildren[root.terminal].orEmpty()) },
-        )
-    }
+    return inboxGroups(combinedRoots, nowMs).toCardGroups(combinedChildren)
 }
 
 /**

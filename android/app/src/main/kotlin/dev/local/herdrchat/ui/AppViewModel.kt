@@ -37,6 +37,7 @@ import dev.local.herdrchat.chat.show
 import dev.local.herdrchat.chat.toRequest
 import dev.local.herdrchat.chat.withPinOverrides
 import dev.local.herdrchat.fontScaleKey
+import dev.local.herdrchat.keepScreenOnKey
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.BridgeState
@@ -127,6 +128,8 @@ data class Snapshot(
     val accountUsage: dev.local.herdrchat.net.AccountUsage? = null,
     /** 用量页「额度恢复时提醒我」开关（本票只存设置，提醒怎么发另议）。 */
     val usageReminder: Boolean = false,
+    /** 设置页「保持屏幕常亮」（moshi-parity 01）：开着时根布局挂 keepScreenOn，列表页与会话页不熄屏。 */
+    val keepScreenOn: Boolean = false,
     /** 普通程序子会话只读终端画面（session-card-v2：按需读屏 + 手动刷新，无轮询）。 */
     val terminalScreenTerminal: String? = null,
     val terminalScreen: TerminalScreenUi = TerminalScreenUi.Loading,
@@ -176,6 +179,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
     private var toolVisibility: ToolVisibility = ToolVisibility.ShowAll
     private var fontScale: FontScale = FontScale.Standard
     private var usageReminder = false
+    private var keepScreenOn = false
 
     // 下面几个也是 publish 与偏好订阅要用的，得排在 init 前面：偏好已经在内存里时（小部件刚在同一个进程里刷新过），
     // 订阅会在构造的半路上就收到它，排在后面的字段那时还是 null，打开 app 就崩（2026-12-27 测试撞出来的）
@@ -317,6 +321,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 toolVisibility = ToolVisibility.fromRaw(prefs[stringPreferencesKey("toolCallVisibility")])
                 fontScale = FontScale.fromRaw(prefs[fontScaleKey])
                 usageReminder = prefs[usageReminderKey] ?: false
+                keepScreenOn = prefs[keepScreenOnKey] ?: false
                 prefsLoaded = true
                 // 未配置 = 引导页：不弹横幅（已挂着的也撤下）
                 val onboarding = url.isBlank() || token.isBlank()
@@ -722,6 +727,11 @@ class AppViewModel(private val context: Context) : ViewModel() {
         viewModelScope.launch { context.bridgePrefs.edit { it[usageReminderKey] = on } }
     }
 
+    /** 设置页「保持屏幕常亮」（moshi-parity 01）：只落盘，由偏好收集器汇入快照。 */
+    fun setKeepScreenOn(on: Boolean) {
+        viewModelScope.launch { context.bridgePrefs.edit { it[keepScreenOnKey] = on } }
+    }
+
     /** 工具调用可见性：只落盘，由偏好收集器汇入快照。 */
     fun setToolVisibility(visibility: ToolVisibility) {
         viewModelScope.launch {
@@ -806,6 +816,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             fontScale = fontScale,
             accountUsage = store.accountUsage,
             usageReminder = usageReminder,
+            keepScreenOn = keepScreenOn,
             terminalScreenTerminal = terminalScreenTerminal,
             terminalScreen = terminalScreenUi,
             topSlot = topSlot,

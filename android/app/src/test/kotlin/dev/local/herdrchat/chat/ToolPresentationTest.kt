@@ -1,8 +1,12 @@
 package dev.local.herdrchat.chat
 
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.ToolDetail
+import dev.local.herdrchat.net.ToolDetailSection
 import dev.local.herdrchat.net.ToolResult
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 工具呈现规则（对齐 T3 Code）：种类、行标签、整组汇总、可见性过滤。 */
@@ -130,5 +134,26 @@ class ToolPresentationTest {
         assertEquals(ToolVisibility.ShowAll, ToolVisibility.fromRaw(null))
         assertEquals(ToolVisibility.ShowAll, ToolVisibility.fromRaw("nonsense"))
         assertEquals(ToolVisibility.Zen, ToolVisibility.fromRaw("Zen"))
+    }
+
+    // —— 内联改动（moshi-parity 06）：改动类工具的卡点开先在行下看 diff ——
+
+    @Test fun inlineDiffOnlyForLandedEditTools() {
+        assertTrue(showsInlineDiff(tool("t1", "Edit", "改 ChatScreen.kt")))
+        assertTrue(showsInlineDiff(tool("t1", "mcp__fs__apply_patch")))
+        assertFalse("命令类不开内联", showsInlineDiff(tool("t1", "Bash")))
+        assertFalse("读取类不开内联", showsInlineDiff(tool("t1", "Read")))
+        // 进行中的卡没有调用号、取不到详情
+        assertFalse(showsInlineDiff(tool("live:x1", "Edit", "改 a.ts")))
+    }
+
+    @Test fun inlineSectionsKeepOnlyDiffSectionsInOrder() {
+        val file = ToolDetailSection(ToolDetailSection.Kind.Text, "文件", "a.ts")
+        val diff1 = ToolDetailSection(ToolDetailSection.Kind.Diff, "改动", "- old\n+ new")
+        val note = ToolDetailSection(ToolDetailSection.Kind.Note, "说明", "x")
+        val diff2 = ToolDetailSection(ToolDetailSection.Kind.Diff, "改动", "@@ -1 +1 @@\n- a\n+ b")
+        val detail = ToolDetail(name = "Edit", ok = true, sections = listOf(file, diff1, note, diff2))
+        assertEquals(listOf(diff1, diff2), inlineDiffSections(detail))
+        assertEquals(emptyList<ToolDetailSection>(), inlineDiffSections(ToolDetail("Edit", true, listOf(file))))
     }
 }

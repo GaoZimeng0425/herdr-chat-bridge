@@ -72,6 +72,9 @@ object HerdrIcons {
     /** 只读终端画面页手动刷新。 */
     val Refresh = IconVectors.Refresh
 
+    /** 会话页「跳到底部」浮动钮（moshi-parity 02）。 */
+    val JumpToBottom = IconVectors.VerticalAlignBottom
+
     // —— 命令面板行的来源图标徽（2026-12-03） ——
     /** 命令来源图标：内置=终端 / 插件=拼图 / 技能=闪电（与工具行同一枚）/ MCP=集线器。 */
     val SourceBuiltin = IconVectors.Terminal

@@ -142,6 +142,20 @@ internal class TailFollower(
     }
 
     /**
+     * 「跳到底部」钮（moshi-parity 02）：不管翻到哪，瞬移回末项尾部并恢复跟底——之后新内容照常贴着底部走。
+     * 先 snap 到末项（一步到位，不逐屏拨），末项高过视口时再把它的尾部拨进来；停下后的那次「滚动停了」
+     * 不再裁定（否则末项高过视口时会被判成「离底远」而停跟）。
+     */
+    suspend fun returnToTail() {
+        val last = listState.layoutInfo.totalItemsCount - 1
+        if (last >= 0) listState.scrollToItem(last)
+        followToTail()
+        following = true
+        moving = false
+        landed = true
+    }
+
+    /**
      * 自己发了一句（或重发）：不管刚才翻到哪，回到末尾——发完要看得见自己那条。
      * 出现了上一刻不在列表里的占位才算：占位被正式消息替换只会让集合变小（哪怕「最后一条占位」
      * 因此换成了更早的那条），那不是新发送。

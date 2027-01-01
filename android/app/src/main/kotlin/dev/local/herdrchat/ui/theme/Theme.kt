@@ -94,6 +94,10 @@ object S {
     val listClearance = 88.dp // glass.list-clearance：列表底部给悬浮胶囊留的空隙（Inbox / Spaces / 空间详情 / 搜索页）
     val fab = 40.dp // spacing.fab：浮动操作按钮的视觉外径（全圆；2026-12-19 用户嫌 56 大缩到 48，12-20 定 28，12-28 用户嫌小定 40；触达层另算，见 Common.kt Fab）
     val fabGlyph = 20.dp // spacing.fab-glyph：按钮里的「+」（与输入栏的 + 同大）
+    val floatingGlyph = 36.dp // spacing.floating-glyph：玻璃浮动钮的视觉外径（全圆；次级，压在内容之上；触达层另算，见 Common.kt FloatingGlassButton；moshi-parity 02）
+    val floatingGlyphIcon = 18.dp // spacing.floating-glyph-icon：玻璃浮动钮里的图形
+    val jumpBottomEnd = 16.dp // spacing.jump-bottom：会话页「跳到底部」钮的视觉圆距消息区右缘
+    val jumpBottomInset = 10.dp // spacing.jump-bottom：同上，距消息区底边（渐隐那一段之上）
     val fabEnd = 16.dp // spacing.fab-end：按钮视觉圆距屏幕（或 pad 左栏）右缘（触达层比它再往外多 4dp）
     val fabBottom = listClearance // spacing.fab-bottom：按钮视觉圆底边 = 悬浮胶囊之上再空 14（胶囊底距 14 + 高 60 + 空隙 14；触达层再往下多 4dp，离胶囊顶还有 10dp）
     val listClearanceWithFab = fabBottom + fab + 14.dp // spacing.list-clearance-with-fab：带浮动按钮的列表底部预留（末项完整滚出按钮范围；new-space-and-session 03）
@@ -124,7 +128,9 @@ object S {
     val sheetGrabWidth = 36.dp // spacing.sheet-grab：底部抽屉顶端拖拽把手宽（全圆；session-info 02）
     val sheetGrabHeight = 4.dp // spacing.sheet-grab：同上，把手高
     val infoRowV = 8.dp // spacing.info-row：会话信息抽屉每行上下内距（session-info 02）
-    val contextBarHeight = 3.dp // spacing.context-bar-height：会话卡底部贴边用量进度条高度（session-card-v2）
+    val contextRing = 36.dp // spacing.context-ring：会话卡左侧上下文环的外径（占原空间头像的位置；moshi-parity 04 换掉底部 3dp 横条）
+    val contextRingStroke = 3.dp // spacing.context-ring-stroke：上下文环的线宽（轨道与弧同宽，弧圆头）
+    val identityDot = 8.dp // spacing.identity-dot：会话卡第二行行首的空间身份点（头像换成环后身份色挪到这里；同名同色）
     val statusIndicatorBox = 12.dp // spacing.status-indicator：会话卡右侧状态标记占位格
     val toolsBadgeMin = 18.dp // spacing.tools-badge-min：tools 圆形角标最小宽高
     val iconBadge = 24.dp // spacing.icon-badge：图标徽外径（命令面板行的来源图标，全圆玻璃底）
@@ -187,6 +193,7 @@ object Ty {
     val badgeHeight = 14.sp // typography.badge-text：会话页头部第二行模型小签的高——12sp 文字自己的字身框（ascent + descent ≈ 14sp），不吃这一行 16sp 行高多出来的上下留白；用 sp——随字号缩放
     val captionSize = 12.sp // md.caption：等宽——工具调用详情的正文（tool-detail）
     val captionLine = 16.sp
+    val ringNumberSize = 11.sp // typography.ring-number：会话卡上下文环心的已用百分比（semibold；moshi-parity 04）
     val labelSize = 13.sp // md.label：次要标签（「展开」）
     val rowSize = 14.sp // md.row：工具行标签、进行中的思考预览
     val rowLine = 19.sp

@@ -489,6 +489,45 @@ fun Fab(onClick: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 /**
+ * 玻璃浮动钮（DESIGN.md `floating-glyph`，moshi-parity 02）：压在内容之上的**次级**圆形按钮——悬浮玻璃材质
+ * （glass.veil 底 + glass.stroke 描边，同悬浮 Tab 栏 / 「加载更早」胶囊），里面一枚 secondary 色图形；
+ * 主按钮仍走 [Fab]（浅底黑字，总规矩 4）。触达分层与 [Fab] 同理：外层最小交互尺寸的触达层自己 clickable，
+ * 内层 spacing.floating-glyph 的视觉圆画按压反馈、裁进圆（总规矩 7）。
+ * 调用方给的 padding 量的是视觉圆（offset 把触达层多出的那一圈推回去）。
+ */
+@Composable
+fun FloatingGlassButton(
+    icon: ImageVector,
+    onClick: () -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    val touchSize = LocalMinimumInteractiveComponentSize.current
+    val touchInset = (touchSize - S.floatingGlyph).coerceAtLeast(0.dp) / 2
+    val interactions = remember { MutableInteractionSource() }
+    Box(
+        modifier
+            .offset(x = touchInset, y = touchInset)
+            .size(touchSize)
+            .clickable(interactionSource = interactions, indication = null, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(S.floatingGlyph)
+                .clip(CircleShape) // 总规矩 7：裁形在 background / indication 之前
+                .background(C.GlassVeil, CircleShape)
+                .border(1.dp, C.GlassStroke, CircleShape)
+                .indication(interactions, LocalIndication.current),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = C.T2, modifier = Modifier.size(S.floatingGlyphIcon))
+        }
+    }
+}
+
+/**
  * 文本输入框（DESIGN.md `text-field`）：M3 TextField 换皮——surface-row 底、text-field 16dp 圆角、无指示线、
  * 13sp primary；占位 12sp tertiary。单行默认；多行时至多 4 行（再长内滚）。目录这类路径用默认的路径键盘。
  */

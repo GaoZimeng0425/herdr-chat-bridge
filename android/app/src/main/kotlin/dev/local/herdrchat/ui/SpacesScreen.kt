@@ -94,6 +94,8 @@ fun SpaceRow(space: Space, onClick: () -> Unit) {
 fun SpaceInnerScreen(snapshot: Snapshot, space: String, onBack: () -> Unit, onOpen: (Agent) -> Unit) {
     val target = spaceByKey(snapshot.spaces, space)
     val groups = if (target != null) spaceSessionGroups(snapshot.agents, target) else emptyList()
+    // 「已归档」可折叠分组的展开状态（moshi-parity 05，与 Inbox 同一件）
+    val (expandedGroups, toggleGroup) = rememberExpandedGroups()
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
             IconButton(onClick = onBack) {
@@ -106,7 +108,7 @@ fun SpaceInnerScreen(snapshot: Snapshot, space: String, onBack: () -> Unit, onOp
             // 悬浮胶囊 + 浮动「+」留隙（spacing.list-clearance-with-fab，new-space-and-session 03）
             contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = S.listClearanceWithFab),
         ) {
-            sessionCardItems(groups, onOpen)
+            sessionCardItems(groups, onOpen, expandedGroups, toggleGroup)
         }
     }
 }

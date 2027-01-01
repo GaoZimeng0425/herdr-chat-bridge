@@ -5,7 +5,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,8 +26,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,24 +42,30 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.local.herdrchat.chat.ToolKind
+import dev.local.herdrchat.chat.inlineDiffSections
 import dev.local.herdrchat.chat.isLiveTool
+import dev.local.herdrchat.chat.showsInlineDiff
 import dev.local.herdrchat.chat.toolGroupSummary
 import dev.local.herdrchat.chat.toolKind
 import dev.local.herdrchat.chat.toolLabel
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.ToolDetail
 import dev.local.herdrchat.ui.AppToast
 import dev.local.herdrchat.ui.HerdrIcons
 import dev.local.herdrchat.ui.markdown.MarkdownContent
+import dev.local.herdrchat.ui.markdown.Mono
 import dev.local.herdrchat.ui.markdown.mdShimmer
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
 import dev.local.herdrchat.ui.theme.Ty
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /** 工具种类的图标（T3 Code workRowSymbolName 的 Android 侧对应物）。 */
@@ -82,7 +93,8 @@ private fun groupHeaderIcon(tools: List<Part.Tool>): ImageVector {
  * - 单次调用不设组头，直接是那一行；
  * - 多次调用默认收成一行组头——进行中显示当前在跑的那件事（带微光），结束后是整组汇总；
  * - 点组头展开成逐行列表（限高 [S.toolGroupMax]，超出内滚、溢出侧的边缘渐隐），再点某一行打开这次调用的详情（tool-detail）；
- *   进行中的卡（还没落盘、没有调用号）点不开。
+ *   进行中的卡（还没落盘、没有调用号）点不开。改动类工具的行（[showsInlineDiff]，moshi-parity 06）给了 [loadDetail] 时
+ *   点开先在行下内联看 diff，不从这里跳详情页。
  * 审批 / 提问 / 错误提示不走这里（它们是独立面板，始终显示）。
  */
 @Composable
@@ -92,12 +104,17 @@ internal fun ToolLogGroup(
     initiallyExpanded: Boolean = false,
     /** 点一行打开这次调用的详情（tool-detail）；null = 行不可点。 */
     onOpen: ((Part.Tool) -> Unit)? = null,
+    /** 按调用号取详情（行下内联改动用，moshi-parity 06）；null = 没有内联。 */
+    loadDetail: (suspend (toolUseId: String) -> ToolDetail)? = null,
 ) {
     if (tools.isEmpty()) return
     val liveTool = if (working) tools.lastOrNull { it.result == null } else null
     val live = liveTool != null
+    val loaderFor: (Part.Tool) -> (suspend () -> ToolDetail)? =
+        loadDetail?.let { load -> { tool -> { load(tool.toolUseId) } } } ?: { null }
     if (tools.size == 1) {
-        ToolLogRow(tools.single(), live = live, onOpen = onOpen?.let { open -> { open(tools.single()) } })
+        val single = tools.single()
+        ToolLogRow(single, live = live, onOpen = onOpen?.let { open -> { open(single) } }, loadDetail = loaderFor(single))
         return
     }
     var expanded by rememberSaveable(tools.joinToString(",") { it.toolUseId }) { mutableStateOf(initiallyExpanded) }
@@ -117,17 +134,23 @@ internal fun ToolLogGroup(
                 .verticalScroll(scroll),
             verticalArrangement = Arrangement.spacedBy(S.toolGap),
         ) {
-            tools.forEach { ToolLogRow(it, live = false, onOpen = onOpen?.let { open -> { open(it) } }) }
+            tools.forEach { ToolLogRow(it, live = false, onOpen = onOpen?.let { open -> { open(it) } }, loadDetail = loaderFor(it)) }
         }
     }
 }
 
 /**
  * 单次工具调用：图标 + 标签（服务端给的摘要）+ 失败标记 + 展开箭头；点开看这次调用的详情（[onOpen]，进行中的卡没有、
- * 点不开），长按复制摘要与预览。
+ * 点不开），长按复制摘要与预览。改动类工具（[showsInlineDiff]）给了 [loadDetail] 时点开是在行下内联看 diff
+ * （[InlineDiff]，moshi-parity 06），详情页从内联块末尾进。
  */
 @Composable
-internal fun ToolLogRow(tool: Part.Tool, live: Boolean, onOpen: (() -> Unit)? = null) {
+internal fun ToolLogRow(
+    tool: Part.Tool,
+    live: Boolean,
+    onOpen: (() -> Unit)? = null,
+    loadDetail: (suspend () -> ToolDetail)? = null,
+) {
     var copied by remember { mutableStateOf(false) }
     // 「已复制」只亮一下（T3 1.2 秒后复位）
     LaunchedEffect(copied) {
@@ -139,21 +162,105 @@ internal fun ToolLogRow(tool: Part.Tool, live: Boolean, onOpen: (() -> Unit)? = 
     val preview = tool.result?.preview?.takeIf { it.isNotBlank() }
     val failed = tool.result?.ok == false
     val context = LocalContext.current
-    WorkLogRow(
-        icon = toolIcon(toolKind(tool.name)),
-        iconTint = if (failed) C.Danger.copy(alpha = 0.4f) else C.FgMuted,
-        live = live,
-        expanded = false,
-        opensDetail = true,
-        failed = failed,
-        copied = copied,
-        label = toolLabel(tool),
-        onToggle = if (isLiveTool(tool)) null else onOpen,
-        onLongPress = {
-            copyText(context, listOfNotNull(tool.summary.takeIf { it.isNotBlank() }, preview).joinToString("\n"))
-            copied = true
-        },
-    )
+    val inline = loadDetail != null && showsInlineDiff(tool)
+    var expanded by rememberSaveable(tool.toolUseId) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        WorkLogRow(
+            icon = toolIcon(toolKind(tool.name)),
+            iconTint = if (failed) C.Danger.copy(alpha = 0.4f) else C.FgMuted,
+            live = live,
+            expanded = expanded,
+            opensDetail = !inline,
+            failed = failed,
+            copied = copied,
+            label = toolLabel(tool),
+            onToggle = when {
+                isLiveTool(tool) -> null
+                inline -> { expanded = !expanded }
+                else -> onOpen
+            },
+            onLongPress = {
+                copyText(context, listOfNotNull(tool.summary.takeIf { it.isNotBlank() }, preview).joinToString("\n"))
+                copied = true
+            },
+        )
+        if (inline && expanded && loadDetail != null) {
+            InlineDiff(load = loadDetail, onOpenFull = onOpen)
+        }
+    }
+}
+
+/**
+ * 行下的内联改动（DESIGN.md `inline-diff`，moshi-parity 06，对标 Moshi Patch 卡展开的红绿块）：展开时按调用号取一次详情，
+ * 只画改动段（逐行着色同工具详情页：加 md-success、删 md-danger、`@@` tint），等宽 md-caption 刻度、代码块底与外框、
+ * 限高 tool-group-max 内滚（溢出侧渐隐）；缩进同思考块正文。末尾一行「完整详情 ›」开整屏详情页（tool-detail）。
+ * 取的时候 compact 加载态；拿不到「点按重试」（不自动重试）；详情里没有改动段时只剩「完整详情 ›」。
+ */
+@Composable
+private fun InlineDiff(load: suspend () -> ToolDetail, onOpenFull: (() -> Unit)?) {
+    var attempt by remember { mutableIntStateOf(0) }
+    var state by remember { mutableStateOf<ToolDetailState>(ToolDetailState.Loading) }
+    LaunchedEffect(attempt) {
+        state = ToolDetailState.Loading
+        state = try {
+            ToolDetailState.Loaded(load())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ToolDetailState.Failed
+        }
+    }
+    val detail = (state as? ToolDetailState.Loaded)?.detail
+    val diffs = remember(detail) { detail?.let(::inlineDiffSections).orEmpty() }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = S.thinkingIndent, top = 3.5.dp, bottom = 3.5.dp),
+    ) {
+        when (state) {
+            ToolDetailState.Loading -> LoadingState("加载中…", compact = true)
+            ToolDetailState.Failed -> Text(
+                "拿不到这次调用的详情 · 点按重试",
+                fontSize = Ty.labelSize,
+                color = C.T2,
+                modifier = Modifier
+                    .clip(S.childRow) // 总规矩 7
+                    .clickable { attempt++ }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+            is ToolDetailState.Loaded -> if (diffs.isNotEmpty()) {
+                val scroll = rememberScrollState()
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = S.toolGroupMax)
+                        .clip(S.codeFrame)
+                        .background(C.Card, S.codeFrame)
+                        .border(1.dp, C.Border, S.codeFrame)
+                        .scrollEdges(scroll)
+                        .verticalScroll(scroll)
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    diffs.forEach { section ->
+                        val text = remember(section.text) { diffText(section.text) }
+                        Text(text, fontFamily = Mono, fontSize = Ty.captionSize, lineHeight = Ty.captionLine, color = C.T2)
+                    }
+                }
+            }
+        }
+        if (onOpenFull != null) {
+            Text(
+                "完整详情 ›",
+                fontSize = Ty.labelSize,
+                color = C.Tint,
+                modifier = Modifier
+                    .clip(S.childRow) // 总规矩 7
+                    .clickable(onClick = onOpenFull)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
+    }
 }
 
 /** 「已复制」亮多久（工具行与工具详情页共用；T3 1.2 秒后复位）。 */
@@ -343,4 +450,19 @@ internal fun copyText(context: Context, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     clipboard.setPrimaryClip(ClipData.newPlainText("tool", text))
     AppToast.show(context, "已复制")
+}
+
+/**
+ * 长按复制（moshi-parity 03，对标 Moshi Chat View 的长按消息）：按住这块正文把 [text] 复制进剪贴板（原文，
+ * markdown 不转义）。只认长按——不占点击、不画按压底、不进「可点」语义；手指一动超过触容差就撒手
+ * （列表照常滚动）。里面有自己的可点件（链接、「展开全文」行、工具行）时那些先吃到按下，这里不响应。
+ */
+@Composable
+internal fun Modifier.longPressCopy(text: String): Modifier {
+    val context = LocalContext.current
+    // 不拿 text 当 key：流式的正文每个片段都在变，手势识别器不能跟着一遍遍重起
+    val current by rememberUpdatedState(text)
+    return pointerInput(Unit) {
+        detectTapGestures(onLongPress = { copyText(context, current) })
+    }
 }

@@ -32,3 +32,6 @@ val fontScaleKey = stringPreferencesKey("fontScale")
 
 /** 用量页「额度恢复时提醒我」（session-info 03）：缺省 = 关。本票只存设置。 */
 val usageReminderKey = booleanPreferencesKey("usageReminder")
+
+/** 设置页「保持屏幕常亮」（moshi-parity 01）：开着时列表页与会话页不熄屏，手机当状态板用；缺省 = 关。 */
+val keepScreenOnKey = booleanPreferencesKey("keepScreenOn")

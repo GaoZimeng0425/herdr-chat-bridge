@@ -52,6 +52,7 @@ import dev.local.herdrchat.ui.SpaceInnerScreen
 import dev.local.herdrchat.ui.TerminalScreenUi
 import dev.local.herdrchat.ui.TerminalScreenView
 import dev.local.herdrchat.ui.TopSlotHost
+import androidx.compose.ui.platform.keepScreenOn
 import dev.local.herdrchat.ui.UsageScreen
 import dev.local.herdrchat.ui.padLayoutMode
 import dev.local.herdrchat.ui.theme.C
@@ -224,7 +225,14 @@ fun RootNav(
 
     // 全局纯黑底（与 Theme.HerdrChat 一致）：偏好首帧读盘期间不挂载 NavHost，
     // 既不闪引导页，也在所有路由下兜住背景色。
-    Box(Modifier.fillMaxSize().background(C.Bg)) {
+    // 设置页「保持屏幕常亮」开着（moshi-parity 01）：配对后的整棵树挂 keepScreenOn——列表页与会话页都不熄屏；
+    // 引导 / 扫码期间不挂（没连上 Mac，看板没东西可看）
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(C.Bg)
+            .then(if (snapshot.keepScreenOn && gate == StartGate.Main) Modifier.keepScreenOn() else Modifier),
+    ) {
         CompositionLocalProvider(LocalSessionMenu provides { agent: Agent -> vm.sessionActions.open(agent.terminal) }) {
             if (gate != StartGate.Pending) {
                 val start: Any = if (gate == StartGate.Main) Main else Onboarding
@@ -361,6 +369,8 @@ fun RootNav(
                             loadToolDetail = vm::toolDetail,
                             showBack = !twoPane,
                             onRetryCommands = vm::retryCommands,
+                            // 活动 pill 的面板里点子会话：同列表卡片的分法进会话页 / 只读终端画面
+                            onOpenAgent = { nav.navigate(agentRoute(it)) },
                         )
                         // 会话页在返回栈顶且 app 在前台才算「在眼前」：写已读只认真可见。
                         // 双栏下这个路由马上会被弹掉、由右栏接管（上面的 LaunchedEffect）——可见性只由右栏那份报告，

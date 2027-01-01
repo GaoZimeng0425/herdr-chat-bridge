@@ -227,6 +227,13 @@ internal object IconVectors {
         }
     }
 
+    /** Rounded.VerticalAlignBottom（会话页「跳到底部」浮动钮，moshi-parity 02；照 gen.py 从 1.7.8 源码包转写） */
+    val VerticalAlignBottom: ImageVector by lazy {
+        glyph("Rounded.VerticalAlignBottom") {
+            path("M14.79 13.0 H13.0 V4.0 c0.0 -0.55 -0.45 -1.0 -1.0 -1.0 s-1.0 0.45 -1.0 1.0 v9.0 H9.21 c-0.45 0.0 -0.67 0.54 -0.35 0.85 l2.79 2.79 c0.2 0.2 0.51 0.2 0.71 0.0 l2.79 -2.79 c0.31 -0.31 0.09 -0.85 -0.36 -0.85 Z M4.0 20.0 c0.0 0.55 0.45 1.0 1.0 1.0 h14.0 c0.55 0.0 1.0 -0.45 1.0 -1.0 s-0.45 -1.0 -1.0 -1.0 H5.0 c-0.55 0.0 -1.0 0.45 -1.0 1.0 Z")
+        }
+    }
+
     /** Filled.Settings */
     val Settings: ImageVector by lazy {
         glyph("Filled.Settings") {

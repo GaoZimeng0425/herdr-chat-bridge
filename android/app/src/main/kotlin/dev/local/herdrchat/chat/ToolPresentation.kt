@@ -1,6 +1,8 @@
 package dev.local.herdrchat.chat
 
 import dev.local.herdrchat.net.Part
+import dev.local.herdrchat.net.ToolDetail
+import dev.local.herdrchat.net.ToolDetailSection
 
 /**
  * 工具调用的呈现规则（对齐 T3 Code 的 classifyToolActivity / summarizeToolGroup /
@@ -39,6 +41,16 @@ fun compactLabel(raw: String): String {
     val text = raw.trim().replace(WHITESPACE, " ")
     return if (text.length <= TOOL_LABEL_MAX_LENGTH) text else text.take(TOOL_LABEL_MAX_LENGTH - 1) + "…"
 }
+
+/**
+ * 这张工具卡点开是不是内联看改动（moshi-parity 06，对标 Moshi 的 Patch 卡）：改动类工具（[ToolKind.Edit]）且已落盘。
+ * 行上点一下在行下展开红绿 diff，不再直接跳详情页；详情页从内联块末尾的「完整详情」进。
+ */
+fun showsInlineDiff(tool: Part.Tool): Boolean = toolKind(tool.name) == ToolKind.Edit && !isLiveTool(tool)
+
+/** 详情里要内联显示的段：只取改动段（[ToolDetailSection.Kind.Diff]，按先后），其余留给详情页。 */
+fun inlineDiffSections(detail: ToolDetail): List<ToolDetailSection> =
+    detail.sections.filter { it.kind == ToolDetailSection.Kind.Diff }
 
 /**
  * 整组工具的汇总（组头收起时的一句），取法照 T3 的 summarizeToolGroup：按种类计数，按
