@@ -47,6 +47,8 @@ public actor OpencodeAdapter: AgentAdapter {
   private var unavailable: [String: Set<UUID>] = [:]
   /// 「历史拿不到」记过日志的情形（终端 → 那次的情形）：同一件事不反复记，情形变了才再记。
   private var noted: [String: OpencodeServiceError.Unavailable] = [:]
+  /// 正在再试服务的终端：上一次再试还没回来，心跳又到了，不再叠一个请求。
+  private var retrying: Set<String> = []
   /// 已经记过日志的「hc 与插件说的不是同一条会话」：终端 →（插件报的会话 + hc 列的那几条）。同一件事不反复记。
   private var crossChecks: [String: Set<String>] = [:]
   private var dropHcChange: (@Sendable () async -> Void)?
@@ -79,19 +81,25 @@ public actor OpencodeAdapter: AgentAdapter {
     else { return nil }
     // opencode 这头换了会话、换了进程都没有别的要收拾（实时内容与确认卡在后面的票）；开着的流都结束了，等服务的也就不在了
     for end in admission.ends { end() }
-    if admission.change == .again {
-      await retryUnavailable(on: hello.terminal ?? "")
-    } else {
-      forgetUnavailable(hello.terminal ?? "")
+    guard let terminal = hello.terminal else { return admission.change }
+    if admission.change == .again, unavailable[terminal]?.isEmpty == false {
+      // 另起一个去再试：不让心跳的回包等它（服务卡着不回话时一个请求要等到时限，插件等回包只等 2 秒，会把这声心跳当成没送到）
+      Task { await self.retryUnavailable(on: terminal) }
+    } else if admission.change != .again {
+      forgetUnavailable(terminal)
     }
     return admission.change
   }
 
   /// 插件的心跳到了、而这个终端上有打开时服务用不了、还开着等的流：再试一下服务（只取会话信息）。连得上（或者服务应了、
   /// 只是会话没有了）就以「会话换了」结束那些流——手机自动重开，重开拿历史；还连不上就什么都不动。
-  /// 没有定时器，全靠插件的心跳。
+  /// 没有定时器，全靠插件的心跳；上一次再试还没回来时心跳又到了，不叠第二个请求。
   private func retryUnavailable(on terminal: String) async {
-    guard let waiting = unavailable[terminal], !waiting.isEmpty, let checkIn = book[terminal] else { return }
+    guard let waiting = unavailable[terminal], !waiting.isEmpty, let checkIn = book[terminal],
+      !retrying.contains(terminal)
+    else { return }
+    retrying.insert(terminal)
+    defer { retrying.remove(terminal) }
     do {
       _ = try await service.info(of: checkIn.sessionId)
     } catch OpencodeServiceError.unavailable {

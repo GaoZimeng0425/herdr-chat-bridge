@@ -223,6 +223,38 @@ final class OpencodeHistoryLoopbackTests {
     }
   }
 
+  /// 服务回来了但卡着不回话：心跳的回包照常立刻给插件（插件等回包只等 2 秒，等不到会当成没送到而重试），再试另起一个去做；
+  /// 上一次再试还没回来时心跳又到了，不叠第二个请求。
+  @Test func aHungServiceNeitherHoldsTheHeartbeatNorStacksRetries() async throws {
+    try await base.withWorld { world, _ in
+      world.stub.serve(session: "ses_a", messages: OpencodeFixture.messages(OpencodeFixture.firstTurn))
+      #expect(await base.posted(world, base.hello(sid: "ses_a")) == 200)
+      try FileManager.default.removeItem(atPath: world.registration)
+      try await base.client(world) { chat, _ in
+        let seen = await base.openAndGet(world, chat, "t2")
+        #expect(await seen.adapterState == .unavailable)
+
+        // 服务回来了，但它给第一个请求拖 1.5 秒
+        try base.writeRegistration(world)
+        world.stub.fail(next: .delay(.milliseconds(1_500)))
+        let clock = ContinuousClock()
+        for _ in 0..<2 {
+          let started = clock.now
+          #expect(await base.posted(world, base.hello(sid: "ses_a", why: "heartbeat")) == 200)
+          let answered = started.duration(to: clock.now)
+          #expect(answered < .seconds(1), "心跳的回包不等再试：\(answered)")
+        }
+        let asked = world.stub.requests.count
+        #expect(asked == 1, "上一次再试还没回来，第二声心跳不叠请求：\(asked)")
+
+        #expect(await base.ended(seen) == "error unavailable session_switched: t2", "再试回来了：流以会话换了结束")
+        let reopened = await base.openAndGet(world, chat, "t2")
+        #expect(await reopened.adapterState == .ok)
+        #expect(await reopened.entryCount == 4)
+      }
+    }
+  }
+
   /// 口令不对（服务重起后换了口令、登记还是旧的）：同样「不可用」，日志说清是口令不对、且不带口令（对的那个、错的那个都不带）。
   @Test func aWrongPasswordIsUnavailableAndTheLogNeverShowsAPassword() async throws {
     try await base.withWorld { world, _ in
@@ -318,6 +350,79 @@ final class OpencodeHistoryLoopbackTests {
           "ai msg_2538e786 think|text(我先看一下项)|read(ok)|shell(ok)|read(ok)",
         ], "撤销点之后的两步不出：\(outlines)")
         #expect(await seen.more == false)
+      }
+    }
+  }
+
+  // MARK: - 长会话
+
+  /// 手搭的长会话：把一份真实录制（249 条）重复几遍、每条换一个唯一的编号（前缀带遍数，先后照旧），工具输出后面补 `toolOutput`
+  /// 字节的填充——录制时每个字符串截过 300 字，要补才像真的（本机最大的一份真实会话是 687 条、11.6MB，每条约 17KB）。
+  static func longSession(repeats: Int, toolOutput: Int) -> [[String: HcJSON]] {
+    let line = "line of tool output that nobody reads on the phone 0123456789 0123456789\n"
+    let filler = String(repeating: line, count: toolOutput / line.utf8.count)
+    var messages: [[String: HcJSON]] = []
+    for copy in 0..<repeats {
+      let tag = String(format: "%02d", copy)
+      for recorded in OpencodeFixture.messages(OpencodeFixture.compacted) {
+        var message = recorded
+        if let id = recorded["id"]?.string {
+          message["id"] = .string("msg_" + tag + id.dropFirst(4))
+        }
+        var blocks = message["content"]?.array ?? []
+        for index in blocks.indices {
+          guard blocks[index]["type"]?.string == "tool", var block = blocks[index].object,
+            var state = block["state"]?.object, state["status"]?.string == "completed",
+            var output = state["content"]?.array, output.first?["type"]?.string == "text"
+          else { continue }
+          output[0] = ["type": "text", "text": .string((output[0]["text"]?.string ?? "") + filler)]
+          state["content"] = .array(output)
+          block["state"] = .object(state)
+          blocks[index] = .object(block)
+        }
+        if !blocks.isEmpty { message["content"] = .array(blocks) }
+        messages.append(message)
+      }
+    }
+    return messages
+  }
+
+  /// 上千条消息的长会话（1,245 条）：照常分页拉全（13 页 + 一张空页 + 一次会话信息）；首条整串受 bridge 的通用规矩限制只带
+  /// 最后 50 条，更早的从内存里的整串翻得到、不问服务，翻到头不重不漏。
+  ///
+  /// 拉全的耗时记在票面上（agent-adapters 11），这里不掐时间：机器忙的时候计时断言会假红。量那笔数字用的是同一份数据、
+  /// 每条补到真实会话的平均大小（`longSession(repeats: 5, toolOutput: 18_432)`，约 26MB）。
+  @Test func aSessionWithOverAThousandMessagesOpensAndPagesFromMemory() async throws {
+    let messages = Self.longSession(repeats: 5, toolOutput: 2_048)
+    try await base.withWorld { world, _ in
+      world.stub.serve(session: "ses_long", messages: messages)
+      try await base.client(world) { chat, _ in
+        #expect(await base.posted(world, base.hello(sid: "ses_long")) == 200)
+        let seen = await base.openAndGet(world, chat, "t2")
+        let count = await seen.entryCount
+        #expect(count == 50, "首条整串只带最后 50 条（bridge 的通用规矩）：\(count)")
+        let more = await seen.more
+        #expect(more)
+        let asked = world.stub.requests.count
+        #expect(asked == 15, "13 页 + 一张空页 + 一次会话信息：\(asked)")
+
+        var all = await seen.list?.entries ?? []
+        var before = all.first?.id ?? ""
+        var pages = 0
+        var reachedEnd = false
+        while !reachedEnd, pages < 20 {
+          let earlier = try await page(chat, "t2", before: before, limit: 200)
+          all.insert(contentsOf: earlier.entries, at: 0)
+          reachedEnd = !earlier.more
+          before = earlier.entries.first?.id ?? before
+          pages += 1
+        }
+        #expect(reachedEnd, "翻到头了")
+        #expect(all.count == 1_205, "241 条 × 5：\(all.count)")
+        let ids = all.map(\.id)
+        #expect(ids.count == Set(ids).count, "不重不漏")
+        #expect(outlines(Array(all.prefix(1))) == ["user msg_001afbf593 你来接手 C"], "\(outlines(all))")
+        #expect(world.stub.requests.count == asked, "加载更早不问服务")
       }
     }
   }

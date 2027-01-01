@@ -1,9 +1,10 @@
 package dev.local.herdrchat.chat
 
 /**
- * 会话页空列表时中间那一句（agent-adapters 01 / 02）：这条会话的内容为什么看不到、要做什么。按适配器状态分三种——
+ * 会话页空列表时中间那一句（agent-adapters 01 / 02）：这条会话的内容为什么看不到、要做什么。按适配器状态分——
  * 缺省：bridge 里没有这种 agent 的适配器（还没接入）。认得出的种类用显示名，认不出的照 hc 上报的原名点名（它同样没有适配器）；
- * 没报到 / 不可用：有适配器，但这条会话没对上——要做的事按 agent 种类给（[AgentKind.reconnectHint]）。
+ * 没报到 / 不可用：有适配器，但这会儿拿不到这条会话的内容——要做的事按 agent 种类、按这两种状态分别给
+ * （[AgentKind.reconnectHint] / [AgentKind.unavailableHint]；不可用目前只有 opencode 出 = 它的本机服务用不了）。
  *
  * 返回 null = 不属于这几种：内容有人提供（正常）、没上报种类、是 Claude Code（它的内容不靠适配器状态，旧 bridge
  * 也不带这个字段），或「版本旧」（[outdatedModsNotice]——那种会话历史照常、实时不完整，不走居中提示，走 Toast）。
@@ -15,7 +16,11 @@ fun adapterNotice(app: String?, adapterState: String?): String? {
     }
     // 认不出的种类没有适配器，不会有「没报到 / 不可用」；「版本旧」不走居中提示（见 outdatedModsNotice）
     val kind = AgentKind.of(app) ?: return null
-    return if (adapterState == "ok" || adapterState == "outdated") null else kind.reconnectHint
+    return when (adapterState) {
+        "ok", "outdated" -> null
+        "unavailable" -> kind.unavailableHint
+        else -> kind.reconnectHint
+    }
 }
 
 /**

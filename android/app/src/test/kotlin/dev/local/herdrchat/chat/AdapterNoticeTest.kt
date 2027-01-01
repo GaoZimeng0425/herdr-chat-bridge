@@ -42,13 +42,15 @@ class AdapterNoticeTest {
     }
 
     @Test
-    fun `没接上时要说的事按 agent 种类分 与还没接入不是同一句`() {
+    fun `没接上时要说的事按 agent 种类和状态分 与还没接入不是同一句`() {
         val omp = adapterNotice(app = "omp", adapterState = "not_reported")
         val opencode = adapterNotice(app = "opencode", adapterState = "not_reported")
         assertNotEquals(omp, opencode)
         assertNotEquals(omp, adapterNotice(app = "omp", adapterState = null))
-        // 同一种 agent：没报到与不可用要做的事一样
-        assertEquals(opencode, adapterNotice(app = "opencode", adapterState = "unavailable"))
+        // opencode 的「不可用」是它的本机服务用不了（agent-adapters 11）：要做的事与没报到（插件没报到了）不是同一件
+        assertNotEquals(opencode, adapterNotice(app = "opencode", adapterState = "unavailable"))
+        // omp 没有「不可用」这种状态：真报上来了也按没报到说
+        assertEquals(omp, adapterNotice(app = "omp", adapterState = "unavailable"))
     }
 
     // —— mods-outdated：「版本旧」不走居中提示（adapterNotice 对它必须出 null），走 Toast 的一次性提示 ——
