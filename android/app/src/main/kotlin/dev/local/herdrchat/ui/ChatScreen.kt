@@ -82,6 +82,7 @@ import dev.local.herdrchat.chat.userMarks
 import dev.local.herdrchat.chat.visibleBlocks
 import dev.local.herdrchat.chat.workingElapsed
 import dev.local.herdrchat.net.Agent
+import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.net.ImageRef
 import dev.local.herdrchat.net.LiveBlockKind
 import dev.local.herdrchat.net.Part
@@ -100,9 +101,9 @@ import dev.local.herdrchat.ui.chat.ChatImages
 import dev.local.herdrchat.ui.chat.EarlierLoadingBadge
 import dev.local.herdrchat.ui.chat.FollowListTail
 import dev.local.herdrchat.ui.chat.Landing
+import dev.local.herdrchat.ui.chat.ListArrival
 import dev.local.herdrchat.ui.chat.NoticeRow
 import dev.local.herdrchat.ui.chat.RefreshBadge
-import dev.local.herdrchat.ui.chat.Resync
 import dev.local.herdrchat.ui.chat.SessionInfoDrawer
 import dev.local.herdrchat.ui.chat.SessionStatusLine
 import dev.local.herdrchat.ui.chat.StreamingCursorLine
@@ -314,12 +315,13 @@ fun ChatScreen(
                     // 自己发了一句（或重发）：不管刚才翻到哪，回到末尾——发完要看得见自己那条。
                     // 本地占位的 id 每次发送都是新的；跟随器看到上一刻不在列表里的占位才反应
                     val comeBackKeys = snapshot.messages.filter { it.sendState != null }.map { it.id }.toSet()
-                    val follower = rememberTailFollower(listState)
+                    val arrival = ListArrival(snapshot.listVersion, snapshot.listFromEntry)
+                    val follower = rememberTailFollower(listState, arrival, contentKey)
                     FollowListTail(
                         follower,
                         contentKey = contentKey,
                         comeBackKeys = comeBackKeys,
-                        resync = Resync(snapshot.listVersion, snapshot.refreshing),
+                        arrival = arrival,
                         landing = { landing },
                     )
                     // 自动加载的「同游标只试一次」闸门键：往前翻的编号（最上面那条）
@@ -425,7 +427,8 @@ fun ChatScreen(
             }
             if (snapshot.refreshing) {
                 RefreshBadge(
-                    failed = snapshot.refreshFailed,
+                    // 连接还断着时，连上会自己再开，不叫人去点
+                    failed = snapshot.refreshFailed && snapshot.connState == BridgeState.Ready,
                     onRetry = onReopen,
                     modifier = Modifier.align(Alignment.TopCenter),
                 )

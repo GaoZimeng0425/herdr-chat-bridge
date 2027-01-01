@@ -46,10 +46,15 @@ data class LiveBlock(
  *
  * 会话列表只照投影层给的画（message-model 02–09）：整串（[BridgeEvent.ProjectedList]）整体替换
  * （同一条会话重开时，翻出来的更早那些按编号接在它前面），之后照「历史追加一条 /
- * 按编号改一条 / 进行中接字 / 进行中整段重设」改，翻页原样接在最前面；手机不合并、不去重、不判断语义，
+ * 按编号改一条 / 进行中接字 / 进行中整段重设」改，翻页原样接在最前面；手机不去重、不判断语义，
  * 本地只在发送请求返回前显示自己刚发的那句。
  */
 class ChatStore {
+    companion object {
+        /** 重开同一条会话时要的条数：比第一次打开的 50 条多，离开期间新增不少时正在看的位置也接得上。 */
+        const val REOPEN_LIMIT = 200
+    }
+
     var agents: List<Agent> = emptyList()
         private set
     var spaces: List<dev.local.herdrchat.net.Space> = emptyList()
@@ -140,6 +145,12 @@ class ChatStore {
     var listGeneration: Int = 0
         private set
 
+    /** 最近那份整串是从列表点进来要的（不是锁屏回来、断线重连）：没滚过就重新落到最新一条。 */
+    var listFromEntry: Boolean = false
+        private set
+
+    private var entering = false
+
     /** 这条会话的整串到过：之后重开才有画面可留。 */
     private var listArrived = false
 
@@ -151,9 +162,11 @@ class ChatStore {
     /**
      * 打开会话，整串（[BridgeEvent.ProjectedList]）落地即解除等待。
      * 换会话：清屏转圈。同一条会话重开：画面留着，只停掉往上翻（新流开好之前 bridge 认不出编号）。
+     * [entering] = 用户点进来的；整串回来前又因重连再开一次，仍算点进来的那次。
      */
-    fun open(terminal: String) {
+    fun open(terminal: String, entering: Boolean = false) {
         val keepContent = terminal == openTerminal && listArrived
+        this.entering = entering || (keepContent && refreshing && this.entering)
         if (keepContent) {
             if (!refreshing) hadEarlier = moreHistory
         } else {
@@ -203,10 +216,13 @@ class ChatStore {
 
     /** 收下一份整串，见 [BridgeEvent.ProjectedList]。 */
     private fun takeList(event: BridgeEvent.ProjectedList) {
-        val entries = event.entries.map { it.toUi() }
         val (pending, known) = messages.partition { it.sendState != null }
-        // 重开只给最后一屏：翻出来的更早那些按编号接在前面，正在看的那条才不会没了。
-        // 接不上（会话换了、离开期间新增超过一屏）或这份已经是全部，就照新的整体替换
+        val all = event.entries.map { it.toUi() }
+        // 重开要的条数比第一次多（离开期间新增的要接得上）：比手上更早的不画，留给往上翻
+        val extra = if (refreshing) all.indexOfFirst { it.id == known.firstOrNull()?.id }.coerceAtLeast(0) else 0
+        val entries = all.drop(extra)
+        // 重开只给最后一段：翻出来的更早那些按编号接在前面，正在看的那条才不会没了。
+        // 接不上（会话换了、离开期间新增超过 [REOPEN_LIMIT] 条）或这份已经是全部，就照新的整体替换
         val joint = if (refreshing && event.more) known.indexOfFirst { it.id == entries.firstOrNull()?.id } else -1
         val kept = if (joint > 0) known.take(joint) else emptyList()
         if (refreshing) {
@@ -219,7 +235,7 @@ class ChatStore {
         liveBlocks = event.liveBlocks.map { it.toLiveBlock() }
         projectedCursor = event.cursor
         adapterState = event.adapterState
-        moreHistory = if (kept.isEmpty()) event.more else hadEarlier
+        moreHistory = if (kept.isEmpty()) event.more || extra > 0 else hadEarlier
         earlierAnchor = projectedAnchorOf(moreHistory)
         loading = false
         refreshing = false
@@ -229,6 +245,8 @@ class ChatStore {
         loadingEarlier = false
         listArrived = true
         listVersion += 1
+        listFromEntry = entering
+        entering = false
     }
 
     /** 本地占位一条 sending 气泡；unary 回执经 [markSendResult] 落状态。 */
