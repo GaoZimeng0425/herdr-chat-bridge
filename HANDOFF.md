@@ -128,6 +128,12 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **设置页换控件 + 5.6 会话的上下文环不再全灰（2027-01-01；到 `630440b`）**：
+  ① 用户问「为什么工具调用没有用切换组件」：设置页「工具调用」改成与「字体大小」同一种分段钮，档名缩短为 全部 / 精简 / 隐藏 / 仅回答，灰字只说明选中的那一档（已存的选择不丢）；「保持屏幕常亮」「额度恢复时提醒我」改用新标准件滑动开关（`Common.ToggleSwitch` + `SwitchRow`，DESIGN.md `toggle-switch`，瞬切无动画）。
+  ② 用户问「Inbox 上下文进度为什么全是灰的」：bridge 的 `contextWindowTokens(forModel:)` 逐个列型号，没有 opus-5-6 / sonnet-5-6，窗口回 0，环与会话页头用量条都不画。改成 5 系整体认 1,000,000（官方模型页核过 5.6 两款）；没见过的大版本仍回 0——**出 6 系时要来补**。
+  - 验证：窗口表用例先红后绿；预览截图重录（变 6 张、新 1 张）与相关 Android 定向测试、`spotlessCheck` 过；两边全量都没跑。评审无 P1，P2 已处理（360dp 窄屏下分段钮换行 / 极端字号截断记成已知边界，写在 DESIGN.md）。
+  - **待用户**：①已装机的是评审返修前的包（差别只有长标签折行）；② **②要重新部署 Mac app 才生效**（`zsh mac/build.sh`），手机不用重装。
+
 - **对标 Moshi 第一批（01–07）已合回 main（2027-01-01；用户拿来 https://getmoshi.app/ 说「查看功能与 UI 上的不同，开始全面抄袭」；ff 到 `80c8629`；只改 Android，bridge / 协议 / iOS 没动；spec 与工单在 `.scratch/moshi-parity/`，样稿与截图页 `prototype/moshi-parity.html`——七张票各自改前 / 改后，真截图冻结拷贝在 `prototype/moshi-parity/`，截图拍不到的状态用 HTML/CSS 仿画并标明）**：
   ① 抄录边界：第一批 = 纯 Android、协议数据已有的七件；08 语音输入 / 09 后台本地通知挪到第三批（要新开基础设施）；不抄 SSH / Mosh 终端、外网推送中继、Live Activity / Watch、浏览器预览、内嵌 HTML、主题字体图标定制、手势绑定（理由见 spec 差异表）。
   ② 七件事：设置页「屏幕 / 保持屏幕常亮」开关（开着时列表页与会话页 `keepScreenOn`，偏好 `keepScreenOnKey`）· 会话页不在底部时右下浮出「跳到底部」钮（`FloatingGlassButton`，`TailFollower.returnToTail`）· 长按 AI 正文 / 气泡文字复制原文（挂在 markdown 段落上：`MarkdownContent.longPressCopyText`；按在链接上不复制）· 会话卡左侧空间头像换成上下文环（`ContextRing`，环心写**已用**），底部横条撤掉，身份色挪到第二行行首 8dp 小点 · Inbox「完成」拆成「完成」与「已归档」（完成超 10 分钟且已读才沉，`chat/Grouping.kt` `isArchived`；已归档默认收起，标题行带条数与箭头）· Edit / Write 类工具行点开原地展开红绿 diff（`InlineDiff`，限高内滚，末行「完整详情 ›」）· 会话页头部活动 pill「N 个在跑」+ 底部面板「在跑的事」（`chat/SessionActivity.kt` `activityFor`）。规则都在 DESIGN.md 对应条目，token 与 `Theme.kt` 同 commit。
@@ -465,7 +471,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   （typography `font-scale` / `segmented-label`、spacing `segment-*`、components `segmented-choice`、交互模式「字体大小」）。
   测试 14 条 + 设置页 4 张与 `SegmentedChoicePreview` 截图基线；两轴评审返修过。
   已知边界：桌面小部件与系统 Toast 不随档位缩放；360dp 宽 + 系统 2.0× + 特大时分段钮比整行还宽；冷启动头一帧可能是标准字号。
-  **待用户**：「聊天里的工具调用」那组要不要也换分段钮（选项名长带说明句，暂留逐行）。
+  「聊天里的工具调用」那组已于 2027-01-01 换成分段钮。
 - **session-info 01 会话显示 git 分支已收官（2026-12-03，ff 到 `ac8dd43`，已部署，Pad 真机验收通过，租约已释放）**：卡片第三行「分支 · 模型 · effort」、会话页副标题「项目目录 · 分支 · 模型」；bridge 只读 `.git`/`HEAD` 不跑 git（`GitBranch.swift`），proto `Agent.branch = 22`。记录在 `.scratch/session-info/issues/01-git-branch.md`。下一张 = 02 会话信息抽屉（已不被阻塞）。
 - **命令面板切 Mods 清单、收藏胶囊已删（2026-12-03，ff `bfe3497`，已从 main 部署 12:19 的包，Mods 0.8.0）**：用户报两件「为什么」——
   ① composer 上方常驻 `aidlc-bugfix` 胶囊 = 命令收藏行（全局持久化、当前会话的清单里没有这条就永远取消不了）→ **整排收藏功能删除**
