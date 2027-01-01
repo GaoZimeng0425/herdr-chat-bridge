@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.keepScreenOn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -52,7 +53,6 @@ import dev.local.herdrchat.ui.SpaceInnerScreen
 import dev.local.herdrchat.ui.TerminalScreenUi
 import dev.local.herdrchat.ui.TerminalScreenView
 import dev.local.herdrchat.ui.TopSlotHost
-import androidx.compose.ui.platform.keepScreenOn
 import dev.local.herdrchat.ui.UsageScreen
 import dev.local.herdrchat.ui.padLayoutMode
 import dev.local.herdrchat.ui.theme.C

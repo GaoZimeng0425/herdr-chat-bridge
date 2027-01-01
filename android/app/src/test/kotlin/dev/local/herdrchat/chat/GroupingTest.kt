@@ -168,7 +168,7 @@ class GroupingTest {
         val now = 1_000_000_000L
         val old = a("d1", state = "done", turn = 1, seen = 1, stateSince = now - DONE_ARCHIVE_AFTER_MS * 2)
         val fresh = a("d2", state = "done", turn = 1, seen = 1, stateSince = now)
-        val groups = inboxSessionGroups(listOf(old, fresh))
+        val groups = inboxSessionGroups(listOf(old, fresh), nowMs = now)
         assertEquals(listOf("完成", ARCHIVED_GROUP), groups.map { it.title })
         assertEquals(listOf(false, true), groups.map { it.collapsible })
     }

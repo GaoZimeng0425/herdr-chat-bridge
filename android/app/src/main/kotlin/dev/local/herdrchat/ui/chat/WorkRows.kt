@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -59,6 +60,7 @@ import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.ToolDetail
 import dev.local.herdrchat.ui.AppToast
 import dev.local.herdrchat.ui.HerdrIcons
+import dev.local.herdrchat.ui.LoadingState
 import dev.local.herdrchat.ui.markdown.MarkdownContent
 import dev.local.herdrchat.ui.markdown.Mono
 import dev.local.herdrchat.ui.markdown.mdShimmer
@@ -164,6 +166,12 @@ internal fun ToolLogRow(
     val context = LocalContext.current
     val inline = loadDetail != null && showsInlineDiff(tool)
     var expanded by rememberSaveable(tool.toolUseId) { mutableStateOf(false) }
+    // 点行：进行中的卡点不开；改动类工具开 / 收行下内联；其余开详情页
+    val toggle: (() -> Unit)? = when {
+        isLiveTool(tool) -> null
+        inline -> { { expanded = !expanded } }
+        else -> onOpen
+    }
     Column(Modifier.fillMaxWidth()) {
         WorkLogRow(
             icon = toolIcon(toolKind(tool.name)),
@@ -174,11 +182,7 @@ internal fun ToolLogRow(
             failed = failed,
             copied = copied,
             label = toolLabel(tool),
-            onToggle = when {
-                isLiveTool(tool) -> null
-                inline -> { expanded = !expanded }
-                else -> onOpen
-            },
+            onToggle = toggle,
             onLongPress = {
                 copyText(context, listOfNotNull(tool.summary.takeIf { it.isNotBlank() }, preview).joinToString("\n"))
                 copied = true
