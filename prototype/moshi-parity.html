@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>对标 Moshi · 第一批 01–07 · 样稿与截图</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0b0b0d;color:#F4F4F5;font-family:-apple-system,"PingFang SC",system-ui,sans-serif;padding:28px;display:flex;flex-direction:column;gap:36px}
+h1{font-size:20px;font-weight:600}
+h1 small{color:#9B9BA3;font-size:13px;font-weight:400;margin-left:8px}
+h2{font-size:16px;font-weight:600;margin-bottom:12px}
+h2 small{color:#9B9BA3;font-weight:400;font-size:12.5px;margin-left:8px}
+code{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:#C6C6C6}
+.note{color:#9B9BA3;font-size:13px;line-height:1.7;max-width:1180px}
+.note p{margin-top:6px}
+.note b{color:#F4F4F5;font-weight:600}
+.note a{color:#7AB6FF}
+.tag{display:inline-block;font-size:10.5px;padding:1px 7px;border-radius:6px;margin-right:6px;vertical-align:1px}
+.tag.real{background:#1B2F4A;color:#7AB6FF}
+.tag.mock{background:#3A2814;color:#FDBA74}
+section{display:flex;flex-direction:column;gap:14px}
+.ba{display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:1180px}
+.ba>div{background:#131316;border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.65;color:#C6C6C6}
+.ba b{display:block;font-size:12px;color:#9B9BA3;font-weight:600;margin-bottom:4px}
+.ba .after{box-shadow:inset 3px 0 0 #7AB6FF}
+.ba .after b{color:#7AB6FF}
+.cols{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start}
+figure{display:flex;flex-direction:column;gap:8px}
+figure img{display:block;width:100%;height:auto;border-radius:12px;border:1px solid #222;background:#000}
+.w240{width:240px}.w300{width:300px}.w360{width:360px}.w420{width:420px}
+figcaption{font-size:12px;color:#9B9BA3;line-height:1.5}
+.miss{display:none;align-items:center;justify-content:center;width:100%;background:#131316;border:1px dashed #303036;border-radius:12px;color:#5F5F66;font-size:12px;line-height:1.6;text-align:center;padding:20px}
+.foot{color:#5F5F66;font-size:12px;line-height:1.7;max-width:1180px;border-top:1px solid #1c1c20;padding-top:14px}
+
+/* 手机壳 */
+.phone{position:relative;width:390px;background:#000;border-radius:36px;border:1px solid #222;overflow:hidden;flex:none}
+/* 会话页 */
+.chead{display:flex;align-items:center;padding:8px 10px 8px 6px}
+.hlogo{flex:none;align-self:flex-start;margin:7px 10px 0 2px}
+.ctitle{flex:1;min-width:0}
+.ctitle .l1{display:flex;align-items:center;gap:5px;font-size:17px;font-weight:600;color:#F4F4F5}
+.ctitle .l2{display:flex;align-items:center;gap:7px;margin-top:3px;font-size:12px;color:#9B9BA3;white-space:nowrap}
+.mpill{background:#F4F4F5;color:#000;font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;line-height:16px}
+.ubar{display:inline-block;width:104px;height:4px;border-radius:2px;background:#24242A;overflow:hidden}
+.ubar i{display:block;height:100%}
+.apill{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;margin-left:6px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.164);font-size:12px;font-weight:600;color:#F4F4F5;flex:none}
+.msgs{display:flex;flex-direction:column;gap:14px;padding:12px 16px 0}
+.ai{font-size:16px;line-height:24px;color:#F4F4F5}
+.ai a{color:#3B70F1;text-decoration:none}
+.ub{align-self:flex-end;max-width:78%;background:#161616;border-radius:20px;padding:8.75px 12.25px;font-size:16px;line-height:24px;color:#F4F4F5}
+.fade{-webkit-mask-image:linear-gradient(#000 55%,transparent);mask-image:linear-gradient(#000 55%,transparent)}
+.toolrow{display:flex;align-items:center;gap:10px;font-size:14.5px;color:#C6C6C6;padding:5px 0}
+.toolrow .tl{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chev{flex:none;color:#5F5F66;display:flex}
+.diffbox{margin:3.5px 0 3.5px 24.5px;background:#111;border:1px solid #191919;border-radius:8px;padding:10px;font:12px/16px ui-monospace,Menlo,monospace;color:#9B9BA3;white-space:pre-wrap;overflow-wrap:anywhere}
+.diffbox .add{color:#34D399}.diffbox .del{color:#FF6467}.diffbox .hunk{color:#7AB6FF}
+.fullink{margin-left:24.5px;padding:8px 12px;font-size:13px;color:#7AB6FF}
+.composer{position:absolute;left:16px;right:16px;bottom:16px;height:56px;border-radius:28px;border:1px solid #303036;display:flex;align-items:center;padding:0 8px 0 16px;gap:12px;font-size:15px;color:#5F5F66;background:#0b0b0d}
+.composer .plus{font-size:26px;font-weight:300;color:#9B9BA3;line-height:1}
+.composer .ph{flex:1}
+.send{width:40px;height:40px;border-radius:50%;background:#F4F4F5;display:flex;align-items:center;justify-content:center}
+.jbtn{position:absolute;right:16px;bottom:104px;width:36px;height:36px;border-radius:50%;background:rgba(0,0,0,.9);border:1px solid rgba(255,255,255,.08);display:flex;align-items:center;justify-content:center}
+.jtouch{position:absolute;right:10px;bottom:98px;width:48px;height:48px;border-radius:50%;border:1px dashed rgba(123,182,255,.5)}
+.toast{position:absolute;left:50%;bottom:132px;transform:translateX(-50%);background:#E6E6E6;color:#1B1B1B;font-size:13px;padding:9px 16px;border-radius:12px;white-space:nowrap}
+.lp{outline:1.5px dashed rgba(123,182,255,.7);outline-offset:6px;border-radius:6px}
+/* 列表页 */
+.sec{font-size:11.5px;color:#5F5F66;padding:18px 16px 8px 34px}
+.card{margin:3px 16px;background:#17171B;border-radius:16px;padding:10px 12px;display:flex;gap:13px;align-items:flex-start}
+.ringwrap{position:relative;width:36px;height:36px;flex:none;margin-top:2px}
+.ring{position:absolute;inset:0;border-radius:50%;background:conic-gradient(var(--arc,#24242A) var(--p,0%),#24242A 0);-webkit-mask:radial-gradient(circle,transparent 14.6px,#000 15px);mask:radial-gradient(circle,transparent 14.6px,#000 15px)}
+.pct{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:#F4F4F5}
+.mid{flex:1;min-width:0}
+.t{font-size:14.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.l2{display:flex;align-items:center;gap:6px;margin-top:3px;font-size:12px;color:#9B9BA3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.iddot{width:8px;height:8px;border-radius:50%;flex:none}
+.meta{margin-top:3px;font-size:11px;color:#5F5F66;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rt{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none;padding-top:2px}
+.time{font-size:11px;color:#5F5F66}
+.solid{width:8px;height:8px;border-radius:50%}
+.hollow{width:9px;height:9px;border-radius:50%;border:1.5px solid #5F5F66}
+.badge{min-width:18px;height:18px;border-radius:9px;padding:0 5px;font-size:10.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;background:rgba(251,146,60,.22);color:#FDBA74}
+.chead2{display:flex;align-items:center;font-size:11.5px;color:#5F5F66;padding:18px 16px 8px 34px}
+.chead2 .sp{flex:1}
+.chead2 .cnt{margin-right:6px}
+/* 设置页 */
+.setbox{width:390px;background:#000;border-radius:28px;border:1px solid #222;padding:4px 0 16px}
+.setrow{display:flex;align-items:center;padding:16px;font-size:14.5px;color:#F4F4F5}
+.setrow .val{margin-left:auto;font-size:12.5px;color:#9B9BA3;padding-right:10px}
+.sethint{padding:0 16px;font-size:12px;line-height:17px;color:#5F5F66}
+</style>
+</head>
+<body>
+<h1>对标 Moshi · 第一批（01–07）· 样稿与截图 <small>2027-01-01</small></h1>
+<div class="note">
+<p><b>范围</b>：对标 <a href="https://getmoshi.app/">Moshi</a> 抄过来的第一批，七张票全是纯 Android——协议、bridge、iOS 都没动。规格与工单在 <code>.scratch/moshi-parity/</code>（<code>spec.md</code> + <code>issues/01–07</code>）。08 语音输入 / 09 后台本地通知也是纯 Android 能做的，但要新开基础设施，挪到第三批另开工单。</p>
+<p><b>图例</b>：<span class="tag real">真截图</span>Roborazzi 从 <code>@Preview</code> 渲染的基线图（<code>android/app/src/test/resources/roborazzi/</code>，像素级回归比对用的就是它们；与真机只差字体渲染）。<span class="tag mock">仿画</span>这一页用 HTML/CSS 照 <code>Theme.kt</code> 的 token 画的示意，不是截图——只在滚动后出现的钮、展开态、长按这类静态截图拍不到的状态用它。虚线的圈和框是示意命中区域，真机上看不见。</p>
+<p><b>替你定的两处</b>（想改说一声）：<br>
+① 上下文环写<b>「已用」</b>不写「剩余」。Moshi 默认写剩余，但这个 app 的会话页头部第二行、用量页全写已用，口径统一。<br>
+② 卡片左栏的空间头像（首字母 + 身份色方块）<b>撤掉换成环</b>，身份色挪到第二行行首一个 8dp 小点——一个位置放两样东西太挤。</p>
+<p><b>不抄</b>（理由见 spec 差异表）：SSH / Mosh 终端与多主机、外网推送中继、Live Activity / Watch / Siri / CarPlay（iOS 专属）、浏览器预览、内嵌 HTML、主题 / 字体 / 图标定制、手势绑定。</p>
+</div>
+
+<!-- ============ 01 ============ -->
+<section>
+<h2>01 · 保持屏幕常亮 <small>Keep Screen On</small></h2>
+<div class="ba">
+<div><b>改之前</b>没有。手机支在键盘边盯着会话，一会儿就自动锁屏。</div>
+<div class="after"><b>改之后</b>设置页「聊天里的工具调用」下面多一个「屏幕」分区：「保持屏幕常亮 开 / 关」一行（开着时右侧 tint 色对勾，与用量页「提醒」行是同一件），下面一句说明。开着时列表页与会话页都不熄屏（<code>keepScreenOn</code>）；切到后台、离开 app 照常。开关记在本地偏好里。</div>
+</div>
+<div class="cols">
+<figure class="w360">
+<div class="setbox">
+<div class="sec">屏幕</div>
+<div class="setrow"><span>保持屏幕常亮</span><span class="val">开</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#7AB6FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></div>
+<div class="sethint">开着时这个 app 在前台就不自动锁屏；离开 app 或切到后台照常。</div>
+</div>
+<figcaption><span class="tag mock">仿画</span>「屏幕」分区（开着时）</figcaption>
+</figure>
+<figure class="w240">
+<img src="../android/app/src/test/resources/roborazzi/dev.local.herdrchat.ui.MainShellKt.PhoneTabsSettingsTall390.W390dp_H1500dp.png" alt="整页设置（拉高）" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
+<div class="miss" style="aspect-ratio:390/640">真截图待重录<br>（评审返修后跑 recordRoborazziDebug 时生成）</div>
+<figcaption><span class="tag real">真截图</span>整页设置（390 × 1500dp 预览，这批新加的）。原来那张 600 × 832 的预览被浮动 Tab 栏截在「工具调用」分区，拍不到这一行。</figcaption>
+</figure>
+</div>
+</section>
+
+<!-- ============ 02 ============ -->
+<section>
+<h2>02 · 跳到底部 <small>Jump-to-bottom</small></h2>
+<div class="ba">
+<div><b>改之前</b>往上翻历史后要自己一路划回底部；翻得深了，新来的回复在底下看不见。</div>
+<div class="after"><b>改之后</b>没跟在底部时，输入栏右上方浮出一个 36dp 的玻璃圆钮（底 ≈90% 黑、1dp 白 8% 描边、「对齐到底」图标 18dp），距消息区右缘 16、底边 10（在底部渐隐之上）。点一下滚回最底并恢复跟底，钮随即消失；在底部时不显示。视觉圆外还有一圈透明的 48dp 触达层，边缘也好点。</div>
+</div>
+<div class="cols">
+<figure class="w360">
+<div class="phone" style="height:640px">
+<div class="chead">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#9B9BA3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+<span class="hlogo"><svg width="22" height="20" viewBox="0 0 22 20"><path d="M7 5V2M15 5V2" stroke="#D97757" stroke-width="2" stroke-linecap="round"/><rect x="3" y="5" width="16" height="12" rx="2.5" fill="#D97757"/><rect x="0.5" y="8" width="3" height="5" rx="1" fill="#D97757"/><rect x="18.5" y="8" width="3" height="5" rx="1" fill="#D97757"/><rect x="7" y="9" width="2.6" height="3.2" fill="#141413"/><rect x="12.4" y="9" width="2.6" height="3.2" fill="#141413"/></svg></span>
+<div class="ctitle">
+<div class="l1">重构签名体系<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#9B9BA3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></div>
+<div class="l2"><span>octok-client · main</span><span class="mpill">opus-5-5</span><span>high</span><span class="ubar"><i style="width:73%;background:#FBBF24"></i></span><span>73%</span><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#9B9BA3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></div>
+</div>
+</div>
+<div class="msgs fade" style="padding-bottom:170px">
+<div class="ai">先看现状：</div>
+<div class="toolrow"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#838383" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9l3 3-3 3M12 15h5"/></svg><span class="tl">security find-identity</span><span class="chev"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></div>
+<div class="toolrow"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#838383" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/></svg><span class="tl">读 make-signing-cert.sh</span><span class="chev"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></div>
+<div class="ai">钥匙串里已经有一张 10 年期的，不用重建，直接复用。</div>
+<div class="ub">那 build.sh 里的过期检查去掉</div>
+<div class="ai">好，顺手把两处都改了。</div>
+</div>
+<div class="jtouch"></div>
+<div class="jbtn"><svg viewBox="0 0 24 24" width="18" height="18" fill="#9B9BA3"><path d="M14.79 13H13V4c0-.55-.45-1-1-1s-1 .45-1 1v9H9.21c-.45 0-.67.54-.35.85l2.79 2.79c.2.2.51.2.71 0l2.79-2.79c.31-.31.09-.85-.35-.85zM4 20c0 .55.45 1 1 1h14c.55 0 1-.45 1-1s-.45-1-1-1H5c-.55 0-1 .45-1 1z"/></svg></div>
+<div class="composer"><span class="plus">+</span><span class="ph">发一句话 · 输入 / 选命令</span><span class="send"><svg viewBox="0 0 24 24" width="18" height="18" fill="#000"><path d="M3 20.5l18.5-8.5L3 3.5v6.7L14 12 3 13.8z"/></svg></span></div>
+</div>
+<figcaption><span class="tag mock">仿画</span>翻到历史中间时：右下浮出「跳到底部」钮（虚线圈 = 48dp 触达层）。回到底部后钮消失。</figcaption>
+</figure>
+</div>
+</section>
+
+<!-- ============ 03 ============ -->
+<section>
+<h2>03 · 长按复制 <small>Copy</small></h2>
+<div class="ba">
+<div><b>改之前</b>AI 正文、自己气泡里的文字选不中、复制不了（只有工具行能复制结果）。</div>
+<div class="after"><b>改之后</b>按住 AI 正文或自己气泡里的文字 → 复制原文（markdown 不转义；气泡里几段文字按空行接起来）→ 系统 Toast「已复制」。只认长按：不占点击、没有按压底；按住期间一动超过触容差就被列表滚动接手（取消），提前抬起也取消。带链接的段落：按在链接上不复制（链接照常归系统打开），链接外照常复制。「展开全文」行、工具行、重试这些可点件不在段落里，各管各的。</div>
+</div>
+<div class="cols">
+<figure class="w360">
+<div class="phone" style="height:520px">
+<div class="chead">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#9B9BA3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+<span class="hlogo"><svg width="22" height="20" viewBox="0 0 22 20"><path d="M7 5V2M15 5V2" stroke="#D97757" stroke-width="2" stroke-linecap="round"/><rect x="3" y="5" width="16" height="12" rx="2.5" fill="#D97757"/><rect x="0.5" y="8" width="3" height="5" rx="1" fill="#D97757"/><rect x="18.5" y="8" width="3" height="5" rx="1" fill="#D97757"/><rect x="7" y="9" width="2.6" height="3.2" fill="#141413"/><rect x="12.4" y="9" width="2.6" height="3.2" fill="#141413"/></svg></span>
+<div class="ctitle">
+<div class="l1">重构签名体系<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#9B9BA3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></div>
+<div class="l2"><span>octok-client · main</span><span class="mpill">opus-5-5</span><span>high</span><span class="ubar"><i style="width:73%;background:#FBBF24"></i></span><span>73%</span><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#9B9BA3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></div>
+</div>
+</div>
+<div class="msgs">
+<div class="ub">把 mac/scripts/make-signing-cert.sh 改成 10 年期稳定自签证书</div>
+<div class="ai lp">好，思路：<br>1. 钥匙串里查既有证书<br>2. 没有就重建，私钥留在登录钥匙串<br>先看<a href="#" onclick="return false">现状</a>：</div>
+<div class="toolrow"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#838383" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9l3 3-3 3M12 15h5"/></svg><span class="tl">security find-identity</span><span class="chev"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></div>
+</div>
+<div class="toast">已复制</div>
+<div class="composer"><span class="plus">+</span><span class="ph">发一句话 · 输入 / 选命令</span><span class="send"><svg viewBox="0 0 24 24" width="18" height="18" fill="#000"><path d="M3 20.5l18.5-8.5L3 3.5v6.7L14 12 3 13.8z"/></svg></span></div>
+</div>
+<figcaption><span class="tag mock">仿画</span>按住 AI 正文（虚线框 = 命中的段落）→ 底下出系统 Toast。气泡里的文字同理；按在「现状」这个链接上不复制。</figcaption>
+</figure>
+</div>
+</section>
+
+<!-- ============ 04 ============ -->
+<section>
+<h2>04 · 会话卡的上下文环 <small>Context ring</small></h2>
+<div class="ba">
+<div><b>改之前</b>卡片左侧是空间头像（首字母 + 身份色），上下文用量是卡片底部贴边一条 3dp 横条。</div>
+<div class="after"><b>改之后</b>头像的位置换成 36dp 的上下文环：3dp 轨道，从 12 点顺时针按<b>已用</b>比例画弧，弧色按分档（&lt;50% 绿 / 50–80% 黄 / ≥80% 红，同原横条），环心写已用百分比（11sp semibold）；读不到用量时只有轨道、不写字。底部横条撤掉。身份色挪到第二行行首小点；认得出的 agent 右下角仍叠 agent 小角标。</div>
+</div>
+<div class="cols">
+<figure class="w420">
+<img src="moshi-parity/before-04-context-tiers.png" alt="改之前：头像 + 底部横条">
+<figcaption><span class="tag real">真截图</span>改之前（main 上的基线）：左 = 空间头像；用量 = 卡片底部贴边 3dp 横条</figcaption>
+</figure>
+<figure class="w420">
+<img src="moshi-parity/after-04-context-tiers.png" alt="改之后：上下文环">
+<figcaption><span class="tag real">真截图</span>改之后：左 = 上下文环（18 / 65 / 90，分档绿 / 黄 / 红；读不到用量只有轨道）；第二行行首小点是身份色；底部横条没了</figcaption>
+</figure>
+</div>
+</section>
+
+<!-- ============ 05 ============ -->
+<section>
+<h2>05 · 已归档 <small>Active / Archived + decay</small></h2>
+<div class="ba">
+<div><b>改之前</b>「完成」一组的卡片一直直显，做完的越积越多，把要看的挤下去。</div>
+<div class="after"><b>改之后</b>「完成」拆成两组：完成不到 10 分钟、或你还没看过的，留在「完成」直显；完成超过 10 分钟且已看过的沉到「已归档」——默认收起，标题行带条数与箭头，点开才放卡片，组内最近完成的在前。归档只是列表里收起，不关会话、不改标签。10 分钟线跟本地钟走（30 秒一跳），不用等会话有变化才沉。</div>
+</div>
+<div class="cols">
+<figure class="w300">
+<img src="moshi-parity/before-05-inbox.png" alt="改之前：完成组直显">
+<figcaption><span class="tag real">真截图</span>改之前：「完成」组的卡片直显（最底下那张「整理 fixtures」）</figcaption>
+</figure>
+<figure class="w300">
+<img src="moshi-parity/after-05-inbox.png" alt="改之后：已归档收起">
+<figcaption><span class="tag real">真截图</span>改之后：完成超过 10 分钟且已看的沉到「已归档」，默认收起——标题行带条数与箭头</figcaption>
+</figure>
+<figure class="w360">
+<div class="phone" style="height:600px">
+<div class="sec">空闲</div>
+<div class="card">
+<span class="ringwrap"><span class="ring"></span></span>
+<div class="mid"><div class="t">weekly report</div><div class="l2"><span class="iddot" style="background:#2F5D8A"></span>DOCS / #1</div></div>
+<div class="rt"><span class="time">5 小时前</span><span class="hollow"></span></div>
+</div>
+<div class="sec">完成</div>
+<div class="card">
+<span class="ringwrap"><span class="ring" style="--p:42%;--arc:#4ADE80"></span><span class="pct">42</span></span>
+<div class="mid"><div class="t">整理 fixtures</div><div class="l2"><span class="iddot" style="background:#6B7A2B"></span>LAB / #3</div><div class="meta">sonnet-5-5 · low</div></div>
+<div class="rt"><span class="time">4 分钟前</span><span class="hollow"></span></div>
+</div>
+<div class="chead2">已归档<span class="sp"></span><span class="cnt">3</span><span class="chev"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></span></div>
+<div class="card">
+<span class="ringwrap"><span class="ring"></span></span>
+<div class="mid"><div class="t">跑一遍单测</div><div class="l2"><span class="iddot" style="background:#6B7A2B"></span>LAB / #3</div><div class="meta">opus-5-5 · medium</div></div>
+<div class="rt"><span class="time">12 分钟前</span><span class="hollow"></span></div>
+</div>
+<div class="card">
+<span class="ringwrap"><span class="ring" style="--p:76%;--arc:#FBBF24"></span><span class="pct">76</span></span>
+<div class="mid"><div class="t">更新 HANDOFF</div><div class="l2"><span class="iddot" style="background:#2F5D8A"></span>DOCS / #2</div><div class="meta">sonnet-5-5 · low</div></div>
+<div class="rt"><span class="time">1 小时前</span><span class="hollow"></span></div>
+</div>
+<div class="card">
+<span class="ringwrap"><span class="ring" style="--p:91%;--arc:#F87171"></span><span class="pct">91</span></span>
+<div class="mid"><div class="t">查 grpc 超时</div><div class="l2"><span class="iddot" style="background:#6B7A2B"></span>LAB / #5</div><div class="meta">opus-5-5 · high</div></div>
+<div class="rt"><span class="time">3 小时前</span><span class="hollow"></span></div>
+</div>
+</div>
+<figcaption><span class="tag mock">仿画</span>点开「已归档」之后（展开态截图拍不到）：最近完成的在前，卡片照常可点。环里带数字的 = 有用量读数。</figcaption>
+</figure>
+</div>
+</section>
+
+<!-- ============ 06 ============ -->
+<section>
+<h2>06 · 工具行内联 diff <small>Patch card mini diff</small></h2>
+<div class="ba">
+<div><b>改之前</b>改文件的工具行（Edit / Write）点开 = 跳整屏详情页，看不到改了什么就得离开对话。</div>
+<div class="after"><b>改之后</b>已结束的 Edit / Write 类工具行点开 = 原地展开这次改动的红绿 diff（只画改动段：加绿、删红、<code>@@</code> 蓝），等宽小字、代码块底与外框，限高 256dp 内滚；末行「完整详情 ›」再进整屏页。取详情时「加载中…」，拿不到「点按重试」。进行中的工具行、非改动类的工具行照旧点开整屏。</div>
+</div>
+<div class="cols">
+<figure class="w240">
+<img src="moshi-parity/after-06-tool-rows.png" alt="工具行">
+<figcaption><span class="tag real">真截图</span>工具行收起时（改之前、改之后都这样）</figcaption>
+</figure>
+<figure class="w360">
+<div class="phone" style="height:560px">
+<div class="chead">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#9B9BA3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+<span class="hlogo"><svg width="22" height="20" viewBox="0 0 22 20"><path d="M7 5V2M15 5V2" stroke="#D97757" stroke-width="2" stroke-linecap="round"/><rect x="3" y="5" width="16" height="12" rx="2.5" fill="#D97757"/><rect x="0.5" y="8" width="3" height="5" rx="1" fill="#D97757"/><rect x="18.5" y="8" width="3" height="5" rx="1" fill="#D97757"/><rect x="7" y="9" width="2.6" height="3.2" fill="#141413"/><rect x="12.4" y="9" width="2.6" height="3.2" fill="#141413"/></svg></span>
+<div class="ctitle">
+<div class="l1">重构签名体系<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#9B9BA3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></div>
+<div class="l2"><span>octok-client · main</span><span class="mpill">opus-5-5</span><span>high</span><span class="ubar"><i style="width:73%;background:#FBBF24"></i></span><span>73%</span><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#9B9BA3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></div>
+</div>
+</div>
+<div class="msgs">
+<div class="ai">好，长按改成按段落挂：</div>
+<div class="toolrow"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#838383" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg><span class="tl">改 WorkRows.kt 的长按复制</span><span class="chev"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></span></div>
+<pre class="diffbox"><span class="hunk">@@ -461,7 +463,20 @@</span>
+<span class="del">-    detectTapGestures(onLongPress = { copyText(context, current) })</span>
+<span class="add">+    awaitEachGesture {</span>
+<span class="add">+        val down = awaitFirstDown(requireUnconsumed = false)</span>
+<span class="add">+        var canceled = false</span>
+<span class="add">+        val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {</span>
+<span class="add">+            waitForUpOrCancellation().also { if (it == null) canceled = true }</span>
+<span class="add">+        }</span>
+   }</pre>
+<div class="fullink">完整详情 ›</div>
+<div class="toolrow"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#838383" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 00-5.4 5.4l-6 6a1.5 1.5 0 002.1 2.1l6-6a4 4 0 005.4-5.4l-2.4 2.4-2.1-2.1z"/></svg><span class="tl">跑 1 条命令</span><span class="chev"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></div>
+</div>
+<div class="composer"><span class="plus">+</span><span class="ph">发一句话 · 输入 / 选命令</span><span class="send"><svg viewBox="0 0 24 24" width="18" height="18" fill="#000"><path d="M3 20.5l18.5-8.5L3 3.5v6.7L14 12 3 13.8z"/></svg></span></div>
+</div>
+<figcaption><span class="tag mock">仿画</span>Edit 类工具行点开 = 原地展开这次改动（限高 256dp 内滚）；末行「完整详情 ›」进整屏页</figcaption>
+</figure>
+</div>
+</section>
+
+<!-- ============ 07 ============ -->
+<section>
+<h2>07 · 活动 pill <small>Activity pill</small></h2>
+<div class="ba">
+<div><b>改之前</b>会话页头部右上角空着；子会话、后台命令在不在跑，得回列表看卡片上的角标。</div>
+<div class="after"><b>改之后</b>有在跑的（子会话里 working 的数 + 后台命令数）时，标题右边出一个胶囊 pill：机器人图形 + 数字；点开底部面板「在跑的事」——先列直接子会话（agent = 机器人图形 / 普通程序 = 终端图形，加名字和四态状态标记，点了进那条会话），末行「另有 N 个后台命令在跑」。没有在跑的不出 pill。</div>
+</div>
+<div class="cols">
+<figure class="w420">
+<img src="../android/app/src/test/resources/roborazzi/dev.local.herdrchat.ui.chat.ChatHeaderKt.ChatHeaderActivityPill600.W600dp.png" alt="头部带活动 pill" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
+<div class="miss" style="aspect-ratio:600/80">真截图待重录<br>（评审返修后跑 recordRoborazziDebug 时生成）</div>
+<figcaption><span class="tag real">真截图</span>头部：标题右边多一个 pill（机器人图形 + 在跑的数）——这批新加的预览</figcaption>
+</figure>
+<figure class="w420">
+<img src="moshi-parity/after-07-activity-content.png" alt="在跑的事">
+<figcaption><span class="tag real">真截图</span>点开的面板「在跑的事」：先列直接子会话，右侧四态状态标记；末行「另有 N 个后台命令在跑」</figcaption>
+</figure>
+<figure class="w360">
+<div class="phone" style="height:440px">
+<div class="chead">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#9B9BA3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+<span class="hlogo"><svg width="22" height="20" viewBox="0 0 22 20"><path d="M7 5V2M15 5V2" stroke="#D97757" stroke-width="2" stroke-linecap="round"/><rect x="3" y="5" width="16" height="12" rx="2.5" fill="#D97757"/><rect x="0.5" y="8" width="3" height="5" rx="1" fill="#D97757"/><rect x="18.5" y="8" width="3" height="5" rx="1" fill="#D97757"/><rect x="7" y="9" width="2.6" height="3.2" fill="#141413"/><rect x="12.4" y="9" width="2.6" height="3.2" fill="#141413"/></svg></span>
+<div class="ctitle">
+<div class="l1">重构签名体系<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#9B9BA3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></div>
+<div class="l2"><span>octok-client · main</span><span class="mpill">opus-5-5</span><span>high</span><span class="ubar"><i style="width:73%;background:#FBBF24"></i></span><span>73%</span><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#9B9BA3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></div>
+</div>
+<span class="apill"><svg viewBox="0 0 24 24" width="14" height="14" fill="#9B9BA3"><path d="M20 9V7c0-1.1-.9-2-2-2h-3c0-1.66-1.34-3-3-3S9 3.34 9 5H6c-1.1 0-2 .9-2 2v2c-1.66 0-3 1.34-3 3s1.34 3 3 3v4c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-4c1.66 0 3-1.34 3-3s-1.34-3-3-3zM7.5 11.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5S9.83 13 9 13s-1.5-.67-1.5-1.5zM16 17H8v-2h8v2zm-1-4c-.83 0-1.5-.67-1.5-1.5S14.17 10 15 10s1.5.67 1.5 1.5S15.83 13 15 13z"/></svg>2</span>
+</div>
+<div class="msgs">
+<div class="ub">跑一下测试，注意别覆盖现有证书</div>
+<div class="ai">好，我让 reviewer 先过一遍签名体系，同时跑单测。</div>
+</div>
+<div class="composer"><span class="plus">+</span><span class="ph">发一句话 · 输入 / 选命令</span><span class="send"><svg viewBox="0 0 24 24" width="18" height="18" fill="#000"><path d="M3 20.5l18.5-8.5L3 3.5v6.7L14 12 3 13.8z"/></svg></span></div>
+</div>
+<figcaption><span class="tag mock">仿画</span>会话页上的位置：标题行右端，数字 = 在跑的子会话数 + 后台命令数</figcaption>
+</figure>
+</div>
+</section>
+
+<div class="foot">
+真截图都是这批落地时的基线图拷贝（在 <code>prototype/moshi-parity/</code>）：「改之前」两张取自 main 上这批之前的基线，「改之后」四张取自分支重录后的基线——冻结成拷贝是为了这页作为记录不跟着以后的基线漂移。<br>
+真机眼验清单（装机后）：环的读数与会话页头部第二行对得上 · 完成超 10 分钟的会话沉进「已归档」 · 翻上去出「跳到底部」钮、点了回底 · 长按正文出「已复制」 · 改文件的工具行点开见红绿 diff · 有子会话在跑时头部出 pill · 常亮开关开着不锁屏。
+</div>
+</body>
+</html>
