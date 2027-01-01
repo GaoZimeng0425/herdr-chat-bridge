@@ -146,6 +146,7 @@ class ChatScreenComposerAndWaitingTest {
                     onAnswer = { _, _ -> harness.answers += 1 },
                     onAnswerQuestion = { _, _ -> harness.answers += 1 },
                     onLoadEarlier = {},
+                    onLoadThrough = { _, _ -> false },
                     loadSessionInfo = null,
                     loadImage = null,
                     loadToolDetail = null,
@@ -180,6 +181,7 @@ class ChatScreenComposerAndWaitingTest {
                     onAnswer = { _, _ -> harness.answers += 1 },
                     onAnswerQuestion = { _, _ -> harness.answers += 1 },
                     onLoadEarlier = {},
+                    onLoadThrough = { _, _ -> false },
                     loadSessionInfo = null,
                     loadImage = null,
                     loadToolDetail = null,
@@ -715,7 +717,7 @@ class ChatScreenComposerAndWaitingTest {
     fun `页面与面板加载态统一文案展示`() {
         // 1. 会话快照加载态
         val h = show(baseSnapshot(loading = true))
-        compose.onNodeWithText("会话加载中…").assertIsDisplayed()
+        compose.onNodeWithContentDescription("会话加载中…").assertIsDisplayed()
 
         // 2. 命令面板加载态（面板只在输入框聚焦时开）
         h.snapshot.value = baseSnapshot(commands = CommandCatalogUi.Loading)

@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** 微光亮带的宽度（T3 的 SHIMMER_WIDTH）。 */
@@ -24,8 +25,9 @@ private val ShimmerBand = 72.dp
  * 进行中的微光：一道定宽的亮带从左扫到右，扫完停一下再扫（节奏取自 T3 Code：扫 1.35s、
  * 停 1.45s）。挂在工具行的「图标 + 标签」整体上。只重绘本节点、不触发重组——进行中的
  * 行每帧都在动，不能让它带着整行重组。
+ * 文字用默认的亮度与斜带；骨架屏是一大片色块，用更淡的 [highlight]、更宽的 [band]、竖直的带（[slanted] = false）。
  */
-fun Modifier.mdShimmer(): Modifier = composed {
+fun Modifier.mdShimmer(highlight: Float = 0.75f, band: Dp = ShimmerBand, slanted: Boolean = true): Modifier = composed {
     val progress by rememberInfiniteTransition(label = "shimmer").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -38,13 +40,13 @@ fun Modifier.mdShimmer(): Modifier = composed {
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
-            val band = ShimmerBand.toPx()
-            val start = -band + progress * (size.width + band)
+            val width = band.toPx()
+            val start = -width + progress * (size.width + width)
             drawRect(
                 brush = Brush.linearGradient(
-                    listOf(Color.Transparent, Color.White.copy(alpha = 0.75f), Color.Transparent),
+                    listOf(Color.Transparent, Color.White.copy(alpha = highlight), Color.Transparent),
                     start = Offset(start, 0f),
-                    end = Offset(start + band, size.height),
+                    end = Offset(start + width, if (slanted) size.height else 0f),
                 ),
                 blendMode = BlendMode.SrcAtop,
             )

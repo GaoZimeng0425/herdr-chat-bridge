@@ -446,6 +446,15 @@ message ProjectedList {
   ProjectedLiveState live = 3;
   // 这个终端里的 agent 在 bridge 里的适配器状态（agent-adapters 01）。只加不改：旧 bridge 不带 = 缺省，旧客户端忽略。
   AdapterState adapter_state = 4;
+  // entries 之前（没随这份整串发出来）你说过的每一句，旧 → 新：手机的指示条据此一打开就列出整段会话，
+  // 点到还没载入的那句再经 HistoryProjected 补到它。只加不改：旧 bridge 不带 = 只列已载入的，旧客户端忽略。
+  repeated SaidMark earlier_said = 5;
+}
+
+// 你说过的一句话的目录项：编号同 ProjectedEntry.id，opening = 第一行开头几十个字（只有图片时为空）。
+message SaidMark {
+  string id = 1;
+  string opening = 2;
 }
 
 // 适配器状态（agent-adapters 01）：打开会话时首条整串里带的一个字，说这条会话的内容有没有人提供、

@@ -68,6 +68,7 @@ import dev.local.herdrchat.chat.chatSubtitle
 import dev.local.herdrchat.chat.composerButton
 import dev.local.herdrchat.chat.composerPlaceholder
 import dev.local.herdrchat.chat.displayBlocks
+import dev.local.herdrchat.chat.earlierMarks
 import dev.local.herdrchat.chat.isLiveTool
 import dev.local.herdrchat.chat.liveToolMessage
 import dev.local.herdrchat.chat.outdatedModsNotice
@@ -102,8 +103,9 @@ import dev.local.herdrchat.ui.chat.BlockMetaLine
 import dev.local.herdrchat.ui.chat.ChatHeader
 import dev.local.herdrchat.ui.chat.ChatImageColumn
 import dev.local.herdrchat.ui.chat.ChatImages
-import dev.local.herdrchat.ui.chat.EarlierLoadingBadge
+import dev.local.herdrchat.ui.chat.ChatSkeleton
 import dev.local.herdrchat.ui.chat.FollowListTail
+import dev.local.herdrchat.ui.chat.HistoryLoadingToast
 import dev.local.herdrchat.ui.chat.Landing
 import dev.local.herdrchat.ui.chat.ListArrival
 import dev.local.herdrchat.ui.chat.NoticeRow
@@ -155,6 +157,8 @@ fun ChatScreen(
     /** 回答某张卡上的选择题（每题选项或文字，stateless-bridge 11）。 */
     onAnswerQuestion: (requestId: String, responses: List<QuestionResponse>) -> Unit,
     onLoadEarlier: (onExpired: (String) -> Unit) -> Unit,
+    /** 把历史一次补到某条消息（点了指示条上还没载入的那句），补到了返回 true。必传：漏接时编译即报。 */
+    onLoadThrough: suspend (id: String, onFail: (String) -> Unit) -> Boolean,
     /** 会话信息抽屉取 bridge 那几项（session-info 02）；null = 只显示 Agent 已有的几行（预览 / 测试）。必传：漏接时编译即报。 */
     loadSessionInfo: (suspend (terminal: String) -> SessionInfo)?,
     /** 按引用取图（message-model 08）；null = 图片一直是占位框（预览 / 测试）。必传：漏接时编译即报。 */
@@ -302,7 +306,8 @@ fun ChatScreen(
                         )
                     }
                 }
-                snapshot.loading -> LoadingState(if (snapshot.starting) "正在启动 Claude Code…" else "会话加载中…")
+                // 新建的会话要等 Claude Code 启动，得说清在等什么；平时打开就先摆骨架
+                snapshot.loading -> if (snapshot.starting) LoadingState("正在启动 Claude Code…") else ChatSkeleton()
                 // 看不到内容的三种情况（没接入 / 没接上 / 不可用）：整串必然是空的——说实话，不说「从手机发第一句」；
                 // 字色用 secondary：暗底上要读得清（agent-adapters 02，用户对低对比敏感）
                 notice != null && blocks.isEmpty() && live.isEmpty() ->
@@ -438,12 +443,15 @@ fun ChatScreen(
                         }
                     }
                     // 左缘指示条压在列表上、不占排版；弹窗和看大图是独立窗口，自然在它上面
-                    val saidMarks = remember(blocks) { userMarks(blocks) }
+                    // 还没载入的那些话也列上：点了先把历史补到那句再跳
+                    val saidMarks = remember(blocks, snapshot.earlierSaid) { earlierMarks(snapshot.earlierSaid) + userMarks(blocks) }
                     val placeholdersFrom = blocks.size + liveSplit.reply.size + (if (cursorAt == CursorAt.Alone) 1 else 0)
                     val marks = remember(saidMarks, liveSplit.placeholders, placeholdersFrom) {
                         saidMarks + placeholderMarks(liveSplit.placeholders, placeholdersFrom) { liveBlockKey(it.id) }
                     }
-                    UserRail(marks, follower, Modifier.fillMaxSize())
+                    UserRail(marks, follower, Modifier.fillMaxSize()) { id ->
+                        onLoadThrough(id) { msg -> AppToast.show(context, msg) }
+                    }
                     // 「跳到底部」（moshi-parity 02）：不贴着末尾时右下浮出，点一下回末尾并恢复跟底
                     if (!follower.atLatest) {
                         val scope = rememberCoroutineScope()
@@ -456,8 +464,8 @@ fun ChatScreen(
                                 .padding(end = S.jumpBottomEnd, bottom = S.jumpBottomInset),
                         )
                     }
-                    if (snapshot.loadingEarlier) {
-                        EarlierLoadingBadge(Modifier.align(Alignment.TopCenter))
+                    key(snapshot.openTerminal) {
+                        HistoryLoadingToast(snapshot.loadingEarlier, Modifier.align(Alignment.TopCenter))
                     }
                 }
             }
@@ -872,6 +880,7 @@ internal fun chatScreenPreview(
             onAnswer = { _, _ -> },
             onAnswerQuestion = { _, _ -> },
             onLoadEarlier = {},
+            onLoadThrough = { _, _ -> false },
             loadSessionInfo = null,
             loadImage = loadImage,
             loadToolDetail = loadToolDetail,

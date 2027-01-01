@@ -42,6 +42,23 @@ class ChatStoreProjectedPagingTest {
         assertNull(store.beginLoadEarlier())
     }
 
+    private fun marks(indices: Iterable<Int>) = indices.filter { it % 2 == 0 }.map { BridgeEvent.SaidMark("e$it", "第${it}句") }
+
+    @Test
+    fun `更早你说过的话先列着 翻进来的就从目录里去掉`() {
+        val store = ChatStore().apply {
+            open("tA")
+            onEvent(BridgeEvent.ProjectedList("tA", whole.takeLast(50), more = true, earlierSaid = marks(0 until 87)))
+        }
+        assertEquals(marks(0 until 87), store.earlierSaid)
+        store.beginLoadEarlier()
+        store.onEvent(page(whole.subList(37, 87), more = true))
+        assertEquals(marks(0 until 37), store.earlierSaid)
+        // 换会话不带过去
+        store.open("tB")
+        assertTrue(store.earlierSaid.isEmpty())
+    }
+
     @Test
     fun `整串前面没有了 不翻`() {
         val store = opened(whole.takeLast(3), more = false)

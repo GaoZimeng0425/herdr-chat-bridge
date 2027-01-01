@@ -1,5 +1,6 @@
 package dev.local.herdrchat.chat
 
+import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.LiveBlockKind
 import dev.local.herdrchat.net.Notice
 import dev.local.herdrchat.net.Part
@@ -38,6 +39,10 @@ class UserMarksTest {
     fun `顶上那一行算给它所属的那句话 开头没有问话的算给第一句`() {
         val marks = listOf(UserMark(1, "u1", ""), UserMark(5, "u2", ""), UserMark(9, "u3", ""))
         assertEquals(listOf(0, 0, 1, 1, 2), listOf(0, 4, 5, 8, 9).map { markAt(marks, it) })
+        // 前面还有没载入的：开头那半轮是没载入的最后一句的回复
+        val withEarlier = earlierMarks(listOf(BridgeEvent.SaidMark("x", "更早"), BridgeEvent.SaidMark("y", ""))) + marks
+        assertEquals(listOf("更早", "图片"), withEarlier.take(2).map { it.text })
+        assertEquals(listOf(1, 3), listOf(0, 5).map { markAt(withEarlier, it) })
     }
 
     @Test

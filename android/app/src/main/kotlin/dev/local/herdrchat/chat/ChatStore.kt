@@ -126,6 +126,10 @@ class ChatStore {
     var loadingEarlier: Boolean = false
         private set
 
+    /** 还没载入的那些里你说过的每一句，旧 → 新：指示条把它们排在已载入的前面，点了再补到那句。 */
+    var earlierSaid: List<BridgeEvent.SaidMark> = emptyList()
+        private set
+
     /** 往前翻的编号（message-model 07）= 手机上最上面那条的编号。空 = 没有更早。 */
     private var earlierAnchor: String = ""
 
@@ -191,6 +195,7 @@ class ChatStore {
         prompts = emptyList()
         answeringPromptId = null
         adapterState = null
+        earlierSaid = emptyList()
         listArrived = false
         hadEarlier = false
     }
@@ -232,6 +237,8 @@ class ChatStore {
             prompts = emptyList()
         }
         messages = kept + entries + pending
+        val dropped = all.take(extra).filter { it.role == "user" }.map { BridgeEvent.SaidMark(it.id, saidText(it.parts)) }
+        earlierSaid = (event.earlierSaid + dropped).notLoaded()
         liveBlocks = event.liveBlocks.map { it.toLiveBlock() }
         projectedCursor = event.cursor
         adapterState = event.adapterState
@@ -349,6 +356,7 @@ class ChatStore {
             // 翻回来的一页原样接在最前面（07：同一份投影切出来的，翻页处不重不错，手机不去重）
             is BridgeEvent.ProjectedPage -> if (event.terminal == openTerminal) {
                 messages = event.entries.map { it.toUi() } + messages
+                earlierSaid = earlierSaid.notLoaded()
                 // 空页还说有更早的（不该发生）：停在这里，免得拿同一个编号反复翻同一页
                 moreHistory = event.more && event.entries.isNotEmpty()
                 loadingEarlier = false
@@ -387,6 +395,11 @@ class ChatStore {
 
     /** 往前翻的编号（07）= 手机上最上面那条（前面没有了为空）。本地占位只在最底下，不会是最上面那条。 */
     private fun projectedAnchorOf(more: Boolean): String = if (more) messages.firstOrNull()?.id.orEmpty() else ""
+
+    private fun List<BridgeEvent.SaidMark>.notLoaded(): List<BridgeEvent.SaidMark> {
+        val loaded = messages.mapTo(HashSet()) { it.id }
+        return filterNot { it.id in loaded }
+    }
 
     private fun textOf(parts: List<Part>): String =
         parts.filterIsInstance<Part.Text>().joinToString("\n") { it.text }

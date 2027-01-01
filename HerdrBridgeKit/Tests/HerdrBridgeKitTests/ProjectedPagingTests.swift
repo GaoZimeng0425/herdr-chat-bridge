@@ -96,6 +96,38 @@ struct ProjectedPagingTests {
     }
   }
 
+  /// 整串附一份「更早你说过的每一句」的目录（指示条据此一打开就列全）：加上整串里的，正好是整段会话你说的话，不重不漏。
+  @Test func openListsWhatYouSaidBeforeTheEntries() async throws {
+    try await mods.withWorld(lines: longSession(60)) { world in
+      let whole = open(world, limit: 100_000)
+      let all = try #require(await firstList(whole))
+      whole.close()
+      let said = all.entries.filter { if case .user = $0.kind { true } else { false } }.map(\.id)
+      #expect(all.earlierSaid.isEmpty)
+
+      let stream = open(world, limit: 0)
+      let list = try #require(await firstList(stream))
+      let shown = list.entries.filter { if case .user = $0.kind { true } else { false } }.map(\.id)
+      #expect(list.earlierSaid.map(\.id) + shown == said)
+      #expect(list.earlierSaid.last?.opening == "第34句")
+      stream.close()
+    }
+  }
+
+  /// 目录项只带第一行的开头：粘一大段进来也不会把整段发两遍；只有图片的那句是空的。
+  @Test func saidMarksCarryOnlyTheOpening() {
+    let long = String(repeating: "长", count: 500)
+    let entries: [ProjectedEntry] = [
+      .init(id: "u1", ts: "", kind: .user("\n  先看这里\n再看那里")),
+      .init(id: "u2", ts: "", kind: .user(long)),
+      .init(id: "u3", ts: "", kind: .user("")),
+      .init(id: "a1", ts: "", kind: .assistant([])),
+    ]
+    let marks = projectedList(entries, limit: 1).earlierSaid
+    #expect(marks.map(\.id) == ["u1", "u2", "u3"])
+    #expect(marks.map(\.opening) == ["先看这里", String(repeating: "长", count: saidOpeningLimit), ""])
+  }
+
   /// 一页页往前翻：每页 50 条（最后一页是剩下的），翻到头拼回来与整串逐条相同——翻页处不重复、不错位。
   @Test func pagesOfFiftyStitchBackToTheWholeList() async throws {
     try await mods.withWorld(lines: longSession(80)) { world in

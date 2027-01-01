@@ -83,6 +83,7 @@ class ChatScreenLoadEarlierTest {
                     onAnswer = { _, _ -> },
                     onAnswerQuestion = { _, _ -> },
                     onLoadEarlier = { onLoadEarlier() },
+                    onLoadThrough = { _, _ -> false },
                     loadSessionInfo = null,
                     loadImage = null,
                     loadToolDetail = null,
@@ -126,7 +127,7 @@ class ChatScreenLoadEarlierTest {
         scrollListToTop()
         assertEquals("滑到顶应自动触发一次加载更早", 1, calls)
         compose.onNodeWithText("↑ 加载更早").assertDoesNotExist()
-        compose.onNodeWithText("加载更早…").assertIsDisplayed()
+        compose.onNodeWithText("正在加载历史消息…").assertIsDisplayed()
         compose.onNodeWithText("第 31 条消息").assertIsDisplayed()
         val topWhileLoading = compose.onNodeWithTag(blockTestTag("m31")).fetchSemanticsNode().boundsInRoot.top
 
@@ -162,6 +163,20 @@ class ChatScreenLoadEarlierTest {
         }
         compose.waitForIdle()
         compose.onNodeWithText("第 30 条消息").assertIsDisplayed()
+    }
+
+    @Test
+    fun `一页一眨眼就回来 加载提示也留够一会儿才收`() {
+        val messages = (31..60).map { user("m$it", "第 $it 条消息") }
+        val state = show(screen(messages, moreHistory = true, loadingEarlier = true))
+        compose.mainClock.autoAdvance = false
+        state.value = state.value.copy(loadingEarlier = false)
+        // 钟停着时，测试里改的状态要自己通知出去，不然第一段时间白拨
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeBy(400)
+        compose.onNodeWithText("正在加载历史消息…").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("正在加载历史消息…").assertDoesNotExist()
     }
 
     @Test

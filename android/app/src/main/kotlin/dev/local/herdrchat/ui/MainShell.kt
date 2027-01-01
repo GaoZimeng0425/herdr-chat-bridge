@@ -122,6 +122,7 @@ internal fun MainShell(
                             onAnswer = vm::answerPermission,
                             onAnswerQuestion = vm::answerQuestion,
                             onLoadEarlier = { report -> vm.loadEarlier(onExpired = report) },
+                            onLoadThrough = vm::loadThrough,
                             // 双栏：左列列表常显，返回箭头无意义
                             showBack = false,
                             onRetryCommands = vm::retryCommands,

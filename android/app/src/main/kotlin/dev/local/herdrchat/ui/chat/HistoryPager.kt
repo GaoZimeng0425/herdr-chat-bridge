@@ -18,7 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.local.herdrchat.ui.LoadingState
+import dev.local.herdrchat.ui.LoadingRow
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
 import kotlinx.coroutines.delay
@@ -105,7 +105,7 @@ private const val REFRESH_BADGE_DELAY_MS = 1_000L
 
 /**
  * 画面是上一次的、新内容还没回来：顶部悬浮轻提示，消息原样留着、位置不动。
- * [failed] = 没更新成，点一下重试。外形同 [EarlierLoadingBadge]。
+ * [failed] = 没更新成，点一下重试。外形同 [HistoryLoadingToast]。
  */
 @Composable
 internal fun RefreshBadge(failed: Boolean, onRetry: () -> Unit, modifier: Modifier = Modifier) {
@@ -116,12 +116,12 @@ internal fun RefreshBadge(failed: Boolean, onRetry: () -> Unit, modifier: Modifi
     }
     if (!due) return
     if (!failed) {
-        LoadingState(text = "更新中…", compact = true, modifier = modifier.floatingPill())
+        LoadingRow("更新中…", modifier.floatingPill())
         return
     }
     Text(
         "没更新成 · 点按重试",
-        fontSize = 11.5.sp,
+        fontSize = 13.sp,
         color = C.T2,
         modifier = modifier.floatingPill(onClick = onRetry),
     )
@@ -134,18 +134,25 @@ private fun Modifier.floatingPill(onClick: (() -> Unit)? = null): Modifier = thi
     .background(C.GlassVeil, S.pill)
     .border(1.dp, C.GlassStroke, S.pill)
     .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-    .padding(horizontal = 12.dp, vertical = 5.dp)
+    .padding(horizontal = 14.dp, vertical = 8.dp)
+
+/** 加载历史的提示出来了至少留这么久：一页常常一眨眼就回来，闪一下看不清。 */
+private const val HISTORY_TOAST_MIN_MS = 800L
 
 /**
- * 顶部悬浮的「加载更早…」轻提示：不进入 LazyColumn 槽位，出现/消失零挤压消息位置。
- * 压在滚动正文之上故走遮蔽配方（DESIGN.md `glass.veil` + `glass.stroke` 裁 `S.pill`），
- * 内部复用标准件 [LoadingState]（compact 变体），不私写转圈。
+ * 加载历史时固定在消息区顶部的提示（滑到顶自动翻、点指示条补到很早的那句都出）：不进入 LazyColumn 槽位，
+ * 出现 / 消失零挤压消息位置。压在滚动正文之上故走遮蔽配方（DESIGN.md `glass.veil` + `glass.stroke` 裁 `S.pill`）。
  */
 @Composable
-internal fun EarlierLoadingBadge(modifier: Modifier = Modifier) {
-    LoadingState(
-        text = "加载更早…",
-        compact = true,
-        modifier = modifier.floatingPill(),
-    )
+internal fun HistoryLoadingToast(loading: Boolean, modifier: Modifier = Modifier) {
+    var lingering by remember { mutableStateOf(false) }
+    LaunchedEffect(loading) {
+        if (loading) {
+            lingering = true
+        } else if (lingering) {
+            delay(HISTORY_TOAST_MIN_MS)
+            lingering = false
+        }
+    }
+    if (loading || lingering) LoadingRow("正在加载历史消息…", modifier.floatingPill())
 }

@@ -107,6 +107,7 @@ object ProtoMapping {
             liveBlocks = ev.list.live.blocksList.mapNotNull(::projectedLiveBlock),
             cursor = projectedCursor(ev.list.live.cursor),
             adapterState = adapterState(ev.list.adapterState),
+            earlierSaid = ev.list.earlierSaidList.map { BridgeEvent.SaidMark(it.id, it.opening) },
         )
         Bridge.ProjectedEvent.KindCase.APPENDED ->
             projectedEntry(ev.appended, terminal)?.let { BridgeEvent.ProjectedAppended(terminal, it) }

@@ -32,7 +32,12 @@ sealed interface BridgeEvent {
         val cursor: ProjectedCursor = ProjectedCursor(),
         /** 适配器状态（agent-adapters 01）：null = 缺省（这种 agent 没有适配器；旧 bridge 也不带）；"ok" / "not_reported" / "unavailable"。 */
         val adapterState: String? = null,
+        /** [entries] 之前你说过的每一句，旧 → 新（指示条据此列全整段会话）；旧 bridge 不带 = 空。 */
+        val earlierSaid: List<SaidMark> = emptyList(),
     ) : BridgeEvent
+
+    /** 你说过的一句话的目录项：[id] 同消息编号，[opening] = 开头几十个字（只有图片时为空）。 */
+    data class SaidMark(val id: String, val opening: String)
 
     /**
      * 新消息模型（message-model 07）翻页结果：整串里紧挨在手机最上面那条之前的几条（旧 → 新），原样接在最前面。

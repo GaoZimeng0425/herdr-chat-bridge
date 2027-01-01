@@ -299,9 +299,9 @@ fun EmptyState(text: String) {
 
 /**
  * 标准加载态（DESIGN.md loading-state）：16dp tint 转圈 + 13sp 次要说明文字。
- * - [fill] 为 true：整区居中（会话快照、终端读屏、Inbox 连接中）；
+ * - [fill] 为 true：整区居中（新建会话等启动、终端读屏、Inbox 连接中）；
  * - [fill] 为 false：面板内紧凑行（命令面板）；
- * - [compact] 为 true：包裹内容的极轻悬浮态（12dp 转圈 + 11.5sp，用于会话顶部的「加载更早…」胶囊）。
+ * - [compact] 为 true：包裹内容的极轻变体（12dp 转圈 + 11.5sp，用于工具行下展开处）。
  */
 @Composable
 fun LoadingState(
@@ -325,28 +325,32 @@ fun LoadingState(
         }
         return
     }
-    val content: @Composable () -> Unit = {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
-                strokeWidth = 2.dp,
-                color = C.Tint,
-            )
-            Text(text, fontSize = 13.sp, color = C.T2)
-        }
-    }
     if (fill) {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingRow(text) }
     } else {
         Box(
             modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 10.dp),
             contentAlignment = Alignment.CenterStart,
-        ) { content() }
+        ) { LoadingRow(text) }
+    }
+}
+
+/** 标准加载态的「转圈 + 说明」那一行，包裹内容：会话页顶部的悬浮胶囊直接用它。 */
+@Composable
+fun LoadingRow(text: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(16.dp),
+            strokeWidth = 2.dp,
+            color = C.Tint,
+        )
+        Text(text, fontSize = 13.sp, color = C.T2)
     }
 }
 

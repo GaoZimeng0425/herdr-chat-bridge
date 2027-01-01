@@ -1164,11 +1164,30 @@ public nonisolated struct Bridge_V1_ProjectedList: Sendable {
   /// 这个终端里的 agent 在 bridge 里的适配器状态（agent-adapters 01）。只加不改：旧 bridge 不带 = 缺省，旧客户端忽略。
   public var adapterState: Bridge_V1_AdapterState = .unspecified
 
+  /// entries 之前（没随这份整串发出来）你说过的每一句，旧 → 新：手机的指示条据此一打开就列出整段会话，
+  /// 点到还没载入的那句再经 HistoryProjected 补到它。只加不改：旧 bridge 不带 = 只列已载入的，旧客户端忽略。
+  public var earlierSaid: [Bridge_V1_SaidMark] = []
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _live: Bridge_V1_ProjectedLiveState? = nil
+}
+
+/// 你说过的一句话的目录项：编号同 ProjectedEntry.id，opening = 第一行开头几十个字（只有图片时为空）。
+public nonisolated struct Bridge_V1_SaidMark: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String = String()
+
+  public var opening: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 /// 进行中接字：把 text 接在对应进行中块的末尾（客户端找不到该 id 时忽略）。
@@ -3618,7 +3637,7 @@ nonisolated extension Bridge_V1_ProjectedEvent: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Bridge_V1_ProjectedList: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ProjectedList"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}entries\0\u{1}more\0\u{1}live\0\u{3}adapter_state\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}entries\0\u{1}more\0\u{1}live\0\u{3}adapter_state\0\u{3}earlier_said\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3630,6 +3649,7 @@ nonisolated extension Bridge_V1_ProjectedList: SwiftProtobuf.Message, SwiftProto
       case 2: try { try decoder.decodeSingularBoolField(value: &self.more) }()
       case 3: try { try decoder.decodeSingularMessageField(value: &self._live) }()
       case 4: try { try decoder.decodeSingularEnumField(value: &self.adapterState) }()
+      case 5: try { try decoder.decodeRepeatedMessageField(value: &self.earlierSaid) }()
       default: break
       }
     }
@@ -3652,6 +3672,9 @@ nonisolated extension Bridge_V1_ProjectedList: SwiftProtobuf.Message, SwiftProto
     if self.adapterState != .unspecified {
       try visitor.visitSingularEnumField(value: self.adapterState, fieldNumber: 4)
     }
+    if !self.earlierSaid.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.earlierSaid, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3660,6 +3683,42 @@ nonisolated extension Bridge_V1_ProjectedList: SwiftProtobuf.Message, SwiftProto
     if lhs.more != rhs.more {return false}
     if lhs._live != rhs._live {return false}
     if lhs.adapterState != rhs.adapterState {return false}
+    if lhs.earlierSaid != rhs.earlierSaid {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Bridge_V1_SaidMark: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SaidMark"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}opening\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.opening) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.opening.isEmpty {
+      try visitor.visitSingularStringField(value: self.opening, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Bridge_V1_SaidMark, rhs: Bridge_V1_SaidMark) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.opening != rhs.opening {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

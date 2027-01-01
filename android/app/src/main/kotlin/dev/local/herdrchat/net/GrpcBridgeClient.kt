@@ -159,14 +159,14 @@ class GrpcBridgeClient(
 
     /**
      * 往上翻页（message-model 07，unary，15s deadline）：给最上面那条的编号，取整串里它之前的一页
-     * （条数由服务端定，默认 50）。
+     * （至多 [limit] 条；0 = 服务端默认 50）。
      * 编号对不上（会话已换号）抛 FAILED_PRECONDITION（[isCursorExpired]），调用方重开会话 = 重发整串。
      */
-    suspend fun historyProjected(terminal: String, beforeId: String): BridgeEvent.ProjectedPage {
+    suspend fun historyProjected(terminal: String, beforeId: String, limit: Int = 0): BridgeEvent.ProjectedPage {
         val connection = connection()
         val reply = unaryStub(connection, HISTORY_DEADLINE_SECONDS).historyProjected(
             Bridge.ProjectedHistoryRequest.newBuilder()
-                .setTerminal(terminal).setBeforeId(beforeId)
+                .setTerminal(terminal).setBeforeId(beforeId).setLimit(limit)
                 .build(),
             connection.authMetadata(),
         )

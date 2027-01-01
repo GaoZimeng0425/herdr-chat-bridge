@@ -17,10 +17,12 @@ import androidx.compose.ui.test.performTouchInput
 import dev.local.herdrchat.chat.LiveBlock
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.net.Agent
+import dev.local.herdrchat.net.BridgeEvent
 import dev.local.herdrchat.net.LiveBlockKind
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.ui.chat.RAIL_TAG
 import dev.local.herdrchat.ui.theme.HerdrTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -56,11 +58,16 @@ class UserRailJumpTest {
 
     private fun turns(ids: IntRange): List<UiMessage> = ids.flatMap { listOf(said("u$it", "问题 $it"), reply("a$it", 12)) }
 
-    private fun show(messages: List<UiMessage>) {
+    private fun show(
+        messages: List<UiMessage>,
+        earlier: List<String> = emptyList(),
+        loadThrough: suspend (String) -> Boolean = { false },
+    ) {
         snapshot = Snapshot(
             agents = listOf(Agent(terminal = "t1", title = "会话", state = "idle")),
             openTerminal = "t1",
             messages = messages,
+            earlierSaid = earlier.map { BridgeEvent.SaidMark("u$it", "问题 $it") },
         )
         compose.setContent {
             HerdrTheme {
@@ -76,6 +83,7 @@ class UserRailJumpTest {
                     onAnswer = { _, _ -> },
                     onAnswerQuestion = { _, _ -> },
                     onLoadEarlier = {},
+                    onLoadThrough = { id, _ -> loadThrough(id) },
                     loadSessionInfo = null,
                     loadImage = null,
                     loadToolDetail = null,
@@ -112,6 +120,55 @@ class UserRailJumpTest {
         snapshot = snapshot.copy(messages = snapshot.messages + reply("a9", 3))
         settle()
         compose.onNodeWithTag(blockTestTag("u1")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `还没载入的话也列在指示条上 点了先把历史补到那句再跳`() {
+        val asked = mutableListOf<String>()
+        show(turns(11..16), earlier = (1..10).map { "$it" }) { id ->
+            asked += id
+            delay(300)
+            snapshot = snapshot.copy(messages = turns(3..10) + snapshot.messages, earlierSaid = snapshot.earlierSaid.take(2))
+            true
+        }
+        tap("问题 3")
+        settle()
+        assertEquals(listOf("u3"), asked)
+        compose.onNodeWithTag(blockTestTag("u3")).assertIsDisplayed()
+        compose.onNodeWithContentDescription("跳到：问题 3").assertIsSelected()
+        // 已经载入的直接跳，不再去取
+        tap("问题 5")
+        settle()
+        assertEquals(listOf("u3"), asked)
+        compose.onNodeWithTag(blockTestTag("u5")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `补历史的时候又点了别的 以后点的为准`() {
+        show(turns(11..16), earlier = listOf("9", "10")) { id ->
+            delay(if (id == "u9") 300 else 100)
+            snapshot = snapshot.copy(messages = turns(9..10) + snapshot.messages, earlierSaid = emptyList())
+            true
+        }
+        compose.mainClock.autoAdvance = false
+        tap("问题 9")
+        compose.mainClock.advanceTimeBy(50)
+        tap("问题 12")
+        compose.mainClock.autoAdvance = true
+        settle()
+        compose.onNodeWithTag(blockTestTag("u12")).assertIsDisplayed()
+        assertEquals(12, snapshot.messages.size)
+    }
+
+    @Test
+    fun `没补到 原地不动`() {
+        show(turns(11..16), earlier = listOf("9", "10"))
+        tap("问题 14")
+        settle()
+        val before = topOf("u14")
+        tap("问题 9")
+        settle()
+        assertEquals(before, topOf("u14"), 1f)
     }
 
     @Test

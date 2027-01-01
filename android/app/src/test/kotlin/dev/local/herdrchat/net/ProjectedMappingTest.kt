@@ -32,12 +32,14 @@ class ProjectedMappingTest {
                     },
                 )
                 .addEntries(entry("x1") {}) // 没有种类（对端以后新增的）
+                .addEarlierSaid(Bridge.SaidMark.newBuilder().setId("u0").setOpening("先看这里"))
                 .setMore(true),
         ).build()
 
         val mapped = ProtoMapping.projectedEvent(ev, "tA") as BridgeEvent.ProjectedList
         assertEquals("tA", mapped.terminal)
         assertEquals(true, mapped.more)
+        assertEquals(listOf(BridgeEvent.SaidMark("u0", "先看这里")), mapped.earlierSaid)
         assertEquals(
             listOf(
                 ChatMessage("u1", "tA", "user", "2026-12-02T09:00:00Z", listOf(Part.Text("改成圆角"))),

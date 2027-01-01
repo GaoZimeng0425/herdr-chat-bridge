@@ -364,6 +364,7 @@ fun RootNav(
                             onAnswer = vm::answerPermission,
                             onAnswerQuestion = vm::answerQuestion,
                             onLoadEarlier = { report -> vm.loadEarlier(onExpired = report) },
+                            onLoadThrough = vm::loadThrough,
                             loadSessionInfo = vm::sessionInfo,
                             loadImage = vm::projectedImage,
                             loadToolDetail = vm::toolDetail,

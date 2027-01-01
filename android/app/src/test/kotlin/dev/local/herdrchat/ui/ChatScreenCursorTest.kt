@@ -62,6 +62,7 @@ class ChatScreenCursorTest {
                     onAnswer = { _, _ -> },
                     onAnswerQuestion = { _, _ -> },
                     onLoadEarlier = {},
+                    onLoadThrough = { _, _ -> false },
                     loadSessionInfo = null,
                     loadImage = null,
                     loadToolDetail = null,

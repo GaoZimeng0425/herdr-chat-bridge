@@ -264,7 +264,11 @@ extension TranscriptProjection {
 
 }
 
-/// 整串 → 协议：取最后 limit 条（limit <= 0 = 全部），more = 前面还有；附此刻进行中区域与光标（有内容或在回复时带）。
+/// 目录项里一句话的开头最多带这么多字：够手机认出是哪一句。
+let saidOpeningLimit = 60
+
+/// 整串 → 协议：取最后 limit 条（limit <= 0 = 全部），more = 前面还有；附此刻进行中区域与光标（有内容或在回复时带），
+/// 以及没发出去的那些里你说过的每一句的目录。
 func projectedList(
   _ entries: [ProjectedEntry], limit: Int, live: ProjectedLiveSnapshot = .init()
 ) -> Bridge_V1_ProjectedList {
@@ -272,9 +276,20 @@ func projectedList(
   return .with {
     $0.entries = tail.map(toProto)
     $0.more = tail.count < entries.count
+    $0.earlierSaid = entries.dropLast(tail.count).compactMap(saidMark)
     if !live.blocks.isEmpty || live.cursor.replying {
       $0.live = toProto(live)
     }
+  }
+}
+
+/// 你说过的一句话的目录项：第一行的开头 `saidOpeningLimit` 个字；不是你说的话 → nil。
+private func saidMark(_ entry: ProjectedEntry) -> Bridge_V1_SaidMark? {
+  guard case .user(let text, _) = entry.kind else { return nil }
+  let line = text.trimmingCharacters(in: .whitespacesAndNewlines).prefix { !$0.isNewline }
+  return .with {
+    $0.id = entry.id
+    $0.opening = String(line.prefix(saidOpeningLimit))
   }
 }
 

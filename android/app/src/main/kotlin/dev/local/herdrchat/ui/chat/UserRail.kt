@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -63,7 +65,10 @@ import dev.local.herdrchat.chat.railStartHeld
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -79,12 +84,21 @@ private const val JUMP_ANIMATE_ITEMS = 3
 /** 跳的半路上列表又变了（顶部载进更早的一页）最多重来几次。 */
 private const val JUMP_ATTEMPTS = 4
 
+/** 历史补到了、列表还没跟上时最多等这么久。 */
+private const val LOADED_SETTLE_MS = 2_000L
+
 /**
  * 会话页左缘的指示条（DESIGN.md `user-rail`）：一句你说过的话一条短横线，点一条跳过去。
+ * 还没载入的那句先经 [loadThrough]（收那句的 key，补到了返回 true）把历史补到它；等的时候又点了别的就改去那句。
  * 只有这里读滚动位置，且换了一句才重组：滚动不带动整列消息。
  */
 @Composable
-internal fun UserRail(marks: List<UserMark>, follower: TailFollower, modifier: Modifier = Modifier) {
+internal fun UserRail(
+    marks: List<UserMark>,
+    follower: TailFollower,
+    modifier: Modifier = Modifier,
+    loadThrough: suspend (key: String) -> Boolean,
+) {
     if (marks.size < 2) return
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -95,9 +109,19 @@ internal fun UserRail(marks: List<UserMark>, follower: TailFollower, modifier: M
             if (follower.atLatest) latestMarks.lastIndex else markAt(latestMarks, listState.firstVisibleItemIndex)
         }
     }
+    val latestLoadThrough by rememberUpdatedState(loadThrough)
+    var jumping by remember(follower) { mutableStateOf<Job?>(null) }
+    // 换了会话：还在等的那次跳不算数了
+    DisposableEffect(follower) { onDispose { jumping?.cancel() } }
     RailContent(marks, reading, modifier) { key ->
-        scope.launch {
-            follower.jump { stopAt(motionless(context)) { latestMarks.firstOrNull { it.key == key }?.index } }
+        fun loadedIndex(): Int? = latestMarks.firstOrNull { it.key == key && it.loaded }?.index
+        jumping?.cancel()
+        jumping = scope.launch {
+            if (loadedIndex() == null) {
+                if (!latestLoadThrough(key)) return@launch
+                withTimeoutOrNull(LOADED_SETTLE_MS) { snapshotFlow { loadedIndex() }.first { it != null } } ?: return@launch
+            }
+            follower.jump { stopAt(motionless(context), ::loadedIndex) }
         }
     }
 }

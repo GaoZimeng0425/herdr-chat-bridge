@@ -21,6 +21,7 @@ import dev.local.herdrchat.chat.DraftStore
 import dev.local.herdrchat.chat.LiveBlock
 import dev.local.herdrchat.chat.NewSessionDraft
 import dev.local.herdrchat.chat.PaletteCommand
+import dev.local.herdrchat.chat.REACH_PAGE_LIMIT
 import dev.local.herdrchat.chat.SEEN_LABEL
 import dev.local.herdrchat.chat.STARTING_FIRST_EVENT_TIMEOUT_MS
 import dev.local.herdrchat.chat.SeenMarker
@@ -33,6 +34,7 @@ import dev.local.herdrchat.chat.bannerFor
 import dev.local.herdrchat.chat.clearBanner
 import dev.local.herdrchat.chat.dismiss
 import dev.local.herdrchat.chat.openFailureReason
+import dev.local.herdrchat.chat.pagesThrough
 import dev.local.herdrchat.chat.show
 import dev.local.herdrchat.chat.toRequest
 import dev.local.herdrchat.chat.withPinOverrides
@@ -70,6 +72,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** 命令清单 UI 态（cmdpal 02 票）：打开会话拉取；失败可重试（不吞空清单）。 */
 sealed interface CommandCatalogUi {
@@ -118,6 +121,8 @@ data class Snapshot(
     val loadingEarlier: Boolean = false,
     /** 往前翻的编号（最上面那条；供顶部自动翻页按编号防失败死循环）。 */
     val historyCursor: String = "",
+    /** 还没载入的那些里你说过的每一句，见 [dev.local.herdrchat.chat.ChatStore.earlierSaid]。 */
+    val earlierSaid: List<BridgeEvent.SaidMark> = emptyList(),
     /** 本地配对偏好是否已完成首次读取：未就绪前不决定引导/主界面路由，避免冷启动首帧闪过引导页。 */
     val prefsLoaded: Boolean = false,
     val url: String = "",
@@ -149,6 +154,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
         /** 连不上多久才让小部件清空报错：短于这段的连接抖动不算断线。 */
         const val NOT_READY_GRACE_MS = 8_000L
+
+        /** 点指示条补到很早的那句，总共最多等这么久。 */
+        const val REACH_TIMEOUT_MS = 30_000L
     }
 
     private val store = ChatStore()
@@ -607,15 +615,48 @@ class AppViewModel(private val context: Context) : ViewModel() {
      * → 提示并重新打开会话回到最新（= 重发整串）；其他失败静默复位，下次滚动再翻。
      */
     fun loadEarlier(onExpired: (String) -> Unit = {}) {
-        val terminal = store.openTerminal ?: return
-        val before = store.beginLoadEarlier() ?: return
+        // 给最上面那条的编号，从 bridge 常驻的整投影里取之前 50 条（message-model 07）
+        pageHistory(onExpired) { terminal, before -> client.historyProjected(terminal, before) }
+    }
+
+    /**
+     * 把历史一次补到 [id] 那条（点了指示条上还没载入的那句），补到了返回 true。在途的自动翻页让位给它。
+     * 没补到经 [onFail] 说一声；自己被作废（又点了别的、切走、退到后台）时不说。
+     */
+    suspend fun loadThrough(id: String, onFail: (String) -> Unit): Boolean {
+        fun loaded() = store.messages.any { it.id == id }
+        if (loaded()) return true
+        invalidateHistoryPaging()
+        store.endLoadEarlier()
+        var told = false
+        val job = pageHistory(onExpired = {
+            told = true
+            onFail(it)
+        }) { terminal, before ->
+            withTimeoutOrNull(REACH_TIMEOUT_MS) {
+                pagesThrough(id, before) { client.historyProjected(terminal, it, REACH_PAGE_LIMIT) }
+            }
+        }
+        val seq = historySeq
+        job?.join()
+        if (loaded()) return true
+        if (!told && historySeq == seq) onFail("没能载入到那一句，再点一次试试")
+        return false
+    }
+
+    /** 翻历史的共同骨架：同一时刻至多一笔在途，[fetch] 取回的那页接在最前面（null = 没取到）；没有更早的可翻时返回 null。 */
+    private fun pageHistory(
+        onExpired: (String) -> Unit,
+        fetch: suspend (terminal: String, before: String) -> BridgeEvent.ProjectedPage?,
+    ): Job? {
+        val terminal = store.openTerminal ?: return null
+        val before = store.beginLoadEarlier() ?: return null
         val seq = ++historySeq
         publish()
-        historyJob = viewModelScope.launch {
+        val job = viewModelScope.launch {
             try {
-                // 给最上面那条的编号，从 bridge 常驻的整投影里取之前 50 条（message-model 07）
-                val page = client.historyProjected(terminal, before)
-                if (historySeq == seq && store.openTerminal == terminal) {
+                val page = fetch(terminal, before)
+                if (page != null && historySeq == seq && store.openTerminal == terminal) {
                     store.onEvent(page)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -634,6 +675,8 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 }
             }
         }
+        historyJob = job
+        return job
     }
 
     /** 回答工具权限。requestId 取自用户点的那张卡（不读 store 的当前卡：点击与换卡之间不能把作答串到下一条确认上）；撤卡等服务端 resolved。 */
@@ -824,6 +867,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             moreHistory = store.moreHistory,
             loadingEarlier = store.loadingEarlier,
             historyCursor = store.historyCursor().orEmpty(),
+            earlierSaid = store.earlierSaid,
             prefsLoaded = prefsLoaded,
             url = url ?: _snapshot.value.url,
             token = token ?: _snapshot.value.token,
