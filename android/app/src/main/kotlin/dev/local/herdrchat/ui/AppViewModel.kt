@@ -18,10 +18,10 @@ import dev.local.herdrchat.chat.BannerGate
 import dev.local.herdrchat.chat.ChatStore
 import dev.local.herdrchat.chat.CreateSessionOutcome
 import dev.local.herdrchat.chat.DraftStore
+import dev.local.herdrchat.chat.HistoryPaging
 import dev.local.herdrchat.chat.LiveBlock
 import dev.local.herdrchat.chat.NewSessionDraft
 import dev.local.herdrchat.chat.PaletteCommand
-import dev.local.herdrchat.chat.REACH_PAGE_LIMIT
 import dev.local.herdrchat.chat.SEEN_LABEL
 import dev.local.herdrchat.chat.STARTING_FIRST_EVENT_TIMEOUT_MS
 import dev.local.herdrchat.chat.SeenMarker
@@ -34,7 +34,6 @@ import dev.local.herdrchat.chat.bannerFor
 import dev.local.herdrchat.chat.clearBanner
 import dev.local.herdrchat.chat.dismiss
 import dev.local.herdrchat.chat.openFailureReason
-import dev.local.herdrchat.chat.pagesThrough
 import dev.local.herdrchat.chat.show
 import dev.local.herdrchat.chat.toRequest
 import dev.local.herdrchat.chat.withPinOverrides
@@ -53,7 +52,6 @@ import dev.local.herdrchat.net.QuestionResponse
 import dev.local.herdrchat.net.SessionInfo
 import dev.local.herdrchat.net.SessionSwitchReopener
 import dev.local.herdrchat.net.ToolDetail
-import dev.local.herdrchat.net.isCursorExpired
 import dev.local.herdrchat.net.isPromptResolved
 import dev.local.herdrchat.net.isSessionSwitched
 import dev.local.herdrchat.net.parseTarget
@@ -72,7 +70,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** 命令清单 UI 态（cmdpal 02 票）：打开会话拉取；失败可重试（不吞空清单）。 */
 sealed interface CommandCatalogUi {
@@ -119,6 +116,8 @@ data class Snapshot(
     val moreHistory: Boolean = false,
     /** 正在拉取更早一页历史（顶部浮层轻提示 + 防重入）。 */
     val loadingEarlier: Boolean = false,
+    /** 见 [dev.local.herdrchat.chat.ChatStore.historyLoads]。 */
+    val historyLoads: Int = 0,
     /** 往前翻的编号（最上面那条；供顶部自动翻页按编号防失败死循环）。 */
     val historyCursor: String = "",
     /** 还没载入的那些里你说过的每一句，见 [dev.local.herdrchat.chat.ChatStore.earlierSaid]。 */
@@ -154,9 +153,6 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
         /** 连不上多久才让小部件清空报错：短于这段的连接抖动不算断线。 */
         const val NOT_READY_GRACE_MS = 8_000L
-
-        /** 点指示条补到很早的那句，总共最多等这么久。 */
-        const val REACH_TIMEOUT_MS = 30_000L
     }
 
     private val store = ChatStore()
@@ -169,11 +165,17 @@ class AppViewModel(private val context: Context) : ViewModel() {
     /** 退到后台时流是我们主动关的（不是断线）：回前台才自动重开，且只重开这一次。 */
     private var streamPausedByBackground = false
     private var foreground = true
-    private var historyJob: Job? = null
     private val switchReopener = SessionSwitchReopener()
 
-    /** 翻页请求单调代次：换会话、重开或流重置时递增，确保陈旧协程既不回灌旧页，也不在 finally 误清后续请求的 loadingEarlier。 */
-    private var historySeq = 0L
+    /** 往更早翻；换会话、重开、收到新整串、退到后台时作废在途的那笔。 */
+    private val history = HistoryPaging(
+        store,
+        viewModelScope,
+        fetch = ::historyPage,
+        refreshSettled = { snapshot.first { !it.refreshing || it.refreshFailed } },
+        reopen = { openChat(it) },
+        changed = { publish() },
+    )
 
     // 会话草稿（chatv2 01 票）：per-terminal 隔离 + DataStore 持久化（进程重启存活）；
     // 写盘 300ms 去抖（逐键写太密），发送成功即清。
@@ -220,7 +222,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
         onEvent = { event ->
             // 同终端的新整串（重开、重连）：取消在途翻页并作废其代次，防止旧页晚到回灌
             if (event is BridgeEvent.ProjectedList && event.terminal == store.openTerminal) {
-                invalidateHistoryPaging()
+                history.invalidate()
                 switchReopener.onList()
                 if (event.terminal == startingTerminal) startingTerminal = null
             }
@@ -435,7 +437,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
         // 写已读（parity-1-discover 01）：换了会话就忘掉上一轮发过的记录（在眼前与否不变）；打开时先问一次
         seenMarker.reset()
         markSeenIfDue()
-        invalidateHistoryPaging()
+        history.invalidate()
         openJob?.cancel()
         openJob = viewModelScope.launch {
             val restored = draftStore.restore(terminal) // 进程重启后从 DataStore 捞回
@@ -527,7 +529,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
         if (!foreground) {
             topSlot = topSlot.clearBanner()
             // 在途的翻页随流一起作废：流关了 bridge 认不出编号，会被当成「会话已切换」在后台又把流开起来
-            invalidateHistoryPaging()
+            history.invalidate()
             store.endLoadEarlier()
             // 后台不留 OpenProjected 流：它会常驻一份整投影并跟着 Mods 上报一直收事件。
             // 取消 openJob 会级联取消底层 gRPC 流；回来时按原来的会话重开。
@@ -603,80 +605,19 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     }
 
-    /** 作废在途翻页：代次 +1 并取消协程，陈旧页既不回灌也不在 finally 误清 loadingEarlier。 */
-    private fun invalidateHistoryPaging() {
-        historySeq++
-        historyJob?.cancel()
-        historyJob = null
-    }
+    /** 往更早翻一页（滑到顶自动触发），见 [HistoryPaging.loadEarlier]。 */
+    fun loadEarlier(onExpired: (String) -> Unit = {}) = history.loadEarlier(onExpired)
 
-    /**
-     * 往更早翻一页（HistoryProjected unary，带最上面那条的编号，同会话同一时刻至多一笔在途）。编号对不上（会话已切换）
-     * → 提示并重新打开会话回到最新（= 重发整串）；其他失败静默复位，下次滚动再翻。
-     */
-    fun loadEarlier(onExpired: (String) -> Unit = {}) {
-        // 给最上面那条的编号，从 bridge 常驻的整投影里取之前 50 条（message-model 07）
-        pageHistory(onExpired) { terminal, before -> client.historyProjected(terminal, before) }
-    }
+    /** 把历史一次补到 [id] 那条（点了指示条上还没载入的那句），见 [HistoryPaging.loadThrough]。 */
+    suspend fun loadThrough(id: String, onFail: (String) -> Unit): Boolean = history.loadThrough(id, onFail)
 
-    /**
-     * 把历史一次补到 [id] 那条（点了指示条上还没载入的那句），补到了返回 true。在途的自动翻页让位给它。
-     * 没补到经 [onFail] 说一声；自己被作废（又点了别的、切走、退到后台）时不说。
-     */
-    suspend fun loadThrough(id: String, onFail: (String) -> Unit): Boolean {
-        fun loaded() = store.messages.any { it.id == id }
-        if (loaded()) return true
-        invalidateHistoryPaging()
-        store.endLoadEarlier()
-        var told = false
-        val job = pageHistory(onExpired = {
-            told = true
-            onFail(it)
-        }) { terminal, before ->
-            withTimeoutOrNull(REACH_TIMEOUT_MS) {
-                pagesThrough(id, before) { client.historyProjected(terminal, it, REACH_PAGE_LIMIT) }
-            }
-        }
-        val seq = historySeq
-        job?.join()
-        if (loaded()) return true
-        if (!told && historySeq == seq) onFail("没能载入到那一句，再点一次试试")
-        return false
-    }
-
-    /** 翻历史的共同骨架：同一时刻至多一笔在途，[fetch] 取回的那页接在最前面（null = 没取到）；没有更早的可翻时返回 null。 */
-    private fun pageHistory(
-        onExpired: (String) -> Unit,
-        fetch: suspend (terminal: String, before: String) -> BridgeEvent.ProjectedPage?,
-    ): Job? {
-        val terminal = store.openTerminal ?: return null
-        val before = store.beginLoadEarlier() ?: return null
-        val seq = ++historySeq
-        publish()
-        val job = viewModelScope.launch {
-            try {
-                val page = fetch(terminal, before)
-                if (page != null && historySeq == seq && store.openTerminal == terminal) {
-                    store.onEvent(page)
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "historyProjected 失败: ${e.message}")
-                if (isCursorExpired(e) && historySeq == seq && store.openTerminal == terminal) {
-                    onExpired("会话已切换，已回到最新")
-                    openChat(terminal)
-                    return@launch
-                }
-            } finally {
-                if (historySeq == seq && store.openTerminal == terminal) {
-                    store.endLoadEarlier()
-                    publish()
-                }
-            }
-        }
-        historyJob = job
-        return job
+    private suspend fun historyPage(terminal: String, before: String, limit: Int) = try {
+        client.historyProjected(terminal, before, limit)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "historyProjected 失败: ${e.message}")
+        throw e
     }
 
     /** 回答工具权限。requestId 取自用户点的那张卡（不读 store 的当前卡：点击与换卡之间不能把作答串到下一条确认上）；撤卡等服务端 resolved。 */
@@ -866,6 +807,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             adapterState = store.adapterState,
             moreHistory = store.moreHistory,
             loadingEarlier = store.loadingEarlier,
+            historyLoads = store.historyLoads,
             historyCursor = store.historyCursor().orEmpty(),
             earlierSaid = store.earlierSaid,
             prefsLoaded = prefsLoaded,

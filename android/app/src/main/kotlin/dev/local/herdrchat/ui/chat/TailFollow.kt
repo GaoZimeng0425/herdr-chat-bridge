@@ -144,6 +144,10 @@ internal class TailFollower(
     /** 进来以后用户还没滚过。 */
     private var untouched = true
 
+    /** 用户自己换地方看的次数（滑动、回底部、发了一句）：在等历史补齐的那次跳据此认出人已经去了别处。 */
+    var userMoves = 0
+        private set
+
     /** 进会话的落点量出来了：记下到没到底。 */
     fun onLanded() {
         if (!moving) restedAtTail = listState.nearBottom(slack)
@@ -169,6 +173,7 @@ internal class TailFollower(
         moving = true
         landed = false
         untouched = false
+        userMoves++
     }
 
     /** 一次滚动停下来：按落点裁定还跟不跟。 */
@@ -200,6 +205,7 @@ internal class TailFollower(
      * 不再裁定（否则末项高过视口时会被判成「离底远」而停跟）。
      */
     suspend fun returnToTail() {
+        userMoves++
         val last = listState.layoutInfo.totalItemsCount - 1
         if (last >= 0) listState.scrollToItem(last)
         followToTail()
@@ -218,6 +224,7 @@ internal class TailFollower(
         val fresh = keys - knownComeBackKeys
         knownComeBackKeys = keys
         if (fresh.isEmpty()) return
+        userMoves++
         following = true
         followToTail()
     }

@@ -62,7 +62,7 @@ service ChatService {
   // OpenRequest.limit = 整串取最后几条；0 = 服务端默认 50（打开给最后一屏够用的条数，更早的经 HistoryProjected 翻）。
   rpc OpenProjected(OpenRequest) returns (stream ProjectedEvent);
 
-  // 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id），返回整串里它之前的
+  // 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id；连着翻几页时是上一页的首条），返回整串里它之前的
   // 至多 limit 条（旧 → 新；0 = 服务端默认 50）与 more（前面还有没有）。取自这个终端上开着的 OpenProjected 流
   // 常驻内存的那份整投影（打开时整读一次），不再读会话文件；与流上的整串同源，所以翻页处不重复、不错位。
   // 编号对不上（会话已换号：/clear、/resume；或这个终端上没有开着的新路流）→ FAILED_PRECONDITION
@@ -171,7 +171,7 @@ message OpenRequest {
 // 新消息模型翻页请求（message-model 07）。
 message ProjectedHistoryRequest {
   string terminal = 1;
-  string before_id = 2;  // 手机上当前最上面那条的编号（ProjectedEntry.id）
+  string before_id = 2;  // 手机上当前最上面那条、或连着翻时上一页首条的编号（ProjectedEntry.id）
   int32 limit = 3;       // 至多几条；0 = 服务端默认 50
 }
 

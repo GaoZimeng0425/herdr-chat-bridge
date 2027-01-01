@@ -16,7 +16,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import dev.local.herdrchat.ui.markdown.mdShimmer
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
@@ -55,7 +54,7 @@ internal fun ChatSkeleton(modifier: Modifier = Modifier) {
                 .fillMaxWidth()
                 // 比对话区高就从上面裁掉，最底下那轮总是完整的
                 .wrapContentHeight(Alignment.Bottom, unbounded = true)
-                .padding(start = 18.dp, end = 18.dp, bottom = S.chatListBottom)
+                .padding(start = S.chatListSide, end = S.chatListSide, bottom = S.chatListBottom)
                 .mdShimmer(SKELETON_HIGHLIGHT, S.skeletonShimmer, slanted = false),
             verticalArrangement = Arrangement.spacedBy(S.skeletonBlockGap),
         ) {

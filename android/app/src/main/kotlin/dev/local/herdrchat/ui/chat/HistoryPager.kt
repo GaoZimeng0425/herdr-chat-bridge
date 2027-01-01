@@ -105,7 +105,7 @@ private const val REFRESH_BADGE_DELAY_MS = 1_000L
 
 /**
  * 画面是上一次的、新内容还没回来：顶部悬浮轻提示，消息原样留着、位置不动。
- * [failed] = 没更新成，点一下重试。外形同 [HistoryLoadingToast]。
+ * [failed] = 没更新成，点一下重试。外形同 [HistoryLoadingBadge]。
  */
 @Composable
 internal fun RefreshBadge(failed: Boolean, onRetry: () -> Unit, modifier: Modifier = Modifier) {
@@ -137,22 +137,22 @@ private fun Modifier.floatingPill(onClick: (() -> Unit)? = null): Modifier = thi
     .padding(horizontal = 14.dp, vertical = 8.dp)
 
 /** 加载历史的提示出来了至少留这么久：一页常常一眨眼就回来，闪一下看不清。 */
-private const val HISTORY_TOAST_MIN_MS = 800L
+private const val HISTORY_BADGE_MIN_MS = 800L
 
 /**
  * 加载历史时固定在消息区顶部的提示（滑到顶自动翻、点指示条补到很早的那句都出）：不进入 LazyColumn 槽位，
  * 出现 / 消失零挤压消息位置。压在滚动正文之上故走遮蔽配方（DESIGN.md `glass.veil` + `glass.stroke` 裁 `S.pill`）。
+ * [loads] = 翻过几次：一页在一帧之内就回来时 [loading] 看着没变过，靠它照样出满 [HISTORY_BADGE_MIN_MS]。
  */
 @Composable
-internal fun HistoryLoadingToast(loading: Boolean, modifier: Modifier = Modifier) {
-    var lingering by remember { mutableStateOf(false) }
-    LaunchedEffect(loading) {
-        if (loading) {
-            lingering = true
-        } else if (lingering) {
-            delay(HISTORY_TOAST_MIN_MS)
-            lingering = false
-        }
+internal fun HistoryLoadingBadge(loading: Boolean, loads: Int, modifier: Modifier = Modifier) {
+    val loadsBefore = remember { loads }
+    var fresh by remember { mutableStateOf(false) }
+    LaunchedEffect(loads) {
+        if (loads == loadsBefore && !loading) return@LaunchedEffect
+        fresh = true
+        delay(HISTORY_BADGE_MIN_MS)
+        fresh = false
     }
-    if (loading || lingering) LoadingRow("正在加载历史消息…", modifier.floatingPill())
+    if (loading || fresh) LoadingRow("正在加载历史消息…", modifier.floatingPill())
 }

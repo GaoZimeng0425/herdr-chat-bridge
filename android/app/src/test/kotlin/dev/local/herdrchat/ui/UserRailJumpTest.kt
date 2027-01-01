@@ -161,6 +161,26 @@ class UserRailJumpTest {
     }
 
     @Test
+    fun `补历史的时候自己回了底部 到货也不拽走`() {
+        show(turns(11..16), earlier = listOf("9", "10")) {
+            delay(300)
+            snapshot = snapshot.copy(messages = turns(9..10) + snapshot.messages, earlierSaid = emptyList())
+            true
+        }
+        tap("问题 12")
+        settle()
+        compose.mainClock.autoAdvance = false
+        tap("问题 9")
+        compose.mainClock.advanceTimeBy(50)
+        compose.onNodeWithContentDescription("跳到底部").performSemanticsAction(SemanticsActions.OnClick)
+        compose.mainClock.autoAdvance = true
+        settle()
+        assertEquals(16, snapshot.messages.size)
+        compose.onNodeWithContentDescription("跳到：问题 16").assertIsSelected()
+        compose.onNodeWithContentDescription("跳到底部").assertDoesNotExist()
+    }
+
+    @Test
     fun `没补到 原地不动`() {
         show(turns(11..16), earlier = listOf("9", "10"))
         tap("问题 14")

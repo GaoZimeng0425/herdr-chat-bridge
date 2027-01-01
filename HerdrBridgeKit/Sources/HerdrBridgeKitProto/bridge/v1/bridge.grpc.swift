@@ -255,7 +255,7 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id），返回整串里它之前的
+        /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id；连着翻几页时是上一页的首条），返回整串里它之前的
         /// > 至多 limit 条（旧 → 新；0 = 服务端默认 50）与 more（前面还有没有）。取自这个终端上开着的 OpenProjected 流
         /// > 常驻内存的那份整投影（打开时整读一次），不再读会话文件；与流上的整串同源，所以翻页处不重复、不错位。
         /// > 编号对不上（会话已换号：/clear、/resume；或这个终端上没有开着的新路流）→ FAILED_PRECONDITION
@@ -468,7 +468,7 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id），返回整串里它之前的
+        /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id；连着翻几页时是上一页的首条），返回整串里它之前的
         /// > 至多 limit 条（旧 → 新；0 = 服务端默认 50）与 more（前面还有没有）。取自这个终端上开着的 OpenProjected 流
         /// > 常驻内存的那份整投影（打开时整读一次），不再读会话文件；与流上的整串同源，所以翻页处不重复、不错位。
         /// > 编号对不上（会话已换号：/clear、/resume；或这个终端上没有开着的新路流）→ FAILED_PRECONDITION
@@ -680,7 +680,7 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id），返回整串里它之前的
+        /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id；连着翻几页时是上一页的首条），返回整串里它之前的
         /// > 至多 limit 条（旧 → 新；0 = 服务端默认 50）与 more（前面还有没有）。取自这个终端上开着的 OpenProjected 流
         /// > 常驻内存的那份整投影（打开时整读一次），不再读会话文件；与流上的整串同源，所以翻页处不重复、不错位。
         /// > 编号对不上（会话已换号：/clear、/resume；或这个终端上没有开着的新路流）→ FAILED_PRECONDITION
@@ -1234,7 +1234,7 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id），返回整串里它之前的
+        /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id；连着翻几页时是上一页的首条），返回整串里它之前的
         /// > 至多 limit 条（旧 → 新；0 = 服务端默认 50）与 more（前面还有没有）。取自这个终端上开着的 OpenProjected 流
         /// > 常驻内存的那份整投影（打开时整读一次），不再读会话文件；与流上的整串同源，所以翻页处不重复、不错位。
         /// > 编号对不上（会话已换号：/clear、/resume；或这个终端上没有开着的新路流）→ FAILED_PRECONDITION
@@ -1509,7 +1509,7 @@ extension Bridge_V1_ChatService {
         ///
         /// > Source IDL Documentation:
         /// >
-        /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id），返回整串里它之前的
+        /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id；连着翻几页时是上一页的首条），返回整串里它之前的
         /// > 至多 limit 条（旧 → 新；0 = 服务端默认 50）与 more（前面还有没有）。取自这个终端上开着的 OpenProjected 流
         /// > 常驻内存的那份整投影（打开时整读一次），不再读会话文件；与流上的整串同源，所以翻页处不重复、不错位。
         /// > 编号对不上（会话已换号：/clear、/resume；或这个终端上没有开着的新路流）→ FAILED_PRECONDITION
@@ -1849,7 +1849,7 @@ extension Bridge_V1_ChatService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id），返回整串里它之前的
+    /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id；连着翻几页时是上一页的首条），返回整串里它之前的
     /// > 至多 limit 条（旧 → 新；0 = 服务端默认 50）与 more（前面还有没有）。取自这个终端上开着的 OpenProjected 流
     /// > 常驻内存的那份整投影（打开时整读一次），不再读会话文件；与流上的整串同源，所以翻页处不重复、不错位。
     /// > 编号对不上（会话已换号：/clear、/resume；或这个终端上没有开着的新路流）→ FAILED_PRECONDITION
@@ -2152,7 +2152,7 @@ extension Bridge_V1_ChatService.ClientProtocol {
     ///
     /// > Source IDL Documentation:
     /// >
-    /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id），返回整串里它之前的
+    /// > 往上翻页·新消息模型（message-model 07）：给定手机上当前最上面那条的编号（before_id；连着翻几页时是上一页的首条），返回整串里它之前的
     /// > 至多 limit 条（旧 → 新；0 = 服务端默认 50）与 more（前面还有没有）。取自这个终端上开着的 OpenProjected 流
     /// > 常驻内存的那份整投影（打开时整读一次），不再读会话文件；与流上的整串同源，所以翻页处不重复、不错位。
     /// > 编号对不上（会话已换号：/clear、/resume；或这个终端上没有开着的新路流）→ FAILED_PRECONDITION

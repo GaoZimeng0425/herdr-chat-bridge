@@ -105,7 +105,7 @@ import dev.local.herdrchat.ui.chat.ChatImageColumn
 import dev.local.herdrchat.ui.chat.ChatImages
 import dev.local.herdrchat.ui.chat.ChatSkeleton
 import dev.local.herdrchat.ui.chat.FollowListTail
-import dev.local.herdrchat.ui.chat.HistoryLoadingToast
+import dev.local.herdrchat.ui.chat.HistoryLoadingBadge
 import dev.local.herdrchat.ui.chat.Landing
 import dev.local.herdrchat.ui.chat.ListArrival
 import dev.local.herdrchat.ui.chat.NoticeRow
@@ -366,9 +366,9 @@ fun ChatScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         // 底部留出渐隐高度：滚到底时末块完整露出，不被淡出（spacing.chat-list-bottom）
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                            start = 18.dp,
+                            start = S.chatListSide,
                             top = 6.dp,
-                            end = 18.dp,
+                            end = S.chatListSide,
                             bottom = S.chatListBottom,
                         ),
                     ) {
@@ -465,7 +465,7 @@ fun ChatScreen(
                         )
                     }
                     key(snapshot.openTerminal) {
-                        HistoryLoadingToast(snapshot.loadingEarlier, Modifier.align(Alignment.TopCenter))
+                        HistoryLoadingBadge(snapshot.loadingEarlier, snapshot.historyLoads, Modifier.align(Alignment.TopCenter))
                     }
                 }
             }

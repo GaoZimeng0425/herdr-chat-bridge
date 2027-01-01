@@ -89,7 +89,8 @@ private const val LOADED_SETTLE_MS = 2_000L
 
 /**
  * 会话页左缘的指示条（DESIGN.md `user-rail`）：一句你说过的话一条短横线，点一条跳过去。
- * 还没载入的那句先经 [loadThrough]（收那句的 key，补到了返回 true）把历史补到它；等的时候又点了别的就改去那句。
+ * 还没载入的那句先经 [loadThrough]（收那句的 key，补到了返回 true）把历史补到它；等的时候又点了别的就改去那句，
+ * 自己滑开、回了底部或发了话就不跳了（历史照样接上）。
  * 只有这里读滚动位置，且换了一句才重组：滚动不带动整列消息。
  */
 @Composable
@@ -114,12 +115,14 @@ internal fun UserRail(
     // 换了会话：还在等的那次跳不算数了
     DisposableEffect(follower) { onDispose { jumping?.cancel() } }
     RailContent(marks, reading, modifier) { key ->
-        fun loadedIndex(): Int? = latestMarks.firstOrNull { it.key == key && it.loaded }?.index
+        fun loadedIndex(): Int? = latestMarks.firstOrNull { it.key == key }?.index
         jumping?.cancel()
         jumping = scope.launch {
             if (loadedIndex() == null) {
+                val moves = follower.userMoves
                 if (!latestLoadThrough(key)) return@launch
                 withTimeoutOrNull(LOADED_SETTLE_MS) { snapshotFlow { loadedIndex() }.first { it != null } } ?: return@launch
+                if (follower.userMoves != moves) return@launch
             }
             follower.jump { stopAt(motionless(context), ::loadedIndex) }
         }

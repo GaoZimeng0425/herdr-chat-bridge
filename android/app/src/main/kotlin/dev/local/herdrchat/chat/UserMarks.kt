@@ -3,14 +3,11 @@ package dev.local.herdrchat.chat
 import dev.local.herdrchat.net.BridgeEvent
 import kotlin.math.min
 
-/** 还没载入的那句的下标：排在所有已载入的之前。 */
-private const val NOT_LOADED = -1
-
-/** 指示条上的一条：一句你说过的话。[index] = 它在消息列表里的下标，会随翻页挪动；认它用 [key]。 */
-data class UserMark(val index: Int, val key: String, val text: String) {
-    /** 已经在消息列表里；否则要先把历史补到它才跳得过去。 */
-    val loaded: Boolean get() = index > NOT_LOADED
-}
+/**
+ * 指示条上的一条：一句你说过的话。[index] = 它在消息列表里的下标，会随翻页挪动，认它用 [key]；
+ * null = 还没载入（排在已载入的之前），要先把历史补到它才跳得过去。
+ */
+data class UserMark(val index: Int?, val key: String, val text: String)
 
 /** 浮出来与读屏最多带这么多字：只是认出是哪一句。 */
 private const val MARK_TEXT_LIMIT = 40
@@ -21,7 +18,7 @@ fun userMarks(blocks: List<DisplayBlock>): List<UserMark> = blocks.mapIndexedNot
 }
 
 /** 更早、还没载入的那些话（打开会话时 Mac 给的目录），排在 [userMarks] 之前。 */
-fun earlierMarks(said: List<BridgeEvent.SaidMark>): List<UserMark> = said.map { UserMark(NOT_LOADED, it.id, opening(it.opening)) }
+fun earlierMarks(said: List<BridgeEvent.SaidMark>): List<UserMark> = said.map { UserMark(null, it.id, opening(it.opening)) }
 
 /** 还没落盘的那几句（发送中 / 等待中的占位）：排在列表末尾，从 [firstIndex] 起。[keyOf] = 它们在列表里的 key。 */
 fun placeholderMarks(placeholders: List<LiveBlock>, firstIndex: Int, keyOf: (LiveBlock) -> String): List<UserMark> =
@@ -34,7 +31,8 @@ private fun opening(said: String): String {
 }
 
 /** 可视范围顶上那一行（列表第 [topIndex] 项）属于第几句话；开头那段没有问话的（翻页只载到半轮）算给还没载入的最后一句，没有就算给第一句。 */
-fun markAt(marks: List<UserMark>, topIndex: Int): Int = marks.indexOfLast { it.index <= topIndex }.coerceAtLeast(0)
+fun markAt(marks: List<UserMark>, topIndex: Int): Int =
+    marks.indexOfLast { it.index == null || it.index <= topIndex }.coerceAtLeast(0)
 
 /** 摆法：每条占 [spacing] 高（整像素：带小数的逐条进位，排满时最后一条会被挤没），一次摆 [shown] 条。 */
 data class RailFit(val spacing: Int, val shown: Int)

@@ -363,7 +363,7 @@ public nonisolated struct Bridge_V1_ProjectedHistoryRequest: Sendable {
 
   public var terminal: String = String()
 
-  /// 手机上当前最上面那条的编号（ProjectedEntry.id）
+  /// 手机上当前最上面那条、或连着翻时上一页首条的编号（ProjectedEntry.id）
   public var beforeID: String = String()
 
   /// 至多几条；0 = 服务端默认 50

@@ -108,6 +108,7 @@ object S {
     val textField = RoundedCornerShape(16.dp) // rounded.text-field：文本输入框圆角
     val fadeListTop = 20.dp // fade.list-top：列表上缘渐隐
     val fadeListBottom = 28.dp // fade.list-bottom：列表下缘渐隐（fadingEdges 的刻度；聊天列表底部预留要盖过它）
+    val chatListSide = 18.dp // spacing.chat-list-side：聊天列表左右内距（骨架屏同用）
     val chatListBottom = fadeListBottom + 6.dp // spacing.chat-list-bottom：聊天列表底部预留（渐隐高度 + 余量 6，滚到底时末块完整露出渐隐之上）
     val cursorWidth = 2.dp // spacing.streaming-cursor-width：打字光标竖条宽（mods-live-channel 07）
 

@@ -168,9 +168,10 @@ class ChatScreenLoadEarlierTest {
     @Test
     fun `一页一眨眼就回来 加载提示也留够一会儿才收`() {
         val messages = (31..60).map { user("m$it", "第 $it 条消息") }
-        val state = show(screen(messages, moreHistory = true, loadingEarlier = true))
+        val state = show(screen(messages, moreHistory = true))
         compose.mainClock.autoAdvance = false
-        state.value = state.value.copy(loadingEarlier = false)
+        // 一帧之内翻完：界面只看得见「又翻过一次」，没见过加载中
+        state.value = state.value.copy(historyLoads = 1)
         // 钟停着时，测试里改的状态要自己通知出去，不然第一段时间白拨
         androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(400)

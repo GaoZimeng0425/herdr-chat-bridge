@@ -126,6 +126,10 @@ class ChatStore {
     var loadingEarlier: Boolean = false
         private set
 
+    /** 每发起一次往更早翻就加一：一页快到界面没赶上看见 [loadingEarlier] 时，顶部的提示靠它认出翻过。 */
+    var historyLoads: Int = 0
+        private set
+
     /** 还没载入的那些里你说过的每一句，旧 → 新：指示条把它们排在已载入的前面，点了再补到那句。 */
     var earlierSaid: List<BridgeEvent.SaidMark> = emptyList()
         private set
@@ -302,6 +306,7 @@ class ChatStore {
     fun beginLoadEarlier(): String? {
         if (loadingEarlier || earlierAnchor.isEmpty()) return null
         loadingEarlier = true
+        historyLoads += 1
         return earlierAnchor
     }
 
