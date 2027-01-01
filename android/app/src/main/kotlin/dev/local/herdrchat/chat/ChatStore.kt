@@ -44,11 +44,17 @@ data class LiveBlock(
  * [BridgeEvent]（06 票：rid 簿记与 ack 对账删除——unary 调用结果即回执，
  * 由 VM 调 markSendResult；loading/failed/reopen 的 UX 语义原样保留）。
  *
- * 会话列表只照投影层给的画（message-model 02–09）：整串（[BridgeEvent.ProjectedList]）整体替换，之后照「历史追加一条 /
- * 按编号改一条 / 进行中接字 / 进行中整段重设」改，翻页原样接在最前面；手机不合并、不去重、不判断语义，
+ * 会话列表只照投影层给的画（message-model 02–09）：整串（[BridgeEvent.ProjectedList]）整体替换
+ * （同一条会话重开时，翻出来的更早那些按编号接在它前面），之后照「历史追加一条 /
+ * 按编号改一条 / 进行中接字 / 进行中整段重设」改，翻页原样接在最前面；手机不去重、不判断语义，
  * 本地只在发送请求返回前显示自己刚发的那句。
  */
 class ChatStore {
+    companion object {
+        /** 重开同一条会话时要的条数：比第一次打开的 50 条多，离开期间新增不少时正在看的位置也接得上。 */
+        const val REOPEN_LIMIT = 200
+    }
+
     var agents: List<Agent> = emptyList()
         private set
     var spaces: List<dev.local.herdrchat.net.Space> = emptyList()
@@ -123,24 +129,70 @@ class ChatStore {
     /** 往前翻的编号（message-model 07）= 手机上最上面那条的编号。空 = 没有更早。 */
     private var earlierAnchor: String = ""
 
+    /** 重开同一条会话、新整串还没回来：画面是上一次的，留着看（锁屏回来、断线重连）。 */
+    var refreshing: Boolean = false
+        private set
+
+    /** 重开没成：画面仍是上一次的（[refreshing] 不变），UI 给轻提示 + 重试，不换成整页失败。 */
+    var refreshFailed: Boolean = false
+        private set
+
+    /** 每收到一份整串加一：列表据此认出「这次变化来自重开」，不当成新长出来的内容去跟。 */
+    var listVersion: Int = 0
+        private set
+
+    /** 重开后内容全换了（/clear、离开太久）时加一：旧的滚动位置没有意义了，列表重新落到末尾。 */
+    var listGeneration: Int = 0
+        private set
+
+    /** 最近那份整串是从列表点进来要的（不是锁屏回来、断线重连）：没滚过就重新落到最新一条。 */
+    var listFromEntry: Boolean = false
+        private set
+
+    private var entering = false
+
+    /** 这条会话的整串到过：之后重开才有画面可留。 */
+    private var listArrived = false
+
+    /** 重开前，最上面那条之前还有没有更早的（新整串接在旧画面后面时沿用）。 */
+    private var hadEarlier = false
+
     private var localSeq = 0L
 
-    /** 打开会话：清屏转圈；整串（[BridgeEvent.ProjectedList]）落地即解除。 */
-    fun open(terminal: String) {
+    /**
+     * 打开会话，整串（[BridgeEvent.ProjectedList]）落地即解除等待。
+     * 换会话：清屏转圈。同一条会话重开：画面留着，只停掉往上翻（新流开好之前 bridge 认不出编号）。
+     * [entering] = 用户点进来的；整串回来前又因重连再开一次，仍算点进来的那次。
+     */
+    fun open(terminal: String, entering: Boolean = false) {
+        val keepContent = terminal == openTerminal && listArrived
+        this.entering = entering || (keepContent && refreshing && this.entering)
+        if (keepContent) {
+            if (!refreshing) hadEarlier = moreHistory
+        } else {
+            clearContent()
+        }
         openTerminal = terminal
+        promptError = null
+        loading = !keepContent
+        refreshing = keepContent
+        refreshFailed = false
+        openFailed = false
+        openError = null
+        moreHistory = false
+        loadingEarlier = false
+        earlierAnchor = ""
+    }
+
+    private fun clearContent() {
         messages = emptyList()
         liveBlocks = emptyList()
         projectedCursor = ProjectedCursor()
         prompts = emptyList()
-        promptError = null
         answeringPromptId = null
-        loading = true
-        openFailed = false
-        openError = null
         adapterState = null
-        moreHistory = false
-        loadingEarlier = false
-        earlierAnchor = ""
+        listArrived = false
+        hadEarlier = false
     }
 
     /** 这条会话被关掉了：不再算开着。 */
@@ -150,12 +202,51 @@ class ChatStore {
         loading = false
     }
 
-    /** 整串没回来（超时/流错误）：停转圈，UI 出错误 + 重试。 */
+    /** 整串没回来（超时/流错误）：停转圈，UI 出错误 + 重试；手上有上一次的画面就留着，只标没更新成。 */
     fun markOpenFailed(reason: String? = null) {
-        if (!loading) return
+        if (!loading && !refreshing) return
+        openError = reason
+        if (refreshing) {
+            refreshFailed = true
+            return
+        }
         loading = false
         openFailed = true
-        openError = reason
+    }
+
+    /** 收下一份整串，见 [BridgeEvent.ProjectedList]。 */
+    private fun takeList(event: BridgeEvent.ProjectedList) {
+        val (pending, known) = messages.partition { it.sendState != null }
+        val all = event.entries.map { it.toUi() }
+        // 重开要的条数比第一次多（离开期间新增的要接得上）：比手上更早的不画，留给往上翻
+        val extra = if (refreshing) all.indexOfFirst { it.id == known.firstOrNull()?.id }.coerceAtLeast(0) else 0
+        val entries = all.drop(extra)
+        // 重开只给最后一段：翻出来的更早那些按编号接在前面，正在看的那条才不会没了。
+        // 接不上（会话换了、离开期间新增超过 [REOPEN_LIMIT] 条）或这份已经是全部，就照新的整体替换
+        val joint = if (refreshing && event.more) known.indexOfFirst { it.id == entries.firstOrNull()?.id } else -1
+        val kept = if (joint > 0) known.take(joint) else emptyList()
+        if (refreshing) {
+            val knownIds = known.mapTo(HashSet()) { it.id }
+            if (known.isNotEmpty() && entries.none { it.id in knownIds }) listGeneration += 1
+            // 离开期间可能已在别处答掉：以新流紧接着补推的为准
+            prompts = emptyList()
+        }
+        messages = kept + entries + pending
+        liveBlocks = event.liveBlocks.map { it.toLiveBlock() }
+        projectedCursor = event.cursor
+        adapterState = event.adapterState
+        moreHistory = if (kept.isEmpty()) event.more || extra > 0 else hadEarlier
+        earlierAnchor = projectedAnchorOf(moreHistory)
+        loading = false
+        refreshing = false
+        refreshFailed = false
+        openFailed = false
+        openError = null
+        loadingEarlier = false
+        listArrived = true
+        listVersion += 1
+        listFromEntry = entering
+        entering = false
     }
 
     /** 本地占位一条 sending 气泡；unary 回执经 [markSendResult] 落状态。 */
@@ -227,18 +318,7 @@ class ChatStore {
             is BridgeEvent.BridgeStatusChanged -> bridgeStatus = event.status
             is BridgeEvent.AccountUsageChanged -> accountUsage = event.usage
             // 整串整体替换、照画（04 起同时带进行中块全文与光标；07 起前面还有就能往上翻）
-            is BridgeEvent.ProjectedList -> if (event.terminal == openTerminal) {
-                messages = event.entries.map { it.toUi() }
-                liveBlocks = event.liveBlocks.map { it.toLiveBlock() }
-                projectedCursor = event.cursor
-                loading = false
-                openFailed = false
-                openError = null
-                adapterState = event.adapterState
-                moreHistory = event.more
-                loadingEarlier = false
-                earlierAnchor = projectedAnchorOf(event.more)
-            }
+            is BridgeEvent.ProjectedList -> if (event.terminal == openTerminal) takeList(event)
             // 历史追加一条（接在末尾，自己刚发还没回执的那句仍留在最底下；同编号已在 = 按改处理）
             is BridgeEvent.ProjectedAppended -> if (event.terminal == openTerminal) {
                 val entry = event.entry.toUi()

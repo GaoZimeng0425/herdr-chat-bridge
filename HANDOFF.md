@@ -128,6 +128,14 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **手机重开同一条会话不再清屏、不丢滚动位置（2027-01-01，用户报「重新进入老是 loading，看到一半锁屏回来又重新加载」；ff 到 `bc887d0`；只改 Android，bridge / 协议 / iOS 没动）**：
+  ① 根因：退到后台会主动关会话流（不变），回来 `ChatStore.open` 先清空消息再等整串，列表连同滚动状态被拆掉重建；断线重连同一条路。
+  ② 现在同一条会话重开时画面留着（`refreshing`），新整串到了按编号接上（翻出来的更早消息也留着）；离开时停在底部才跟到最新，其余原地不动；从列表点进来的落在最新一条。超过 1 秒没更新成才出顶部「更新中…」，失败是「没更新成 · 点按重试」。规则在 DESIGN.md「重开不丢画面」与 `ui/chat/TailFollow.kt`。
+  ③ 重开时整串要 200 条（`ChatStore.REOPEN_LIMIT`，第一次打开仍是 50）；离开期间新增超过 200 条、或 `/clear` 了才重新落到末尾。顺带：后台里重连成功不再把流开起来。
+  - 验证：`ChatStoreReopenTest` / `ChatScreenReopenTest` 与相关定向测试、`spotlessCheck` 过；全量与截图比对没跑。两轴评审无 P1，三条 P2 已返修（返修后没再评）。
+  - **待用户**：装机后真机眼验。已知边界：app 进程在后台被系统杀掉后再进来，仍是重新加载、落到末尾。
+  - `feature/moshi-parity` 也改了 `ChatScreen.kt` / `TailFollow.kt` / `AppViewModel.kt`，它合回来前要先并 main。
+
 - **「每次提交就推送」进了 AGENTS.md；推送被 Mimosa 的 Git 门禁拦下，等用户调门禁后再推（2026-12-28）**：用户拍板「每次提交就推送，写在 AGENTS.md 里」——落在 AGENTS.md「硬规则」（commit 完立刻 push 所在分支；被门禁拦下就停下说明，不绕过、不改门禁配置；用户选了只写本仓库、不写全局）。第一次推送就被 ZCode 的 Mimosa 插件拦下：它在 `git push` 前做深度扫描，报 21 个高危（= 11 处 sink + 10 条依附其上的「可达链路」告警），强制拒绝。查明的事实：① **这条规则等于「Python 里凡内置 `open(..., "w")` 一律报路径穿越高危」**——拿它的标准输入扫描实测：字面量路径、加了 realpath + startswith / commonpath / 拒绝 `..` 的校验、`basename`、`pathlib.relative_to`、自写校验函数，全都照样报；读模式、追加模式、`io.open`、`os.open`、`tempfile`、`Path.write_text` 不报。② 被报的 11 处全在旧的开发脚本与测试夹具里（`scripts/mods-spike/spike.py` ×6、`analyze.py` ×1、`HerdrBridgeKit/Tests/HerdrBridgeKitTests/Fixtures/fake_claude.py` ×2、`HerdrBridgeKit/scripts/record-omp-fixtures.py` ×2），当天的提交没碰过。③ 项目安全策略（`mimosa policy init` → `.mimosa/security-policy.json` 的 `threatModel.exclusions`，字符串数组）试过精确路径 / 通配符 / 规则名 / CWE 号，审计结果纹丝不动——管不到这条规则；实验文件已删（模板里带 `blockPrivateNetworks`、`forbidShell` 等开关，这个 app 本来就连内网地址，留着可能多出告警）。④ 台账（ledger）与 backlog 只记录、不驳回。⑤ 门禁只拦经 ZCode 工具发起的 push：仓库里没有原生 git 钩子（`core.hooksPath` 未设），终端里手动 `git push` 是通的。插件规则包与钩子脚本都是加密打包的，以上全是实测得出。
   - 处置：用户先选「我来修 21 处」「策略文件里记排除」，两条都走不通后如实回报；最终选「用户自己把门禁调成 `MIMOSA_GIT_GATE_MODE=warn`，我再推」。**这个变量要设进 ZCode 应用进程的环境**（钩子由 ZCode 直接拉起；ZCode 是 launchd 起的 GUI 进程，`~/.zshrc` 里设没用——要 `launchctl setenv MIMOSA_GIT_GATE_MODE warn` 后重启 ZCode，或从设了变量的终端启动 ZCode）；`~/.zcode/cli/config.json` 没有 `env` 配置项。
   - **待用户**：① 设好变量后说一声，我推 main（本地领先 origin 8 个提交：浮动「+」的 5 个 + AGENTS.md 的 + 本条）；等不及可先在终端手动 `git push origin main`。② 门禁调好之前，新写或改 Python 只要出现 `open(..., "w")`，经 ZCode 的推送就会被拦。

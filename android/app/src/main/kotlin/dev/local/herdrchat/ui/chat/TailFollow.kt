@@ -9,6 +9,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -63,11 +64,22 @@ internal fun LazyListState.tail(): Tail {
  * - 点左缘指示条跳走（[TailFollower.jump]）：跳的路上不跟；停下后只有真到了底才接着跟，不往下贴——差一点点到底也不贴，
  *   贴了会把跳到的那句顶出去。
  * - 进入会话的首屏落点由列表初值定，不跟。
+ * - **重开带回来的整串**（[arrival].version 变了）里有新内容：离开时停在底部才跟到新的末尾，否则原地不动——包括
+ *   「进来就停在一条很长的回复开头、没滚过」。从列表点进来的（[ListArrival.fromEntry]）先画的是上一次的内容，
+ *   还没滚过就重新落到末项，同第一次进来。内容没变则什么都不改。
  */
 @Composable
-internal fun FollowListTail(follower: TailFollower, contentKey: Any?, comeBackKeys: Set<String>) {
+internal fun FollowListTail(
+    follower: TailFollower,
+    contentKey: Any?,
+    comeBackKeys: Set<String>,
+    arrival: ListArrival,
+    landing: () -> Landing,
+) {
     val listState = follower.listState
     val landingKey = remember(listState) { contentKey }
+    val currentArrival by rememberUpdatedState(arrival)
+    val currentLanding by rememberUpdatedState(landing)
     LaunchedEffect(listState) {
         // 只认「滚动 → 停下」这个边沿：首次读取不算一次停下，进入会话的落点不参与裁定
         // （落在一条高过屏幕的旧回复开头时，看起来「离底很远」，但那不是用户翻走的）
@@ -78,26 +90,36 @@ internal fun FollowListTail(follower: TailFollower, contentKey: Any?, comeBackKe
             wasScrolling = scrolling
         }
     }
-    LaunchedEffect(listState, contentKey, comeBackKeys) {
+    LaunchedEffect(listState, contentKey, comeBackKeys, arrival.version) {
         // 不赌效果体与新布局的先后：实测效果体排在同帧布局之后，但那不是契约——顺序反过来会读到旧布局，
         // 末行少露一段、到下一段才补上。等一帧的代价是每次跟随晚 16 毫秒
         withFrameNanos { }
         follower.onComeBackKeys(comeBackKeys)
-        if (contentKey != landingKey) follower.onContentChanged()
+        val relanded = follower.onListArrived(currentArrival, contentKey, currentLanding)
+        if (relanded) withFrameNanos { }
+        if (relanded || contentKey == landingKey) follower.onLanded() else follower.onContentChanged()
     }
 }
 
 @Composable
-internal fun rememberTailFollower(listState: LazyListState): TailFollower {
+internal fun rememberTailFollower(listState: LazyListState, arrival: ListArrival, contentKey: Any?): TailFollower {
     val slack = with(LocalDensity.current) { S.followSlack.toPx() }
-    return remember(listState) { TailFollower(listState, slack) }
+    return remember(listState) { TailFollower(listState, slack, arrival.version, contentKey) }
 }
+
+/** 最近到的那份整串：[version] 每到一份加一；[fromEntry] = 从列表点进来要的，不是锁屏回来、断线重连。 */
+internal data class ListArrival(val version: Int = 0, val fromEntry: Boolean = false)
+
+/** 进入会话时列表落在哪：末项下标与偏移。 */
+internal data class Landing(val index: Int, val offset: Int)
 
 /** 列表末尾的跟随状态，规则见 [FollowListTail]。 */
 @Stable
 internal class TailFollower(
     val listState: LazyListState,
     private val slack: Float,
+    private var seenVersion: Int,
+    private var seenContent: Any?,
 ) {
     private var following by mutableStateOf(true)
 
@@ -116,9 +138,37 @@ internal class TailFollower(
     /** 刚跳到位、跟不跟已经定了：随后看见的那次「停下」不再裁定。 */
     private var landed = false
 
+    /** 上一次停下时真的停在底部。和 [following] 差在进会话的落点：停在一条很长的回复开头时在跟、但没到底。 */
+    private var restedAtTail = true
+
+    /** 进来以后用户还没滚过。 */
+    private var untouched = true
+
+    /** 进会话的落点量出来了：记下到没到底。 */
+    fun onLanded() {
+        if (!moving) restedAtTail = listState.nearBottom(slack)
+    }
+
+    /** 内容或整串变了：是重开带回来的新内容就按 [FollowListTail] 的规则裁定。返回有没有重新落到末项。 */
+    fun onListArrived(arrival: ListArrival, content: Any?, landing: () -> Landing): Boolean {
+        val reopened = arrival.version != seenVersion && content != seenContent
+        seenVersion = arrival.version
+        seenContent = content
+        if (!reopened) return false
+        val relands = arrival.fromEntry && untouched && !listState.isScrollInProgress
+        if (relands) {
+            val (index, offset) = landing()
+            listState.requestScrollToItem(index, offset)
+        } else if (!restedAtTail) {
+            following = false
+        }
+        return relands
+    }
+
     fun onScrollStarted() {
         moving = true
         landed = false
+        untouched = false
     }
 
     /** 一次滚动停下来：按落点裁定还跟不跟。 */
@@ -126,6 +176,7 @@ internal class TailFollower(
         moving = false
         if (landed) return
         following = listState.nearBottom(slack)
+        restedAtTail = following
         if (following) followToTail()
     }
 
@@ -137,6 +188,8 @@ internal class TailFollower(
         following = false
         listState.scroll()
         following = !listState.canScrollForward
+        restedAtTail = following
+        untouched = false
         moving = false
         landed = true
     }
@@ -153,6 +206,7 @@ internal class TailFollower(
         following = true
         moving = false
         landed = true
+        untouched = false
     }
 
     /**
@@ -180,13 +234,14 @@ internal class TailFollower(
         while (listState.tail() is Tail.Below && listState.canScrollForward) listState.dispatchRawDelta(step)
         val tail = listState.tail()
         if (tail is Tail.InView && tail.hidden > 0) listState.dispatchRawDelta(tail.hidden.toFloat())
+        restedAtTail = true
     }
 }
 
-/** 只在一次滚动刚停下来时调用——那时布局一定量出来了。 */
+/** 滚动刚停下来、或落点已经过了一帧时调用——那时布局量出来了。 */
 private fun LazyListState.nearBottom(slack: Float): Boolean {
     val info = layoutInfo
-    val last = info.visibleItemsInfo.last()
+    val last = info.visibleItemsInfo.lastOrNull() ?: return false
     // 停在列表中间时最后一个可见项不是末项——那是离底远，不是贴底
     return last.index == info.totalItemsCount - 1 && info.beyondEnd(last) <= slack
 }

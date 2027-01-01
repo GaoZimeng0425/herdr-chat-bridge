@@ -100,6 +100,12 @@ data class Snapshot(
     val promptError: String? = null,
     val loading: Boolean = false,
     val openFailed: Boolean = false,
+    /** 重开同一条会话时的几样，见 [dev.local.herdrchat.chat.ChatStore] 的同名字段。 */
+    val refreshing: Boolean = false,
+    val refreshFailed: Boolean = false,
+    val listVersion: Int = 0,
+    val listGeneration: Int = 0,
+    val listFromEntry: Boolean = false,
     /** 打开失败的原因，见 [dev.local.herdrchat.chat.openFailureReason]。 */
     val openError: String? = null,
     /** 打开着的是刚新建、还没来过整串的会话：转圈处写「正在启动」，先不让发话。 */
@@ -154,6 +160,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
     /** 退到后台时流是我们主动关的（不是断线）：回前台才自动重开，且只重开这一次。 */
     private var streamPausedByBackground = false
+    private var foreground = true
     private var historyJob: Job? = null
     private val switchReopener = SessionSwitchReopener()
 
@@ -235,8 +242,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
             }
         },
         onReady = {
-            // 重连成功：自动重开当前会话（整串回来前 UI 转圈——弱网恢复语义）
-            store.openTerminal?.let(::openChat)
+            // 重连成功：自动重开当前会话（整串回来前留着上一次的画面）
+            // 后台里连上的不开流，记着等回前台再开
+            if (foreground) reopenChat() else streamPausedByBackground = store.openTerminal != null
         },
         onReached = ::rememberReached,
     )
@@ -404,8 +412,8 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
     }
 
-    /** 打开会话：OpenProjected 流挂起到断开为止（首条整串 15s 不到 → 错误态 + 重试）。 */
-    fun openChat(terminal: String) {
+    /** 打开会话（[entering] = 用户点进来的，不是锁屏回来或重连）：OpenProjected 流挂起到断开为止（首条整串 15s 不到 → 错误态 + 重试）。 */
+    fun openChat(terminal: String, entering: Boolean = false) {
         // 切走前把旧会话的去抖落盘补上（末 300ms 输入不丢），草稿先切到新会话内存值
         // （首帧不串显旧草稿；进程刚起内存 miss 时先空、盘值 restore 到达后覆盖）
         val previousTerminal = store.openTerminal
@@ -413,9 +421,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
         if (previousTerminal != null) {
             viewModelScope.launch { draftStore.flush(previousTerminal) }
         }
-        store.open(terminal)
+        store.open(terminal, entering)
         currentDraft = draftStore.draft(terminal)
-        refreshCommands(terminal) // 命令面板清单随会话拉取（cmdpal 02 票）
+        refreshCommands(terminal, reset = terminal != previousTerminal) // 命令面板清单随会话拉取（cmdpal 02 票）
         // 写已读（parity-1-discover 01）：换了会话就忘掉上一轮发过的记录（在眼前与否不变）；打开时先问一次
         seenMarker.reset()
         markSeenIfDue()
@@ -429,11 +437,11 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 if (terminal == startingTerminal) {
                     client.openProjectedSession(terminal, STARTING_FIRST_EVENT_TIMEOUT_MS)
                 } else {
-                    client.openProjectedSession(terminal)
+                    client.openProjectedSession(terminal, limit = if (store.refreshing) ChatStore.REOPEN_LIMIT else 0)
                 }
                 // 正常返回 = 服务端收流。整串到过就只是流结束（等 onReady 重开）；
-                // 仍在 loading 说明一个事件都没来——给错误态而不是无声转圈
-                if (store.loading) store.markOpenFailed("Mac 收了流但没给内容")
+                // 一个事件都没来就收了流——给错误态而不是无声转圈（整串到过时它是空操作）
+                store.markOpenFailed("Mac 收了流但没给内容")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -504,11 +512,15 @@ class AppViewModel(private val context: Context) : ViewModel() {
      * 回到前台不补弹。
      */
     fun setForeground(foreground: Boolean) {
+        this.foreground = foreground
         bannerGate.setForeground(foreground)
         // 后台待久了连接可能早被系统断了，或者已经换了网，这边还没察觉
         if (foreground) client.networkChanged()
         if (!foreground) {
             topSlot = topSlot.clearBanner()
+            // 在途的翻页随流一起作废：流关了 bridge 认不出编号，会被当成「会话已切换」在后台又把流开起来
+            invalidateHistoryPaging()
+            store.endLoadEarlier()
             // 后台不留 OpenProjected 流：它会常驻一份整投影并跟着 Mods 上报一直收事件。
             // 取消 openJob 会级联取消底层 gRPC 流；回来时按原来的会话重开。
             if (openJob != null) {
@@ -801,6 +813,11 @@ class AppViewModel(private val context: Context) : ViewModel() {
             promptError = store.promptError,
             loading = store.loading,
             openFailed = store.openFailed,
+            refreshing = store.refreshing,
+            refreshFailed = store.refreshFailed,
+            listVersion = store.listVersion,
+            listGeneration = store.listGeneration,
+            listFromEntry = store.listFromEntry,
             openError = store.openError,
             starting = store.openTerminal != null && store.openTerminal == startingTerminal,
             adapterState = store.adapterState,

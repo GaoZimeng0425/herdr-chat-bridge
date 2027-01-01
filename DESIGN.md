@@ -179,7 +179,7 @@ components:
   usage-page: "用量页（session-info 03，取 parity-wireframe C4 的子集：整页推，不做线框里的刷新钮 / 套餐行 / 各会话上下文余量）：顶栏返回 + 「用量」；额度用完时顶部一行 15dp err 色警告图标（HerdrIcons.Warning）+ 13sp err 色「5 小时额度已用完，15:10 恢复」（隔天带日期）；SectionHeader「Claude 额度」下 5 小时 / 7 天各一行（14.5sp primary 标题 + 右侧 12.5sp secondary「47% · 1 小时 8 分后重置」，用完转 err 色；下面一条 usage-bar-height 全圆进度条，配色同 usage-chip）；一行 12sp tertiary「N 分钟前更新（来自 Claude Code 最近一次请求）」；SectionHeader「提醒」下「额度恢复时提醒我」开关行（设置页同款 SetRow，只存设置）。没有读数时 EmptyState。手机与 pad 都整页推（同 terminal-screen）"
   search-box: "搜索框（parity-1-discover 04）：surface-row 底 + input-field 24dp 圆角整条裁形，左 16dp 放大镜（text-tertiary）+ 14sp 文字；两种形态同一外形——Inbox 标题下常驻的入口（只读，占位「搜索会话、空间、目录」，整条可点进搜索页）与搜索页顶部的输入框（返回钮 + 输入框，进页自动聚焦弹键盘，回车只收起键盘，有词时右端圆形清除钮，按压裁进圆角）"
   space-row: "空间行（RowCard 消费者，Spaces 页与搜索页空间组共用）：空间头像 + 名 + 「N 个会话 · M 个终端 · 最热状态」/ 空空间置灰「M 个终端 · 没有在跑的会话」+ 最热状态点 + ›"
-  loading-state: "标准加载态（ui/Common.kt 的 LoadingState，2026-12-02 统一）：16dp tint 转圈 + 13sp secondary 说明文字；整区居中（会话快照加载、终端读屏、Inbox 连接中空态）、面板内紧凑行（命令面板加载），或 compact 极轻变体（12dp 转圈 + 11.5sp secondary，供会话页顶部「加载更早…」悬浮胶囊）。所有「正在加载」一律用它，不再各处私写转圈或纯灰字"
+  loading-state: "标准加载态（ui/Common.kt 的 LoadingState，2026-12-02 统一）：16dp tint 转圈 + 13sp secondary 说明文字；整区居中（会话快照加载、终端读屏、Inbox 连接中空态）、面板内紧凑行（命令面板加载），或 compact 极轻变体（12dp 转圈 + 11.5sp secondary，供会话页顶部「加载更早…」「更新中…」悬浮胶囊）。同一条会话重开不用整区加载态，见「重开不丢画面」。所有「正在加载」一律用它，不再各处私写转圈或纯灰字"
   segmented-choice: "单选分段钮（ui/Common.kt `SegmentedChoice`，2026-12-02 用户定「选择应该是 toggle button」）：一行里选一个、选项名都短的单选——玻璃胶囊容器（`glass-pill` 材质，内距 segment-outer）里若干段，每段不窄于 segment-min、内距 segment-padding、段间 segment-gap；选中段 = 全圆浅底黑字（on-button-primary）semibold，未选段 = secondary 色；按压裁进段的全圆（总规矩 7），无动画；无障碍 = 单选钮组（selectableGroup + Role.RadioButton）。选项名长、要带说明句的单选仍用逐行单选（设置页 SetRow + tint 对勾）"
   markdown: "会话页 markdown 渲染器（ui/markdown）：commonmark 同步解析 + 自己逐块渲染，首帧即有真实高度；不用 compose-richtext（它的解析在副作用里异步做，首帧为空，「列表初值即末块」的落点会偏到更早的消息；且不公开语法树）"
   md-code-frame: "代码块：头部栏（语言名 + 自动换行开关 + 复制）+ 等宽正文；单遍线性扫描语法高亮（GitHub Dark 配色：注释/字符串/数字/关键字/函数调用五类）"
@@ -342,6 +342,11 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   压在滚动正文之上仍清晰可读）；更早的消息从上面补进来后视口严格停在原消息原位不动（既不跳顶、
   也不被 `FollowListTail` 拉回底部；按 key 追踪原位，翻页从整份投影里往前取、没有跨页合并，`ui/chat/HistoryPager.kt`），
   用户自行继续往上滑看更早历史。
+  **重开不丢画面**（2027-01-01 用户反馈：锁屏回来老是转圈、看到一半的位置没了）：同一条会话重开——锁屏 / 切后台
+  回来、断线重连、从列表再点进来——消息一直留在屏上，不清屏、不转圈；新内容到了按编号接上（翻出来的更早消息也留着）。
+  离开时停在底部的跟到最新，其余原地不动；从列表点进来的落在最新一条。超过 1 秒还没更新成，消息区顶部悬浮
+  「更新中…」胶囊（外形同「加载更早」），没更新成换成「没更新成 · 点按重试」。整区转圈只剩第一次打开；
+  会话内容全换了（`/clear`），或离开期间新增超过 200 条、接不上了，才重新落到末尾。
   **头部单行**：返回 + 标题（单行省略）。
   **进入即落在最新一条**（2026-11-28 真机反馈：不要从顶部动画滚下来）：列表初值就是
   末块，不经过滚动调用；滚到底时末块完整露出在渐隐之上（`spacing.chat-list-bottom`）。

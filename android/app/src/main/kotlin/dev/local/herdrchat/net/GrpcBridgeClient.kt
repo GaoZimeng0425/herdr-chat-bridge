@@ -121,9 +121,14 @@ class GrpcBridgeClient(
      * （15s 会杀健康流），首事件闸门用结构化超时——超时取消级联取消底层 RPC，语义等同 deadline。
      * 流中断（断线/服务端关停）以异常冒出；正常返回只发生在服务端收流。
      */
-    suspend fun openProjectedSession(terminal: String, firstEventTimeoutMs: Long = OPEN_FIRST_EVENT_TIMEOUT_MS) {
+    suspend fun openProjectedSession(
+        terminal: String,
+        firstEventTimeoutMs: Long = OPEN_FIRST_EVENT_TIMEOUT_MS,
+        /** 整串最多几条；0 = 服务端默认（50）。 */
+        limit: Int = 0,
+    ) {
         if (target == null) throw notConnected()
-        val request = Bridge.OpenRequest.newBuilder().setTerminal(terminal).build()
+        val request = Bridge.OpenRequest.newBuilder().setTerminal(terminal).setLimit(limit).build()
         coroutineScope {
             val first = CompletableDeferred<Unit>()
             val collecting = launch {

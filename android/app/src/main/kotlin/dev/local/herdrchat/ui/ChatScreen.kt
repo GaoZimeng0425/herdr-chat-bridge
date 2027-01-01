@@ -84,6 +84,7 @@ import dev.local.herdrchat.chat.userMarks
 import dev.local.herdrchat.chat.visibleBlocks
 import dev.local.herdrchat.chat.workingElapsed
 import dev.local.herdrchat.net.Agent
+import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.net.ImageRef
 import dev.local.herdrchat.net.LiveBlockKind
 import dev.local.herdrchat.net.Part
@@ -103,7 +104,10 @@ import dev.local.herdrchat.ui.chat.ChatImageColumn
 import dev.local.herdrchat.ui.chat.ChatImages
 import dev.local.herdrchat.ui.chat.EarlierLoadingBadge
 import dev.local.herdrchat.ui.chat.FollowListTail
+import dev.local.herdrchat.ui.chat.Landing
+import dev.local.herdrchat.ui.chat.ListArrival
 import dev.local.herdrchat.ui.chat.NoticeRow
+import dev.local.herdrchat.ui.chat.RefreshBadge
 import dev.local.herdrchat.ui.chat.SessionInfoDrawer
 import dev.local.herdrchat.ui.chat.SessionStatusLine
 import dev.local.herdrchat.ui.chat.StreamingCursorLine
@@ -325,17 +329,23 @@ fun ChatScreen(
                     // 列表状态等消息就绪后才建、初值即末项——末项不够高时测量阶段自己回补成
                     // 贴底（LazyListMeasure 的 scroll-back），不经过任何滚动调用；按会话重建。
                     // 末项是进行中的块时落在它的尾部：新片段从底下长出来，落在开头就看不到
-                    val listState = remember(snapshot.openTerminal) {
-                        LazyListState(
-                            firstVisibleItemIndex = lastIndex.coerceAtLeast(0),
-                            firstVisibleItemScrollOffset = if (live.isNotEmpty()) LIVE_TAIL_OFFSET else 0,
-                        )
+                    // 同一条会话重开（锁屏回来、断线重连）不换这份状态，看到哪还在哪；内容全换了才重新落
+                    val landing = Landing(lastIndex.coerceAtLeast(0), if (live.isNotEmpty()) LIVE_TAIL_OFFSET else 0)
+                    val listState = remember(snapshot.openTerminal, snapshot.listGeneration) {
+                        LazyListState(landing.index, landing.offset)
                     }
                     // 自己发了一句（或重发）：不管刚才翻到哪，回到末尾——发完要看得见自己那条。
                     // 本地占位的 id 每次发送都是新的；跟随器看到上一刻不在列表里的占位才反应
                     val comeBackKeys = snapshot.messages.filter { it.sendState != null }.map { it.id }.toSet()
-                    val follower = rememberTailFollower(listState)
-                    FollowListTail(follower, contentKey = contentKey, comeBackKeys = comeBackKeys)
+                    val arrival = ListArrival(snapshot.listVersion, snapshot.listFromEntry)
+                    val follower = rememberTailFollower(listState, arrival, contentKey)
+                    FollowListTail(
+                        follower,
+                        contentKey = contentKey,
+                        comeBackKeys = comeBackKeys,
+                        arrival = arrival,
+                        landing = { landing },
+                    )
                     // 自动加载的「同游标只试一次」闸门键：往前翻的编号（最上面那条）
                     AutoLoadEarlier(
                         listState = listState,
@@ -450,6 +460,14 @@ fun ChatScreen(
                         EarlierLoadingBadge(Modifier.align(Alignment.TopCenter))
                     }
                 }
+            }
+            if (snapshot.refreshing) {
+                RefreshBadge(
+                    // 连接还断着时，连上会自己再开，不叫人去点
+                    failed = snapshot.refreshFailed && snapshot.connState == BridgeState.Ready,
+                    onRetry = onReopen,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
             }
         }
 
