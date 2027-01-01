@@ -98,11 +98,11 @@ import dev.local.herdrchat.ui.chat.ChatHeader
 import dev.local.herdrchat.ui.chat.ChatImageColumn
 import dev.local.herdrchat.ui.chat.ChatImages
 import dev.local.herdrchat.ui.chat.EarlierLoadingBadge
+import dev.local.herdrchat.ui.chat.FollowListTail
 import dev.local.herdrchat.ui.chat.Landing
+import dev.local.herdrchat.ui.chat.NoticeRow
 import dev.local.herdrchat.ui.chat.RefreshBadge
 import dev.local.herdrchat.ui.chat.Resync
-import dev.local.herdrchat.ui.chat.FollowListTail
-import dev.local.herdrchat.ui.chat.NoticeRow
 import dev.local.herdrchat.ui.chat.SessionInfoDrawer
 import dev.local.herdrchat.ui.chat.SessionStatusLine
 import dev.local.herdrchat.ui.chat.StreamingCursorLine
