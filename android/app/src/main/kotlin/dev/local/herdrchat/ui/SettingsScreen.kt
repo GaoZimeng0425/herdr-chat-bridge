@@ -162,13 +162,11 @@ fun SettingsScreen(
 }
 
 @Composable
-internal fun SetRow(onClick: (() -> Unit)? = null, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+internal fun SetRow(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 2.dp)
-            // 可点的行（单选项）：反馈裁进行卡圆角（总规矩 7）；纵向内距留在裁形内让按压底包住整行
-            .then(if (onClick != null) Modifier.clip(S.rowCard).clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
@@ -187,7 +185,8 @@ internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> U
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.weight(1f).padding(end = 12.dp)) { SetLabel(label) }
+        // 不截断：窄屏 + 大字号时折行，开关留在右边
+        Text(label, fontSize = 14.5.sp, color = C.T1, modifier = Modifier.weight(1f).padding(end = 12.dp))
         ToggleSwitch(checked)
     }
 }

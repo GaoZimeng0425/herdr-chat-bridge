@@ -153,7 +153,7 @@ fun <T> SegmentedChoice(
 
 /**
  * 滑动开关的样子（DESIGN.md `toggle-switch`）：开 = 浅底黑钮靠右（与分段钮选中段同一种「选中」），
- * 关 = 玻璃胶囊底灰钮靠左；瞬切无动画。只管画——点按与无障碍在整行上，见 `SwitchRow`。
+ * 关 = 玻璃胶囊底灰钮靠左；瞬切无动画（M3 `Switch` 自带位移动画、关不掉，所以自绘）。只管画——点按与无障碍在整行上，见 `SwitchRow`。
  */
 @Composable
 fun ToggleSwitch(checked: Boolean, modifier: Modifier = Modifier) {

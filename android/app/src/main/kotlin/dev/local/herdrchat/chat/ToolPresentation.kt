@@ -100,7 +100,7 @@ private fun summaryPriority(kind: ToolKind): Int = when (kind) {
 }
 
 /**
- * 聊天里显示多少工具调用（T3 Code 的 ToolCallVisibility，默认全部显示）。四档都只管工具调用
+ * 聊天里显示多少工具调用（T3 Code 的 ToolCallVisibility，默认「全部」）。四档都只管工具调用
  * 之外还各有一点差别，见 [visibleBlocks]；审批、提问是独立面板、发送失败有自己的提示，
  * 都不经过那条过滤——T3 的「审批、提问、错误始终显示」在这里天然成立。
  */

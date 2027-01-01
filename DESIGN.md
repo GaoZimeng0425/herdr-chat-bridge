@@ -280,7 +280,7 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   `session-status-line`）是会话页头部的第二行（经 chat-header 的 `status` 槽接入），内容 = 纯函数 `chat/SessionStatus.kt`。
 - **adapter-notice**（`chat/AdapterNotice.kt` + ChatScreen 消息区居中占位）：会话页看不到内容时的提示行，见 frontmatter `adapter-notice`；「版本旧」不走它，走 `AppToast` 进入时提示一次（`outdatedModsNotice`）。
 - **SpaceRow**（`ui/SpacesScreen.kt`）：空间行，Spaces 页与搜索页共用，见 frontmatter `space-row`。
-- **ScreenHeader / SectionHeader / DotLabel / Tag / IconBadge / EmptyState / LoadingState / SegmentedChoice**（`ui/Common.kt`）：
+- **ScreenHeader / SectionHeader / DotLabel / Tag / IconBadge / EmptyState / LoadingState / SegmentedChoice / ToggleSwitch**（`ui/Common.kt`）：
   见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）；
   LoadingState 收口全部页面 / 面板加载态（会话快照、命令面板、终端读屏、Inbox 连接中）；
   SegmentedChoice = 单选分段钮（frontmatter `segmented-choice`，2026-12-02）。
@@ -336,7 +336,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   现在亮灭与落点照投影层给的光标，贴在最后一个字后面）。用户消息 = 靠右
   气泡（md-user-bubble 底、20 圆角、最大宽 85%），文字按 markdown 渲染（保留换行），总高达到 352dp 才
   折叠（露 176dp、底部渐隐 +「展开全文」行；展开后下面是「收起」）。工具调用 = 工作日志（`components.tool-log`）；
-  思考 = 思考块；工具调用按「聊天里的工具调用」设置过滤。
+  思考 = 思考块；工具调用按「工具调用」设置过滤。
   **每块的时间**（message-time，2026-12-19 用户要「每条信息都应该有时间展示」）：会话页每一块下方靠右一行微标注，
   写这一块的时间，每轮最后一块后面再跟 turn 耗时签（`components.block-meta`）。时间取自 Mac 会话记录里这一条的
   时间戳（协议早就带了，此前只用来算耗时）；正在生成中的块没有时间，落盘后出现。
@@ -383,9 +383,9 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   label 在上、分段钮靠右在下（`SettingsScreen` 私有的 `LabelControlRow`），不挤坏控件；已知边界：360dp 宽 + 系统 2.0× + 特大时
   分段钮本身比整行还宽。下面一张 `surface-row` 圆角预览卡以 `md-body` 正文刻度实时预览；
   切档即刻在顶层 `HerdrTheme` 全局生效（见 typography `font-scale`）、写 `bridgePrefs` 持久化。
-- **聊天里的工具调用**（设置页，对齐 T3 Code 的 ToolCallVisibility，默认全部显示）：
+- **工具调用**（设置页，对齐 T3 Code 的 ToolCallVisibility，默认「全部」）：
   一行，同「字体大小」——左 label「工具调用」，右 `segmented-choice` 四档，下面灰字只说明选中的那一档
-  （2027-01-01 用户问「为什么工具调用没有用切换组件」，逐行打勾撤掉、档名缩短）：
+  （2027-01-01 用户问「为什么工具调用没有用切换组件」，逐行打勾撤掉、档名缩短）。分段钮比「字体大小」那条宽一点：360dp 宽的屏上标准字号就会换成上下两排，再叠系统 1.3× + 特大时最后一档会被截断。
   全部 / 精简（逐条隐藏，只留进行中与失败的）/ 隐藏（只藏工具调用，思考
   保留）/ 仅回答（每一轮只留该轮最后一次工具调用之后的 AI 文本，用户消息照常）。
   审批、提问、失败提示是独立面板，始终显示。

@@ -76,6 +76,18 @@ internal fun SegmentedChoicePreview() {
     }
 }
 
+/** 滑动开关（DESIGN.md toggle-switch）：开 = 浅底黑钮靠右，关 = 玻璃胶囊底灰钮靠左。 */
+@Preview
+@Composable
+internal fun ToggleSwitchPreview() {
+    HerdrTheme {
+        Row(Modifier.background(C.Bg).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ToggleSwitch(checked = true)
+            ToggleSwitch(checked = false)
+        }
+    }
+}
+
 /** 胶囊小签与图标徽（2026-12-03，命令面板行的来源标识）：四枚来源图标徽 + 胶囊签与默认描边签对照。 */
 @Preview
 @Composable
