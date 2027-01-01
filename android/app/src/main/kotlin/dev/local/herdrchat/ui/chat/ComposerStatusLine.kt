@@ -30,15 +30,36 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.local.herdrchat.chat.AgentKind
 import dev.local.herdrchat.chat.ContextTone
 import dev.local.herdrchat.chat.ContextUsage
 import dev.local.herdrchat.chat.SessionStatus
 import dev.local.herdrchat.chat.UsageBrief
+import dev.local.herdrchat.chat.usageBriefsFor
+import dev.local.herdrchat.net.AccountUsage
 import dev.local.herdrchat.ui.UsageBar
+import dev.local.herdrchat.ui.rememberTickingNow
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
 import kotlin.math.roundToInt
+
+/**
+ * 会话页接的是这个：键盘弹着时收起，把高度让给聊天内容；额度随本地钟重算（过了重置时刻自己翻成 0%，不向 bridge 取数）。
+ * 额度是 Claude 账户的，别的 agent 不显示。钟与键盘都在这里读，不带着整个会话页重组。
+ */
+@Composable
+fun ComposerStatus(status: SessionStatus?, usage: AccountUsage?, onClick: () -> Unit) {
+    if (rememberKeyboardUp()) return
+    val quotas = if (status?.kind == AgentKind.ClaudeCode) {
+        usageBriefsFor(usage, rememberTickingNow(QUOTA_REFRESH_MS, System::currentTimeMillis))
+    } else {
+        emptyList()
+    }
+    ComposerStatusLine(status, quotas, onClick)
+}
+
+private const val QUOTA_REFRESH_MS = 30_000L
 
 /**
  * 输入框下面的状态行（DESIGN.md `composer-status`）：左边模型 · effort · 上下文用量短条与百分比，右边账户额度
@@ -105,7 +126,7 @@ private fun StatusText(text: String, modifier: Modifier = Modifier, color: Color
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun rememberKeyboardUp(): Boolean {
+private fun rememberKeyboardUp(): Boolean {
     val ime = WindowInsets.ime
     val density = LocalDensity.current
     val takesSpace by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }

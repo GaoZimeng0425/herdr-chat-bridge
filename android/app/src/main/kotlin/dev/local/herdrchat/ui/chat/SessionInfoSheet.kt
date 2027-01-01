@@ -32,6 +32,7 @@ import dev.local.herdrchat.chat.InfoRow
 import dev.local.herdrchat.chat.sessionInfoRows
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.SessionInfo
+import dev.local.herdrchat.ui.rememberTickingNow
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
@@ -63,7 +64,9 @@ fun SessionInfoDrawer(
         }
     }
     if (open && agent != null) {
-        SessionInfoSheet(rows = sessionInfoRows(agent, info, System.currentTimeMillis()), onDismiss = onDismiss)
+        // 开着时跟着本地钟走：会话时长往前走，缓存到点自己翻成「已过期」
+        val nowMs = rememberTickingNow(INFO_CLOCK_MS, System::currentTimeMillis)
+        SessionInfoSheet(rows = sessionInfoRows(agent, info, nowMs), onDismiss = onDismiss)
     }
 }
 
@@ -134,6 +137,8 @@ private fun InfoLine(row: InfoRow) {
 
 const val SESSION_INFO_TAG = "session-info-sheet"
 
+private const val INFO_CLOCK_MS = 30_000L
+
 // —— Roborazzi 基线：全项（含跳过确认标红、技能折行）与只有 Agent 那几项 ——
 
 @Composable
@@ -148,10 +153,14 @@ private fun sessionInfoPreview(rows: List<InfoRow>) {
 internal fun SessionInfoFull() = sessionInfoPreview(
     listOf(
         InfoRow("模型", "opus-5-5 · medium"),
-        InfoRow("分支", "feature/si-02-session-info-sheet"),
+        InfoRow("项目", "herdr-chat-bridge", maxLines = 2),
+        InfoRow("分支", "feature/si-02-session-info-sheet", maxLines = 2),
         InfoRow("上下文", "73%（730k / 1M）"),
+        InfoRow("总 token", "24.5M（输出 170k）"),
+        InfoRow("压缩次数", "2 次"),
         InfoRow("会话时长", "27 小时 35 分"),
         InfoRow("缓存命中", "98.5%"),
+        InfoRow("缓存到期", "17:38"),
         InfoRow("权限模式", "跳过所有确认", danger = true),
         InfoRow("后台", "1 个在跑"),
         InfoRow(

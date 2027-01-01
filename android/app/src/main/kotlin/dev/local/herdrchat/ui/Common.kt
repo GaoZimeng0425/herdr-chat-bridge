@@ -422,7 +422,7 @@ fun AgentBadge(kind: AgentKind, modifier: Modifier = Modifier) {
 }
 
 /**
- * harness logo（DESIGN.md `harness-logo`）：会话页状态行里标「这条会话是哪个 agent 跑的」的品牌图形，品牌色原样、
+ * harness logo（DESIGN.md `harness-logo`）：会话页头部标「这条会话是哪个 agent 跑的」的品牌图形，品牌色原样、
  * 不带底（`res/drawable/logo_*.xml`：Claude Code 与 opencode 取自 svgl.app——opencode 用它的深色底版本；
  * svgl 上没有 omp，用 omp 仓库的官方图形）。与 [AgentBadge] 是同一批种类的另一套用法：那个是列表头像上的单色小角标。
  * 不是按钮、没有按压态。

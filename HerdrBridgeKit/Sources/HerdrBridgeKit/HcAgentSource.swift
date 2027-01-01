@@ -159,10 +159,10 @@ public actor HcAgentSource: AgentSource {
       facts.tail.stateSince = since
     }
     // 读 HEAD 与倒读会话一样是同步磁盘 I/O：卸出 actor，别堵住 Watch 的事件扇出。
-    let cwd = facts.cwd ?? t.sessionCwd
-    let branch = await Self.readBranch(cwd: cwd)
-    return toAgent(
-      t, hasTranscript: facts.hasTranscript, tail: facts.tail, branch: branch, tools: facts.tools, cwd: cwd)
+    var agent = toAgent(
+      t, hasTranscript: facts.hasTranscript, tail: facts.tail, tools: facts.tools, cwd: facts.cwd)
+    agent.branch = await Self.readBranch(cwd: agent.cwd)
+    return agent
   }
 
   /// 同步读盘放到并发执行器上（与 ClaudeAdapter 的 nonisolated 读法一致）。

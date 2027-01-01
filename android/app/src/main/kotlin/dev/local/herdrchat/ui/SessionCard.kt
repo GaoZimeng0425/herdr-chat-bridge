@@ -322,7 +322,7 @@ fun ToolsBadge(text: String) {
 /**
  * 上下文环（DESIGN.md `context-ring`，moshi-parity 04，对标 Moshi 卡片左侧的 context ring）：占原空间头像的位置
  * （spacing.context-ring 36dp），轨道 context-bar-track、从 12 点顺时针按**已用**比例画弧——口径与全 app 一致
- * （会话页头部第二行、用量页都写已用；Moshi 默认写剩余，这里不跟）；弧色 = 用量分档（`usageToneFor`，与原底部
+ * （会话页输入框下面、用量页都写已用；Moshi 默认写剩余，这里不跟）；弧色 = 用量分档（`usageToneFor`，与原底部
  * 横条同一套）。环心写已用百分比（取整）。读不到（窗口为 0）时只有轨道、不写字（安静留白）。
  * 认得出的 agent 右下角照叠 agent 小角标（位置与原头像上一样）。不是按钮、没有按压态。
  */

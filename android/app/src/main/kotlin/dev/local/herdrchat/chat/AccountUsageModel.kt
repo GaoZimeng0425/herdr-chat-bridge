@@ -47,8 +47,9 @@ data class UsagePageModel(val rows: List<UsageWindowRow>, val warning: String?, 
 /** 会话页输入框下面那行（composer-status）：认得的窗口都列，5 小时在前；没有读数返回空表。 */
 fun usageBriefsFor(usage: AccountUsage?, nowMs: Long): List<UsageBrief> = knownWindows.mapNotNull { known ->
     val window = usage?.windows?.firstOrNull { it.kind == known.kind } ?: return@mapNotNull null
-    val percent = effectivePercent(window, nowMs)
-    UsageBrief("${known.short} ${percent.roundToInt()}%", hot = usageToneFor(ratioOf(percent)) == ContextTone.High)
+    // 标红按显示出来的整数判：写着 80% 就是红的
+    val percent = effectivePercent(window, nowMs).roundToInt()
+    UsageBrief("${known.short} $percent%", hot = usageToneFor(ratioOf(percent.toDouble())) == ContextTone.High)
 }
 
 /** 小条取 5 小时窗口，没有就取 7 天；都没有（或还没读数）返回 null = 不显示小条。 */

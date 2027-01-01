@@ -91,11 +91,12 @@ class AccountUsageModelTest {
     @Test
     fun `输入框下面那行 两个窗口都列 到 80% 才标红 重置过的按 0% 算`() {
         val both = usage(
-            UsageWindow("seven_day", 79.9, now + 50 * hour),
+            UsageWindow("seven_day", 79.4, now + 50 * hour),
             UsageWindow("spend_limit", 99.0, 0),
-            UsageWindow("five_hour", 80.0, now + hour),
+            UsageWindow("five_hour", 79.6, now + hour),
         )
-        assertEquals(listOf(UsageBrief("5h 80%", hot = true), UsageBrief("7d 80%", hot = false)), usageBriefsFor(both, now))
+        // 标红跟着显示的整数走：79.6 显示成 80%，就是红的
+        assertEquals(listOf(UsageBrief("5h 80%", hot = true), UsageBrief("7d 79%", hot = false)), usageBriefsFor(both, now))
         assertEquals(listOf(UsageBrief("5h 0%", hot = false)), usageBriefsFor(usage(UsageWindow("five_hour", 95.0, now - minute)), now))
         assertEquals(emptyList<UsageBrief>(), usageBriefsFor(null, now))
     }

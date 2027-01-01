@@ -5,12 +5,11 @@ import HerdrBridgeKitProto
 /// 列表过滤由调用方定，这里只做字段映射）。
 /// tail：调用方（HcAgentSource）从该终端的 agent 适配器拿到后传入（Claude：deriveTranscriptTail）。
 /// tools：角标数，同由适配器给；nil = 取 hc 的记录条数（Claude 上报给 hc 的就是它）。
-/// cwd：会话实际所在的目录，同由适配器给；nil = 用终端登记的目录。
+/// cwd：会话实际所在的目录，由适配器给；nil = 用终端登记的目录。
 public func toAgent(
   _ t: HcTerminal,
   hasTranscript: Bool,
   tail: TranscriptTail = TranscriptTail(),
-  branch: String = "",
   tools: Int32? = nil,
   cwd: String? = nil
 ) -> Bridge_V1_Agent {
@@ -31,7 +30,6 @@ public func toAgent(
     $0.contextUsedTokens = tail.contextUsedTokens
     $0.contextWindowTokens = tail.contextWindowTokens
     $0.isAgent = t.isAgent
-    $0.branch = branch
     $0.where = labels["where"] ?? ""
     $0.space = labels["herdr.space"] ?? ""
     $0.cwd = cwd ?? t.sessionCwd
