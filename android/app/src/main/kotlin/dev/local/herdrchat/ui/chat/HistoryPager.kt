@@ -2,8 +2,10 @@ package dev.local.herdrchat.ui.chat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -15,9 +17,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.ui.LoadingState
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
+import kotlinx.coroutines.delay
 
 /** 距顶部还剩这么多块以内就自动拉取更早一页，滑到顶之前就开始加载，不撞墙停顿。 */
 internal const val LOAD_EARLIER_PREFETCH_ITEMS = 2
@@ -96,6 +100,42 @@ internal fun AutoLoadEarlier(
     }
 }
 
+/** 重开这么久还没拿到新内容才出提示：平时一闪就回来，不打扰。 */
+private const val REFRESH_BADGE_DELAY_MS = 1_000L
+
+/**
+ * 画面是上一次的、新内容还没回来：顶部悬浮轻提示，消息原样留着、位置不动。
+ * [failed] = 没更新成，点一下重试。外形同 [EarlierLoadingBadge]。
+ */
+@Composable
+internal fun RefreshBadge(failed: Boolean, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    var due by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(REFRESH_BADGE_DELAY_MS)
+        due = true
+    }
+    if (!due) return
+    if (!failed) {
+        LoadingState(text = "更新中…", compact = true, modifier = modifier.floatingPill())
+        return
+    }
+    Text(
+        "没更新成 · 点按重试",
+        fontSize = 11.5.sp,
+        color = C.T2,
+        modifier = modifier.floatingPill(onClick = onRetry),
+    )
+}
+
+/** 悬浮胶囊：压在滚动正文上，走遮蔽配方；可点时按压反馈裁在胶囊里。 */
+private fun Modifier.floatingPill(onClick: (() -> Unit)? = null): Modifier = this
+    .padding(top = 8.dp)
+    .clip(S.pill)
+    .background(C.GlassVeil, S.pill)
+    .border(1.dp, C.GlassStroke, S.pill)
+    .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    .padding(horizontal = 12.dp, vertical = 5.dp)
+
 /**
  * 顶部悬浮的「加载更早…」轻提示：不进入 LazyColumn 槽位，出现/消失零挤压消息位置。
  * 压在滚动正文之上故走遮蔽配方（DESIGN.md `glass.veil` + `glass.stroke` 裁 `S.pill`），
@@ -106,11 +146,6 @@ internal fun EarlierLoadingBadge(modifier: Modifier = Modifier) {
     LoadingState(
         text = "加载更早…",
         compact = true,
-        modifier = modifier
-            .padding(top = 8.dp)
-            .clip(S.pill)
-            .background(C.GlassVeil, S.pill)
-            .border(1.dp, C.GlassStroke, S.pill)
-            .padding(horizontal = 12.dp, vertical = 5.dp),
+        modifier = modifier.floatingPill(),
     )
 }

@@ -99,6 +99,11 @@ data class Snapshot(
     val promptError: String? = null,
     val loading: Boolean = false,
     val openFailed: Boolean = false,
+    /** 重开同一条会话时的几样，见 [dev.local.herdrchat.chat.ChatStore] 的同名字段。 */
+    val refreshing: Boolean = false,
+    val refreshFailed: Boolean = false,
+    val listVersion: Int = 0,
+    val listGeneration: Int = 0,
     /** 打开失败的原因，见 [dev.local.herdrchat.chat.openFailureReason]。 */
     val openError: String? = null,
     /** 打开着的是刚新建、还没来过整串的会话：转圈处写「正在启动」，先不让发话。 */
@@ -231,7 +236,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             }
         },
         onReady = {
-            // 重连成功：自动重开当前会话（整串回来前 UI 转圈——弱网恢复语义）
+            // 重连成功：自动重开当前会话（整串回来前留着上一次的画面）
             store.openTerminal?.let(::openChat)
         },
         onReached = ::rememberReached,
@@ -410,7 +415,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
         }
         store.open(terminal)
         currentDraft = draftStore.draft(terminal)
-        refreshCommands(terminal) // 命令面板清单随会话拉取（cmdpal 02 票）
+        refreshCommands(terminal, reset = terminal != previousTerminal) // 命令面板清单随会话拉取（cmdpal 02 票）
         // 写已读（parity-1-discover 01）：换了会话就忘掉上一轮发过的记录（在眼前与否不变）；打开时先问一次
         seenMarker.reset()
         markSeenIfDue()
@@ -427,8 +432,8 @@ class AppViewModel(private val context: Context) : ViewModel() {
                     client.openProjectedSession(terminal)
                 }
                 // 正常返回 = 服务端收流。整串到过就只是流结束（等 onReady 重开）；
-                // 仍在 loading 说明一个事件都没来——给错误态而不是无声转圈
-                if (store.loading) store.markOpenFailed("Mac 收了流但没给内容")
+                // 一个事件都没来就收了流——给错误态而不是无声转圈（整串到过时它是空操作）
+                store.markOpenFailed("Mac 收了流但没给内容")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -504,6 +509,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
         if (foreground) client.networkChanged()
         if (!foreground) {
             topSlot = topSlot.clearBanner()
+            // 在途的翻页随流一起作废：流关了 bridge 认不出编号，会被当成「会话已切换」在后台又把流开起来
+            invalidateHistoryPaging()
+            store.endLoadEarlier()
             // 后台不留 OpenProjected 流：它会常驻一份整投影并跟着 Mods 上报一直收事件。
             // 取消 openJob 会级联取消底层 gRPC 流；回来时按原来的会话重开。
             if (openJob != null) {
@@ -791,6 +799,10 @@ class AppViewModel(private val context: Context) : ViewModel() {
             promptError = store.promptError,
             loading = store.loading,
             openFailed = store.openFailed,
+            refreshing = store.refreshing,
+            refreshFailed = store.refreshFailed,
+            listVersion = store.listVersion,
+            listGeneration = store.listGeneration,
             openError = store.openError,
             starting = store.openTerminal != null && store.openTerminal == startingTerminal,
             adapterState = store.adapterState,
