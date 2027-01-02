@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
@@ -339,8 +340,8 @@ class ChatScreenComposerAndWaitingTest {
         compose.waitForIdle()
         input.assertIsNotFocused()
 
-        // 再次聚焦后点击顶栏标题也失焦
-        input.performClick()
+        // 再次聚焦后点击顶栏标题也失焦（不用点的：再点会唤起系统放大镜，测试环境里它会空指针）
+        input.requestFocus()
         compose.waitForIdle()
         input.assertIsFocused()
 
@@ -349,7 +350,7 @@ class ChatScreenComposerAndWaitingTest {
         input.assertIsNotFocused()
 
         // 点返回按钮同时触发 onBack（手势不被吞）
-        input.performClick()
+        input.requestFocus()
         compose.waitForIdle()
         input.assertIsFocused()
 
@@ -380,7 +381,7 @@ class ChatScreenComposerAndWaitingTest {
         input.assertIsNotFocused()
 
         // 聚焦后在消息列表上下滑动：列表正常滚动
-        input.performClick()
+        input.requestFocus()
         compose.waitForIdle()
         compose.onNode(hasScrollAction()).performTouchInput { swipeDown() }
         compose.waitForIdle()

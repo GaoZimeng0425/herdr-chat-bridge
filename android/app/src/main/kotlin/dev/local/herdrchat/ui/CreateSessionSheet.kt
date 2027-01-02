@@ -138,7 +138,6 @@ internal fun CreateSessionContent(
         return
     }
     SheetFrame(
-        list = scroll,
         header = {
             Text(
                 "新建会话",

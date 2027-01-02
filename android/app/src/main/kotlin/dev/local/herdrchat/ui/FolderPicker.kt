@@ -74,7 +74,6 @@ internal fun FolderPicker(
     // 换了文件夹从头列，不留上一级滚到的位置
     val list = key(listing?.path) { rememberLazyListState() }
     SheetFrame(
-        list = list,
         header = {
             ChatHeader(
                 title = listing?.name ?: "选择文件夹",

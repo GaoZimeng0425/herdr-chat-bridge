@@ -156,7 +156,7 @@ class ChatScreenSessionInfoTest {
         compose.waitForIdle()
         compose.onNodeWithText("会话信息").assertExists()
         // cwd 为空时头部副标题正好也是「main」，按文字全局找会撞上头部——限定在抽屉里找
-        compose.onNode(hasAnyAncestor(hasTestTag(SESSION_INFO_TAG)) and hasText("main")).assertExists()
+        compose.onNode(hasAnyAncestor(hasTestTag(SESSION_INFO_TAG)) and hasText("main"), useUnmergedTree = true).assertExists()
     }
 }
 

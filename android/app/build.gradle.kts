@@ -118,7 +118,7 @@ dependencies {
     implementation(libs.androidx.compose.material3.adaptive)
     implementation(libs.androidx.compose.material3.adaptive.navigation)
     implementation(libs.haze)
-    implementation(libs.composables.core)
+    implementation(libs.sheets.core)
     // markdown：commonmark 同步解析 + 自己渲染（ui/markdown）；markdownSafe 预检走同一条解析路径
     implementation(libs.commonmark)
     implementation(libs.commonmark.ext.gfm.tables)

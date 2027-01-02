@@ -189,7 +189,7 @@ class ChatScreenBehaviorTest {
         compose.onNodeWithText("5h 7%").assertIsDisplayed()
         compose.onNodeWithText("opus-5-5").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag(SESSION_INFO_TAG).assertExists()
+        compose.onNodeWithTag(SESSION_INFO_TAG, useUnmergedTree = true).assertExists()
     }
 
     @Test
