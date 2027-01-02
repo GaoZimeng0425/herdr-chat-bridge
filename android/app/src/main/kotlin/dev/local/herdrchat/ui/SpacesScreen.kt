@@ -37,7 +37,7 @@ fun SpacesScreen(snapshot: Snapshot, onOpenSpace: (String) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Spaces") { Text("macbook-pro", fontSize = 11.5.sp, color = C.T2) }
         if (spaces.isEmpty()) {
-            EmptyState("暂无空间")
+            NoSpacesState(snapshot)
         } else {
             // 列表渐隐（pad 03 票真机反馈补挂：所有会话/空间列表统一，不只 Inbox）
             LazyColumn(

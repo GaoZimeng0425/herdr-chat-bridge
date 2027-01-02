@@ -74,7 +74,8 @@ object C {
     val ToolsBadgeBg = Color(0x38FB923C) // tools-badge-bg：淡橘半透明底（专用、非状态色）
     val ToolsBadgeFg = Color(0xFFFDBA74) // tools-badge-fg：浅橘字（专用、非状态色）
     val ContextBarTrack = Color(0xFF24242A) // context-bar-track：底部 3dp 用量进度条轨道
-    val Skeleton = Color(0xFF1F1F24) // skeleton：会话骨架屏的文字条与气泡（黑底上看得见、不抢眼）
+    val Skeleton = Color(0xFF1F1F24) // skeleton：骨架屏的灰条与气泡（黑底上看得见、不抢眼）
+    val SkeletonRaised = Color(0xFF2A2A31) // skeleton-raised：摆在卡片 / 面板底上的灰条（亮一档才看得见）
     val ChildConnector = Color(0xFF3A3A42) // child-connector：子会话圆角竖折连线
 }
 
@@ -123,6 +124,7 @@ object S {
     const val RAIL_HEIGHT_FRACTION = 0.6f
 
     val skeletonLine = 12.dp // spacing.skeleton-line：骨架屏一条文字的高（全圆）
+    val skeletonLineSmall = 8.dp // spacing.skeleton-line-small：一条小字的高，也是等宽小字的行间空隙（合起来 = md-caption 行高 16）
     val skeletonLineGap = 11.dp // spacing.skeleton-line-gap：同一段里行与行的间距（连同条高 = md-body 行高 23）
     val skeletonBlockGap = 24.dp // spacing.skeleton-block-gap：块与块的间距
     val skeletonBubble = 42.dp // spacing.skeleton-bubble：骨架屏一只用户气泡的高（一行字的气泡）

@@ -161,11 +161,8 @@ internal fun EmptyStatePreview() {
 @Composable
 internal fun LoadingStatePreview() {
     HerdrTheme {
-        Column(Modifier.background(C.Bg)) {
-            Box(Modifier.fillMaxWidth().height(96.dp)) {
-                LoadingState(text = "会话加载中…")
-            }
-            LoadingState(text = "命令清单加载中…", fill = false)
+        Box(Modifier.background(C.Bg).fillMaxWidth().height(96.dp)) {
+            LoadingState(text = "正在启动 Claude Code…")
         }
     }
 }

@@ -25,9 +25,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.ui.theme.C
+import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
 import dev.local.herdrchat.ui.theme.Ty
 
@@ -81,7 +83,9 @@ fun TerminalScreenView(
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (state) {
-                TerminalScreenUi.Loading -> LoadingState("正在读取终端画面…")
+                TerminalScreenUi.Loading -> Box(Modifier.terminalFrame()) {
+                    SkeletonArea("正在读取终端画面…") { SkeletonCodeLines(TerminalSkeletonLines, raised = true) }
+                }
                 is TerminalScreenUi.Failed -> {
                     Column(
                         modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -110,15 +114,9 @@ fun TerminalScreenView(
                         EmptyState("（终端暂无输出）")
                     } else {
                         Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                .clip(S.codeFrame)
-                                .background(C.Card, S.codeFrame)
-                                .border(1.dp, C.Border, S.codeFrame)
-                                .verticalScroll(rememberScrollState())
-                                .horizontalScroll(rememberScrollState())
-                                .padding(12.dp),
+                            modifier = Modifier.terminalFrame(
+                                Modifier.verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()),
+                            ),
                         ) {
                             SelectionContainer {
                                 Text(
@@ -135,4 +133,23 @@ fun TerminalScreenView(
             }
         }
     }
+}
+
+/** 终端画面的框：取到前后是同一个；[scroll] 插在框与内距之间。 */
+private fun Modifier.terminalFrame(scroll: Modifier = Modifier): Modifier = this
+    .fillMaxSize()
+    .padding(horizontal = 12.dp, vertical = 8.dp)
+    .clip(S.codeFrame)
+    .background(C.Card, S.codeFrame)
+    .border(1.dp, C.Border, S.codeFrame)
+    .then(scroll)
+    .padding(12.dp)
+
+/** 终端骨架每行占多宽。 */
+private val TerminalSkeletonLines = listOf(0.42f, 0.78f, 0.66f, 0.9f, 0.3f, 0.72f, 0.84f, 0.5f, 0.62f, 0.24f)
+
+@Preview(widthDp = 390, heightDp = 420)
+@Composable
+internal fun TerminalScreenLoadingPreview() = HerdrTheme {
+    TerminalScreenView(title = "build", state = TerminalScreenUi.Loading, onRefresh = {}, onBack = {})
 }

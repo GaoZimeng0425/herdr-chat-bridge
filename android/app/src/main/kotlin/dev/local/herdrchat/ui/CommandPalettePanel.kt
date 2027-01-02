@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
@@ -53,7 +54,7 @@ internal fun CommandPalettePanel(
     ) {
         when (state) {
             CommandCatalogUi.Idle -> {}
-            CommandCatalogUi.Loading -> LoadingState("命令清单加载中…", fill = false)
+            CommandCatalogUi.Loading -> PaletteSkeleton()
             CommandCatalogUi.Failed -> PanelHint(
                 "清单拉取失败 · 点此重试",
                 hint = null,
@@ -88,6 +89,30 @@ internal fun CommandPalettePanel(
         }
     }
 }
+
+/** 清单还没来时的骨架：几行「图标徽 + 名字与说明 + 小签」，内距同 [CommandRow]，到了面板不跳。 */
+@Composable
+private fun PaletteSkeleton() {
+    SkeletonArea("命令清单加载中…", Modifier.fillMaxWidth()) {
+        PaletteSkeletonRows.forEach { (name, description) ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SkeletonBar(Modifier.width(S.iconBadge), height = S.iconBadge, raised = true)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    SkeletonBar(Modifier.fillMaxWidth(name), height = S.skeletonLineSmall, raised = true)
+                    SkeletonBar(Modifier.fillMaxWidth(description), height = S.skeletonLineSmall, raised = true)
+                }
+                SkeletonBar(Modifier.width(36.dp), height = S.skeletonLine, raised = true)
+            }
+        }
+    }
+}
+
+/** 每行名字与说明各占多宽。 */
+private val PaletteSkeletonRows = listOf(0.3f to 0.62f, 0.48f to 0.8f, 0.36f to 0.5f, 0.42f to 0.72f, 0.28f to 0.58f)
 
 /** 来源 → 图标徽（与 [commandScopeLabel] 同一套来源词表；认不出的来源不出徽）。 */
 private fun PaletteCommand.sourceIcon(): ImageVector? = when (scope) {

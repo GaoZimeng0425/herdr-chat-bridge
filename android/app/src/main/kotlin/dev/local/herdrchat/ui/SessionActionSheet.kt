@@ -83,7 +83,7 @@ internal fun SessionActionContent(
                 ActionRow(if (pinned) "取消置顶" else "置顶") { onPin(menu.terminal, !pinned) }
                 ActionRow("关闭标签页") { onAskClose(menu.terminal) }
             }
-            is SessionMenu.Looking -> LoadingState("正在看这个标签页里有什么…")
+            is SessionMenu.Looking -> TabSkeleton()
             is SessionMenu.Confirm -> {
                 closeTabLines(menu.tab, ::titleOf).forEach { line ->
                     Text(
@@ -93,16 +93,29 @@ internal fun SessionActionContent(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                     )
                 }
-                if (menu.closing) {
-                    LoadingState("正在关…")
-                } else {
-                    // 两键同确认卡：等宽玻璃胶囊，动手的那个字色 tint（总规矩 4、5：不用状态色）
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                // 两键同确认卡：等宽玻璃胶囊，动手的那个字色 tint（总规矩 4、5：不用状态色）；关的途中键留在原地、写「正在关…」
+                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    if (menu.closing) {
+                        ConfirmChoice("正在关…", C.T2, Modifier.weight(1f), enabled = false, shimmer = true) {}
+                    } else {
                         ConfirmChoice("取消", C.T1, Modifier.weight(1f), onClick = onDismiss)
                         ConfirmChoice("关闭", C.Tint, Modifier.weight(1f), onClick = onConfirmClose)
                     }
                 }
             }
+        }
+    }
+}
+
+/** 正在问标签页里有什么时的骨架：几行说明 + 两个键，位置同确认态（说明最少三行）。 */
+@Composable
+private fun TabSkeleton() {
+    SkeletonArea("正在看这个标签页里有什么…", Modifier.fillMaxWidth()) {
+        listOf(0.72f, 0.56f, 0.34f).forEach {
+            SkeletonBar(Modifier.padding(horizontal = 12.dp, vertical = 7.dp).fillMaxWidth(it), height = S.skeletonLineSmall, raised = true)
+        }
+        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            repeat(2) { SkeletonBar(Modifier.weight(1f), height = S.skeletonBubble, raised = true) }
         }
     }
 }
@@ -126,28 +139,35 @@ private val previewAgents = listOf(Agent(terminal = "t1", title = "整理演示�
 
 @Preview(widthDp = 360)
 @Composable
-internal fun SessionActionMenuPreview() {
+internal fun SessionActionMenuPreview() = sheetPreview(SessionMenu.Actions("t1"))
+
+private val previewTab = TabInfo(
+    tab = "tb1",
+    tabName = "2",
+    spaceName = "演示项目",
+    terminals = listOf(TabTerminal("t1", "claude-code", "working"), TabTerminal("t2")),
+    subAgents = 1,
+    closesSpace = true,
+)
+
+@Composable
+private fun sheetPreview(menu: SessionMenu) {
     HerdrTheme {
         Column(Modifier.background(C.Sheet).padding(top = 16.dp)) {
-            SessionActionContent(SessionMenu.Actions("t1"), previewAgents, { _, _ -> }, {}, {}, {})
+            SessionActionContent(menu, previewAgents, { _, _ -> }, {}, {}, {})
         }
     }
 }
 
 @Preview(widthDp = 360)
 @Composable
-internal fun SessionCloseConfirmPreview() {
-    val tab = TabInfo(
-        tab = "tb1",
-        tabName = "2",
-        spaceName = "演示项目",
-        terminals = listOf(TabTerminal("t1", "claude-code", "working"), TabTerminal("t2")),
-        subAgents = 1,
-        closesSpace = true,
-    )
-    HerdrTheme {
-        Column(Modifier.background(C.Sheet).padding(top = 16.dp)) {
-            SessionActionContent(SessionMenu.Confirm("t1", tab), previewAgents, { _, _ -> }, {}, {}, {})
-        }
-    }
-}
+internal fun SessionCloseConfirmPreview() = sheetPreview(SessionMenu.Confirm("t1", previewTab))
+
+/** 正在问标签页里有什么（骨架）与正在关（键写「正在关…」）。 */
+@Preview(widthDp = 360)
+@Composable
+internal fun SessionCloseLookingPreview() = sheetPreview(SessionMenu.Looking("t1"))
+
+@Preview(widthDp = 360)
+@Composable
+internal fun SessionClosingPreview() = sheetPreview(SessionMenu.Confirm("t1", previewTab, closing = true))

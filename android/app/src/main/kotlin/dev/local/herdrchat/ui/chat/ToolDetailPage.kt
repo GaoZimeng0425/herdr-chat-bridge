@@ -2,6 +2,7 @@ package dev.local.herdrchat.ui.chat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
@@ -39,7 +41,9 @@ import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.ToolDetail
 import dev.local.herdrchat.net.ToolDetailSection
 import dev.local.herdrchat.ui.HerdrIcons
-import dev.local.herdrchat.ui.LoadingState
+import dev.local.herdrchat.ui.SkeletonArea
+import dev.local.herdrchat.ui.SkeletonBar
+import dev.local.herdrchat.ui.SkeletonCodeLines
 import dev.local.herdrchat.ui.markdown.Mono
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
@@ -186,7 +190,7 @@ internal fun ToolDetailDialog(
 
 /**
  * 详情页的画面：顶栏是标准件 [ChatHeader]（返回 + 工具标签 +「工具名 · 状态」小字，右槽放「已复制」与复制钮），下面三态同一块地方——
- * 取的时候标准加载态、取到了分段正文、拿不到「点按重试」。与对话框承载分开，截图基线直接拍它。
+ * 取的时候骨架屏、取到了分段正文、拿不到「点按重试」。与对话框承载分开，截图基线直接拍它。
  */
 @Composable
 internal fun ToolDetailContent(
@@ -232,12 +236,32 @@ internal fun ToolDetailContent(
             },
         )
         when (state) {
-            ToolDetailState.Loading -> LoadingState("加载中…", Modifier.testTag(TOOL_DETAIL_LOADING_TAG))
+            ToolDetailState.Loading -> DetailSkeleton(Modifier.testTag(TOOL_DETAIL_LOADING_TAG))
             ToolDetailState.Failed -> RetryLabel(TOOL_DETAIL_RETRY_LABEL, onRetry)
             is ToolDetailState.Loaded -> Sections(detail!!)
         }
     }
 }
+
+/** 详情还没取到时的骨架：两段「小标题 + 几行等宽字」，内距同 [Sections]。 */
+@Composable
+private fun DetailSkeleton(modifier: Modifier = Modifier) {
+    SkeletonArea(
+        "加载中…",
+        modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(S.toolDetailSectionGap + 8.dp),
+    ) {
+        DetailSkeletonSections.forEach { lines ->
+            Column(verticalArrangement = Arrangement.spacedBy(S.toolDetailTitleGap + 4.dp)) {
+                SkeletonBar(Modifier.width(44.dp), height = S.skeletonLineSmall)
+                SkeletonCodeLines(lines)
+            }
+        }
+    }
+}
+
+/** 每段各行占多宽。 */
+private val DetailSkeletonSections = listOf(listOf(0.7f, 0.46f), listOf(0.92f, 0.8f, 0.96f, 0.64f, 0.86f, 0.4f))
 
 /** 拿不到详情时居中的「点按重试」：可点，按压裁进圆角（总规矩 7）。 */
 @Composable

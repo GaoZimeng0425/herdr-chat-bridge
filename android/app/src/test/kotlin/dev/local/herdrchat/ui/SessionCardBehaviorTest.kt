@@ -282,7 +282,7 @@ class SessionCardBehaviorTest {
         }
         compose.waitForIdle()
 
-        compose.onNodeWithText("正在读取终端画面…").assertIsDisplayed()
+        compose.onNodeWithContentDescription("正在读取终端画面…").assertIsDisplayed()
         compose.onNodeWithContentDescription("刷新").assertIsNotEnabled()
         compose.onNodeWithContentDescription("刷新").performClick()
         compose.waitForIdle()

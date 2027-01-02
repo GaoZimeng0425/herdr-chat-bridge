@@ -724,11 +724,12 @@ class ChatScreenComposerAndWaitingTest {
         compose.onNodeWithTag(COMPOSER_INPUT_TAG).performClick()
         h.draft.value = "/"
         compose.waitForIdle()
-        compose.onNodeWithText("命令清单加载中…").assertIsDisplayed()
+        compose.onNodeWithContentDescription("命令清单加载中…").assertIsDisplayed()
     }
 
     @Test
-    fun `Inbox 连接中空态显示连接中而非未连接`() {
+    fun `连接中的空列表先出骨架屏 等了 10 秒还没连上就写清楚 不一直闪`() {
+        compose.mainClock.autoAdvance = false
         compose.setContent {
             HerdrTheme {
                 InboxScreen(
@@ -737,9 +738,12 @@ class ChatScreenComposerAndWaitingTest {
                 )
             }
         }
-        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(9_000)
+        compose.onNodeWithContentDescription("会话列表加载中…").assertIsDisplayed()
+        compose.onNodeWithText("还没连上 Mac", substring = true).assertDoesNotExist()
 
-        compose.onNodeWithText("连接中…").assertIsDisplayed()
-        compose.onNodeWithText("未连接").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.onNodeWithContentDescription("会话列表加载中…").assertDoesNotExist()
+        compose.onNodeWithText("还没连上 Mac", substring = true).assertIsDisplayed()
     }
 }

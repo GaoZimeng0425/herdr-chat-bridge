@@ -62,3 +62,10 @@ internal fun ToolDetailDiffPreview600() = toolDetailPreview("WorkRows.kt", editD
 @Preview(widthDp = 840, heightDp = 800)
 @Composable
 internal fun ToolDetailDiffPreview840() = toolDetailPreview("WorkRows.kt", editDetail)
+
+/** 还没取到：骨架屏。 */
+@Preview(widthDp = 390, heightDp = 420)
+@Composable
+internal fun ToolDetailLoadingPreview() = HerdrTheme {
+    ToolDetailContent(title = "跑一遍单测", state = ToolDetailState.Loading, onBack = {}, onRetry = {})
+}

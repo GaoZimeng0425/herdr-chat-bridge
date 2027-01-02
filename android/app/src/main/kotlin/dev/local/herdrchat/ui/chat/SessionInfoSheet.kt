@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -32,6 +33,8 @@ import dev.local.herdrchat.chat.InfoRow
 import dev.local.herdrchat.chat.sessionInfoRows
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.SessionInfo
+import dev.local.herdrchat.ui.SkeletonArea
+import dev.local.herdrchat.ui.SkeletonBar
 import dev.local.herdrchat.ui.rememberTickingNow
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
@@ -51,6 +54,8 @@ fun SessionInfoDrawer(
     onDismiss: () -> Unit,
 ) {
     var info by remember(agent?.terminal) { mutableStateOf<SessionInfo?>(null) }
+    // 头一次取还没有结果：bridge 那几行先摆骨架。取失败也算有结果，骨架收掉、不出错误态
+    var pending by remember(agent?.terminal) { mutableStateOf(load != null) }
     LaunchedEffect(open, agent?.terminal, agent?.turn, agent?.state) {
         val terminal = agent?.terminal
         if (open && terminal != null && load != null) {
@@ -61,12 +66,13 @@ fun SessionInfoDrawer(
             } catch (e: Exception) {
                 // 保持已有显示；失败原因由取数方记日志
             }
+            pending = false
         }
     }
     if (open && agent != null) {
         // 开着时跟着本地钟走：会话时长往前走，缓存到点自己翻成「已过期」
         val nowMs = rememberTickingNow(INFO_CLOCK_MS, System::currentTimeMillis)
-        SessionInfoSheet(rows = sessionInfoRows(agent, info, nowMs), onDismiss = onDismiss)
+        SessionInfoSheet(rows = sessionInfoRows(agent, info, nowMs), pending = pending, onDismiss = onDismiss)
     }
 }
 
@@ -76,7 +82,7 @@ fun SessionInfoDrawer(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SessionInfoSheet(rows: List<InfoRow>, onDismiss: () -> Unit) {
+fun SessionInfoSheet(rows: List<InfoRow>, pending: Boolean, onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -84,7 +90,7 @@ fun SessionInfoSheet(rows: List<InfoRow>, onDismiss: () -> Unit) {
         containerColor = C.Sheet,
         dragHandle = { SheetGrab() },
     ) {
-        SessionInfoContent(rows)
+        SessionInfoContent(rows, pending = pending)
     }
 }
 
@@ -99,9 +105,9 @@ internal fun SheetGrab() {
     )
 }
 
-/** 抽屉正文：标题 + 逐行键值（不加分割线）。 */
+/** 抽屉正文：标题 + 逐行键值（不加分割线）；[pending] = bridge 那几行还在取，先接几行骨架。 */
 @Composable
-fun SessionInfoContent(rows: List<InfoRow>, modifier: Modifier = Modifier) {
+fun SessionInfoContent(rows: List<InfoRow>, modifier: Modifier = Modifier, pending: Boolean = false) {
     Column(
         modifier
             .fillMaxWidth()
@@ -111,9 +117,29 @@ fun SessionInfoContent(rows: List<InfoRow>, modifier: Modifier = Modifier) {
         Text("会话信息", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.T1)
         Column(Modifier.padding(top = 6.dp)) {
             rows.forEach { InfoLine(it) }
+            if (pending) InfoSkeleton()
         }
     }
 }
+
+/** 还在取的几行：左标签右值各一条，行高同 [InfoLine]。 */
+@Composable
+private fun InfoSkeleton() {
+    SkeletonArea("会话信息加载中…", Modifier.fillMaxWidth()) {
+        InfoSkeletonValues.forEach { width ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = S.infoRowV + 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                SkeletonBar(Modifier.width(52.dp), height = S.skeletonLineSmall, raised = true)
+                SkeletonBar(Modifier.width(width), height = S.skeletonLineSmall, raised = true)
+            }
+        }
+    }
+}
+
+/** 各行的值占多宽（总 token / 会话时长 / 缓存命中 / 缓存到期 / 权限模式）。 */
+private val InfoSkeletonValues = listOf(132.dp, 92.dp, 44.dp, 38.dp, 84.dp)
 
 @Composable
 private fun InfoLine(row: InfoRow) {
@@ -142,9 +168,9 @@ private const val INFO_CLOCK_MS = 30_000L
 // —— Roborazzi 基线：全项（含跳过确认标红、技能折行）与只有 Agent 那几项 ——
 
 @Composable
-private fun sessionInfoPreview(rows: List<InfoRow>) {
+private fun sessionInfoPreview(rows: List<InfoRow>, pending: Boolean = false) {
     HerdrTheme {
-        SessionInfoContent(rows, Modifier.background(C.Sheet, S.confirmPanelTop).padding(top = 16.dp))
+        SessionInfoContent(rows, Modifier.background(C.Sheet, S.confirmPanelTop).padding(top = 16.dp), pending)
     }
 }
 
@@ -178,4 +204,14 @@ internal fun SessionInfoAgentOnly() = sessionInfoPreview(
         InfoRow("模型", "sonnet-5-5 · low"),
         InfoRow("上下文", "18%（180k / 1M）"),
     ),
+)
+
+@Preview(widthDp = 390)
+@Composable
+internal fun SessionInfoPending() = sessionInfoPreview(
+    listOf(
+        InfoRow("模型", "sonnet-5-5 · low"),
+        InfoRow("上下文", "18%（180k / 1M）"),
+    ),
+    pending = true,
 )

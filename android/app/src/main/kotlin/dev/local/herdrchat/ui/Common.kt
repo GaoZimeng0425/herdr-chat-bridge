@@ -30,9 +30,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +70,7 @@ import dev.local.herdrchat.chat.AgentKind
 import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
+import kotlinx.coroutines.delay
 
 // —— 通用 UI 小组件（各屏共用，样式单点） ——
 
@@ -278,14 +283,46 @@ fun noSessionsText(snapshot: Snapshot): String = when {
         "hc 未连接（到 Mac 上检查 Herdr 是否在运行）"
     snapshot.connState == BridgeState.Ready -> "暂无 agent（Herdr 里没有在跑的 Claude Code、omp 或 opencode）"
     snapshot.connState == BridgeState.Unauthorized -> "Mac 不认这台手机的令牌（在设置里断开，再扫一次配对二维码）"
+    snapshot.connState == BridgeState.Connecting -> "还没连上 Mac，正在重试（看看 Mac 有没有开着、网络通不通）"
     else -> "未连接"
 }
 
-/** 一个会话都没有时整区的状态（Inbox 与空词搜索页共用）：连接中是加载态，其余是 [noSessionsText] 空态。 */
+/** 一个会话都没有时整区的状态（Inbox 与空词搜索页共用）：列表还在来的路上是骨架屏，其余是 [noSessionsText] 空态。 */
 @Composable
 fun NoSessionsState(snapshot: Snapshot) {
-    if (snapshot.connState == BridgeState.Connecting) LoadingState("连接中…") else EmptyState(noSessionsText(snapshot))
+    if (rememberListPending(snapshot)) SessionListSkeleton() else EmptyState(noSessionsText(snapshot))
 }
+
+/** 一个空间都没有时整区的状态：同 [NoSessionsState]；连上了、hc 也在，才说「暂无空间」。 */
+@Composable
+fun NoSpacesState(snapshot: Snapshot) {
+    val connected = snapshot.connState == BridgeState.Ready && snapshot.bridgeStatus?.hcConnected != false
+    when {
+        rememberListPending(snapshot) -> SpaceListSkeleton()
+        connected -> EmptyState("暂无空间")
+        else -> EmptyState(noSessionsText(snapshot))
+    }
+}
+
+/**
+ * 空列表是不是「还在来的路上」：正在连，或刚连上、第一份列表还没到。最多算 [LIST_PENDING_MS]——Mac 连不上时会一直重试，
+ * 骨架屏不能跟着一直闪，到点换成写清原因的空态。
+ */
+@Composable
+private fun rememberListPending(snapshot: Snapshot): Boolean {
+    val pending = snapshot.connState == BridgeState.Connecting ||
+        (snapshot.connState == BridgeState.Ready && snapshot.bridgeStatus == null)
+    var waitedOut by remember(pending) { mutableStateOf(false) }
+    LaunchedEffect(pending) {
+        if (pending) {
+            delay(LIST_PENDING_MS)
+            waitedOut = true
+        }
+    }
+    return pending && !waitedOut
+}
+
+private const val LIST_PENDING_MS = 10_000L
 
 /** 空态占位。 */
 @Composable
@@ -298,43 +335,12 @@ fun EmptyState(text: String) {
 }
 
 /**
- * 标准加载态（DESIGN.md loading-state）：16dp tint 转圈 + 13sp 次要说明文字。
- * - [fill] 为 true：整区居中（新建会话等启动、终端读屏、Inbox 连接中）；
- * - [fill] 为 false：面板内紧凑行（命令面板）；
- * - [compact] 为 true：包裹内容的极轻变体（12dp 转圈 + 11.5sp，用于工具行下展开处）。
+ * 等一件事做完（DESIGN.md loading-state）：整区居中的转圈 + 说明，说清在等什么——如新建的会话等 Claude Code 启动。
+ * 等内容不用它，用骨架屏（总规矩 8，`ui/Skeleton.kt`）。
  */
 @Composable
-fun LoadingState(
-    text: String,
-    modifier: Modifier = Modifier,
-    fill: Boolean = true,
-    compact: Boolean = false,
-) {
-    if (compact) {
-        Row(
-            modifier = modifier,
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(12.dp),
-                strokeWidth = 1.5.dp,
-                color = C.Tint,
-            )
-            Text(text, fontSize = 11.5.sp, color = C.T2)
-        }
-        return
-    }
-    if (fill) {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingRow(text) }
-    } else {
-        Box(
-            modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) { LoadingRow(text) }
-    }
+fun LoadingState(text: String, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingRow(text) }
 }
 
 /** 标准加载态的「转圈 + 说明」那一行，包裹内容：会话页顶部的悬浮胶囊直接用它。 */

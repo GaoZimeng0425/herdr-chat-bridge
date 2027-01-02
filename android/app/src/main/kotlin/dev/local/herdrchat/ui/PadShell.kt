@@ -353,7 +353,7 @@ internal fun PadShellSearch840() = padShellPreview(
 internal fun PadShellSearchEmpty840() = padShellPreview(
     selected = null,
     searchOpen = true,
-    snapshot = padPreviewSnapshot().copy(agents = emptyList(), spaces = emptyList()),
+    snapshot = padPreviewEmptySnapshot(),
     width = 840,
 )
 
@@ -381,6 +381,12 @@ internal fun PadShellSettings1280() = padShellPreview(selected = null, settingsO
 // markdown + 空空间；internal 供 PadShell/MainShell 两处预览共用） ——
 
 /** 消息比原型裁短（3 条不滚动）：让截图落在静止帧，不赌 animateScrollToItem 的时序。 */
+internal fun padPreviewEmptySnapshot(): Snapshot = padPreviewSnapshot().copy(
+    agents = emptyList(),
+    spaces = emptyList(),
+    bridgeStatus = dev.local.herdrchat.net.BridgeStatus(hcConnected = true, bridgeVersion = "1.0", hcVersion = "1.0"),
+)
+
 internal fun padPreviewSnapshot(selected: String? = null): Snapshot {
     val now = System.currentTimeMillis()
     return Snapshot(

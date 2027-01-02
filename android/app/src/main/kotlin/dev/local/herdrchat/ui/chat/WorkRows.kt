@@ -50,6 +50,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.local.herdrchat.chat.ToolKind
@@ -63,14 +64,17 @@ import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.ToolDetail
 import dev.local.herdrchat.ui.AppToast
 import dev.local.herdrchat.ui.HerdrIcons
-import dev.local.herdrchat.ui.LoadingState
+import dev.local.herdrchat.ui.SkeletonArea
+import dev.local.herdrchat.ui.SkeletonCodeLines
 import dev.local.herdrchat.ui.markdown.MarkdownContent
 import dev.local.herdrchat.ui.markdown.Mono
 import dev.local.herdrchat.ui.markdown.mdShimmer
 import dev.local.herdrchat.ui.theme.C
+import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
 import dev.local.herdrchat.ui.theme.Ty
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -204,7 +208,7 @@ internal fun ToolLogRow(
  * 行下的内联改动（DESIGN.md `inline-diff`，moshi-parity 06，对标 Moshi Patch 卡展开的红绿块）：展开时按调用号取一次详情，
  * 只画改动段（逐行着色同工具详情页：加 md-success、删 md-danger、`@@` tint），等宽 md-caption 刻度、代码块底与外框、
  * 限高 tool-group-max 内滚（溢出侧渐隐）；缩进同思考块正文。末尾一行「完整详情 ›」开整屏详情页（tool-detail）。
- * 取的时候 compact 加载态；拿不到「点按重试」（不自动重试）；详情里没有改动段时只剩「完整详情 ›」。
+ * 取的时候同一个框里摆骨架；拿不到「点按重试」（不自动重试）；详情里没有改动段时只剩「完整详情 ›」。
  */
 @Composable
 private fun InlineDiff(load: suspend () -> ToolDetail, onOpenFull: (() -> Unit)?) {
@@ -228,7 +232,9 @@ private fun InlineDiff(load: suspend () -> ToolDetail, onOpenFull: (() -> Unit)?
             .padding(start = S.thinkingIndent, top = 3.5.dp, bottom = 3.5.dp),
     ) {
         when (state) {
-            ToolDetailState.Loading -> LoadingState("加载中…", compact = true)
+            ToolDetailState.Loading -> Box(Modifier.diffFrame()) {
+                SkeletonArea("加载中…") { SkeletonCodeLines(DiffSkeletonLines, raised = true) }
+            }
             ToolDetailState.Failed -> Text(
                 "拿不到这次调用的详情 · 点按重试",
                 fontSize = Ty.labelSize,
@@ -241,15 +247,7 @@ private fun InlineDiff(load: suspend () -> ToolDetail, onOpenFull: (() -> Unit)?
             is ToolDetailState.Loaded -> if (diffs.isNotEmpty()) {
                 val scroll = rememberScrollState()
                 Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = S.toolGroupMax)
-                        .clip(S.codeFrame)
-                        .background(C.Card, S.codeFrame)
-                        .border(1.dp, C.Border, S.codeFrame)
-                        .scrollEdges(scroll)
-                        .verticalScroll(scroll)
-                        .padding(10.dp),
+                    Modifier.diffFrame(Modifier.scrollEdges(scroll).verticalScroll(scroll)),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     diffs.forEach { section ->
@@ -272,6 +270,19 @@ private fun InlineDiff(load: suspend () -> ToolDetail, onOpenFull: (() -> Unit)?
         }
     }
 }
+
+/** 内联改动的框：取到前后是同一个；[scroll] 插在框与内距之间。 */
+private fun Modifier.diffFrame(scroll: Modifier = Modifier): Modifier = this
+    .fillMaxWidth()
+    .heightIn(max = S.toolGroupMax)
+    .clip(S.codeFrame)
+    .background(C.Card, S.codeFrame)
+    .border(1.dp, C.Border, S.codeFrame)
+    .then(scroll)
+    .padding(10.dp)
+
+/** 改动骨架每行占多宽。 */
+private val DiffSkeletonLines = listOf(0.5f, 0.86f, 0.72f, 0.9f, 0.58f)
 
 /** 「已复制」亮多久（工具行与工具详情页共用；T3 1.2 秒后复位）。 */
 internal const val COPIED_FEEDBACK_MS = 1_200L
@@ -488,4 +499,11 @@ internal fun Modifier.longPressCopy(text: String, skipAt: (Offset) -> Boolean = 
             if (released == null && !canceled && !currentSkip(down.position)) copyText(context, current)
         }
     }
+}
+
+/** 内联改动还没取到：同一个框里摆骨架。 */
+@Preview(widthDp = 390)
+@Composable
+internal fun InlineDiffLoadingPreview() = HerdrTheme {
+    Box(Modifier.background(C.Bg)) { InlineDiff(load = { awaitCancellation() }, onOpenFull = {}) }
 }

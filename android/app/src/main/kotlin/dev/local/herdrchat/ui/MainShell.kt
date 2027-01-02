@@ -278,7 +278,7 @@ private fun phoneTabsPreview(tab: Int, empty: Boolean = false) {
     HerdrTheme {
         PhoneTabs(
             snapshot = if (empty) {
-                padPreviewSnapshot().copy(agents = emptyList(), spaces = emptyList())
+                padPreviewEmptySnapshot()
             } else {
                 padPreviewSnapshot()
             },
