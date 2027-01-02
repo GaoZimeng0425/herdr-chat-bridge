@@ -23,6 +23,8 @@ camerax = "1.4.2"
 zxingCore = "3.5.3"
 adaptive = "1.2.0"
 haze = "1.6.10"
+# 2.x 要 Kotlin 2.3+ / Compose 1.11+，升工具链时再换
+composables = "1.47.2"
 
 [libraries]
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
@@ -31,6 +33,7 @@ androidx-compose-material3 = { group = "androidx.compose.material3", name = "mat
 androidx-compose-material3-adaptive = { group = "androidx.compose.material3.adaptive", name = "adaptive", version.ref = "adaptive" }
 androidx-compose-material3-adaptive-navigation = { group = "androidx.compose.material3.adaptive", name = "adaptive-navigation", version.ref = "adaptive" }
 # 背景模糊（pad 05 票用户拍板）：API 31+ 真毛玻璃，API 30 自动回退半透明（Haze 预设）
+composables-core = { group = "com.composables", name = "core", version.ref = "composables" }
 haze = { group = "dev.chrisbanes.haze", name = "haze", version.ref = "haze" }
 androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }

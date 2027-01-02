@@ -134,6 +134,7 @@ object S {
     val usageChipBarWidth = 46.dp // spacing.usage-chip-bar：Inbox 标题行用量小条里的进度条宽（session-info 03）
     val usageChipBarHeight = 5.dp // spacing.usage-chip-bar：同上，条高（全圆）
     val usageBarHeight = 6.dp // spacing.usage-bar-height：用量页每个窗口的进度条高（全圆；session-info 03）
+    val sheetMaxWidth = 640.dp // 底部抽屉最宽（pad 上居中），同 M3 默认
     val sheetGrabWidth = 36.dp // spacing.sheet-grab：底部抽屉顶端拖拽把手宽（全圆；session-info 02）
     val sheetGrabHeight = 4.dp // spacing.sheet-grab：同上，把手高
     val infoRowV = 8.dp // spacing.info-row：会话信息抽屉每行上下内距（session-info 02）

@@ -1,34 +1,57 @@
 package dev.local.herdrchat.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import com.composables.core.BottomSheet
+import com.composables.core.SheetDetent
+import com.composables.core.rememberBottomSheetState
+import com.composeunstyled.Modal
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /** 高抽屉的高度：占状态栏以下的几成。 */
 internal const val TALL_SHEET = 0.85f
@@ -36,8 +59,10 @@ internal const val TALL_SHEET = 0.85f
 /**
  * 底部抽屉标准件（DESIGN.md `app-sheet`）：下滑 / 点遮罩 / 返回键关。[dismissible] 为假时三样都关不掉。
  * [height] = 固定展示多高（占状态栏以下的几成），内容多少都不变；null = 照内容高。要滚的内容用 [SheetFrame] 摆。
+ *
+ * 拖动用开源的 Compose Unstyled，不用 M3 的 ModalBottomSheet：M3 松手时不认往上甩，离开原位 56dp 就关，改不了。
+ * 它自带的 ModalBottomSheet 外壳也不用：返回键会绕过 [dismissible]，点了就立刻回调、看不到收起的过程。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppSheet(
     onDismiss: () -> Unit,
@@ -46,22 +71,75 @@ fun AppSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val canHide by rememberUpdatedState(dismissible)
-    // 记住同一个函数：它是抽屉状态的 key，换了会把抽屉重置回没打开
-    val confirm = remember { { value: SheetValue -> value != SheetValue.Hidden || canHide } }
-    ModalBottomSheet(
-        // 返回键被 confirmValueChange 拒了也照样回调，这里再拦一道
-        onDismissRequest = { if (canHide) onDismiss() },
-        // 让出状态栏要放在抽屉外面：放里面的话，M3 会边拖边收掉这段留白，标题不动、底部的键先被推出屏幕。
-        // 用 statusBarsPadding：它在抽屉自己的窗口里取高度，在这里直接读 WindowInsets 拿到的是主窗口的
-        modifier = Modifier.statusBarsPadding(),
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = confirm),
-        shape = S.confirmPanelTop,
-        containerColor = C.Sheet,
-        dragHandle = { SheetGrab() },
-    ) {
-        Column(if (height != null) Modifier.fillMaxHeight(height) else Modifier, content = content)
+    val dismissed by rememberUpdatedState(onDismiss)
+    Modal {
+        val scope = rememberCoroutineScope()
+        val state = rememberBottomSheetState(
+            initialDetent = SheetDetent.Hidden,
+            animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow),
+            // 松手时在甩就听甩的方向；没甩才看位置，过半才关
+            positionalThreshold = { distance -> distance / 2 },
+            confirmDetentChange = { it != SheetDetent.Hidden || canHide },
+        )
+        val close: () -> Unit = { if (canHide) scope.launch { state.animateTo(SheetDetent.Hidden) } }
+        val risen = { state.progress(SheetDetent.Hidden, SheetDetent.FullyExpanded) }
+        // 转屏重建回来时抽屉已经是升起的
+        var ready by remember { mutableStateOf(state.currentDetent != SheetDetent.Hidden) }
+        LaunchedEffect(state) {
+            if (!ready) {
+                // 量好尺寸之前 progress 报 1；这时升起会没有动画、直接停在屏外
+                snapshotFlow(risen).first { it < 1f }
+                ready = true
+                // 单开一个协程：打开途中被拖住或关掉，只取消这段动画
+                launch { state.animateTo(SheetDetent.FullyExpanded) }
+            }
+            snapshotFlow { state.offset > 0f }.first { it }
+            snapshotFlow { state.isIdle && state.currentDetent == SheetDetent.Hidden }.first { it }
+            dismissed()
+        }
+        BackHandler(onBack = close)
+        Scrim(shown = { if (ready) risen() else 0f }, onClick = close)
+        BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
+            // 高度按没有键盘时算，键盘弹出后放不下才变矮
+            val fixed = if (height != null) Modifier.height(maxHeight * height) else Modifier
+            Box(Modifier.fillMaxSize().imePadding()) {
+                BottomSheet(
+                    state = state,
+                    modifier = Modifier.widthIn(max = S.sheetMaxWidth).fillMaxWidth().semantics { paneTitle = "抽屉" },
+                    shape = S.confirmPanelTop,
+                    backgroundColor = C.Sheet,
+                ) {
+                    Column(
+                        fixed.fillMaxWidth().navigationBarsPadding(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        SheetGrab()
+                        Column(Modifier.fillMaxWidth(), content = content)
+                    }
+                }
+            }
+        }
     }
 }
+
+/** 抽屉后面压暗的一层：深浅跟着抽屉升起多少走。 */
+@Composable
+private fun Scrim(shown: () -> Float, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(onClick) { detectTapGestures { onClick() } }
+            .semantics {
+                onClick("关闭") {
+                    onClick()
+                    true
+                }
+            }
+            .drawBehind { drawRect(Color.Black, alpha = SCRIM_ALPHA * shown().coerceIn(0f, 1f)) },
+    )
+}
+
+private const val SCRIM_ALPHA = 0.32f
 
 /**
  * 定高抽屉里的一页：[header] 与 [footer]（底部按钮）连同把手是一整块，拖它们整个抽屉一起走；
@@ -88,12 +166,15 @@ internal fun SheetFrame(
     }
 }
 
-/** 列表滚到头剩下的位移不交给抽屉。内容不够滚时不拦：那时拖中间等于拖抽屉。 */
+/**
+ * 列表滚到顶后手指再往下拉的位移不交给抽屉。内容不够滚时不拦：那时拖中间等于拖抽屉。
+ * 惯性的位移不能收：收了列表以为还在滚，到头后空跑，紧接着的点击会被当成「按停」吞掉。
+ */
 private class KeepScrollInside(private val list: ScrollableState) : NestedScrollConnection {
     private val scrolls get() = list.canScrollForward || list.canScrollBackward
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-        if (scrolls) available else Offset.Zero
+        if (scrolls && source == NestedScrollSource.UserInput && available.y > 0f) available else Offset.Zero
 
     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
         if (scrolls) available else Velocity.Zero

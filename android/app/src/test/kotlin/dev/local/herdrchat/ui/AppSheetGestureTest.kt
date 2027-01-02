@@ -1,5 +1,6 @@
 package dev.local.herdrchat.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,9 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
@@ -42,6 +45,7 @@ class AppSheetGestureTest {
     val rules: TestRule = RuleChain.outerRule(hostActivityRule()).around(compose)
 
     private var dismissed = 0
+    private var clicked = 0
 
     /** 标题和按钮夹着一个列表；[height] 默认顶到状态栏，最容易出岔子。 */
     private fun show(height: Float = 1f, dismissible: Boolean = true, listHeight: Dp = 1100.dp) {
@@ -54,7 +58,7 @@ class AppSheetGestureTest {
                     footer = { Box(Modifier.testTag("button").fillMaxWidth().height(48.dp)) },
                 ) {
                     Column(Modifier.testTag("list").fillMaxSize().verticalScroll(scroll)) {
-                        Box(Modifier.testTag("row").fillMaxWidth().height(listHeight))
+                        Box(Modifier.testTag("row").fillMaxWidth().height(listHeight).clickable { clicked++ })
                     }
                 }
             }
@@ -63,9 +67,10 @@ class AppSheetGestureTest {
         showStatusBar(100)
     }
 
-    private fun showStatusBar(height: Int) {
+    private fun showStatusBar(height: Int, keyboard: Int = 0) {
         val view = (compose.onNodeWithTag("title").fetchSemanticsNode().root as ViewRootForTest).view
-        val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, height, 0, 0)).build()
+        val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, height, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, keyboard)).build()
         compose.runOnUiThread { ViewCompat.dispatchApplyWindowInsets(view.rootView, insets) }
         compose.waitForIdle()
     }
@@ -138,8 +143,8 @@ class AppSheetGestureTest {
     fun `高度由参数定 与内容多少无关`() {
         show(height = 0.5f, listHeight = 50.dp)
         val (title, button) = tops()
-        // 屏高 1600px，状态栏 100px：抽屉约占剩下的一半
-        assertTrue("标题在 $title", title in 800f..900f)
+        // 屏高 1600px，让出状态栏 100px，剩下的一半是 750px；把手占 52px
+        assertEquals(1600f - 750f + 52f, title)
         assertTrue("按钮在 $button", button > 1400f)
     }
 
@@ -153,5 +158,73 @@ class AppSheetGestureTest {
         compose.runOnUiThread { ShadowDialog.getLatestDialog().onBackPressed() }
         compose.waitForIdle()
         assertEquals(0, dismissed)
+    }
+
+    /** 从 [tag] 接着拖：每步 [step]。 */
+    private fun keepDragging(tag: String, step: Float, times: Int) {
+        compose.onNodeWithTag(tag).performTouchInput { (1..times).forEach { moveBy(Offset(0f, step + it)) } }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun `下滑再往上推 松手回到原位`() {
+        show()
+        val before = tops()
+        hold("title", 700f)
+        keepDragging("title", -40f, times = 5)
+        release("title")
+        assertEquals(before, tops())
+        assertEquals(0, dismissed)
+    }
+
+    @Test
+    fun `拖下去停住再松手 没过一半就弹回来 过了一半才关`() {
+        show()
+        val before = tops()
+        hold("title", 600f)
+        rest("title")
+        release("title")
+        assertEquals(before, tops())
+        assertEquals(0, dismissed)
+        hold("title", 1000f)
+        rest("title")
+        release("title")
+        assertEquals(1, dismissed)
+    }
+
+    /** 手指停住一会儿：松手时没有速度。 */
+    private fun rest(tag: String) {
+        compose.onNodeWithTag(tag).performTouchInput { repeat(10) { moveBy(Offset(0f, if (it % 2 == 0) 0.5f else -0.5f), delayMillis = 50) } }
+    }
+
+    @Test
+    fun `列表甩到头 马上点里面的东西也有反应`() {
+        show(listHeight = 750.dp)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("list").performTouchInput { swipe(center, center + Offset(0f, -400f), durationMillis = 60) }
+        compose.mainClock.advanceTimeBy(200)
+        compose.onNodeWithTag("list").performTouchInput { click(center) }
+        compose.mainClock.advanceTimeBy(500)
+        compose.mainClock.autoAdvance = true
+        assertEquals(1, clicked)
+    }
+
+    @Test
+    fun `返回键能关`() {
+        show()
+        compose.runOnUiThread { ShadowDialog.getLatestDialog().onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun `键盘弹出 按钮停在键盘上面 放不下才变矮`() {
+        show(height = 0.5f)
+        val (title, button) = tops()
+        showStatusBar(100, keyboard = 600)
+        assertEquals("整块上移一个键盘的高度", listOf(title - 600f, button - 600f), tops())
+        showStatusBar(100, keyboard = 1000)
+        assertEquals("最高到状态栏下沿", 100f + 52f, tops().first())
+        assertEquals(button - 1000f, tops().last())
     }
 }
