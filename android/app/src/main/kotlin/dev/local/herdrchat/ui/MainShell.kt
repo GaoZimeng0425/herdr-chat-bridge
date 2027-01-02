@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
@@ -99,19 +100,23 @@ internal fun MainShell(
             hazeState = hazeState,
             detail = { sel, settingsShown ->
                 when {
-                    settingsShown -> SettingsScreen(
-                        snapshot,
-                        onConnect = vm::connect,
-                        onDisconnect = vm::disconnect,
-                        onScanPair = onScanPair,
-                        toolVisibility = snapshot.toolVisibility,
-                        onToolVisibilityChange = vm::setToolVisibility,
-                        fontScale = snapshot.fontScale,
-                        onFontScaleChange = vm::setFontScale,
-                        keepScreenOn = snapshot.keepScreenOn,
-                        onKeepScreenOnChange = vm::setKeepScreenOn,
-                    )
-                    sel == null -> CardArea { EmptyCard("从左侧选择一个会话") }
+                    settingsShown -> Box(Modifier.fillMaxSize().verticalSafeDrawingPadding()) {
+                        SettingsScreen(
+                            snapshot,
+                            onConnect = vm::connect,
+                            onDisconnect = vm::disconnect,
+                            onScanPair = onScanPair,
+                            toolVisibility = snapshot.toolVisibility,
+                            onToolVisibilityChange = vm::setToolVisibility,
+                            fontScale = snapshot.fontScale,
+                            onFontScaleChange = vm::setFontScale,
+                            keepScreenOn = snapshot.keepScreenOn,
+                            onKeepScreenOnChange = vm::setKeepScreenOn,
+                        )
+                    }
+                    sel == null -> Box(Modifier.fillMaxSize().verticalSafeDrawingPadding()) {
+                        CardArea { EmptyCard("从左侧选择一个会话") }
+                    }
                     else -> {
                         val chatSnapshot = snapshot.forChat(sel)
                         ChatScreen(
@@ -209,7 +214,7 @@ private fun PhoneTabs(
     val pagerState = rememberPagerState { MainTab.entries.size }
     LaunchedEffect(tab) { pagerState.scrollToPage(tab) } // 受控：状态只从 hoisted tab 来（瞬切无动画）
     val hazeState = rememberHazeState()
-    Box(Modifier.fillMaxSize().background(C.Bg)) {
+    Box(Modifier.fillMaxSize().background(C.Bg).safeDrawingPadding()) {
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = false,

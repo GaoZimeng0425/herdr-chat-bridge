@@ -5,13 +5,22 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -21,11 +30,14 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +51,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -51,6 +65,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import dev.local.herdrchat.chat.AgentKind
 import dev.local.herdrchat.chat.ComposerButton
 import dev.local.herdrchat.chat.CursorAt
@@ -261,43 +278,141 @@ fun ChatScreen(
     }
     // 头部的 harness logo，输入框下面的模型 · effort · 上下文用量（composer-status）
     val sessionStatus = remember(agent) { agent?.let(::sessionStatusFor) }
-    Column(Modifier.fillMaxSize().imePadding()) {
-        // 头部见 ChatHeader（双栏不显返回箭头）；顶栏属于输入框外面，按下即失焦
-        ChatHeader(
-            title = agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
-            subtitle = agent?.let { chatSubtitle(it.cwd, it.branch) }.orEmpty(),
-            showBack = showBack,
-            onBack = onBack,
-            modifier = Modifier.blurOnPress(),
-            onOpenInfo = if (agent != null) ({ infoOpen = true }) else null,
-            harness = sessionStatus?.kind?.let { kind -> { HarnessLogo(kind) } },
-            // 标题右边：有在跑的事时一颗活动 pill（moshi-parity 07）
-            trailing = activity?.let { current -> { ActivityPill(current.running) { activityOpen = true } } } ?: {},
-        )
-
+    // 顶栏与底部区浮在消息区之上（frosted-chat）：消息区铺满整页、滚到两条栏和系统栏底下，按两条栏的实测高度留白。
+    // 用 Scaffold 是为了首帧就拿到高度，列表初值落点不用等量完再挪
+    val haze = rememberHazeState()
+    // 顶栏实测高：底部区（确认卡、命令面板）最高只到它下沿，不盖过去
+    var topBarHeight by remember { mutableIntStateOf(0) }
+    Scaffold(
+        // 左右让开横屏时的导航条与刘海；上下不让，消息要滚到系统栏底下
+        modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        containerColor = C.Bg,
+        contentColor = LocalContentColor.current,
+        contentWindowInsets = WindowInsets(0.dp),
+        topBar = {
+            // 头部见 ChatHeader（双栏不显返回箭头）；顶栏属于输入框外面，按下即失焦
+            ChatHeader(
+                title = agent?.title?.ifBlank { agent.cwd } ?: snapshot.openTerminal ?: "",
+                subtitle = agent?.let { chatSubtitle(it.cwd, it.branch) }.orEmpty(),
+                showBack = showBack,
+                onBack = onBack,
+                modifier = Modifier.onSizeChanged { topBarHeight = it.height }.frosted(haze).statusBarsPadding().blurOnPress(),
+                onOpenInfo = if (agent != null) ({ infoOpen = true }) else null,
+                harness = sessionStatus?.kind?.let { kind -> { HarnessLogo(kind) } },
+                // 标题右边：有在跑的事时一颗活动 pill（moshi-parity 07）
+                trailing = activity?.let { current -> { ActivityPill(current.running) { activityOpen = true } } } ?: {},
+            )
+        },
+        bottomBar = {
+            // 底部区：确认卡 > `/` 或 `+` 命令面板；挂起确认时确认卡盖住输入栏（草稿 per-terminal 持久化，
+            // 卡撤后原样回来）。命令面板经 ComposerBar 的 panel 槽与输入栏合成同一个胶囊
+            // 键盘弹起时整块抬到键盘之上；导航栏那一段由里面各件自己垫（确认卡的底色要铺过去）
+            Column(Modifier.below(topBarHeight).imePadding().testTag(BOTTOM_AREA_TAG)) {
+                // 点选命令：面板关掉，命令拼进草稿（用户已写的字跟在命令后面，不丢）
+                val pickCommand: (String) -> Unit = { name ->
+                    paletteOpenedByButton = false
+                    onDraftChange(applyCommand(draft, name))
+                }
+                // `+` 只切面板开关，草稿一个字都不动（用户 2026-12-02 定：别往输入框里塞 `/`）
+                val toggleSkillPalette = { paletteOpenedByButton = !paletteOpenedByButton }
+                // 面板只在输入框聚焦时开（用户 2026-12-03 定：composer blur，这个浮动窗口也关闭）：
+                // 手打 `/` 的草稿还在，重新聚焦就再出现；`+` 开的那次随失焦关掉，不自己回来
+                val paletteQueryText = if (composerFocused) paletteQueryFor(draft, paletteOpenedByButton) else null
+                // 每次打开面板向 bridge 拉一次最新清单（服务端纯内存读；已有列表时静默刷新不闪，空/失败时显加载）
+                val paletteOpen = paletteQueryText != null
+                LaunchedEffect(paletteOpen, snapshot.openTerminal) {
+                    if (paletteOpen) onRetryCommands()
+                }
+                val pending = snapshot.prompt
+                if (pending == null && snapshot.promptError != null) {
+                    // 没答成、卡又撤了（多半别处答了）：原因还要看得到
+                    ErrorCard(snapshot.promptError, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), compact = true)
+                }
+                if (pending != null) {
+                    ConfirmPanel(
+                        agentName = agentName,
+                        prompt = pending,
+                        error = snapshot.promptError,
+                        answering = snapshot.promptAnswering,
+                        onAnswer = onAnswer,
+                        onAnswerQuestion = onAnswerQuestion,
+                    )
+                    return@Column
+                }
+                // 标准输入栏（chatv2 01 票三态）：计时每秒跳一次（仅 working 时起闹钟）
+                var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(working) {
+                    while (working) {
+                        nowMs = System.currentTimeMillis()
+                        delay(1000)
+                    }
+                }
+                val elapsed = if (working) workingElapsed(nowMs, agent?.stateSince ?: 0L) else null
+                ComposerBar(
+                    haze = haze,
+                    draft = draft,
+                    onDraftChange = onDraftChange,
+                    working = working,
+                    failed = snapshot.messages.lastOrNull { it.sendState == SendState.Failed } != null,
+                    elapsed = elapsed,
+                    onSend = { text ->
+                        paletteOpenedByButton = false
+                        // 还没启动好就发会丢：拦下，草稿留着
+                        if (snapshot.starting) AppToast.show(context, "还在启动，好了再发") else onSend(text)
+                    },
+                    onInterrupt = onInterrupt,
+                    onRetry = onRetry,
+                    onTogglePalette = toggleSkillPalette,
+                    // 输入框失焦 = 面板关（`+` 开的那次一并收掉）；聚焦状态回来时手打 `/` 的面板自己再出现
+                    onInputFocusChanged = { focused ->
+                        if (composerFocused != focused) composerFocused = focused
+                        if (!focused && paletteOpenedByButton) paletteOpenedByButton = false
+                    },
+                    panel = if (paletteQueryText != null) {
+                        {
+                            CommandPalettePanel(
+                                state = snapshot.commands,
+                                query = paletteQueryText,
+                                onPick = pickCommand,
+                                onRetry = onRetryCommands,
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                )
+                ComposerStatus(sessionStatus, snapshot.accountUsage, haze, onClick = { infoOpen = true })
+                Spacer(Modifier.navigationBarsPadding())
+            }
+        },
+    ) { bars ->
         // 消息区：失败重试 > 加载中 > 看不到内容的提示 > 空会话 > 消息列表（快照黑洞/断流时不再无声空白）。
-        // 整区包一层 Box 挂「按下即失焦」：在消息区任何位置按下都收起输入框焦点与软键盘，不消费手势
+        // 整区包一层 Box 挂「按下即失焦」：在消息区任何位置按下都收起输入框焦点与软键盘，不消费手势。
+        // 列表铺满整页、用 bars 当内边距；其余态和浮在列表上的件都收在两条栏之间
         Box(
             Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
+                .hazeSource(haze)
+                .background(C.Bg)
                 .blurOnPress(),
         ) {
+            val between = Modifier.fillMaxSize().padding(bars)
             when {
-                snapshot.openFailed -> CardArea {
-                    ErrorCard("会话加载失败", detail = snapshot.openError, action = CardAction("重试", onReopen))
+                snapshot.openFailed -> Box(between) {
+                    CardArea { ErrorCard("会话加载失败", detail = snapshot.openError, action = CardAction("重试", onReopen)) }
                 }
-                snapshot.loading -> {
+                snapshot.loading -> Box(between) {
                     ChatSkeleton()
                     // 新建的会话要等 Claude Code 启动好几秒，得说清在等什么
                     if (snapshot.starting) LoadingToast("正在启动 Claude Code…", Modifier.align(Alignment.TopCenter))
                 }
                 // 看不到内容的三种情况（没接入 / 没接上 / 不可用）：整串必然是空的——说实话，不说「从手机发第一句」
-                notice != null && blocks.isEmpty() && live.isEmpty() -> CardArea { ErrorCard("看不到内容", detail = notice) }
+                notice != null && blocks.isEmpty() && live.isEmpty() ->
+                    Box(between) { CardArea { ErrorCard("看不到内容", detail = notice) } }
                 // 列表是空的、且末尾既没有光标也没有等待行（列表为空而 Mods 报在回复时光标单独一行，
                 // 不能被「空会话」占位吞掉）才是空会话
                 blocks.isEmpty() && live.isEmpty() && cursorAt == CursorAt.None && !waitingReply ->
-                    CardArea { EmptyCard("空会话", detail = "从手机发第一句", icon = HerdrIcons.ToolAsk) }
+                    Box(between) { CardArea { EmptyCard("空会话", detail = "从手机发第一句", icon = HerdrIcons.ToolAsk) } }
                 else -> {
                     // 进入会话首帧就落在末项（2026-11-28 真机反馈：不要从顶部动画滚下来）：
                     // 列表状态等消息就绪后才建、初值即末项——末项不够高时测量阶段自己回补成
@@ -329,16 +444,15 @@ fun ChatScreen(
                         onLoadEarlier = { onLoadEarlier { msg -> AppToast.show(context, msg) } },
                     )
                     LazyColumn(
-                        // 消息列表渐隐（pad 05 票用户拍板：最新在底也淡出融入输入区；上缘对头部行）
-                        Modifier.fillMaxSize().fadingEdges(),
+                        Modifier.fillMaxSize(),
                         state = listState,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
-                        // 底部留出渐隐高度：滚到底时末块完整露出，不被淡出（spacing.chat-list-bottom）
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        // 两条栏多高就让出多少：滚到底时末块完整露在输入框之上（spacing.chat-list-bottom）
+                        contentPadding = PaddingValues(
                             start = S.chatListSide,
-                            top = 6.dp,
+                            top = bars.calculateTopPadding() + 6.dp,
                             end = S.chatListSide,
-                            bottom = S.chatListBottom,
+                            bottom = bars.calculateBottomPadding() + S.chatListBottom,
                         ),
                     ) {
                         items(blocks, key = { it.key }) { block ->
@@ -418,7 +532,7 @@ fun ChatScreen(
                     val marks = remember(saidMarks, liveSplit.placeholders, placeholdersFrom) {
                         saidMarks + placeholderMarks(liveSplit.placeholders, placeholdersFrom) { liveBlockKey(it.id) }
                     }
-                    UserRail(marks, follower, Modifier.fillMaxSize()) { id ->
+                    UserRail(marks, follower, between) { id ->
                         onLoadThrough(id) { msg -> AppToast.show(context, msg) }
                     }
                     // 「跳到底部」（moshi-parity 02）：不贴着末尾时右下浮出，点一下回末尾并恢复跟底
@@ -430,11 +544,15 @@ fun ChatScreen(
                             label = "跳到底部",
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .padding(end = S.jumpBottomEnd, bottom = S.jumpBottomInset),
+                                .padding(end = S.jumpBottomEnd, bottom = bars.calculateBottomPadding() + S.jumpBottomInset),
                         )
                     }
                     key(snapshot.openTerminal) {
-                        HistoryLoadingBadge(snapshot.loadingEarlier, snapshot.historyLoads, Modifier.align(Alignment.TopCenter))
+                        HistoryLoadingBadge(
+                            snapshot.loadingEarlier,
+                            snapshot.historyLoads,
+                            Modifier.align(Alignment.TopCenter).padding(top = bars.calculateTopPadding()),
+                        )
                     }
                 }
             }
@@ -443,93 +561,25 @@ fun ChatScreen(
                     // 连接还断着时，连上会自己再开，不叫人去点
                     failed = snapshot.refreshFailed && snapshot.connState == BridgeState.Ready,
                     onRetry = onReopen,
-                    modifier = Modifier.align(Alignment.TopCenter),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = bars.calculateTopPadding()),
                 )
             }
-        }
-
-        // 底部区：确认卡 > `/` 或 `+` 命令面板；挂起确认时确认卡盖住输入栏（草稿 per-terminal 持久化，
-        // 卡撤后原样回来）。命令面板经 ComposerBar 的 panel 槽与输入栏合成同一个胶囊
-        Column {
-            // 点选命令：面板关掉，命令拼进草稿（用户已写的字跟在命令后面，不丢）
-            val pickCommand: (String) -> Unit = { name ->
-                paletteOpenedByButton = false
-                onDraftChange(applyCommand(draft, name))
-            }
-            // `+` 只切面板开关，草稿一个字都不动（用户 2026-12-02 定：别往输入框里塞 `/`）
-            val toggleSkillPalette = { paletteOpenedByButton = !paletteOpenedByButton }
-            // 面板只在输入框聚焦时开（用户 2026-12-03 定：composer blur，这个浮动窗口也关闭）：
-            // 手打 `/` 的草稿还在，重新聚焦就再出现；`+` 开的那次随失焦关掉，不自己回来
-            val paletteQueryText = if (composerFocused) paletteQueryFor(draft, paletteOpenedByButton) else null
-            // 每次打开面板向 bridge 拉一次最新清单（服务端纯内存读；已有列表时静默刷新不闪，空/失败时显加载）
-            val paletteOpen = paletteQueryText != null
-            LaunchedEffect(paletteOpen, snapshot.openTerminal) {
-                if (paletteOpen) onRetryCommands()
-            }
-            val pending = snapshot.prompt
-            if (pending == null && snapshot.promptError != null) {
-                // 没答成、卡又撤了（多半别处答了）：原因还要看得到
-                ErrorCard(snapshot.promptError, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), compact = true)
-            }
-            if (pending != null) {
-                ConfirmPanel(
-                    agentName = agentName,
-                    prompt = pending,
-                    error = snapshot.promptError,
-                    answering = snapshot.promptAnswering,
-                    onAnswer = onAnswer,
-                    onAnswerQuestion = onAnswerQuestion,
-                )
-                return@Column
-            }
-            // 标准输入栏（chatv2 01 票三态）：计时每秒跳一次（仅 working 时起闹钟）
-            var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-            LaunchedEffect(working) {
-                while (working) {
-                    nowMs = System.currentTimeMillis()
-                    delay(1000)
-                }
-            }
-            val elapsed = if (working) workingElapsed(nowMs, agent?.stateSince ?: 0L) else null
-            ComposerBar(
-                draft = draft,
-                onDraftChange = onDraftChange,
-                working = working,
-                failed = snapshot.messages.lastOrNull { it.sendState == SendState.Failed } != null,
-                elapsed = elapsed,
-                onSend = { text ->
-                    paletteOpenedByButton = false
-                    // 还没启动好就发会丢：拦下，草稿留着
-                    if (snapshot.starting) AppToast.show(context, "还在启动，好了再发") else onSend(text)
-                },
-                onInterrupt = onInterrupt,
-                onRetry = onRetry,
-                onTogglePalette = toggleSkillPalette,
-                // 输入框失焦 = 面板关（`+` 开的那次一并收掉）；聚焦状态回来时手打 `/` 的面板自己再出现
-                onInputFocusChanged = { focused ->
-                    if (composerFocused != focused) composerFocused = focused
-                    if (!focused && paletteOpenedByButton) paletteOpenedByButton = false
-                },
-                panel = if (paletteQueryText != null) {
-                    {
-                        CommandPalettePanel(
-                            state = snapshot.commands,
-                            query = paletteQueryText,
-                            onPick = pickCommand,
-                            onRetry = onRetryCommands,
-                        )
-                    }
-                } else {
-                    null
-                },
-            )
-            ComposerStatus(sessionStatus, snapshot.accountUsage, onClick = { infoOpen = true })
         }
     }
 }
 
+/** 高度上限扣掉 [taken] 像素：底部区让开顶栏。 */
+private fun Modifier.below(taken: Int): Modifier = layout { measurable, constraints ->
+    val max = (constraints.maxHeight - taken).coerceAtLeast(constraints.minHeight)
+    val placed = measurable.measure(constraints.copy(maxHeight = max))
+    layout(placed.width, placed.height) { placed.place(0, 0) }
+}
+
 /** 列表末尾「等待回复…」微光行的稳定 key。 */
 internal const val WAITING_REPLY_KEY = "waiting-reply"
+
+/** 浮在消息区底下那一整块（确认卡 / 输入坞 / 状态行）的测试标记：它的顶边就是消息露出来的下沿。 */
+internal const val BOTTOM_AREA_TAG = "chat:bottom"
 
 /** 输入框的测试标记：行为测试用来聚焦并验证 blur。 */
 internal const val COMPOSER_INPUT_TAG = "composer:input"
@@ -647,6 +697,8 @@ internal fun ComposerBar(
     onTogglePalette: () -> Unit = {},
     onInputFocusChanged: (Boolean) -> Unit = {},
     panel: (@Composable () -> Unit)? = null,
+    /** 背后滚着消息时给它：胶囊走磨砂玻璃；null = 落在平底上，走普通玻璃胶囊。 */
+    haze: HazeState? = null,
 ) {
     val button = composerButton(working, draftBlank = draft.isBlank())
     val context = LocalContext.current
@@ -670,7 +722,8 @@ internal fun ComposerBar(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 10.dp)
-            .pillGlass(S.inputField) // 容器走玻璃胶囊材质
+            .then(if (haze != null) Modifier.frosted(haze, S.inputField, outline = true) else Modifier.pillGlass(S.inputField))
+            .blockTouches() // 胶囊空白处的按下不能漏给底下的消息
             .testTag(COMPOSER_DOCK_TAG),
     ) {
         if (panel != null) {

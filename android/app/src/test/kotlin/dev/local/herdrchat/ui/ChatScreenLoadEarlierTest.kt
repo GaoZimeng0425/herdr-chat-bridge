@@ -11,8 +11,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
-import androidx.compose.ui.test.swipeDown
-import androidx.compose.ui.test.swipeUp
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.Part
@@ -97,7 +95,7 @@ class ChatScreenLoadEarlierTest {
     private fun scrollListToTop() {
         val list = compose.onNode(hasScrollAction())
         repeat(15) {
-            list.performTouchInput { swipeDown() }
+            list.performTouchInput { swipeDownBetweenBars() }
             compose.waitForIdle()
         }
     }
@@ -266,9 +264,9 @@ class ChatScreenLoadEarlierTest {
 
         // 用户再往下滚一点再滑回顶 → 放开闸门允许重试
         val list = compose.onNode(hasScrollAction())
-        list.performTouchInput { swipeUp() }
+        list.performTouchInput { swipeUpBetweenBars() }
         compose.waitForIdle()
-        list.performTouchInput { swipeDown() }
+        list.performTouchInput { swipeDownBetweenBars() }
         compose.waitForIdle()
         assertEquals("用户再次滚动回到顶部后应允许重试", 2, calls)
     }

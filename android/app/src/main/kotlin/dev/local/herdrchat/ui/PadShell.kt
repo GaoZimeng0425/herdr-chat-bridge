@@ -5,9 +5,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
@@ -80,6 +85,8 @@ fun PadShell(
         scaffoldDirective = paneScaffoldDirectiveFor(info),
     )
     ListDetailPaneScaffold(
+        // 左右两侧的系统栏 / 刘海在整个双栏外面让掉；上下由两栏各自处理（会话页要铺到系统栏底下）
+        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         directive = navigator.scaffoldDirective,
         scaffoldState = navigator.scaffoldState,
         listPane = {
@@ -146,7 +153,7 @@ private fun PadListPane(
     // 搜索页显示时左栏不挂「按下即失焦」：它有自己的输入框（进页自动聚焦），
     // 而 clearFocus 清的是整个窗口的焦点，挂着会把搜索框自己清掉
     val searchShowing = searchOpen && leftTab == 0
-    Box(Modifier.fillMaxSize().blurOnPress(enabled = !searchShowing)) {
+    Box(Modifier.fillMaxSize().verticalSafeDrawingPadding().blurOnPress(enabled = !searchShowing)) {
         Column(
             Modifier
                 .fillMaxSize()

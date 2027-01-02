@@ -15,6 +15,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalDensity
 import dev.local.herdrchat.ui.theme.S
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 
 /** 列表末项相对内容区的位置，从量出来的布局上读。 */
 internal sealed interface Tail {
@@ -56,6 +60,8 @@ internal fun LazyListState.tail(): Tail {
  * - **什么时候跟**：[contentKey] 变了（新片段、新块、新消息）。会话转空闲时末条消息多出的段底距、
  *   底下冒出的耗时小签不算——它们落在列表底部的预留里，不该把正文往上顶。
  * - **自己发了一句**（[comeBackKeys] 里出现了新的占位）：不管刚才翻到哪，回到末尾接着跟——发完要看得见自己那条。
+ * - **底部区变高**（多行草稿、确认卡、命令面板、键盘）：列表铺在它底下、按它的高度留白，留白一变，停在末尾的继续贴底；
+ *   翻上去看旧消息的不动。看量出来的布局而不是某个入参：键盘升起时高度逐帧在变。
  * - **跟多少**：看量出来的布局，底下探出多少就拨多少；末项被上面新落的块整个顶出视口时，一段一段
  *   拨到它进来再贴底。所以进行中的块落盘成正式消息时列表不动——同一个下标、一样高。
  * - 一律瞬移，不起位移动画（DESIGN.md「无动画」）；拨动不起 scroll 作用域，所以不会被当成一次
@@ -89,6 +95,15 @@ internal fun FollowListTail(
             if (wasScrolling && !scrolling) follower.onScrollStopped()
             wasScrolling = scrolling
         }
+    }
+    LaunchedEffect(listState) {
+        // 首个量出来的值是落点本身，之后的变化才跟
+        snapshotFlow { listState.layoutInfo }
+            .filter { it.totalItemsCount > 0 }
+            .map { it.afterContentPadding }
+            .distinctUntilChanged()
+            .drop(1)
+            .collect { follower.onBottomInsetChanged() }
     }
     LaunchedEffect(listState, contentKey, comeBackKeys, arrival.version) {
         // 不赌效果体与新布局的先后：实测效果体排在同帧布局之后，但那不是契约——顺序反过来会读到旧布局，
@@ -232,6 +247,11 @@ internal class TailFollower(
     fun onContentChanged() {
         if (listState.isScrollInProgress) return
         if (following) followToTail()
+    }
+
+    /** 底部留白变了：上一次停在末尾的才贴回去（停在一条长回复开头的不算）。 */
+    fun onBottomInsetChanged() {
+        if (!listState.isScrollInProgress && following && restedAtTail) followToTail()
     }
 
     /** 瞬移到末项尾部。 */

@@ -52,6 +52,8 @@ object C {
     // 悬浮玻璃件（DESIGN.md glass token，pad 05 票：Haze 接入后 veil 降至「微微看到背后」）
     val GlassVeil = Color(0xE6000000) // 悬浮胶囊底 ≈90% 黑（用户拍板：透明度 10%=遮蔽 90%，微见背后）
     val GlassStroke = Color(0x14FFFFFF) // 1dp 描边 白 8%
+    val FrostShade = Color(0x73000000) // frost.tint 下层：黑 45%
+    val FrostLift = Color(0x0FFFFFFF) // frost.tint 上层：白 6%
     val PressOverlay = Color(0x14FFFFFF) // press-overlay：按压态均匀纯色叠层（白 8%，替代 Android 12+ 系统噪点波纹）
 
     // 玻璃胶囊控件（DESIGN.md glass.pill；作答键 / 选项行 / 输入栏 / 次按钮）：都落在平黑底或
@@ -108,9 +110,11 @@ object S {
     val gapInline = 13.dp // spacing.gap-inline：头像槽与内容列的间距（同上收编）
     val textField = RoundedCornerShape(16.dp) // rounded.text-field：文本输入框圆角
     val fadeListTop = 20.dp // fade.list-top：列表上缘渐隐
-    val fadeListBottom = 28.dp // fade.list-bottom：列表下缘渐隐（fadingEdges 的刻度；聊天列表底部预留要盖过它）
+    val fadeListBottom = 28.dp // fade.list-bottom：列表下缘渐隐（fadingEdges 的刻度）
+    val frostBlur = 24.dp // frost.blur：磨砂玻璃的模糊半径
+    val frostFade = 16.dp // frost.fade：通栏顶栏下沿的渐隐
     val chatListSide = 18.dp // spacing.chat-list-side：聊天列表左右内距（骨架屏同用）
-    val chatListBottom = fadeListBottom + 6.dp // spacing.chat-list-bottom：聊天列表底部预留（渐隐高度 + 余量 6，滚到底时末块完整露出渐隐之上）
+    val chatListBottom = 6.dp // spacing.chat-list-bottom：聊天列表末块与底部区之间的余量（另加底部区实测高度）
     val cursorWidth = 2.dp // spacing.streaming-cursor-width：打字光标竖条宽（mods-live-channel 07）
 
     // spacing.user-rail-*：会话页左缘指示条

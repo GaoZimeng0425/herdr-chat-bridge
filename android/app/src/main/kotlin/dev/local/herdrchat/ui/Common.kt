@@ -11,11 +11,16 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -168,6 +173,14 @@ fun ToggleSwitch(checked: Boolean, modifier: Modifier = Modifier) {
         Box(Modifier.size(S.switchThumb).background(if (checked) C.OnLight else C.T2, S.pill))
     }
 }
+
+/** 上下让开系统栏与软键盘（双栏用：左右在整个双栏外面已经让过了）。 */
+@Composable
+fun Modifier.verticalSafeDrawingPadding(): Modifier =
+    windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
+
+/** 浮在内容上的件用：落在它空白处的手指到此为止，不漏给底下。件里的按钮、输入框照常。 */
+fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {}
 
 /** 统一清除输入框焦点并收起软键盘。 */
 internal fun dismissInput(
