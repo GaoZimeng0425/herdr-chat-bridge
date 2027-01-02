@@ -27,7 +27,7 @@ Status: in-progress · 2027-01-01 立项。第一批 01–07（纯 Android）已
 | 项目分组 | 按工作目录分组，有待审批的组上浮 | 按空间（Spaces）分组 | ✅ 等价 |
 | 自动归档 | 完成后 10 分钟沉到 ARCHIVED；6 小时未动自动归档；滑走归档 | 「完成」组折叠，不自动 | ❌（票 05） |
 | 保持屏幕常亮 | Settings → Agents → Keep Screen On | 没有 | ❌（票 01） |
-| 置顶 / 重命名 / 关闭 | 长按菜单：Pin / Rename / New tab / Git / Close | 长按：置顶 / 关闭标签页 | 🟡 缺重命名、新标签页、Git 操作（第二批） |
+| 长按菜单 | Reply / Mute notifications / Make Chief of Staff · New pane / Rename… / Hand Off… / Move to… · Copy session id / Copy tmux id · Close agent（2026-01-02 按文档截图更正，原先记成 Pin / Git 是错的） | 长按：置顶 / 关闭标签页 | 🟡 缺复制会话 id（纯 Android，便宜）、静音通知（等 09）、重命名 / 新标签页（第二批）；Hand Off / Move to / Chief 是多路复用器与编排层的事，不抄 |
 | 搜索 | 搜工作空间 / tab / 会话名 | 搜标题 / 空间 / tab / 目录 | ✅ 等价 |
 | 新建 | + 新工作空间 / 新标签页 / **新 worktree** / 选 agent 启动 | + 新建会话（现有空间 / 新空间） | 🟡 缺 worktree、选 agent（第二批） |
 
@@ -87,6 +87,32 @@ Status: in-progress · 2027-01-01 立项。第一批 01–07（纯 Android）已
 | agent 数 | 19 个 | Claude Code / omp / opencode | ⛔ 每加一家要写词典 + 探头，另立票 |
 | 推送中继 | 经 Moshi 服务器 | 没有、不加 | ⛔ 不加外网中继 |
 | 手势绑定 / 快捷键 / D-pad | 终端手势可绑 | 没有 | ⛔ 没有终端 |
+
+## UI 盘点补漏（2026-01-02）
+
+第一批立 spec 时只对着官网功能截图做了功能级对照，没有逐屏看。2026-01-02 把公开材料里的界面全看了一遍：App Store 8 张 iPhone + 6 张 iPad、Google Play 8 张 Android（和 iOS 是同一套设计）、文档截图 8 张（Inbox / Spaces / 长按菜单 / Chat View / Chief / 侧栏 / 主机页 / 设置 › Voice / 用量 sheet）、以及 `agents-usages`、`chat-view`、`chat-view-claude-code` 三页正文。下面是原表漏掉或记错的。
+
+### 漏掉的（按值不值得抄排）
+
+| 能力 | Moshi 的做法 | 本仓 | 判定 |
+|---|---|---|---|
+| 列表行里直接批 | 待审批的行下面就是「Run it + 命令」和 ✕ / ✓ 两个圆钮，不点进会话就能答 | 要点进会话页才有确认卡 | ❌ 要协议给 `Agent` 加待审批摘要（命令 / 问题 + 选项），第二批 |
+| 评论选中的文字 | 选中回复里一段 → Comment → Yes / No / Explain to me / Not sure / Custom → 引用作为 chip 进输入框，可改可发（Android 是底部卡片） | 没有；原表只写了 diff 行评论 | ❌ 纯 Android，便宜 |
+| 每条回复下一行显式「Copy」 | AI 消息底下常驻一行「Copy」（Chief 页还有朗读 / 分享） | 只有长按（票 03） | ❌ 纯 Android，很便宜 |
+| 任务清单卡 | TodoWrite 每批改动显示当时整张清单：勾选框 + 删除线 | `todo-write` 归 `ToolKind.Plan`，画成一行工具行 | ❌ 纯 Android（投影层已认得这种行） |
+| 筛选与分组 | 搜索框旁 Filter（按 agent / 主机 / 项目）+ 一键 chips；Group by 状态 / 主机 / 项目；「显示已归档」开关；左滑归档 | 只有搜索 | ❌ 纯 Android：按空间 / agent 筛选、空闲组可折叠；左滑归档要先有「用户归档」状态 |
+| 复制会话 id | 长按菜单里一项 | 没有 | ❌ 纯 Android，很便宜 |
+| 下一句建议 | Claude Code 猜的下一句显示在输入框上方，点一下填入不发送（4.8.4 新增，靠 moshi-hook 装的小插件） | 没有 | ❌ 要 Mods 读 Claude 的建议 → 协议 + Mods，第二批 |
+| 用量 Cost 页 | 每个账号每天按模型分色的 token 费用柱状图，7d / 30d，美元 / token 切换 | 用量页只有 5h / 7d 两条 | ❌ 要 bridge 汇总 transcript 里的 usage，第二批 |
+| 活动面板细节 | Running 在前，结束的折进「Finished (N)」；点 agent 读它自己的对话（只读，Back to main）；点 shell 看输出尾部、可 Stop；「Show in chat」滚到发起它的卡；退出码显示 | 票 07 做的是轻量版：列子会话 + 「另有 N 个后台命令在跑」 | 🟡 面板的折叠与「Show in chat」纯 Android 可补；shell 输出 / Stop 要协议 |
+| 空间卡计数 | 空间卡带分支名 + 「shell 数 · 待批数 · 进行数」，展开看 agent 行；主机分组头；「N 个空闲空间」折叠 | Spaces 一列空间行 | 🟡 纯 Android |
+| 用量小部件 | 桌面 widget：环 + 「88% used」+ 重置时间；会话状态 widget | 有状态小部件，没有用量 widget | 🟡 纯 Android |
+| 通知的细项 | 通知里直接回复；静音某个 agent；Mac 解锁时不推 | 没有（等 09） | 并入票 09 的范围：静音单个会话、Mac 在用时不打扰 |
+| 分组头计数 / 头部带分支 | 分组头右侧写「2 need you」「3」；Chat View 头部「项目 · 模型 · 上下文% · 分支」 | 分组头无计数；会话页头部没分支 | 🟡 小件 |
+
+### 公开材料里没有、还是没看到的
+
+diff 查看器的界面（文档页没有图）、文件浏览器、贴图 / 涂鸦标注、通知横幅、设置页里 Voice / 主题 / 许可以外的各页、首次配对（Easy Pair）、Chief 的完整流程。要看只能装 app，而 Chat View / diff / 贴图这些是 Pro（$14.99/月）才解锁。
 
 ## 抄录计划
 
