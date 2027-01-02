@@ -129,6 +129,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 ## 下一步
 
 - **加载两种、报错有报错卡、空白有空白卡**（2027-01-02 用户定，已合 main、已装手机，**待用户真机看效果**）：加载只有骨架屏与浮动提示，整页转圈没了；报错一律 `ErrorCard`、空白一律 `EmptyCard`（`ui/StatusCard.kt`，各有整区大卡与嵌在面板里的横条），规矩在 `DESIGN.md` 总规矩 8，「选文件夹」页也照此换过。例外：动作的状态跟着动作走（按钮里「正在关…」、没发出去的气泡、图片框里的碎图、`AppToast`）；桌面小部件不动。
+- **冷启动首页不再先闪「未连接」（2027-01-02 用户报，已合 main、已装手机，待真机看）**：真去连在后台线程起，「正在连」迟到、还会被「已连接」盖掉，首页拿初始的「未连接」画了报错卡。现在 `GrpcBridgeClient.connect` 当场就报「正在连」，`StartupBehaviorTest` 守着第一帧。没修：Mac 端 bridge 自己刚启动、hc 还没连上的那一小会儿，手机仍会先显示「hc 未连接」（bridge 分不出「首次正在连」和「真断开」）。
 - **新建空间能浏览 Mac 上的文件夹（2027-01-02；到 `11b2d07`，两端都已部署装机）**：用户要「加一个选择文件夹的功能」。面板「目录」一节多一行「浏览 Mac 上的文件夹…」，同一个抽屉里换成选择页（`ui/FolderPicker.kt`，逻辑在 `chat/FolderBrowser.kt`）；协议加一元请求 `AgentsService.ListFolders`（`FolderLister.swift`）。规格 `.scratch/folder-picker/spec.md`。
   - 系统第一次让 bridge 看「文稿」「桌面」「下载」时会在 Mac 上弹窗，答之前读目录卡住：bridge 8 秒到点就回，手机提示去 Mac 上看一眼。
   - 验证：Swift `FolderListerTests` 8 条、Android 定向测试与 `spotlessCheck` 过，两端全量没跑；两轴评审无 P1，P2 已改。部署后直接请求线上 bridge，能列出个人文件夹。
