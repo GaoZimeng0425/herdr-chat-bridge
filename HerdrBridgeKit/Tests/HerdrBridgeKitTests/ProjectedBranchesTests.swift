@@ -127,11 +127,11 @@ struct ProjectedBranchesTests {
       _ = await stream.events(1)
       await world.ingest([
         ProjectedLiveTests.userRow(world, door: "command", "c1", [ProjectedLiveTests.text("<local-command-caveat>Caveat: …</local-command-caveat>")]),
-        ProjectedLiveTests.userRow(world, door: "command", "m1", [ProjectedLiveTests.text("<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args></command-args>")]),
-        ProjectedLiveTests.userRow(world, door: "command", "o1", [ProjectedLiveTests.text("<local-command-stdout>Set model to opus</local-command-stdout>")]),
+        ProjectedLiveTests.userRow(world, door: "command", "m1", [ProjectedLiveTests.text("<command-name>/status</command-name>\n            <command-message>status</command-message>\n            <command-args></command-args>")]),
+        ProjectedLiveTests.userRow(world, door: "command", "o1", [ProjectedLiveTests.text("<local-command-stdout>Status dialog dismissed</local-command-stdout>")]),
         ProjectedLiveTests.userRow(world, door: "command", "r1", [ProjectedLiveTests.text("<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>123  </command-args>")]),
       ])
-      #expect(await stream.shapes(3) == ["list[]", "+user m1 /model", "+user r1 /review 123"])
+      #expect(await stream.shapes(3) == ["list[]", "+user m1 /status", "+user r1 /review 123"])
       try await Task.sleep(for: .milliseconds(100))
       #expect(await stream.box.count == 3)
       stream.close()
