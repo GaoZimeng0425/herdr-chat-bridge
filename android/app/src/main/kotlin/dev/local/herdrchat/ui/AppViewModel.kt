@@ -111,8 +111,8 @@ data class Snapshot(
     val listFromEntry: Boolean = false,
     /** 打开失败的原因，见 [dev.local.herdrchat.chat.openFailureReason]。 */
     val openError: String? = null,
-    /** 打开着的是刚新建、还没来过整串的会话：转圈处写「正在启动」，先不让发话。 */
-    val starting: Boolean = false,
+    /** 刚新建、还没来过整串的会话，见 [starting]。 */
+    val startingTerminal: String? = null,
     /** 当前会话的内容有没有人提供（agent-adapters 01）：null = 这种 agent 没有适配器（或旧 bridge 不带）；会话页空列表时据此说实话。 */
     val adapterState: String? = null,
     /** 还有更早的可翻：滑到顶部自动触发加载。 */
@@ -148,7 +148,10 @@ data class Snapshot(
     val terminalScreen: TerminalScreenUi = TerminalScreenUi.Loading,
     /** 根布局顶部全局插槽的内容（parity-1-discover 05：横幅；演示条之后也挂这里）。 */
     val topSlot: TopSlot = TopSlot(),
-)
+) {
+    /** 打开着的是刚新建、还没来过整串的会话：转圈处写「正在启动」，先不让发话。 */
+    val starting: Boolean get() = openTerminal != null && openTerminal == startingTerminal
+}
 
 class AppViewModel(private val context: Context) : ViewModel() {
     private companion object {
@@ -417,6 +420,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
                 is CreateSessionOutcome.Created -> {
                     _createSheet.value = CreateSheetUi()
                     startingTerminal = outcome.terminal
+                    publish() // 会话页第一帧就得知道它在启动（见 forChat）
                     _createdTerminal.value = outcome.terminal
                 }
                 is CreateSessionOutcome.Failed -> {
@@ -810,7 +814,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             listGeneration = store.listGeneration,
             listFromEntry = store.listFromEntry,
             openError = store.openError,
-            starting = store.openTerminal != null && store.openTerminal == startingTerminal,
+            startingTerminal = startingTerminal,
             adapterState = store.adapterState,
             moreHistory = store.moreHistory,
             loadingEarlier = store.loadingEarlier,

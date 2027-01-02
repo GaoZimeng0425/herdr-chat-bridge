@@ -41,7 +41,7 @@ class ChatScreenBehaviorTest {
 
     @Test
     fun `刚新建的会话转圈处说正在启动`() {
-        show(Snapshot(openTerminal = "t1", loading = true, starting = true))
+        show(Snapshot(openTerminal = "t1", loading = true, startingTerminal = "t1"))
         compose.onNodeWithText("正在启动 Claude Code…").assertIsDisplayed()
     }
 

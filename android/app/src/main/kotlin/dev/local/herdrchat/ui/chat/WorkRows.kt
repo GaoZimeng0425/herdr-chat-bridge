@@ -446,7 +446,7 @@ private fun WorkLogRow(
 /**
  * 内滚区域的边缘渐隐（T3 的 EdgeFade）：只在那一侧还有内容没露出来时才画，内容放得下就不出现。
  */
-private fun Modifier.scrollEdges(state: ScrollState, edge: Dp = S.edgeFade): Modifier =
+internal fun Modifier.scrollEdges(state: ScrollState, edge: Dp = S.edgeFade): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()

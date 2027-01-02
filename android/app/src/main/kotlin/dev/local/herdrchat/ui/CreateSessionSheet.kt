@@ -45,6 +45,7 @@ import dev.local.herdrchat.chat.spaceKey
 import dev.local.herdrchat.chat.spacesInDisplayOrder
 import dev.local.herdrchat.net.Space
 import dev.local.herdrchat.ui.chat.SheetGrab
+import dev.local.herdrchat.ui.chat.scrollEdges
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
 
@@ -110,7 +111,7 @@ fun BoxScope.CreateSessionEntry(
     CreateSessionSheet(ui, spaces, onDismiss, onCreate)
 }
 
-/** 面板正文：放进哪 → （新空间才有）目录与名字 → 第一句 → 创建。空间多时整张面板内滚。 */
+/** 面板正文：放进哪 → （新空间才有）目录与名字 → 第一句 → 创建。空间多时只有中间滚，标题与「创建」一直在屏上。 */
 @Composable
 internal fun CreateSessionContent(
     spaces: List<Space>,
@@ -130,14 +131,17 @@ internal fun CreateSessionContent(
     // 目录候选 = 现有空间的目录去重（有的空间目录取不到）
     val folders = spaces.map { it.folder }.filter { it.isNotBlank() }.distinct()
 
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 18.dp, end = 18.dp, bottom = 22.dp),
-    ) {
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 22.dp)) {
         Text("新建会话", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.T1)
-        Column(Modifier.padding(top = 6.dp)) {
+        // fill = false：内容少时面板照内容高，不撑满屏
+        Column(
+            Modifier
+                .weight(1f, fill = false)
+                .padding(top = 6.dp)
+                .scrollEdges(scroll)
+                .verticalScroll(scroll),
+        ) {
             SectionHeader("放进哪", indent = 0.dp)
             spacesInDisplayOrder(spaces).forEach { space ->
                 SpaceChoice(
@@ -178,12 +182,12 @@ internal fun CreateSessionContent(
                 singleLine = false,
                 keyboardType = KeyboardType.Text,
             )
-            CreateButton(
-                enabled = canCreate,
-                submitting = submitting,
-                onClick = { onCreate(NewSessionDraft(target = target, folder = folder, name = name, firstMessage = firstMessage)) },
-            )
         }
+        CreateButton(
+            enabled = canCreate,
+            submitting = submitting,
+            onClick = { onCreate(NewSessionDraft(target = target, folder = folder, name = name, firstMessage = firstMessage)) },
+        )
     }
 }
 

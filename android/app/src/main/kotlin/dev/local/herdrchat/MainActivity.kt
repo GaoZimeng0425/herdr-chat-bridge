@@ -54,6 +54,7 @@ import dev.local.herdrchat.ui.TerminalScreenUi
 import dev.local.herdrchat.ui.TerminalScreenView
 import dev.local.herdrchat.ui.TopSlotHost
 import dev.local.herdrchat.ui.UsageScreen
+import dev.local.herdrchat.ui.forChat
 import dev.local.herdrchat.ui.padLayoutMode
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
@@ -352,9 +353,10 @@ fun RootNav(
                             shellSelected = chat.terminal // 记给双栏：展开时右 pane 无缝接管
                             if (twoPane) nav.popBackStack()
                         }
+                        val chatSnapshot = snapshot.forChat(chat.terminal)
                         ChatScreen(
-                            snapshot = snapshot,
-                            draft = snapshot.draft,
+                            snapshot = chatSnapshot,
+                            draft = chatSnapshot.draft,
                             onDraftChange = vm::updateDraft,
                             onBack = { nav.popBackStack() },
                             onSend = vm::sendText,

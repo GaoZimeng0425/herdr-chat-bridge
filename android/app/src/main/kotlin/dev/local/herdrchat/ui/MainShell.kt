@@ -110,9 +110,10 @@ internal fun MainShell(
                     )
                     sel == null -> EmptyState("从左侧选择一个会话")
                     else -> {
+                        val chatSnapshot = snapshot.forChat(sel)
                         ChatScreen(
-                            snapshot = snapshot,
-                            draft = snapshot.draft,
+                            snapshot = chatSnapshot,
+                            draft = chatSnapshot.draft,
                             onDraftChange = vm::updateDraft,
                             onBack = {},
                             onSend = vm::sendText,
