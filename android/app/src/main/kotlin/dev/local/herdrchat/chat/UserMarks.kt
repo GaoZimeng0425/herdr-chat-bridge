@@ -9,8 +9,13 @@ import kotlin.math.min
  */
 data class UserMark(val index: Int?, val key: String, val text: String)
 
-/** 浮出来与读屏最多带这么多字：只是认出是哪一句。 */
-private const val MARK_TEXT_LIMIT = 40
+/** 浮出来与读屏最多带这么多字：只是认出是哪一句，界面上还按一行截断。 */
+private const val MARK_TEXT_LIMIT = 60
+
+/** 只从话的前这么多字里压出开头：流式写着回复时整列每来一段重算一次。 */
+private const val MARK_TEXT_SOURCE = MARK_TEXT_LIMIT * 4
+
+private val Blanks = Regex("\\s+")
 
 /** 消息列表里真正是你说的话（打字、语音）。队友消息、任务结果、定时、系统提示在投影层就不是用户气泡。 */
 fun userMarks(blocks: List<DisplayBlock>): List<UserMark> = blocks.mapIndexedNotNull { index, block ->
@@ -25,9 +30,8 @@ fun placeholderMarks(placeholders: List<LiveBlock>, firstIndex: Int, keyOf: (Liv
     placeholders.mapIndexed { offset, block -> UserMark(firstIndex + offset, keyOf(block), opening(block.text.trim())) }
 
 private fun opening(said: String): String {
-    val line = said.substringBefore('\n')
-    val short = if (line.length > MARK_TEXT_LIMIT) line.take(MARK_TEXT_LIMIT) + "…" else line
-    return short.ifEmpty { "图片" }
+    val line = said.trimStart().take(MARK_TEXT_SOURCE).replace(Blanks, " ").trimEnd()
+    return line.take(MARK_TEXT_LIMIT).ifEmpty { "图片" }
 }
 
 /** 可视范围顶上那一行（列表第 [topIndex] 项）属于第几句话；开头那段没有问话的（翻页只载到半轮）算给还没载入的最后一句，没有就算给第一句。 */

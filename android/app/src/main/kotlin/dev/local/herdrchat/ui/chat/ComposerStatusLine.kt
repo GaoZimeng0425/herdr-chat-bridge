@@ -4,24 +4,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -48,18 +44,18 @@ import dev.local.herdrchat.ui.theme.S
 import kotlin.math.roundToInt
 
 /**
- * 会话页接的是这个：键盘弹着时收起，把高度让给聊天内容；额度随本地钟重算（过了重置时刻自己翻成 0%，不向 bridge 取数）。
- * 额度是 Claude 账户的，别的 agent 不显示。钟与键盘都在这里读，不带着整个会话页重组。
+ * 会话页接的是这个：贴在输入框下沿的一块稍窄的托盘，和输入框是一体的——键盘起落时不收起（2027-01-02 用户定：
+ * 收起再出现会让输入框上下晃）。额度随本地钟重算（过了重置时刻自己翻成 0%，不向 bridge 取数）。
+ * 额度是 Claude 账户的，别的 agent 不显示。钟在这里读，不带着整个会话页重组。
  */
 @Composable
 fun ComposerStatus(status: SessionStatus?, usage: AccountUsage?, haze: HazeState, onClick: () -> Unit) {
-    if (rememberKeyboardUp()) return
     val quotas = if (status?.kind == AgentKind.ClaudeCode) {
         usageBriefsFor(usage, rememberTickingNow(QUOTA_REFRESH_MS, System::currentTimeMillis))
     } else {
         emptyList()
     }
-    ComposerStatusLine(status, quotas, onClick, backdrop = Modifier.frosted(haze, S.pill).blockTouches())
+    ComposerStatusLine(status, quotas, onClick, backdrop = Modifier.frosted(haze, S.composerTray).trayOutline().blockTouches())
 }
 
 private const val QUOTA_REFRESH_MS = 30_000L
@@ -75,7 +71,7 @@ fun ComposerStatusLine(
     quotas: List<UsageBrief>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** 字底下垫的东西：会话页垫一条磨砂小胶囊，免得和滚过的消息混在一起。 */
+    /** 字底下垫的东西：会话页垫一块磨砂托盘，免得和滚过的消息混在一起。 */
     backdrop: Modifier = Modifier,
 ) {
     val usage = status?.usage
@@ -83,9 +79,9 @@ fun ComposerStatusLine(
     Row(
         modifier
             .fillMaxWidth()
-            .padding(start = S.composerStatusSide, end = S.composerStatusSide, bottom = S.composerStatusBottom)
+            .padding(horizontal = S.composerStatusSide)
             .then(backdrop)
-            .clip(S.childRow)
+            .clip(S.composerTray)
             .clickable(onClickLabel = "会话信息", onClick = onClick)
             .padding(horizontal = S.composerStatusPadX, vertical = S.composerStatusPadY)
             .testTag(COMPOSER_STATUS_TAG),
@@ -131,17 +127,22 @@ private fun StatusText(text: String, modifier: Modifier = Modifier, color: Color
     )
 }
 
-/**
- * 软键盘是否弹着。只看 isImeVisible 不够：窗口还没派发过 insets 时它缺省为 true，状态行会先缺席一下；
- * 所以再要求键盘真的占了高度。收键盘时 isImeVisible 一开始就翻回 false，状态行跟着输入框一起落下去，不在末尾跳一下。
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun rememberKeyboardUp(): Boolean {
-    val ime = WindowInsets.ime
-    val density = LocalDensity.current
-    val takesSpace by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
-    return WindowInsets.isImeVisible && takesSpace
+/** 托盘的描边只画左、下、右三边：上沿就是输入框自己的描边，再画一道会叠出一条亮线。 */
+private fun Modifier.trayOutline(): Modifier = drawWithContent {
+    drawContent()
+    val half = 0.5.dp.toPx()
+    val radius = S.composerTrayRadius.toPx() - half
+    val bottom = size.height - half
+    val right = size.width - half
+    val path = Path().apply {
+        moveTo(half, 0f)
+        lineTo(half, bottom - radius)
+        arcTo(Rect(half, bottom - 2 * radius, half + 2 * radius, bottom), 180f, -90f, forceMoveTo = false)
+        lineTo(right - radius, bottom)
+        arcTo(Rect(right - 2 * radius, bottom - 2 * radius, right, bottom), 90f, -90f, forceMoveTo = false)
+        lineTo(right, 0f)
+    }
+    drawPath(path, C.PillStroke, style = Stroke(1.dp.toPx()))
 }
 
 const val COMPOSER_STATUS_TAG = "composer-status"

@@ -1,7 +1,5 @@
 package dev.local.herdrchat.ui.chat
 
-import android.content.Context
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -14,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -54,7 +53,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.chat.RailFit
 import dev.local.herdrchat.chat.UserMark
 import dev.local.herdrchat.chat.markAt
@@ -62,9 +60,11 @@ import dev.local.herdrchat.chat.railFade
 import dev.local.herdrchat.chat.railFit
 import dev.local.herdrchat.chat.railStart
 import dev.local.herdrchat.chat.railStartHeld
+import dev.local.herdrchat.ui.markdown.motionless
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
+import dev.local.herdrchat.ui.theme.Ty
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -129,10 +129,6 @@ internal fun UserRail(
     }
 }
 
-/** 系统关了动画。 */
-private fun motionless(context: Context): Boolean =
-    Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-
 /**
  * 让 [target] 那一块停在可视范围顶上；离得远先瞬移到跟前，只滑最后一段，[motionless] 时直接到位。
  * [target] 每次现问：滑到顶会自动载入更早的一页，半路上载进来下标就整个往后挪了，按旧下标会停错地方。
@@ -188,25 +184,32 @@ private fun RailTicks(marks: List<UserMark>, reading: Int, fit: RailFit, availab
     val start = indexOf(scrub?.from)?.let { railStartHeld(it, lit, marks.size, fit.shown) }
         ?: railStart(lit, marks.size, fit.shown)
     val top = (available - fit.spacing * fit.shown) / 2
-    val pitch = with(LocalDensity.current) { fit.spacing.toDp() }
+    val density = LocalDensity.current
+    val pitch = with(density) { fit.spacing.toDp() }
+    // 话少时整列只有几十 dp 高，手指落不准：上下各多接一截
+    val reach = with(density) { S.railReach.roundToPx() }.coerceAtMost(top)
 
-    Column(
+    Box(
         Modifier
-            .offset { IntOffset(0, top) }
+            .offset { IntOffset(0, top - reach) }
             .width(S.railTouchWidth)
-            .testTag(RAIL_TAG)
-            .railTouch(marks, start, fit.spacing, onScrub = { scrub = it }, onJump = onJump),
+            // 贴着屏幕边：不让系统的「从边上滑进来返回」把手指抢走
+            .systemGestureExclusion()
+            .railTouch(marks, start, fit.spacing, reach, onScrub = { scrub = it }, onJump = onJump)
+            .padding(vertical = with(density) { reach.toDp() }),
     ) {
-        for (position in 0 until fit.shown) {
-            val mark = marks[start + position]
-            key(mark.key) {
-                RailTick(
-                    mark = mark,
-                    on = start + position == lit,
-                    spacing = pitch,
-                    fade = railFade(position, start, fit.shown, marks.size),
-                    onClick = { onJump(mark.key) },
-                )
+        Column(Modifier.testTag(RAIL_TAG)) {
+            for (position in 0 until fit.shown) {
+                val mark = marks[start + position]
+                key(mark.key) {
+                    RailTick(
+                        mark = mark,
+                        on = start + position == lit,
+                        spacing = pitch,
+                        fade = railFade(position, start, fit.shown, marks.size),
+                        onClick = { onJump(mark.key) },
+                    )
+                }
             }
         }
     }
@@ -219,24 +222,31 @@ private fun Modifier.railTouch(
     marks: List<UserMark>,
     start: Int,
     spacing: Int,
+    /** 第一条上面、最后一条下面多接的那一截（px） */
+    reach: Int,
     onScrub: (Scrub?) -> Unit,
     onJump: (String) -> Unit,
 ): Modifier {
     val haptics = LocalHapticFeedback.current
     val latest by rememberUpdatedState(Triple(marks, start, spacing))
+    val latestReach by rememberUpdatedState(reach)
     val latestOnJump by rememberUpdatedState(onJump)
     return pointerInput(Unit) {
         /** 从第 [from] 句往下数 [y] 这么高是哪一句；滑出带外接着往前、往后数。 */
         fun keyAt(y: Float, from: Int): String {
             val (shown, _, pitch) = latest
-            return shown[(from + floor(y / pitch).toInt()).coerceIn(0, shown.lastIndex)].key
+            return shown[(from + floor((y - latestReach) / pitch).toInt()).coerceIn(0, shown.lastIndex)].key
         }
 
         var pressed: String? = null
         var held: Scrub? = null
         railGestures(
             // 点的是哪一句按下时就定：按下会收起键盘，抬手前这一列可能已经挪了
-            onPress = { y -> pressed = keyAt(y, latest.second) },
+            // 点在多接的那一截里算最靠边的那一条
+            onPress = { y ->
+                val edge = latestReach.toFloat()
+                pressed = keyAt(y.coerceIn(edge, (size.height - edge - 1).coerceAtLeast(edge)), latest.second)
+            },
             onTap = { pressed?.let(latestOnJump) },
             onScrub = { y ->
                 val from = held?.from ?: latest.first[latest.second].key
@@ -297,14 +307,14 @@ private fun RailTick(mark: UserMark, on: Boolean, spacing: Dp, fade: Float, onCl
 private fun RailPeek(text: String, centerY: Int) {
     Text(
         text,
-        fontSize = 13.sp,
+        fontSize = Ty.bodySize,
         color = C.T1,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .layout { measurable, constraints ->
-                val left = (S.railTouchWidth + 4.dp).roundToPx()
-                val room = (constraints.maxWidth - left - S.railTouchWidth.roundToPx()).coerceAtLeast(0)
+                val left = S.railTouchWidth.roundToPx()
+                val room = (constraints.maxWidth - left - S.railPeekEnd.roundToPx()).coerceAtLeast(0)
                 val peek = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxWidth = room))
                 val y = (centerY - peek.height / 2f).roundToInt()
                 layout(constraints.maxWidth, constraints.maxHeight) {
@@ -312,10 +322,11 @@ private fun RailPeek(text: String, centerY: Int) {
                 }
             }
             .testTag(RAIL_PEEK_TAG)
-            .clip(S.pill)
-            .background(C.GlassVeil, S.pill)
-            .border(1.dp, C.GlassStroke, S.pill)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            // 身后有字，底是实的
+            .clip(S.railPeek)
+            .background(C.Card, S.railPeek)
+            .border(1.dp, C.GlassStroke, S.railPeek)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     )
 }
 

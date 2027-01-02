@@ -96,7 +96,7 @@ data class Snapshot(
     val messages: List<UiMessage> = emptyList(),
     /** 进行中的块（还没落盘的正文），接在消息列表末尾；见 [dev.local.herdrchat.chat.LiveBlock]。 */
     val liveBlocks: List<LiveBlock> = emptyList(),
-    /** 打字光标（message-model 04）：投影层给出的是否在回复与锚定；见 [dev.local.herdrchat.chat.ChatStore.projectedCursor]。 */
+    /** 投影层的 cursor（message-model 04）：投影层给出的是否在回复与锚定；见 [dev.local.herdrchat.chat.ChatStore.projectedCursor]。 */
     val projectedCursor: ProjectedCursor = ProjectedCursor(),
     /** 当前会话挂起的确认（最新一条）；会话页 blocked 以它为准。 */
     val prompt: Prompt? = null,

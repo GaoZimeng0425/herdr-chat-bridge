@@ -122,21 +122,21 @@ class LiveBlocksShownTest {
         assertEquals(listOf("b1"), split.placeholders.map { it.id })
     }
 
-    // —— 统一「等待回复…」判定（showWaitingReply）——
+    // —— 列表里那一行「思考中」的判定（showThinkingRow）——
     //
-    // 「优先光标」（用户 2026-12-02 定）：打字光标（07 票）是「Claude 在回复」的主表达，光标在画时等待行一律不出现；
-    // 光标没在画时「还在不在回复」以投影层给的 replying 为准，不看会话状态。
+    // 打字光标已撤（2027-01-02 用户定）：投影层锚定在正文上时，字在长就是反馈；别处还在回复就是这一行，
+    // 且同一时刻最多一行带微光的反馈。「还在不在回复」以投影层给的 replying 为准，不看会话状态。
 
-    private fun waiting(
+    private fun thinking(
         replying: Boolean = false,
-        cursorShown: Boolean = false,
+        cursor: CursorAt = CursorAt.None,
         hasPendingPrompt: Boolean = false,
         messages: List<UiMessage> = emptyList(),
         liveBlocks: List<LiveBlock> = emptyList(),
     ): Boolean {
         val withLiveTools = messages + listOfNotNull(liveToolMessage(liveBlocks))
         val blocks = displayBlocks(withLiveTools)
-        return showWaitingReply(replying, cursorShown, hasPendingPrompt, blocks, liveBlocks)
+        return showThinkingRow(replying, cursor, hasPendingPrompt, blocks, liveBlocks)
     }
 
     private fun uiUser(id: String, text: String, sendState: SendState? = null) =
@@ -152,44 +152,56 @@ class LiveBlocksShownTest {
         parts = listOf(Part.Tool("call1", "Bash", "ls", ToolResult(ok = true))),
     )
 
+    private fun live(kind: LiveBlockKind, text: String) = listOf(LiveBlock("b1", kind, text))
+
     @Test
-    fun `光标在画时等待行一律让位`() {
-        // Claude 还没出字：光标单独一行在画（07 票）——不叠一行「等待回复…」
-        assertFalse(waiting(replying = true, cursorShown = true, messages = listOf(uiUser("u1", "你好"))))
-        // 发送在途 / 你说的话的占位：光标亮着也让位
-        assertFalse(waiting(replying = true, cursorShown = true, messages = listOf(uiUser("local:1", "你好", SendState.Sending))))
-        assertFalse(waiting(replying = true, cursorShown = true, liveBlocks = listOf(LiveBlock("b1", LiveBlockKind.USER_INPUT, "说的话"))))
-        // 正文出来了：光标贴在最后一个字后面
-        assertFalse(waiting(replying = true, cursorShown = true, liveBlocks = listOf(LiveBlock("b1", LiveBlockKind.TEXT, "好"))))
+    fun `Claude 还没出字 出思考中`() {
+        assertTrue(thinking(replying = true, cursor = CursorAt.Alone, messages = listOf(uiUser("u1", "你好"))))
+        assertTrue(thinking(replying = true, cursor = CursorAt.Alone))
+        // 进行中的正文块开了头、还没有字：没有字在长，照样要有反馈
+        assertTrue(thinking(replying = true, cursor = CursorAt.LiveText("b1"), liveBlocks = live(LiveBlockKind.TEXT, "")))
     }
 
     @Test
-    fun `光标没在画时以 replying 为准`() {
-        // 一轮结束 / 被打断：replying=false——不挂等待行（不看会话状态）
-        assertFalse(waiting(replying = false, messages = listOf(uiUser("u1", "你好"))))
-        assertFalse(waiting(replying = false, messages = listOf(doneTool)))
-        // 还在回复、光标没地方贴：末项是你的话 / 工具全部落盘 → 显示等待
-        assertTrue(waiting(replying = true, messages = listOf(uiUser("u1", "你好"))))
-        assertTrue(waiting(replying = true, messages = listOf(doneTool)))
+    fun `锚定在正文上不出 字在长就是反馈`() {
+        assertFalse(thinking(replying = true, cursor = CursorAt.LiveText("b1"), liveBlocks = live(LiveBlockKind.TEXT, "好")))
+        assertFalse(thinking(replying = true, cursor = CursorAt.Message("a2"), messages = listOf(uiAi("a2", "已落盘的正文"))))
+        // 回复中途又发了一句：上面那段正文还在长
+        assertFalse(
+            thinking(
+                replying = true,
+                cursor = CursorAt.Message("a2"),
+                messages = listOf(uiAi("a2", "正文"), uiUser("local:1", "追问", SendState.Sending)),
+            ),
+        )
+    }
+
+    @Test
+    fun `没有锚定时以 replying 为准`() {
+        // 一轮结束 / 被打断：不看会话状态
+        assertFalse(thinking(replying = false, messages = listOf(uiUser("u1", "你好"))))
+        assertFalse(thinking(replying = false, messages = listOf(doneTool)))
+        // 还在回复：末项是你的话 / 工具全部落盘 → 出
+        assertTrue(thinking(replying = true, messages = listOf(uiUser("u1", "你好"))))
+        assertTrue(thinking(replying = true, messages = listOf(doneTool)))
         // 末块是刚落盘的 AI 正文：不叠
-        assertFalse(waiting(replying = true, messages = listOf(uiAi("a2", "已落盘的正文"))))
+        assertFalse(thinking(replying = true, messages = listOf(uiAi("a2", "已落盘的正文"))))
     }
 
     @Test
     fun `发送在途与你说的话的占位 不看 replying 立刻显示 失败不显示`() {
-        assertTrue(waiting(replying = false, messages = listOf(uiUser("local:1", "你好", SendState.Sending))))
-        assertTrue(waiting(replying = false, liveBlocks = listOf(LiveBlock("b1", LiveBlockKind.USER_INPUT, "说的话"))))
-        // 发送失败：不显示等待（气泡自有红字重试）
-        assertFalse(waiting(replying = true, messages = listOf(uiUser("local:1", "你好", SendState.Failed))))
+        assertTrue(thinking(replying = false, messages = listOf(uiUser("local:1", "你好", SendState.Sending))))
+        assertTrue(thinking(replying = false, liveBlocks = live(LiveBlockKind.USER_INPUT, "说的话")))
+        assertFalse(thinking(replying = true, messages = listOf(uiUser("local:1", "你好", SendState.Failed))))
     }
 
     @Test
-    fun `已有实时反馈或挂起确认时让位`() {
-        // 思考中 / 工具执行中 / 已出字的正文：自带表达
-        assertFalse(waiting(replying = true, liveBlocks = listOf(LiveBlock("b1", LiveBlockKind.THINKING, ""))))
-        assertFalse(waiting(replying = true, liveBlocks = listOf(LiveBlock("b1", LiveBlockKind.TOOL, "", "Read", "a.kt"))))
-        assertFalse(waiting(replying = true, liveBlocks = listOf(LiveBlock("b1", LiveBlockKind.TEXT, "好"))))
-        // 挂起确认卡时在等用户，不显示等待回复
-        assertFalse(waiting(replying = true, hasPendingPrompt = true, messages = listOf(uiUser("u1", "你好"))))
+    fun `思考块与工具卡自带微光或挂起确认时不叠`() {
+        for (cursor in listOf(CursorAt.None, CursorAt.Alone)) {
+            assertFalse(thinking(replying = true, cursor = cursor, liveBlocks = live(LiveBlockKind.THINKING, "")))
+            assertFalse(thinking(replying = true, cursor = cursor, liveBlocks = listOf(LiveBlock("b1", LiveBlockKind.TOOL, "", "Read", "a.kt"))))
+            // 挂起确认卡时在等用户
+            assertFalse(thinking(replying = true, cursor = cursor, hasPendingPrompt = true, messages = listOf(uiUser("u1", "你好"))))
+        }
     }
 }

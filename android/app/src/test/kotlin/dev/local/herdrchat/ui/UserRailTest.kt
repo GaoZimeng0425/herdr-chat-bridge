@@ -217,6 +217,52 @@ class UserRailTest {
         compose.runOnIdle { assertEquals(listOf("u158"), jumped) }
     }
 
+    private fun showRail(count: Int, jumped: MutableList<String>) {
+        compose.setContent {
+            HerdrTheme {
+                Box(Modifier.size(120.dp, 400.dp)) {
+                    RailContent((1..count).map { UserMark(it, "u$it", "第 $it 句") }, reading = count - 1) { jumped += it }
+                }
+            }
+        }
+    }
+
+    /** 有的手机按久了弹自己的长按菜单（锤子的「大爆炸」），抬手只给一个「取消」。 */
+    @Test
+    fun `滑过之后手指事件被系统收走 也跳`() {
+        val jumped = mutableListOf<String>()
+        showRail(6, jumped)
+        compose.onNodeWithTag(RAIL_TAG).performTouchInput {
+            down(Offset(centerX, 1f))
+            moveTo(Offset(centerX, bottom / 2 + 1f))
+            cancel()
+        }
+        compose.runOnIdle { assertEquals(listOf("u4"), jumped) }
+        compose.onNodeWithTag(RAIL_PEEK_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun `按着没动被系统收走 不跳`() {
+        val jumped = mutableListOf<String>()
+        showRail(6, jumped)
+        compose.onNodeWithTag(RAIL_TAG).performTouchInput {
+            down(Offset(centerX, 1f))
+            advanceEventTime(300)
+        }
+        compose.mainClock.advanceTimeBy(300)
+        compose.onNodeWithTag(RAIL_TAG).performTouchInput { cancel() }
+        compose.runOnIdle { assertEquals(emptyList<String>(), jumped) }
+    }
+
+    @Test
+    fun `话少时整列上下各多接一截 点在那里算最靠边那条`() {
+        val jumped = mutableListOf<String>()
+        showRail(3, jumped)
+        compose.onNodeWithTag(RAIL_TAG).performTouchInput { click(Offset(centerX, -20.dp.toPx())) }
+        compose.onNodeWithTag(RAIL_TAG).performTouchInput { click(Offset(centerX, bottom + 20.dp.toPx())) }
+        compose.runOnIdle { assertEquals(listOf("u1", "u3"), jumped) }
+    }
+
     @Test
     fun `按住才浮出那句话 松手就收`() {
         show(turns = 6)

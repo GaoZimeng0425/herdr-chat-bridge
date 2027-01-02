@@ -81,11 +81,11 @@ class ChatStore {
     var liveBlocks: List<LiveBlock> = emptyList()
         private set
 
-    /** 打字光标（message-model 04）：投影层给出的是否在回复与锚定，手机照画、不自行推断；整串与整段重设带来。 */
+    /** 投影层的 cursor（message-model 04）：是否在回复与锚定，手机不自行推断；整串与整段重设带来。 */
     var projectedCursor: ProjectedCursor = ProjectedCursor()
         private set
 
-    /** 回复进行中（打字光标亮着、思考中 / 进行中工具卡带微光）：照 [projectedCursor]。 */
+    /** 回复进行中（思考中 / 进行中工具卡带微光）：照 [projectedCursor]。 */
     val replying: Boolean get() = projectedCursor.replying
 
     /** 卡片上显示的那一条：最新到达的（较早的多半是电脑上已答、tool_result 还没落盘的）。 */

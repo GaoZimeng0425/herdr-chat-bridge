@@ -12,7 +12,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -40,7 +40,6 @@ import dev.local.herdrchat.net.PromptContent
 import dev.local.herdrchat.net.Question
 import dev.local.herdrchat.net.QuestionOption
 import dev.local.herdrchat.net.Space
-import dev.local.herdrchat.ui.chat.STREAMING_CURSOR_TAG
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -58,10 +57,8 @@ import org.robolectric.annotation.Config
  * 2. 点击消息区或顶栏后输入框失焦，同时不拦截返回按钮点击；
  * 3. 左侧 `+` 呼出/收起与 `/` 相同的命令面板（空草稿与已有草稿两种形态），面板开着时与输入栏
  *    合成同一个胶囊（等宽、只向上长、中间一条发丝线）；
- * 4. 统一等待状态：列表末尾「等待回复…」承接发送在途与处理空档、确认卡提交中禁用防连点、
+ * 4. 统一等待状态：列表末尾「思考中」承接发送在途与处理空档、确认卡提交中禁用防连点、
  *    页面/面板加载统一呈现（会话加载、命令清单加载、Inbox 连接中空态）；
- * 5. 「优先光标」：打字光标（mods-live-channel 07）在画时不叠「等待回复…」；没装 Mods 的会话光标不亮，
- *    等待行兜底。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], qualifiers = "w360dp-h800dp-xhdpi")
@@ -602,16 +599,17 @@ class ChatScreenComposerAndWaitingTest {
         compose.onNodeWithText("tdd").assertDoesNotExist()
     }
 
+    private fun thinkingRows() = compose.onAllNodesWithText("思考中")
+
     @Test
-    fun `发送在途气泡不再显静态发送中 由列表末尾等待回复行统一承接 思考出现后自动让位`() {
+    fun `发送在途气泡不再显静态发送中 由列表末尾思考中行统一承接 思考块出现后仍只有一行`() {
         val sending = UiMessage("local:1", "user", "", listOf(Part.Text("新请求")), sendState = SendState.Sending)
         val h = show(baseSnapshot(state = "idle", messages = listOf(sending)))
 
         compose.onNodeWithText("发送中…").assertDoesNotExist()
-        compose.onNodeWithText("等待回复…").assertIsDisplayed()
+        thinkingRows().assertCountEquals(1)
 
-        // 投影层报了思考块（整段重设：块出现的同时光标状态 replying = true），会话状态也翻成 working：
-        // 等待回复行让位给「思考中」
+        // 投影层报了思考块：那一行让位给思考块自己的「思考中」
         h.snapshot.value = h.snapshot.value.copy(
             agents = listOf(Agent(terminal = "t1", title = "测试会话", state = "working")),
             projectedCursor = ProjectedCursor(replying = true),
@@ -619,64 +617,50 @@ class ChatScreenComposerAndWaitingTest {
         )
         compose.waitForIdle()
 
-        compose.onNodeWithText("思考中").assertIsDisplayed()
-        compose.onNodeWithText("等待回复…").assertDoesNotExist()
+        thinkingRows().assertCountEquals(1)
     }
-
-    // —— 「优先光标」（用户 2026-12-02 定）：打字光标是「Claude 在回复」的主表达，光标在画时不叠「等待回复…」 ——
-
-    private fun cursors() = compose.onAllNodesWithTag(STREAMING_CURSOR_TAG, useUnmergedTree = true)
 
     private val standalone = ProjectedCursor(replying = true, anchor = ProjectedCursor.Anchor.Standalone)
 
     @Test
-    fun `Claude 还没出字 只画光标 不叠等待回复行`() {
-        // 真实链路：你说的那句已是正式消息，投影层报在回复、光标单独一行，正文还没出
+    fun `Claude 还没出字 一行思考中`() {
         val said = UiMessage("u1", "user", "", listOf(Part.Text("新请求")))
-        val h = show(baseSnapshot(state = "working", messages = listOf(said), projectedCursor = standalone))
+        show(baseSnapshot(state = "working", messages = listOf(said), projectedCursor = standalone))
 
-        cursors().assertCountEquals(1)
-        compose.onNodeWithText("等待回复…").assertDoesNotExist()
+        thinkingRows().assertCountEquals(1)
     }
 
     @Test
-    fun `一轮说完了 光标灭了 也不挂等待回复行`() {
+    fun `一轮说完了 不挂思考中`() {
         val said = UiMessage("u1", "user", "", listOf(Part.Text("新请求")))
         // 会话状态还是 working（后台任务没跑完），但投影层已报「说完了」
-        val h = show(baseSnapshot(state = "working", messages = listOf(said)))
+        show(baseSnapshot(state = "working", messages = listOf(said)))
 
-        cursors().assertCountEquals(0)
-        compose.onNodeWithText("等待回复…").assertDoesNotExist()
+        thinkingRows().assertCountEquals(0)
     }
 
     @Test
-    fun `在回复但光标没地方贴 空档由等待回复行兜底`() {
+    fun `在回复但没有锚定 空档由思考中行兜底`() {
         val said = UiMessage("u1", "user", "", listOf(Part.Text("新请求")))
-        val h = show(baseSnapshot(state = "idle", messages = listOf(said), projectedCursor = ProjectedCursor(replying = true)))
+        show(baseSnapshot(state = "idle", messages = listOf(said), projectedCursor = ProjectedCursor(replying = true)))
 
-        cursors().assertCountEquals(0)
-        compose.onNodeWithText("等待回复…").assertIsDisplayed()
+        thinkingRows().assertCountEquals(1)
     }
 
     @Test
-    fun `空会话里投影层报了在回复 画光标 不被空会话占位吞掉`() {
-        // 刚开的新会话、列表还是空的（你说的那句也还没落盘），投影层已经报在回复、光标单独一行：
-        // 要画出来，「空会话 · 从手机发第一句」占位让位
-        val h = show(baseSnapshot(state = "working", messages = emptyList(), projectedCursor = standalone))
+    fun `空会话里投影层报了在回复 出思考中 不被空会话占位吞掉`() {
+        show(baseSnapshot(state = "working", messages = emptyList(), projectedCursor = standalone))
 
-        cursors().assertCountEquals(1)
+        thinkingRows().assertCountEquals(1)
         compose.onNodeWithText("空会话").assertDoesNotExist()
-        compose.onNodeWithText("等待回复…").assertDoesNotExist()
     }
 
     @Test
     fun `空会话且不在回复 照常显示空会话占位`() {
-        // 对照：同样是空列表，但没在回复（replying=false）——没有光标可画，照常显示空会话占位
-        val h = show(baseSnapshot(state = "idle", messages = emptyList()))
+        show(baseSnapshot(state = "idle", messages = emptyList()))
 
-        cursors().assertCountEquals(0)
+        thinkingRows().assertCountEquals(0)
         compose.onNodeWithText("空会话").assertIsDisplayed()
-        compose.onNodeWithText("等待回复…").assertDoesNotExist()
     }
 
     @Test
