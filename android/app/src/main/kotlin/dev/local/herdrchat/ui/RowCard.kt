@@ -21,6 +21,13 @@ import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
 
+/** 行卡片的外壳（RowCard、SessionCard 与它们的骨架共用）：外距、16 圆角、Surf 底；clip 先于 background / clickable（总规矩 7）。 */
+internal fun Modifier.rowCardShell(): Modifier = this
+    .fillMaxWidth()
+    .padding(horizontal = 16.dp, vertical = 3.dp)
+    .clip(S.rowCard)
+    .background(C.Surf, S.rowCard)
+
 /**
  * 统一行卡片（Spaces 空间行 / 通用列表行）：
  * Surf 底 + 16 圆角 + 36dp 方圆角头像；dim=置灰（空空间）。
@@ -36,10 +43,7 @@ fun RowCard(
 ) {
     Row(
         Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 3.dp)
-            .clip(S.rowCard) // 总规矩 7：clip 先于 background/clickable——反馈裁进 16dp 圆角
-            .background(C.Surf, S.rowCard)
+            .rowCardShell()
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

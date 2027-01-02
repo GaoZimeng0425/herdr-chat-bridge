@@ -129,7 +129,7 @@ spacing:
   streaming-cursor-width: 2dp    # 打字光标竖条宽（mods-live-channel 07，components.streaming-cursor）
   follow-slack: 32dp             # 会话页跟随列表末尾：一次滚动停下来时末项底下藏着不超过这么多就继续跟（mods-live-channel 03，TailFollow）
   skeleton-line: 12dp            # 骨架屏一条文字的高（全圆；components.skeleton）
-  skeleton-line-small: 8dp       # 骨架屏一条小字的高，也是等宽小字的行间空隙（合起来 = md-caption 行高 16）
+  skeleton-line-small: 8dp       # 骨架屏一条小字的高（在真文字那一行的高度里居中）
   skeleton-line-gap: 11dp        # 同一段里行与行的间距（连同条高 = md-body 行高 23）
   skeleton-block-gap: 24dp       # 骨架屏块与块的间距
   skeleton-bubble: 42dp          # 骨架屏一只用户气泡的高
@@ -191,7 +191,7 @@ components:
   search-box: "搜索框（parity-1-discover 04）：surface-row 底 + input-field 24dp 圆角整条裁形，左 16dp 放大镜（text-tertiary）+ 14sp 文字；两种形态同一外形——Inbox 标题下常驻的入口（只读，占位「搜索会话、空间、目录」，整条可点进搜索页）与搜索页顶部的输入框（返回钮 + 输入框，进页自动聚焦弹键盘，回车只收起键盘，有词时右端圆形清除钮，按压裁进圆角）"
   space-row: "空间行（RowCard 消费者，Spaces 页与搜索页空间组共用）：空间头像 + 名 + 「N 个会话 · M 个终端 · 最热状态」/ 空空间置灰「M 个终端 · 没有在跑的会话」+ 最热状态点 + ›"
   loading-state: "转圈 + 说明（ui/Common.kt 的 LoadingState / LoadingRow）：16dp tint 转圈 + 13sp secondary 说明文字。**等内容不用它，用 `skeleton`**（总规矩 8）；现在只有两处：新建的会话等 Claude Code 启动（整区居中「正在启动 Claude Code…」，还没有内容可占位、要等好几秒，得说清在等什么），会话页顶部悬浮胶囊（`LoadingRow`：「正在加载历史消息…」「更新中…」，内容已经在屏上）"
-  skeleton: "骨架屏标准件（ui/Skeleton.kt，2027-01-02 用户定「能用骨架屏的地方尽量用骨架屏」，规矩见总规矩 8）：照真内容的位置、尺寸、外框摆灰条，内容到了原地换上、面板尽量不跳。`SkeletonArea` = 一片骨架（带一道很淡的亮带：白 10%、宽 skeleton-shimmer、竖直，从左扫到右，节奏同工具行微光；里面的灰条读屏不念，只念一句「…加载中…」）；`SkeletonBar` = 一条灰条（默认 skeleton-line 高、全圆；小字 skeleton-line-small；黑底用 `skeleton`，卡片 / 代码块 / 面板 / 抽屉底用 `skeleton-raised`）；`SkeletonCodeLines` = 几行等宽小字。用在：第一次打开会话（`chat-skeleton`）；会话列表与空间列表连接中（分组标题条 + 几张卡：左 36dp 环 / 头像位、几行字、右端一条；卡片外形同 row-card，放不下从下面裁）；命令面板（图标徽 + 名字与说明 + 小签，5 行）；终端读屏、内联改动（同一个框里几行）；工具详情（两段「小标题 + 几行」）；会话信息抽屉里 bridge 那几行；关标签页前问里面有什么（三行说明 + 两个键）"
+  skeleton: "骨架屏标准件（ui/Skeleton.kt，2027-01-02 用户定「能用骨架屏的地方尽量用骨架屏」，规矩见总规矩 8）：照真内容的位置、尺寸、外框摆灰条，内容到了原地换上、面板尽量不跳。`SkeletonArea` = 一片骨架（带一道很淡的亮带：白 10%、宽 skeleton-shimmer、竖直，从左扫到右，节奏同工具行微光；里面的灰条读屏不念，只念一句「…加载中…」）；`SkeletonBar` = 一条灰条（默认 skeleton-line 高、全圆；小字 skeleton-line-small；黑底用 `skeleton`，卡片 / 代码块 / 面板 / 抽屉底用 `skeleton-raised`）；`SkeletonText` = 一行文字：占满真文字那一行的高、灰条居中，跟着字号缩放走；`SkeletonCodeLines` = 几行等宽小字。用在：第一次打开会话（`chat-skeleton`）；会话列表（Inbox、搜索页、空间内页）与空间列表连接中（分组标题条 + 几张卡：左 36dp 环 / 头像位、几行字、右端一条；卡片外形同 row-card，放不下从下面裁）；命令面板（图标徽 + 名字与说明 + 小签，高同候选列的限高）；终端读屏、内联改动（同一个框里几行）；工具详情（两段「小标题 + 几行」）；会话信息抽屉里 bridge 那几行；关标签页前问里面有什么（三行说明 + 两个键）"
   chat-skeleton: "会话骨架屏（ui/chat/ChatSkeleton.kt，2027-01-01 用户定「message loading 应该有骨架屏」）：第一次打开会话、内容还没回来时，消息区照会话的样子摆几轮灰条——右边你的气泡（skeleton-bubble 高、`rounded.user-bubble`）、左边回复的几行字（skeleton-line 高、全圆、长短不一），灰条与亮带用标准件 `skeleton`，左右内距与底部预留同消息列表，贴着底摆、放不下从上面裁。读屏读作「会话加载中…」。新建的会话等 Claude Code 启动时不用它，仍是 loading-state「正在启动 Claude Code…」"
   toggle-switch: "滑动开关（ui/Common.kt `ToggleSwitch`，2027-01-01 用户定）：开 / 关两态一律用它，不再写「开 / 关」文字加对勾。全圆轨道 switch-track：开 = 浅底黑钮靠右（on-button-primary，同分段钮选中段），关 = `glass-pill` 底 secondary 钮靠左；瞬切无动画。放在 `SwitchRow`（ui/SettingsScreen.kt）行末：label 在左、点整行切换，按压裁进行卡圆角；无障碍 = Role.Switch。用处：设置页「保持屏幕常亮」、用量页「额度恢复时提醒我」"
   segmented-choice: "单选分段钮（ui/Common.kt `SegmentedChoice`，2026-12-02 用户定「选择应该是 toggle button」）：一行里选一个、选项名都短的单选——玻璃胶囊容器（`glass-pill` 材质，内距 segment-outer）里若干段，每段不窄于 segment-min、内距 segment-padding、段间 segment-gap；选中段 = 全圆浅底黑字（on-button-primary）semibold，未选段 = secondary 色；按压裁进段的全圆（总规矩 7），无动画；无障碍 = 单选钮组（selectableGroup + Role.RadioButton）。选项要说明时把名字缩短、在下面灰字只说明选中的那一档（设置页「工具调用」），不退回逐行打勾"
@@ -254,7 +254,7 @@ components:
    - **内容已经在屏上**，只是在补更早的或更新：内容不动，顶上悬浮一颗小胶囊说明；
    - **还没有内容可占位、又要等好几秒**（新建的会话等 Claude Code 启动）：转圈 + 一句话说清在等什么（`loading-state`）。
 
-   骨架不能一直闪：等不到就换成写清原因的空态或「点按重试」（列表连接中最多 10 秒）。图片框例外：框里写着「格式 · 大小」，本身就是占位。
+   骨架不能一直闪：等不到就换成写清原因的空态或「点按重试」（列表连接中最多 10 秒，全 app 共用一只表 `chat/ListWait.kt`，换页不重新计时）。图片框例外：框里写着「格式 · 大小」，本身就是占位。
 
 ## 风格依据
 
@@ -311,7 +311,7 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   01 行为 + 容器形）、ConfirmPanel（blocked 时盖住 Composer，chatv2 04 票）、ConnState。
 - **ToolDetailPage**（`ui/chat/ToolDetailPage.kt`，tool-detail）：工具调用详情页，见 frontmatter `tool-detail`；入口是 `tool-log` 的行。
 - **UserRail**（`ui/chat/UserRail.kt`）：会话页左缘指示条，见 frontmatter `user-rail`。
-- **SkeletonArea / SkeletonBar / SkeletonCodeLines**（`ui/Skeleton.kt`）：骨架屏标准件，见 frontmatter `skeleton` 与总规矩 8；同文件 `SessionListSkeleton` / `SpaceListSkeleton` 是两种列表的骨架。
+- **SkeletonArea / SkeletonBar / SkeletonText / SkeletonCodeLines**（`ui/Skeleton.kt`）：骨架屏标准件，见 frontmatter `skeleton` 与总规矩 8；同文件 `SessionListSkeleton` / `SpaceListSkeleton` 是两种列表的骨架。
 - **ChatSkeleton**（`ui/chat/ChatSkeleton.kt`）：第一次打开会话的骨架屏，见 frontmatter `chat-skeleton`。
 - **LoadingRow**（`ui/Common.kt`）：「转圈 + 说明」那一行，会话页顶部悬浮胶囊（`HistoryLoadingBadge` / `RefreshBadge`）用它。
 - **SessionActionSheet**（`ui/SessionActionSheet.kt`）：长按会话卡片的面板，见 frontmatter `session-action-sheet`。

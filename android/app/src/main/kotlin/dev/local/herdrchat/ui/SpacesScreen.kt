@@ -105,12 +105,17 @@ fun SpaceInnerScreen(snapshot: Snapshot, space: String, onBack: () -> Unit, onOp
             }
             Text(target?.name ?: "空间", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         }
-        LazyColumn(
-            modifier = Modifier.fadingEdges(),
-            // 悬浮胶囊 + 浮动「+」留隙（spacing.list-clearance-with-fab，new-space-and-session 03）
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = S.listClearanceWithFab),
-        ) {
-            sessionCardItems(groups, onOpen, expandedGroups, toggleGroup)
+        if (snapshot.spaces.isEmpty()) {
+            // 进程被回收后直接恢复到这一页：列表还没来，不留空白
+            NoSessionsState(snapshot)
+        } else {
+            LazyColumn(
+                modifier = Modifier.fadingEdges(),
+                // 悬浮胶囊 + 浮动「+」留隙（spacing.list-clearance-with-fab，new-space-and-session 03）
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = S.listClearanceWithFab),
+            ) {
+                sessionCardItems(groups, onOpen, expandedGroups, toggleGroup)
+            }
         }
     }
 }

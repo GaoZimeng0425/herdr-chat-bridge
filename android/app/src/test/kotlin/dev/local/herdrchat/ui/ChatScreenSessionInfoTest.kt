@@ -5,14 +5,17 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.test.espresso.Espresso
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.SessionInfo
 import dev.local.herdrchat.ui.chat.CHAT_HEADER_TAG
 import dev.local.herdrchat.ui.chat.SESSION_INFO_TAG
 import dev.local.herdrchat.ui.theme.HerdrTheme
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -106,6 +109,33 @@ class ChatScreenSessionInfoTest {
         snapshot.value = snapshot.value.copy(agents = listOf(agent.copy(turn = 5, state = "done")))
         compose.waitForIdle()
         assertEquals(3, calls)
+    }
+
+    @Test
+    fun bridgeRowsShowSkeletonUntilFetchSettlesAndAgainOnReopenAfterFailure() {
+        var gate = CompletableDeferred<SessionInfo>()
+        show { gate.await() }
+        compose.onNodeWithTag(CHAT_HEADER_TAG).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("会话信息加载中…").assertExists()
+
+        // 取失败：骨架收掉
+        gate.completeExceptionally(IllegalStateException("bridge 断了"))
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("会话信息加载中…").assertDoesNotExist()
+
+        // 关掉重开再取：又摆上，取到换成真内容
+        gate = CompletableDeferred()
+        Espresso.pressBack()
+        compose.waitForIdle()
+        compose.onNodeWithText("会话信息").assertDoesNotExist()
+        compose.onNodeWithTag(CHAT_HEADER_TAG).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("会话信息加载中…").assertExists()
+        gate.complete(SessionInfo(permissionMode = "bypassPermissions"))
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("会话信息加载中…").assertDoesNotExist()
+        compose.onNodeWithText("跳过所有确认").assertExists()
     }
 
     @Test

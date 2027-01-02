@@ -380,13 +380,14 @@ internal fun PadShellSettings1280() = padShellPreview(selected = null, settingsO
 // —— 预览假数据（铺法循 spike/pad-proto 的 protoSnapshot：全状态 agent + 工具簇 +
 // markdown + 空空间；internal 供 PadShell/MainShell 两处预览共用） ——
 
-/** 消息比原型裁短（3 条不滚动）：让截图落在静止帧，不赌 animateScrollToItem 的时序。 */
+/** 已连接、一个会话都没有。 */
 internal fun padPreviewEmptySnapshot(): Snapshot = padPreviewSnapshot().copy(
     agents = emptyList(),
     spaces = emptyList(),
     bridgeStatus = dev.local.herdrchat.net.BridgeStatus(hcConnected = true, bridgeVersion = "1.0", hcVersion = "1.0"),
 )
 
+/** 消息比原型裁短（3 条不滚动）：让截图落在静止帧，不赌 animateScrollToItem 的时序。 */
 internal fun padPreviewSnapshot(selected: String? = null): Snapshot {
     val now = System.currentTimeMillis()
     return Snapshot(

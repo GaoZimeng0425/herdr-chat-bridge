@@ -34,7 +34,7 @@ import dev.local.herdrchat.chat.sessionInfoRows
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.SessionInfo
 import dev.local.herdrchat.ui.SkeletonArea
-import dev.local.herdrchat.ui.SkeletonBar
+import dev.local.herdrchat.ui.SkeletonText
 import dev.local.herdrchat.ui.rememberTickingNow
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
@@ -56,6 +56,10 @@ fun SessionInfoDrawer(
     var info by remember(agent?.terminal) { mutableStateOf<SessionInfo?>(null) }
     // 头一次取还没有结果：bridge 那几行先摆骨架。取失败也算有结果，骨架收掉、不出错误态
     var pending by remember(agent?.terminal) { mutableStateOf(load != null) }
+    LaunchedEffect(open) {
+        // 上回没取到、这回重新打开：再等一次
+        if (open && info == null) pending = load != null
+    }
     LaunchedEffect(open, agent?.terminal, agent?.turn, agent?.state) {
         val terminal = agent?.terminal
         if (open && terminal != null && load != null) {
@@ -128,11 +132,11 @@ private fun InfoSkeleton() {
     SkeletonArea("会话信息加载中…", Modifier.fillMaxWidth()) {
         InfoSkeletonValues.forEach { width ->
             Row(
-                Modifier.fillMaxWidth().padding(vertical = S.infoRowV + 4.dp),
+                Modifier.fillMaxWidth().padding(vertical = S.infoRowV),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                SkeletonBar(Modifier.width(52.dp), height = S.skeletonLineSmall, raised = true)
-                SkeletonBar(Modifier.width(width), height = S.skeletonLineSmall, raised = true)
+                SkeletonText(Modifier.width(52.dp), raised = true)
+                SkeletonText(Modifier.width(width), raised = true)
             }
         }
     }

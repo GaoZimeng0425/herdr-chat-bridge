@@ -112,10 +112,11 @@ internal fun SessionActionContent(
 private fun TabSkeleton() {
     SkeletonArea("正在看这个标签页里有什么…", Modifier.fillMaxWidth()) {
         listOf(0.72f, 0.56f, 0.34f).forEach {
-            SkeletonBar(Modifier.padding(horizontal = 12.dp, vertical = 7.dp).fillMaxWidth(it), height = S.skeletonLineSmall, raised = true)
+            SkeletonText(Modifier.padding(horizontal = 12.dp, vertical = 2.dp).fillMaxWidth(it), raised = true)
         }
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            repeat(2) { SkeletonBar(Modifier.weight(1f), height = S.skeletonBubble, raised = true) }
+            // 键高同 ConfirmChoice：上下内距 12 + 一行字
+            repeat(2) { SkeletonBar(Modifier.weight(1f), height = lineHeight() + 24.dp, raised = true) }
         }
     }
 }

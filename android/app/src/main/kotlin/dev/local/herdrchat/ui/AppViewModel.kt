@@ -19,6 +19,7 @@ import dev.local.herdrchat.chat.ChatStore
 import dev.local.herdrchat.chat.CreateSessionOutcome
 import dev.local.herdrchat.chat.DraftStore
 import dev.local.herdrchat.chat.HistoryPaging
+import dev.local.herdrchat.chat.ListWait
 import dev.local.herdrchat.chat.LiveBlock
 import dev.local.herdrchat.chat.NewSessionDraft
 import dev.local.herdrchat.chat.PaletteCommand
@@ -84,6 +85,8 @@ data class Snapshot(
     val connState: BridgeState = BridgeState.Disconnected,
     /** bridge/hc 连接状态与版本；null = Watch 还没回。 */
     val bridgeStatus: dev.local.herdrchat.net.BridgeStatus? = null,
+    /** 列表等得太久了（[dev.local.herdrchat.chat.ListWait]）：空列表不再摆骨架，写清原因。 */
+    val listWaitedOut: Boolean = false,
     val agents: List<Agent> = emptyList(),
     val spaces: List<dev.local.herdrchat.net.Space> = emptyList(),
     val openTerminal: String? = null,
@@ -157,6 +160,8 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
     private val store = ChatStore()
     private var connState = BridgeState.Disconnected
+
+    private val listWait = ListWait(viewModelScope, onOver = { publish() })
     private var openJob: Job? = null
 
     /** 刚新建、还没来过整串的会话：打开它要等 Claude Code 启动。 */
@@ -783,9 +788,11 @@ class AppViewModel(private val context: Context) : ViewModel() {
     }
 
     private fun publish(url: String? = null, token: String? = null) {
+        listWait.update(waiting = isListComing(connState, store.bridgeStatus))
         _snapshot.value = Snapshot(
             connState = connState,
             bridgeStatus = store.bridgeStatus,
+            listWaitedOut = listWait.over,
             agents = store.agents.withPinOverrides(sessionActions.pinOverrides),
             spaces = store.spaces,
             openTerminal = store.openTerminal,

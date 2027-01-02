@@ -30,13 +30,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,9 +64,9 @@ import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.R
 import dev.local.herdrchat.chat.AgentKind
 import dev.local.herdrchat.net.BridgeState
+import dev.local.herdrchat.net.BridgeStatus
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
-import kotlinx.coroutines.delay
 
 // —— 通用 UI 小组件（各屏共用，样式单点） ——
 
@@ -290,7 +286,7 @@ fun noSessionsText(snapshot: Snapshot): String = when {
 /** 一个会话都没有时整区的状态（Inbox 与空词搜索页共用）：列表还在来的路上是骨架屏，其余是 [noSessionsText] 空态。 */
 @Composable
 fun NoSessionsState(snapshot: Snapshot) {
-    if (rememberListPending(snapshot)) SessionListSkeleton() else EmptyState(noSessionsText(snapshot))
+    if (snapshot.listPending) SessionListSkeleton() else EmptyState(noSessionsText(snapshot))
 }
 
 /** 一个空间都没有时整区的状态：同 [NoSessionsState]；连上了、hc 也在，才说「暂无空间」。 */
@@ -298,31 +294,18 @@ fun NoSessionsState(snapshot: Snapshot) {
 fun NoSpacesState(snapshot: Snapshot) {
     val connected = snapshot.connState == BridgeState.Ready && snapshot.bridgeStatus?.hcConnected != false
     when {
-        rememberListPending(snapshot) -> SpaceListSkeleton()
+        snapshot.listPending -> SpaceListSkeleton()
         connected -> EmptyState("暂无空间")
         else -> EmptyState(noSessionsText(snapshot))
     }
 }
 
-/**
- * 空列表是不是「还在来的路上」：正在连，或刚连上、第一份列表还没到。最多算 [LIST_PENDING_MS]——Mac 连不上时会一直重试，
- * 骨架屏不能跟着一直闪，到点换成写清原因的空态。
- */
-@Composable
-private fun rememberListPending(snapshot: Snapshot): Boolean {
-    val pending = snapshot.connState == BridgeState.Connecting ||
-        (snapshot.connState == BridgeState.Ready && snapshot.bridgeStatus == null)
-    var waitedOut by remember(pending) { mutableStateOf(false) }
-    LaunchedEffect(pending) {
-        if (pending) {
-            delay(LIST_PENDING_MS)
-            waitedOut = true
-        }
-    }
-    return pending && !waitedOut
-}
+/** 列表是不是还在来的路上：正在连，或刚连上、bridge 紧跟着列表发的状态还没到。 */
+internal fun isListComing(connState: BridgeState, bridgeStatus: BridgeStatus?): Boolean =
+    connState == BridgeState.Connecting || (connState == BridgeState.Ready && bridgeStatus == null)
 
-private const val LIST_PENDING_MS = 10_000L
+/** 空列表该摆骨架屏：还在来的路上，也没等太久。 */
+private val Snapshot.listPending: Boolean get() = isListComing(connState, bridgeStatus) && !listWaitedOut
 
 /** 空态占位。 */
 @Composable
@@ -335,15 +318,15 @@ fun EmptyState(text: String) {
 }
 
 /**
- * 等一件事做完（DESIGN.md loading-state）：整区居中的转圈 + 说明，说清在等什么——如新建的会话等 Claude Code 启动。
- * 等内容不用它，用骨架屏（总规矩 8，`ui/Skeleton.kt`）。
+ * 转圈 + 说明，整区居中（DESIGN.md loading-state）：只给「还没有内容可占位、又要等好几秒」的情形，说清在等什么——
+ * 现在只有新建的会话等 Claude Code 启动。等内容用骨架屏（总规矩 8，`ui/Skeleton.kt`）。
  */
 @Composable
 fun LoadingState(text: String, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingRow(text) }
 }
 
-/** 标准加载态的「转圈 + 说明」那一行，包裹内容：会话页顶部的悬浮胶囊直接用它。 */
+/** 「转圈 + 说明」那一行，包裹内容：会话页顶部的悬浮胶囊直接用它。 */
 @Composable
 fun LoadingRow(text: String, modifier: Modifier = Modifier) {
     Row(

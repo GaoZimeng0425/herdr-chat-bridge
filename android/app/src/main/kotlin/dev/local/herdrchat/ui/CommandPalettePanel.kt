@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
@@ -17,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -75,7 +78,7 @@ internal fun CommandPalettePanel(
                     if (filtered.isEmpty()) {
                         PanelHint("无匹配命令", hint = null)
                     } else {
-                        LazyColumn(Modifier.heightIn(max = 268.dp)) {
+                        LazyColumn(Modifier.heightIn(max = PaletteListMax)) {
                             itemsIndexed(filtered, key = { index, command -> "$index:${command.name}" }) { _, command ->
                                 CommandRow(
                                     command = command,
@@ -90,20 +93,26 @@ internal fun CommandPalettePanel(
     }
 }
 
-/** 清单还没来时的骨架：几行「图标徽 + 名字与说明 + 小签」，内距同 [CommandRow]，到了面板不跳。 */
+/** 候选列的限高：再多就内滚。 */
+private val PaletteListMax = 268.dp
+
+/** 清单还没来时的骨架：几行「图标徽 + 名字与说明 + 小签」，内距同 [CommandRow]；高同满屏的候选列，放不下从下面裁，到了面板不跳。 */
 @Composable
 private fun PaletteSkeleton() {
-    SkeletonArea("命令清单加载中…", Modifier.fillMaxWidth()) {
+    SkeletonArea(
+        "命令清单加载中…",
+        Modifier.fillMaxWidth().height(PaletteListMax).clipToBounds().wrapContentHeight(Alignment.Top, unbounded = true),
+    ) {
         PaletteSkeletonRows.forEach { (name, description) ->
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 11.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 SkeletonBar(Modifier.width(S.iconBadge), height = S.iconBadge, raised = true)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    SkeletonBar(Modifier.fillMaxWidth(name), height = S.skeletonLineSmall, raised = true)
-                    SkeletonBar(Modifier.fillMaxWidth(description), height = S.skeletonLineSmall, raised = true)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    SkeletonText(Modifier.fillMaxWidth(name), raised = true)
+                    SkeletonText(Modifier.fillMaxWidth(description), raised = true)
                 }
                 SkeletonBar(Modifier.width(36.dp), height = S.skeletonLine, raised = true)
             }

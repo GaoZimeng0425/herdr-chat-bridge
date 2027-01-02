@@ -124,7 +124,7 @@ object S {
     const val RAIL_HEIGHT_FRACTION = 0.6f
 
     val skeletonLine = 12.dp // spacing.skeleton-line：骨架屏一条文字的高（全圆）
-    val skeletonLineSmall = 8.dp // spacing.skeleton-line-small：一条小字的高，也是等宽小字的行间空隙（合起来 = md-caption 行高 16）
+    val skeletonLineSmall = 8.dp // spacing.skeleton-line-small：一条小字的高（在真文字那一行的高度里居中）
     val skeletonLineGap = 11.dp // spacing.skeleton-line-gap：同一段里行与行的间距（连同条高 = md-body 行高 23）
     val skeletonBlockGap = 24.dp // spacing.skeleton-block-gap：块与块的间距
     val skeletonBubble = 42.dp // spacing.skeleton-bubble：骨架屏一只用户气泡的高（一行字的气泡）

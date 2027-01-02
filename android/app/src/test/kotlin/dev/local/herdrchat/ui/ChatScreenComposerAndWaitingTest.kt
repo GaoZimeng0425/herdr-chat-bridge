@@ -3,6 +3,7 @@ package dev.local.herdrchat.ui
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -29,6 +30,7 @@ import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeState
+import dev.local.herdrchat.net.BridgeStatus
 import dev.local.herdrchat.net.LiveBlockKind
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.ProjectedCursor
@@ -728,22 +730,28 @@ class ChatScreenComposerAndWaitingTest {
     }
 
     @Test
-    fun `连接中的空列表先出骨架屏 等了 10 秒还没连上就写清楚 不一直闪`() {
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            HerdrTheme {
-                InboxScreen(
-                    snapshot = Snapshot(connState = BridgeState.Connecting),
-                    onOpen = {},
-                )
-            }
-        }
-        compose.mainClock.advanceTimeBy(9_000)
+    fun `连接中的空列表先出骨架屏 等太久就写清楚 不一直闪`() {
+        var snapshot by mutableStateOf(Snapshot(connState = BridgeState.Connecting))
+        compose.setContent { HerdrTheme { InboxScreen(snapshot = snapshot, onOpen = {}) } }
         compose.onNodeWithContentDescription("会话列表加载中…").assertIsDisplayed()
         compose.onNodeWithText("还没连上 Mac", substring = true).assertDoesNotExist()
 
-        compose.mainClock.advanceTimeBy(1_500)
+        snapshot = snapshot.copy(listWaitedOut = true)
+        compose.waitForIdle()
         compose.onNodeWithContentDescription("会话列表加载中…").assertDoesNotExist()
         compose.onNodeWithText("还没连上 Mac", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `空间页 连上后状态到了才说暂无空间`() {
+        var snapshot by mutableStateOf(Snapshot(connState = BridgeState.Ready))
+        compose.setContent { HerdrTheme { SpacesScreen(snapshot = snapshot, onOpenSpace = {}) } }
+        compose.onNodeWithContentDescription("空间列表加载中…").assertIsDisplayed()
+        compose.onNodeWithText("暂无空间").assertDoesNotExist()
+
+        snapshot = snapshot.copy(bridgeStatus = BridgeStatus(hcConnected = true, bridgeVersion = "1", hcVersion = "1"))
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("空间列表加载中…").assertDoesNotExist()
+        compose.onNodeWithText("暂无空间").assertIsDisplayed()
     }
 }

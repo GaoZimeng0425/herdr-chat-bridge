@@ -79,11 +79,7 @@ fun SessionCard(
     val usage = contextUsageFor(agent.contextUsedTokens, agent.contextWindowTokens)
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 3.dp)
-            .clip(S.rowCard) // 总规矩 7：按压反馈裁进 16dp 圆角
-            .background(C.Surf, S.rowCard),
+        modifier = modifier.rowCardShell(),
     ) {
         Row(
             modifier = Modifier

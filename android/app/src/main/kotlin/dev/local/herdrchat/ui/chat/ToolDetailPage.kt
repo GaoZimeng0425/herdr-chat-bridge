@@ -42,8 +42,8 @@ import dev.local.herdrchat.net.ToolDetail
 import dev.local.herdrchat.net.ToolDetailSection
 import dev.local.herdrchat.ui.HerdrIcons
 import dev.local.herdrchat.ui.SkeletonArea
-import dev.local.herdrchat.ui.SkeletonBar
 import dev.local.herdrchat.ui.SkeletonCodeLines
+import dev.local.herdrchat.ui.SkeletonText
 import dev.local.herdrchat.ui.markdown.Mono
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
@@ -248,12 +248,12 @@ internal fun ToolDetailContent(
 private fun DetailSkeleton(modifier: Modifier = Modifier) {
     SkeletonArea(
         "加载中…",
-        modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(S.toolDetailSectionGap + 8.dp),
+        modifier.fillMaxWidth().padding(start = 18.dp, top = 6.dp, end = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(S.toolDetailSectionGap),
     ) {
         DetailSkeletonSections.forEach { lines ->
-            Column(verticalArrangement = Arrangement.spacedBy(S.toolDetailTitleGap + 4.dp)) {
-                SkeletonBar(Modifier.width(44.dp), height = S.skeletonLineSmall)
+            Column(verticalArrangement = Arrangement.spacedBy(S.toolDetailTitleGap)) {
+                SkeletonText(Modifier.width(44.dp))
                 SkeletonCodeLines(lines)
             }
         }
