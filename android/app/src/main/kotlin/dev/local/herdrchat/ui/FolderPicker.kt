@@ -102,11 +102,11 @@ private fun FolderPickerBody(ui: FolderBrowserUi, onOpen: (String) -> Unit, onRe
     when {
         ui.skeleton -> FolderRowsSkeleton()
         listing != null -> Column {
-            ui.problem?.let { ProblemLine(it, onRetry) }
+            ui.problem?.let { ProblemCard(it, onRetry) }
             FolderList(listing, onOpen)
         }
         ui.problem != null -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-            ProblemLine(ui.problem, onRetry)
+            ProblemCard(ui.problem, onRetry)
             TextAction("从个人文件夹开始", onClick = { onOpen("") })
         }
     }
@@ -130,12 +130,11 @@ private fun FolderList(listing: FolderListing, onOpen: (String) -> Unit) {
             items(listing.folders, key = { "/$it" }) { name ->
                 FolderRow(name, HerdrIcons.Folder) { onOpen(listing.child(name)) }
             }
-            val note = when {
-                listing.folders.isEmpty() -> "里面没有文件夹"
-                listing.truncated -> "太多了，只列了前 ${listing.folders.size} 个"
-                else -> null
+            if (listing.folders.isEmpty()) {
+                item(key = "empty") { EmptyCard("里面没有文件夹", Modifier.padding(vertical = 3.dp), icon = HerdrIcons.Folder, compact = true) }
+            } else if (listing.truncated) {
+                item(key = "note") { Note("太多了，只列了前 ${listing.folders.size} 个") }
             }
-            if (note != null) item(key = "note") { Note(note) }
             // 滚到底时末行完整露在渐隐之上
             item(key = "end") { Box(Modifier.size(S.fadeListBottom)) }
         }
@@ -186,7 +185,8 @@ private fun FolderRowsSkeleton() {
 }
 
 @Composable
-private fun ProblemLine(reason: String, onRetry: () -> Unit) = TextAction("$reason · 点按重试", onRetry)
+private fun ProblemCard(reason: String, onRetry: () -> Unit) =
+    ErrorCard(reason, Modifier.padding(vertical = 3.dp), action = CardAction("重试", onRetry), compact = true)
 
 @Composable
 private fun Note(text: String) {

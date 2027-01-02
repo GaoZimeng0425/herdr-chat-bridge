@@ -21,6 +21,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.Text
@@ -507,7 +508,7 @@ fun FloatingGlassButton(
     }
 }
 
-/** 可点的一句次要文字（DESIGN.md `text-action`，「… · 点按重试」这类）：按压裁进圆角（总规矩 7）。 */
+/** 可点的一句次要文字（DESIGN.md `text-action`，「从个人文件夹开始」这类另一条路）：按压裁进圆角（总规矩 7）。 */
 @Composable
 fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Text(
