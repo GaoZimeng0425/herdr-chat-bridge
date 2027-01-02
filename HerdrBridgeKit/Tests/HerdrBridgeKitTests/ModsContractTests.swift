@@ -71,6 +71,7 @@ struct ModsContractTests {
       "tool", "id", "name", "input",  // 工具卡片（06 票）
       "door", "origin", "clipped",  // 原样转发的行（message-model 03）
       "commands", "description", "source",  // 斜杠命令清单（$.command.list()）
+      "model", "effort", "level", "at",  // 当前模型与 effort（model-effort-picker 01，跟着 hello）
       "limits", "percentUsed", "resetsAt",  // 账户用量（session-info 03，session.measure 的 rateLimits）
     ] {
       #expect(Self.script.contains("\(field):"), "Mods 的上报里找不到字段 \(field)")

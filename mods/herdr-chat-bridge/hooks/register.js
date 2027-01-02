@@ -8,6 +8,10 @@
 // 里面每次调用各报一条）。这一行算什么、怎么显示，一律归 bridge 的投影层，这里不做判断。
 // 0.11.0（message-model 09）起不做任何语义过滤：子代理的片段 / 工具 / 输入、以 / 开头的输入也照报，片段、工具、输入
 // 与 hello 的每块都带 agentId（主会话为 null）——要不要显示归投影层。只剩运输层的取舍：空白输入没有内容可转发，不报。
+// 当前模型与 effort（0.12.0，model-effort-picker 01）跟着 hello 走：{ model: { id, at }, effort: { level, model, at } }，
+// at = 看到它的时刻。来源：$.session.model()（会话开始、心跳、命令的行落下之后）、每次主会话请求实际带的 model / effort
+// （turn.step）、换档命令的输出行。变了就立刻再报一声 hello。不订 classic.SessionStart / classic.PostModelSwitch：
+// 内置安全插件越过 user 层 Mods 的 classic 事件（2027-01-02 在 2.1.358 上实测）。
 // 另有一份不是会话内容的清单：斜杠命令（commands：$.command.list() 的原样列表，每条说明截到 COMMAND_DESC_MAX 字）——
 // 会话启动、换会话、bridge 换地址、清单内容变了（/reload-plugins 等）时各报一次，手机 `/` 面板的数据源。
 // 还有账户用量（usage：session.measure 的 rateLimits 原样，5 小时 / 7 天窗口的已用百分比与重置时刻，session-info 03）——
@@ -36,7 +40,7 @@
 //     开着的会话靠它在一个间隔内重新被认出。
 
 const REPORT_VERSION = 1;
-const PLUGIN_VERSION = '0.11.0';
+const PLUGIN_VERSION = '0.12.0';
 const TOKEN_HEADER = 'X-Herdr-Mods-Token';
 // bridge 的地址与口令：Mac app 写在 Mods 目录里的生成文件
 const CONFIG_FILE = 'endpoint.json';
@@ -88,6 +92,50 @@ let lastUsageHash = null;
 let lastUsageAt = 0;
 // 用量读数没变也每隔这么久重报一次：bridge 记的测得时刻跟着往前走，手机上「N 分钟前更新」不把数据说旧
 const USAGE_REFRESH_MS = 60000;
+
+// 当前模型与 effort（还不知道的是 null）；sessionModel = 上一次从 $.session.model() 读到的——只有它变了才算换过模型，
+// Claude 这一轮自己换的（请求上看到的）不会被心跳读到的旧值盖回去
+const current = { model: null, effort: null };
+let sessionModel = null;
+
+// 读一下会话的模型；换过了返回 true（原模型的 effort 作废）
+async function readSessionModel($) {
+  let id;
+  try {
+    id = await $.session.model();
+  } catch (err) {
+    return false;
+  }
+  if (typeof id !== 'string' || !id || id === sessionModel) return false;
+  sessionModel = id;
+  current.model = { id: id, at: Date.now() };
+  if (current.effort && current.effort.model !== id) current.effort = null;
+  return true;
+}
+
+// 主会话一次请求实际带的模型与 effort；值变了返回 true（时刻每次请求都刷新）
+function noteRequest(model, effort) {
+  if (typeof model !== 'string' || !model) return false;
+  const at = Date.now();
+  let changed = !current.model || current.model.id !== model;
+  current.model = { id: model, at: at };
+  if (typeof effort === 'string' && effort) {
+    changed = changed || !current.effort || current.effort.level !== effort || current.effort.model !== model;
+    current.effort = { level: effort, model: model, at: at };
+  }
+  return changed;
+}
+
+// 空闲时在 Mac 上换 effort 只有命令的输出行可看
+function noteEffortLine(message) {
+  const content = message && message.content;
+  const text = typeof content === 'string' ? content
+    : Array.isArray(content) ? content.map((b) => (b && typeof b.text === 'string' ? b.text : '')).join('\n') : '';
+  const found = /^<local-command-stdout>Set effort level to (low|medium|high|xhigh|max)\b/.exec(text.trim());
+  if (!found || !current.model) return false;
+  current.effort = { level: found[1], model: current.model.id, at: Date.now() };
+  return true;
+}
 
 // bridge 那头的登记全部作废（换地址、发失败、换会话）：报到、命令清单、用量都要重新补
 function resetSyncState() {
@@ -230,7 +278,10 @@ function toolInput(e) {
 }
 
 function helloPayload($) {
-  return envelope('hello', { plugin: pluginInfo($), blocks: carriedBlocks() });
+  const extra = { plugin: pluginInfo($), blocks: carriedBlocks() };
+  if (current.model) extra.model = current.model;
+  if (current.effort) extra.effort = current.effort;
+  return envelope('hello', extra);
 }
 
 async function post($, payload) {
@@ -284,6 +335,7 @@ async function syncSession($, wait) {
   liveBlocks.clear();
   agentSteps.clear();
   resetSyncState();
+  await readSessionModel($);
   await send($, helloPayload($), wait);
   syncCommands($, true).catch(() => {});
   syncUsage($, true).catch(() => {});
@@ -429,6 +481,7 @@ function startHeartbeat($) {
         agentSteps.clear();
         resetSyncState();
       }
+      await readSessionModel($);
       send($, helloPayload($), false);
       await syncCommands($, false);
       // 用量没补报成功（bridge 刚换地址、上一次发失败）才再读一次；平时全靠 session.measure 推
@@ -501,7 +554,17 @@ export function register(on) {
     } catch (err) {
       // 转发出任何错都不挡会话
     }
-    return next(e);
+    const result = await next(e);
+    try {
+      // 换模型 / effort 的命令：行落下时已经换完，立刻报，不等下一次心跳
+      if (e.door === 'command' && !e.agentId) {
+        const switched = await readSessionModel($);
+        if ((noteEffortLine(e.message) || switched) && config && lastSid) send($, helloPayload($), false);
+      }
+    } catch (err) {
+      // 不挡会话
+    }
+    return result;
   });
 
   // 一次工具调用开始执行（06）。用户环境里模型调的是 REPL 外壳，tool.call 报的是脚本里每一次真正的调用
@@ -538,6 +601,7 @@ export function register(on) {
       try {
         await refreshConfig($);
         await syncSession($, false);
+        if (noteRequest(e.model, e.effort) && config && lastSid) send($, helloPayload($), false);
       } catch (err) {
         // 不挡请求
       }

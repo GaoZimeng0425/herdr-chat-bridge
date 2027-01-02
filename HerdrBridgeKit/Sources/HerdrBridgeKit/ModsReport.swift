@@ -90,6 +90,8 @@ public struct ModsRow: Sendable, Equatable {
 ///   其中的版本还用来判这条会话的 Mods 与 bridge 配不配套（实时会话台，mods-outdated）。
 ///   `blocks`（可省略 = 没有）= Mods 手上进行中的各块的**全文**，bridge 按这个集合对齐自己手上的：有块认不出
 ///   就整条认不出。每块带 `agentId`（0.11.0 起；子代理的块有值，缺省或 null = 主会话）。
+///   `model` = `{"id":"claude-opus-5-6","at":<毫秒>}`、`effort` = `{"level":"high","model":"claude-opus-5-6","at":<毫秒>}`
+///   （Mods 0.12.0，可省略）：Claude 此刻用的模型与 effort 和 Mods 看到它的时刻，换了就立刻再报一声 `hello`。
 /// - `delta`：一段正文（`kind = text`）或思考（`thinking`），接在 `step` 这一请求第 `block` 块的后面。
 ///   `block` 是响应里内容块的下标（有思考块时正文是 1）。思考片段可以是空串（Opus 5.5 / Sonnet 5.5 实测，05 票）。
 /// - `prompt`（05 票）：你发的一句话（`prompt.submit` 的原文；手机上发的经 hc 敲进终端，与 Mac 上敲的同一条路）。
@@ -145,6 +147,8 @@ public struct ModsReport: Sendable, Equatable {
   public var agentId: String?
   public var time: Date
   public var event: Event
+  /// 报到带来的当前模型与 effort（model-effort-picker 01）；别的事件、旧版 Mods 没有。
+  public var facts: ModelFacts?
 
   public init(
     sessionId: String, terminal: String? = nil, agentId: String? = nil, time: Date = Date(),
@@ -263,13 +267,15 @@ extension ModsReport {
     default:
       return nil
     }
-    return ModsReport(
+    var report = ModsReport(
       sessionId: sid,
       terminal: envelope["term"]?.string.flatMap { $0.isEmpty ? nil : $0 },
       agentId: envelope["agentId"]?.string.flatMap { $0.isEmpty ? nil : $0 },
       time: envelope["t"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date(),
       event: event
     )
+    if ev == "hello" { report.facts = ModelFacts.parse(envelope) }
+    return report
   }
 
   /// `{kind, percentUsed, resetsAt?}`：`resetsAt` 是 ISO 8601（带不带毫秒都认），给了却认不出算整项认不出。

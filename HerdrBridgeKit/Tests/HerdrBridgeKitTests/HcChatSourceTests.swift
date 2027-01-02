@@ -230,7 +230,12 @@ struct HcChatSourceTests {
     let source = HcChatSource(
       hc: hcClient, options: .init(claudeDir: claudeDir, compactionTailWaits: compactionTailWaits),
       live: makeLive?(hcClient, claudeDir))
-    let agents = HcAgentSource(hc: hcClient)
+    // 卡片与会话流用同一台实时会话台（生产里 BridgeRuntime 就是这么接的）
+    let live = await source.live
+    let agents = HcAgentSource(
+      hc: hcClient,
+      adapters: .claudeOnly(hc: hcClient, options: .init(claudeDir: claudeDir), live: live))
+    await live.setOnFactsChange { [agents] in await agents.refresh(terminal: $0) }
     await agents.start()
     var dropLiveFollow: (@Sendable () async -> Void)?
     if followLive { dropLiveFollow = await source.live.follow() }

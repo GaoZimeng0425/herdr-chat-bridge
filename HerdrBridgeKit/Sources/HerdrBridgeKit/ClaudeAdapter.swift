@@ -160,9 +160,14 @@ public actor ClaudeAdapter: AgentAdapter {
   /// 不堵住这个 actor 上的会话打开/翻页/取图（与 readProjected / readImage 同一口径）。
   nonisolated public func cardFacts(for row: HcTerminal) async -> CardFacts {
     let pid = row.foreground?.pid
+    var tail = deriveTranscriptTail(pid: pid, state: row.status?.state, claudeDir: options.claudeDir)
+    // 模型与 effort：Mods 报过当前值的，按时间与回复记录取新的（model-effort-picker 01）
+    if let pid, let facts = await live.modelFacts(terminal: row.address, pid: pid) {
+      tail = applyModelFacts(facts, to: tail, claudeDir: options.claudeDir)
+    }
     return CardFacts(
       hasTranscript: pid.map(hasTranscript) ?? false,
-      tail: deriveTranscriptTail(pid: pid, state: row.status?.state, claudeDir: options.claudeDir),
+      tail: tail,
       tools: Int32(row.tools ?? 0),
       cwd: pid.flatMap { sessionDirectory(pid: $0, claudeDir: options.claudeDir) })
   }

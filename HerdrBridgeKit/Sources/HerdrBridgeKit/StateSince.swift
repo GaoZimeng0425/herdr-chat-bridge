@@ -12,6 +12,9 @@ public struct TranscriptTail: Equatable, Sendable {
   public var contextUsedTokens: Int64
   /// 按模型短名查表得出的上下文窗口；查不到为 0。
   public var contextWindowTokens: Int64
+  /// `model` / `effort` 取自哪一刻的记录（epoch 毫秒），与 Mods 报的当前值比新旧用；取不到为 0。
+  public var modelAt: Int64 = 0
+  public var effortAt: Int64 = 0
 
   public init(
     stateSince: Int64 = 0,
@@ -51,13 +54,21 @@ public func deriveTranscriptTail(
   var model: String?
   var effort: String?
   var contextUsed: Int64?
+  var modelAt: Int64 = 0
+  var effortAt: Int64 = 0
   var replies = 0
   scanBack(path: path) { record, scanned in
     if scanned <= modelLookback, replies < modelLookbackReplies {
       if let obj = record.object {
         if obj["type"]?.string == "assistant", obj["isSidechain"]?.bool != true { replies += 1 }
-        if model == nil { model = assistantModel(obj) }
-        if effort == nil { effort = recordEffort(obj) }
+        if model == nil, let found = assistantModel(obj) {
+          model = found
+          modelAt = recordTime(record)
+        }
+        if effort == nil, let found = recordEffort(obj) {
+          effort = found
+          effortAt = recordTime(record)
+        }
         if contextUsed == nil { contextUsed = assistantContextUsed(obj) }
       }
     } else {
@@ -74,13 +85,20 @@ public func deriveTranscriptTail(
   let resolvedUsed = contextUsed ?? 0
   // 取不到用量（没有真实 usage 或为 0）时窗口一并置 0，避免客户端画出全空进度条
   let resolvedWindow = resolvedUsed > 0 ? contextWindowTokens(forModel: resolvedModel) : 0
-  return TranscriptTail(
+  var tail = TranscriptTail(
     stateSince: stateSince ?? 0,
     model: resolvedModel,
     effort: effort ?? "",
     contextUsedTokens: resolvedUsed,
     contextWindowTokens: resolvedWindow
   )
+  tail.modelAt = modelAt
+  tail.effortAt = effortAt
+  return tail
+}
+
+private func recordTime(_ record: HcJSON) -> Int64 {
+  record["timestamp"]?.string.flatMap(parseIsoMs) ?? 0
 }
 
 /// 这一行开启新的一轮（手机上的耗时签同一口径：`DisplayBlock.startsTurn`）。

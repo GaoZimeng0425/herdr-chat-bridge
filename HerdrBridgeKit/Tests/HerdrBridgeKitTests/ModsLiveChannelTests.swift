@@ -58,6 +58,7 @@ struct ModsLiveChannelTests {
     let log: LogBox
     let clock: Clock
     let chat: Bridge_V1_ChatService.Client<HTTP2ClientTransport.Posix>
+    let agents: Bridge_V1_AgentsService.Client<HTTP2ClientTransport.Posix>
     let hc: HcClient
     let base: HcChatSourceTests
 
@@ -184,7 +185,8 @@ struct ModsLiveChannelTests {
       ) { grpc in
         try await body(World(
           claudeDir: claudeDir, sessionId: sessionId, live: ref.value!, log: log, clock: clock,
-          chat: Bridge_V1_ChatService.Client(wrapping: grpc), hc: ref.hc!, base: base))
+          chat: Bridge_V1_ChatService.Client(wrapping: grpc),
+          agents: Bridge_V1_AgentsService.Client(wrapping: grpc), hc: ref.hc!, base: base))
       }
     }
   }

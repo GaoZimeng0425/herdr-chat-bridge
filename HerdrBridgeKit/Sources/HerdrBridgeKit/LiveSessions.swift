@@ -122,6 +122,10 @@ public actor LiveSessions {
   private var nextSubscriberOrder: UInt64 = 0
   /// 每个终端眼下对上的会话号（票 10）：换会话时据此清掉旧会话的条目；命令清单按它取。终端没了时清掉。
   private var terminalSessions: [String: String] = [:]
+  /// 每个终端上 Claude 此刻的模型与 effort（model-effort-picker 01）。按终端记（`/clear` 换了会话号仍沿用），
+  /// 带着前台进程号：同一终端里重开的另一个 Claude 不继承。
+  private var terminalFacts: [String: (pid: Int32, facts: ModelFacts)] = [:]
+  private var onFactsChange: (@Sendable (String) async -> Void)?
   /// 打开时对不上会话的流（Claude 刚起、进程文件还没写出来），按终端挂着等：这个终端第一次对上会话号时各自结束
   /// （手机重开就读到那条会话），终端没了时收到「终端没了」。
   private var awaitingSession: [String: [UUID: ProjectedSubscriber]] = [:]
@@ -155,6 +159,28 @@ public actor LiveSessions {
   private static let queueBytesLimit = 16 << 20
   private var draining = false
   private var dropHcChange: (@Sendable () async -> Void)?
+
+  // MARK: - 当前模型与 effort
+
+  /// 某个终端的当前值变了就叫一声（接到卡片重推上）。
+  public func setOnFactsChange(_ observer: @escaping @Sendable (String) async -> Void) {
+    onFactsChange = observer
+  }
+
+  /// 这个终端上进程号为 `pid` 的 Claude 报过的当前值；没报过为 nil。
+  func modelFacts(terminal: String, pid: Int32) -> ModelFacts? {
+    guard let held = terminalFacts[terminal], held.pid == pid else { return nil }
+    return held.facts
+  }
+
+  /// 返回值有没有变。
+  private func note(_ newer: ModelFacts, terminal: String) async -> Bool {
+    guard let pid = await hc.get(terminal)?.foreground?.pid else { return false }
+    var facts = terminalFacts[terminal].flatMap { $0.pid == pid ? $0.facts : nil } ?? ModelFacts()
+    guard facts.merge(newer) else { return false }
+    terminalFacts[terminal] = (pid, facts)
+    return true
+  }
 
   // MARK: - 上报
 
@@ -260,6 +286,11 @@ public actor LiveSessions {
       var entry = sessions[key] ?? Entry()
       for report in sequence { apply(report, to: &entry, terminal: terminal) }
       sessions[key] = entry
+      var changed = false
+      for facts in sequence.compactMap(\.facts) {
+        if await note(facts, terminal: terminal) { changed = true }
+      }
+      if changed { await onFactsChange?(terminal) }
     }
   }
 
@@ -525,6 +556,7 @@ public actor LiveSessions {
     // （投影层撤掉进行中的块、光标灭），不至于对着一条再也不会有事件的流干等
     let table = Dictionary(await hc.terminals().map { ($0.address, $0) }, uniquingKeysWith: { _, new in new })
     let tracked = Set(sessions.keys.map(\.terminal)).union(terminalSessions.keys).union(awaitingSession.keys)
+      .union(terminalFacts.keys)
     for terminal in tracked where kind == .snapshot || changed.contains(terminal) {
       if let row = table[terminal], row.state == .live, let pid = row.foreground?.pid {
         // pid 文件读不出来（正在改写、还没写出来）时拿不准，当它还在
@@ -532,6 +564,7 @@ public actor LiveSessions {
         continue
       }
       terminalSessions[terminal] = nil
+      terminalFacts[terminal] = nil
       for key in sessions.keys where key.terminal == terminal {
         guard let entry = sessions.removeValue(forKey: key) else { continue }
         for subscriber in entry.subscribers.values { subscriber.receive(.terminalGone) }
