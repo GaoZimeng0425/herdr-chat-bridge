@@ -10,7 +10,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.ImageRef
@@ -99,7 +98,7 @@ class ChatScreenImagesTest {
 
         val list = compose.onNode(hasScrollAction())
         repeat(15) {
-            list.performTouchInput { swipeDown() }
+            list.performTouchInput { swipeDownBetweenBars() }
             compose.waitForIdle()
         }
         assertEquals(listOf("t1" to toolImage), fetched)

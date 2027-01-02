@@ -22,7 +22,6 @@ import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import dev.local.herdrchat.chat.LiveBlock
@@ -383,7 +382,7 @@ class ChatScreenComposerAndWaitingTest {
         // 聚焦后在消息列表上下滑动：列表正常滚动
         input.requestFocus()
         compose.waitForIdle()
-        compose.onNode(hasScrollAction()).performTouchInput { swipeDown() }
+        compose.onNode(hasScrollAction()).performTouchInput { swipeDownBetweenBars() }
         compose.waitForIdle()
         compose.onNodeWithText("第 1 条消息").assertIsDisplayed()
     }

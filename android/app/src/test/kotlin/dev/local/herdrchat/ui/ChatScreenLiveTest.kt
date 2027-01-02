@@ -10,13 +10,12 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
-import androidx.compose.ui.test.swipeDown
-import androidx.compose.ui.test.swipeUp
 import dev.local.herdrchat.chat.LiveBlock
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.UiMessage
@@ -36,6 +35,7 @@ import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.math.abs
 
 /**
  * 进行中的正文在会话页上的行为（mods-live-channel 03）：接在列表末尾、高过视口时贴着尾部跟随、
@@ -119,8 +119,12 @@ class ChatScreenLiveTest {
     }
 
     /** [key] 是列表项的 key（消息编号 / `消息编号:段号` / 进行中的块），不是完整的 tag。 */
-    private fun tailGap(key: String): Float = list().fetchSemanticsNode().boundsInRoot.bottom -
+    private fun tailGap(key: String): Float = compose.messagesBottom() -
         compose.onNodeWithTag(blockTestTag(key)).fetchSemanticsNode().boundsInRoot.bottom
+
+    /** 末项停在底部预留之上（不在组合里也算不在末尾）。 */
+    private fun atTail(key: String): Boolean =
+        compose.onAllNodesWithTag(blockTestTag(key)).fetchSemanticsNodes().isNotEmpty() && abs(tailGap(key) - reserve()) <= 1f
 
     private fun assertAtTail(key: String) = assertEquals("末行要回到底部预留之上", reserve(), tailGap(key), 1f)
 
@@ -376,7 +380,7 @@ class ChatScreenLiveTest {
         compose.onNodeWithText("半截").assertIsDisplayed()
 
         // 往更早翻（带惯性，一路到顶）：末项连同末尾几条消息都滚出组合范围
-        list().performTouchInput { swipeDown() }
+        list().performTouchInput { swipeDownBetweenBars() }
         compose.waitForIdle()
         compose.onNodeWithText("半截").assertDoesNotExist()
         val anchor = compose.onNodeWithText("第 1 条消息").fetchSemanticsNode().boundsInRoot
@@ -388,7 +392,7 @@ class ChatScreenLiveTest {
         assertEquals("正在看的旧消息不该被挪动", anchor, compose.onNodeWithText("第 1 条消息").fetchSemanticsNode().boundsInRoot)
 
         // 翻回底部：接着跟
-        list().performTouchInput { swipeUp() }
+        list().performTouchInput { swipeUpBetweenBars() }
         compose.waitForIdle()
         compose.onNodeWithText("接着说的下一段").assertIsDisplayed()
 
@@ -402,7 +406,7 @@ class ChatScreenLiveTest {
     fun `往上翻时自己发一句 列表回到末尾`() {
         val snapshot = show(screen(40))
         compose.waitForIdle()
-        list().performTouchInput { swipeDown() }
+        list().performTouchInput { swipeDownBetweenBars() }
         compose.waitForIdle()
         compose.onNodeWithText("上一条回复的结尾").assertDoesNotExist()
 
@@ -596,9 +600,9 @@ class ChatScreenLiveTest {
             messages = base.messages + user("local:1", "第一句", SendState.Sending) + user("local:2", "第二句", SendState.Sending),
         )
         compose.waitForIdle()
-        list().performTouchInput { swipeDown() }
+        list().performTouchInput { swipeDownBetweenBars() }
         compose.waitForIdle()
-        list().performTouchInput { swipeDown() }
+        list().performTouchInput { swipeDownBetweenBars() }
         compose.waitForIdle()
         val anchor = compose.onNodeWithText("第 1 条消息").fetchSemanticsNode().boundsInRoot
 
@@ -617,7 +621,7 @@ class ChatScreenLiveTest {
 
         snapshot.value = base.copy(messages = base.messages + user("local:1", "手机发来的一句", SendState.Sending))
         compose.waitForIdle()
-        list().performTouchInput { swipeDown() }
+        list().performTouchInput { swipeDownBetweenBars() }
         compose.waitForIdle()
         val anchor = compose.onNodeWithText("第 1 条消息").fetchSemanticsNode().boundsInRoot
 
@@ -639,7 +643,7 @@ class ChatScreenLiveTest {
             messages = snapshot.value.messages.dropLast(1) + user("local:1", "会失败的一句", SendState.Failed),
         )
         compose.waitForIdle()
-        list().performTouchInput { swipeDown() }
+        list().performTouchInput { swipeDownBetweenBars() }
         compose.waitForIdle()
 
         // 点重试：失败的占位撤掉、重新占一条——块数和末块文本都没变，变的只是占位的 id；底下紧跟统一等待行
@@ -658,15 +662,16 @@ class ChatScreenLiveTest {
 
         // 慢拖（惯性很小、随距离慢变）不同的距离后松手：停在列表中段的任何位置都该留在原地。其中会经过一条
         // 8dp 宽的带——块间空隙落在离内容区底边 24–32dp 处，这时最后一个可见项不是末项
+        // 末条还在底部区背后透着也算「组合着、看得见」，要按它有没有整个沉到露出下沿之下判
         for (distance in 200..520 step 8) {
-            list.performTouchInput { swipeUp() }
+            list.performTouchInput { swipeUpBetweenBars() }
             compose.waitForIdle()
             compose.onNodeWithText("上一条回复的结尾").assertIsDisplayed()
 
             list.performTouchInput { swipe(Offset(centerX, centerY), Offset(centerX, centerY + distance.toFloat()), 800L) }
             compose.waitForIdle()
 
-            compose.onNodeWithText("上一条回复的结尾").assertIsNotDisplayed()
+            assertTrue("拖了 $distance px 被拉回了底部", !atTail("m60:0"))
         }
     }
 }

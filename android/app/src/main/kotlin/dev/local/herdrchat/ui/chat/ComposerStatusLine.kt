@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.HazeState
 import dev.local.herdrchat.chat.AgentKind
 import dev.local.herdrchat.chat.ContextTone
 import dev.local.herdrchat.chat.ContextUsage
@@ -38,6 +39,8 @@ import dev.local.herdrchat.chat.UsageBrief
 import dev.local.herdrchat.chat.usageBriefsFor
 import dev.local.herdrchat.net.AccountUsage
 import dev.local.herdrchat.ui.UsageBar
+import dev.local.herdrchat.ui.blockTouches
+import dev.local.herdrchat.ui.frosted
 import dev.local.herdrchat.ui.rememberTickingNow
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
@@ -49,14 +52,14 @@ import kotlin.math.roundToInt
  * 额度是 Claude 账户的，别的 agent 不显示。钟与键盘都在这里读，不带着整个会话页重组。
  */
 @Composable
-fun ComposerStatus(status: SessionStatus?, usage: AccountUsage?, onClick: () -> Unit) {
+fun ComposerStatus(status: SessionStatus?, usage: AccountUsage?, haze: HazeState, onClick: () -> Unit) {
     if (rememberKeyboardUp()) return
     val quotas = if (status?.kind == AgentKind.ClaudeCode) {
         usageBriefsFor(usage, rememberTickingNow(QUOTA_REFRESH_MS, System::currentTimeMillis))
     } else {
         emptyList()
     }
-    ComposerStatusLine(status, quotas, onClick)
+    ComposerStatusLine(status, quotas, onClick, backdrop = Modifier.frosted(haze, S.pill).blockTouches())
 }
 
 private const val QUOTA_REFRESH_MS = 30_000L
@@ -67,13 +70,21 @@ private const val QUOTA_REFRESH_MS = 30_000L
  * 放不下时先省略模型名，其余按内容定宽。
  */
 @Composable
-fun ComposerStatusLine(status: SessionStatus?, quotas: List<UsageBrief>, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ComposerStatusLine(
+    status: SessionStatus?,
+    quotas: List<UsageBrief>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** 字底下垫的东西：会话页垫一条磨砂小胶囊，免得和滚过的消息混在一起。 */
+    backdrop: Modifier = Modifier,
+) {
     val usage = status?.usage
     if (status?.model.isNullOrEmpty() && status?.effort.isNullOrEmpty() && usage == null && quotas.isEmpty()) return
     Row(
         modifier
             .fillMaxWidth()
             .padding(start = S.composerStatusSide, end = S.composerStatusSide, bottom = S.composerStatusBottom)
+            .then(backdrop)
             .clip(S.childRow)
             .clickable(onClickLabel = "会话信息", onClick = onClick)
             .padding(horizontal = S.composerStatusPadX, vertical = S.composerStatusPadY)

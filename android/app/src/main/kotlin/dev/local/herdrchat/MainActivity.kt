@@ -1,16 +1,20 @@
 package dev.local.herdrchat
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -78,6 +82,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 全屏绘制（frosted-chat）：内容铺到状态栏、导航栏底下，两条系统栏透明；要不要让开由各页自己定——
+        // 会话页滚到底下，其余页面用 safeDrawingPadding 留在里面
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
         // Android 12+ 系统启动页默认退场带 fade / 下沉动画，直接移除以避免和首帧纯黑底之间闪烁
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { splashView ->
@@ -131,6 +141,12 @@ class MainActivity : ComponentActivity() {
         /** widget 行点击直达的 extra 键（StatusWidget PendingIntent 同键，改名两端同 commit）。 */
         const val EXTRA_TERMINAL = "terminal"
     }
+}
+
+/** 会话页之外的整页：留在系统栏、刘海与软键盘之内。 */
+@Composable
+private fun InsideBars(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().safeDrawingPadding()) { content() }
 }
 
 // 用户拍板：不要任何动画——所有转场 None（瞬切）
@@ -246,17 +262,21 @@ fun RootNav(
                     popExitTransition = noExit,
                 ) {
                     composable<Onboarding> {
-                        OnboardingScreen(
-                            snapshot = snapshot,
-                            onConnect = vm::connect,
-                            onScanPair = { nav.navigate(ScanPair) },
-                        )
+                        InsideBars {
+                            OnboardingScreen(
+                                snapshot = snapshot,
+                                onConnect = vm::connect,
+                                onScanPair = { nav.navigate(ScanPair) },
+                            )
+                        }
                     }
                     composable<ScanPair> {
-                        ScanPairScreen(
-                            onBack = { nav.popBackStack() },
-                            onConnect = { pairing -> vm.connect(pairing) },
-                        )
+                        InsideBars {
+                            ScanPairScreen(
+                                onBack = { nav.popBackStack() },
+                                onConnect = { pairing -> vm.connect(pairing) },
+                            )
+                        }
                     }
                     composable<Main> {
                         // 收窄（跨断点回到手机）时左栏开着搜索：改由 Search 路由接管（同 Space / Chat 的跨断点衔接）
@@ -297,12 +317,14 @@ fun RootNav(
                         )
                     }
                     composable<Usage> {
-                        UsageScreen(
-                            usage = snapshot.accountUsage,
-                            reminder = snapshot.usageReminder,
-                            onReminderChange = vm::setUsageReminder,
-                            onBack = { nav.popBackStack() },
-                        )
+                        InsideBars {
+                            UsageScreen(
+                                usage = snapshot.accountUsage,
+                                reminder = snapshot.usageReminder,
+                                onReminderChange = vm::setUsageReminder,
+                                onBack = { nav.popBackStack() },
+                            )
+                        }
                     }
                     composable<Search> {
                         // 展开（跨断点）时的 push 残流：记回 shell 状态后由双栏左栏接管（同 Space / Chat 路由）
@@ -313,12 +335,14 @@ fun RootNav(
                                 nav.popBackStack()
                             }
                         }
-                        SearchScreen(
-                            snapshot = snapshot,
-                            onBack = { nav.popBackStack() },
-                            onOpen = { agent -> nav.navigate(agentRoute(agent)) },
-                            onOpenSpace = { nav.navigate(Space(it)) },
-                        )
+                        InsideBars {
+                            SearchScreen(
+                                snapshot = snapshot,
+                                onBack = { nav.popBackStack() },
+                                onOpen = { agent -> nav.navigate(agentRoute(agent)) },
+                                onOpenSpace = { nav.navigate(Space(it)) },
+                            )
+                        }
                     }
                     composable<Space> { entry ->
                         val space = entry.toRoute<Space>()
@@ -329,7 +353,7 @@ fun RootNav(
                                 nav.popBackStack()
                             }
                         }
-                        Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                             SpaceInnerScreen(snapshot, space = space.key, onBack = { nav.popBackStack() }, onOpen = { agent ->
                                 nav.navigate(agentRoute(agent))
                             })
@@ -387,12 +411,14 @@ fun RootNav(
                         val route = entry.toRoute<TerminalScreen>()
                         // 进入页面时读一次屏；之后只由「刷新」钮触发（不自动轮询）
                         LaunchedEffect(route.terminal) { vm.loadTerminalScreen(route.terminal) }
-                        TerminalScreenView(
-                            title = snapshot.agents.firstOrNull { it.terminal == route.terminal }?.title?.ifBlank { null } ?: route.terminal,
-                            state = if (snapshot.terminalScreenTerminal == route.terminal) snapshot.terminalScreen else TerminalScreenUi.Loading,
-                            onRefresh = { vm.loadTerminalScreen(route.terminal) },
-                            onBack = { nav.popBackStack() },
-                        )
+                        InsideBars {
+                            TerminalScreenView(
+                                title = snapshot.agents.firstOrNull { it.terminal == route.terminal }?.title?.ifBlank { null } ?: route.terminal,
+                                state = if (snapshot.terminalScreenTerminal == route.terminal) snapshot.terminalScreen else TerminalScreenUi.Loading,
+                                onRefresh = { vm.loadTerminalScreen(route.terminal) },
+                                onBack = { nav.popBackStack() },
+                            )
+                        }
                     }
                 }
             }

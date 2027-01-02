@@ -108,9 +108,11 @@ object S {
     val gapInline = 13.dp // spacing.gap-inline：头像槽与内容列的间距（同上收编）
     val textField = RoundedCornerShape(16.dp) // rounded.text-field：文本输入框圆角
     val fadeListTop = 20.dp // fade.list-top：列表上缘渐隐
-    val fadeListBottom = 28.dp // fade.list-bottom：列表下缘渐隐（fadingEdges 的刻度；聊天列表底部预留要盖过它）
+    val fadeListBottom = 28.dp // fade.list-bottom：列表下缘渐隐（fadingEdges 的刻度）
+    val frostBlur = 24.dp // frost.blur：磨砂玻璃的模糊半径
+    val frostFade = 16.dp // frost.fade：通栏顶栏下沿的渐隐
     val chatListSide = 18.dp // spacing.chat-list-side：聊天列表左右内距（骨架屏同用）
-    val chatListBottom = fadeListBottom + 6.dp // spacing.chat-list-bottom：聊天列表底部预留（渐隐高度 + 余量 6，滚到底时末块完整露出渐隐之上）
+    val chatListBottom = 6.dp // spacing.chat-list-bottom：聊天列表末块与底部区之间的余量（另加底部区实测高度）
     val cursorWidth = 2.dp // spacing.streaming-cursor-width：打字光标竖条宽（mods-live-channel 07）
 
     // spacing.user-rail-*：会话页左缘指示条

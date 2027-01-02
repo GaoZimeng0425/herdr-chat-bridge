@@ -1,10 +1,7 @@
 package dev.local.herdrchat.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -12,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.chat.displayBlocks
 import dev.local.herdrchat.net.AccountUsage
@@ -22,7 +20,6 @@ import dev.local.herdrchat.ui.chat.CHAT_HEADER_TAG
 import dev.local.herdrchat.ui.chat.COMPOSER_STATUS_TAG
 import dev.local.herdrchat.ui.chat.SESSION_INFO_TAG
 import dev.local.herdrchat.ui.theme.HerdrTheme
-import dev.local.herdrchat.ui.theme.S
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -121,11 +118,15 @@ class ChatScreenBehaviorTest {
         compose.mainClock.advanceTimeByFrame()
 
         compose.onNode(hasText("第 30 条消息", substring = true)).assertIsDisplayed()
-        compose.onNodeWithText("第 29 条消息").assertIsNotDisplayed()
+        // 末块从消息露出来的上沿起：上一块只可能在顶栏底下透着，不占消息区
+        val lastTop = compose.onNodeWithTag(blockTestTag("m30:0")).fetchSemanticsNode().positionInRoot.y
+        val headerBottom = compose.onNodeWithTag(CHAT_HEADER_TAG).fetchSemanticsNode().boundsInRoot.bottom
+        val slack = with(compose.density) { 40.dp.toPx() } // 顶栏的内距与渐隐
+        assertTrue("末块顶 $lastTop px 离顶栏底 $headerBottom px 太远", lastTop <= headerBottom + slack)
     }
 
     @Test
-    fun `滚到底时最新一块完整露出在底部渐隐之上`() {
+    fun `滚到底时最新一块完整露在输入框之上`() {
         val snapshot = snapshot(count = 30)
         show(snapshot)
         compose.waitForIdle()
@@ -133,11 +134,9 @@ class ChatScreenBehaviorTest {
         // 按整块底缘算（含气泡内边距与耗时小签），不是按里面的文字——文字高出块底一截，
         // 拿文字量会放过「块底压进渐隐」
         val lastBlockKey = displayBlocks(snapshot.messages).last().key
-        val listBottom = compose.onNode(hasScrollAction() and hasAnyDescendant(hasText("第 30 条消息")))
-            .fetchSemanticsNode().boundsInRoot.bottom
         val blockBottom = compose.onNodeWithTag(blockTestTag(lastBlockKey)).fetchSemanticsNode().boundsInRoot.bottom
-        val fade = with(compose.density) { S.fadeListBottom.toPx() } // 落在这段高度里的内容会被淡出
-        assertTrue("末块底距列表底 ${listBottom - blockBottom}px，不足渐隐高度 $fade px", listBottom - blockBottom >= fade)
+        val bottomBar = compose.messagesBottom() // 消息滚到它底下就被挡住了
+        assertTrue("末块底 $blockBottom px 压进了底部区（顶边 $bottomBar px）", blockBottom <= bottomBar)
     }
 
     @Test
