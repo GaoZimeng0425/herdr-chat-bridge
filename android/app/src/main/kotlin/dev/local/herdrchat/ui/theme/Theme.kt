@@ -137,6 +137,8 @@ object S {
     val sheetGrabWidth = 36.dp // spacing.sheet-grab：底部抽屉顶端拖拽把手宽（全圆；session-info 02）
     val sheetGrabHeight = 4.dp // spacing.sheet-grab：同上，把手高
     val infoRowV = 8.dp // spacing.info-row：会话信息抽屉每行上下内距（session-info 02）
+    val statusCardMax = 320.dp // spacing.status-card-max：报错卡 / 空白卡最大宽
+    val statusCardIcon = 40.dp // spacing.status-card-icon：卡上图标的圆底
     val contextRing = 36.dp // spacing.context-ring：会话卡左侧上下文环的外径（占原空间头像的位置；moshi-parity 04 换掉底部 3dp 横条）
     val contextRingStroke = 3.dp // spacing.context-ring-stroke：上下文环的线宽（轨道与弧同宽，弧圆头）
     val identityDot = 8.dp // spacing.identity-dot：会话卡第二行行首的空间身份点（头像换成环后身份色挪到这里；同名同色）

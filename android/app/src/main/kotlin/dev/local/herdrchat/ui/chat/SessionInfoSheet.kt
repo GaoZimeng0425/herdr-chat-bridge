@@ -17,6 +17,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -33,6 +34,8 @@ import dev.local.herdrchat.chat.InfoRow
 import dev.local.herdrchat.chat.sessionInfoRows
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.SessionInfo
+import dev.local.herdrchat.ui.CardAction
+import dev.local.herdrchat.ui.ErrorCard
 import dev.local.herdrchat.ui.SkeletonArea
 import dev.local.herdrchat.ui.SkeletonText
 import dev.local.herdrchat.ui.rememberTickingNow
@@ -43,8 +46,8 @@ import kotlinx.coroutines.CancellationException
 
 /**
  * 会话信息抽屉连同它的取数（session-info 02）：[open] 时弹出；打开那一刻取一次 bridge 那几项，开着时这条会话的
- * turn / 状态变了（Watch 推来的 [agent] 变化）再取一次，关着不取、无定时器。取失败保持已有显示（只有 Agent
- * 那几行或上一次的结果），不出错误态。[load] 为 null = 只显示 Agent 那几行。
+ * turn / 状态变了（Watch 推来的 [agent] 变化）再取一次，关着不取、无定时器。取失败时手上有上一次的结果就
+ * 留着，一次都没取到过就在 Agent 那几行下面出报错卡。[load] 为 null = 只显示 Agent 那几行。
  */
 @Composable
 fun SessionInfoDrawer(
@@ -54,13 +57,14 @@ fun SessionInfoDrawer(
     onDismiss: () -> Unit,
 ) {
     var info by remember(agent?.terminal) { mutableStateOf<SessionInfo?>(null) }
-    // 头一次取还没有结果：bridge 那几行先摆骨架。取失败也算有结果，骨架收掉、不出错误态
+    // 头一次取还没有结果：bridge 那几行先摆骨架
     var pending by remember(agent?.terminal) { mutableStateOf(load != null) }
-    LaunchedEffect(open) {
-        // 上回没取到、这回重新打开：再等一次
+    var attempt by remember(agent?.terminal) { mutableIntStateOf(0) }
+    LaunchedEffect(open, attempt) {
+        // 上回没取到，这回重新打开或点了重试：再等一次
         if (open && info == null) pending = load != null
     }
-    LaunchedEffect(open, agent?.terminal, agent?.turn, agent?.state) {
+    LaunchedEffect(open, attempt, agent?.terminal, agent?.turn, agent?.state) {
         val terminal = agent?.terminal
         if (open && terminal != null && load != null) {
             try {
@@ -76,7 +80,12 @@ fun SessionInfoDrawer(
     if (open && agent != null) {
         // 开着时跟着本地钟走：会话时长往前走，缓存到点自己翻成「已过期」
         val nowMs = rememberTickingNow(INFO_CLOCK_MS, System::currentTimeMillis)
-        SessionInfoSheet(rows = sessionInfoRows(agent, info, nowMs), pending = pending, onDismiss = onDismiss)
+        SessionInfoSheet(
+            rows = sessionInfoRows(agent, info, nowMs),
+            pending = pending,
+            onRetry = if (load != null && !pending && info == null) ({ attempt++ }) else null,
+            onDismiss = onDismiss,
+        )
     }
 }
 
@@ -86,7 +95,7 @@ fun SessionInfoDrawer(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SessionInfoSheet(rows: List<InfoRow>, pending: Boolean, onDismiss: () -> Unit) {
+fun SessionInfoSheet(rows: List<InfoRow>, pending: Boolean, onRetry: (() -> Unit)?, onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -94,7 +103,7 @@ fun SessionInfoSheet(rows: List<InfoRow>, pending: Boolean, onDismiss: () -> Uni
         containerColor = C.Sheet,
         dragHandle = { SheetGrab() },
     ) {
-        SessionInfoContent(rows, pending = pending)
+        SessionInfoContent(rows, pending = pending, onRetry = onRetry)
     }
 }
 
@@ -109,9 +118,14 @@ internal fun SheetGrab() {
     )
 }
 
-/** 抽屉正文：标题 + 逐行键值（不加分割线）；[pending] = bridge 那几行还在取，先接几行骨架。 */
+/** 抽屉正文：标题 + 逐行键值（不加分割线）；[pending] = bridge 那几行还在取，先接几行骨架；[onRetry] 非空 = 没取到，接报错卡。 */
 @Composable
-fun SessionInfoContent(rows: List<InfoRow>, modifier: Modifier = Modifier, pending: Boolean = false) {
+fun SessionInfoContent(
+    rows: List<InfoRow>,
+    modifier: Modifier = Modifier,
+    pending: Boolean = false,
+    onRetry: (() -> Unit)? = null,
+) {
     Column(
         modifier
             .fillMaxWidth()
@@ -122,6 +136,9 @@ fun SessionInfoContent(rows: List<InfoRow>, modifier: Modifier = Modifier, pendi
         Column(Modifier.padding(top = 6.dp)) {
             rows.forEach { InfoLine(it) }
             if (pending) InfoSkeleton()
+            if (onRetry != null) {
+                ErrorCard("其余几项没取到", Modifier.padding(top = 8.dp), action = CardAction("重试", onRetry), compact = true)
+            }
         }
     }
 }
@@ -172,9 +189,9 @@ private const val INFO_CLOCK_MS = 30_000L
 // —— Roborazzi 基线：全项（含跳过确认标红、技能折行）与只有 Agent 那几项 ——
 
 @Composable
-private fun sessionInfoPreview(rows: List<InfoRow>, pending: Boolean = false) {
+private fun sessionInfoPreview(rows: List<InfoRow>, pending: Boolean = false, onRetry: (() -> Unit)? = null) {
     HerdrTheme {
-        SessionInfoContent(rows, Modifier.background(C.Sheet, S.confirmPanelTop).padding(top = 16.dp), pending)
+        SessionInfoContent(rows, Modifier.background(C.Sheet, S.confirmPanelTop).padding(top = 16.dp), pending, onRetry)
     }
 }
 
@@ -218,4 +235,14 @@ internal fun SessionInfoPending() = sessionInfoPreview(
         InfoRow("上下文", "18%（180k / 1M）"),
     ),
     pending = true,
+)
+
+@Preview(widthDp = 390)
+@Composable
+internal fun SessionInfoFailed() = sessionInfoPreview(
+    listOf(
+        InfoRow("模型", "sonnet-5-5 · low"),
+        InfoRow("上下文", "18%（180k / 1M）"),
+    ),
+    onRetry = {},
 )

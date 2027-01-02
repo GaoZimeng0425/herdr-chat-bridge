@@ -159,7 +159,7 @@ class SessionCardBehaviorTest {
         compose.onNodeWithText("reviewer · 两轴评审").performClick()
         compose.waitForIdle()
         assertEquals(Chat("c1"), route)
-        compose.onNodeWithText("空会话 · 从手机发第一句").assertIsDisplayed()
+        compose.onNodeWithText("空会话").assertIsDisplayed()
 
         // 2. 返回列表，点普通程序子会话 → 进只读终端画面并读一次屏
         compose.onNodeWithContentDescription("返回").performClick()

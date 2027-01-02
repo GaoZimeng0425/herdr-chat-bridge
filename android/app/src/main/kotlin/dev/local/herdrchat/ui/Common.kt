@@ -10,9 +10,7 @@ import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -23,7 +21,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.Text
@@ -275,30 +272,38 @@ fun IconBadge(icon: ImageVector, contentDescription: String?, modifier: Modifier
     }
 }
 
-/** 一个会话都没有时的空态文案（Inbox 与空词搜索页共用）：说清是没连上、hc 没通，还是真没有会话。 */
-fun noSessionsText(snapshot: Snapshot): String = when {
-    snapshot.connState == BridgeState.Ready && snapshot.bridgeStatus?.hcConnected == false ->
-        "hc 未连接（到 Mac 上检查 Herdr 是否在运行）"
-    snapshot.connState == BridgeState.Ready -> "暂无 agent（Herdr 里没有在跑的 Claude Code、omp 或 opencode）"
-    snapshot.connState == BridgeState.Unauthorized -> "Mac 不认这台手机的令牌（在设置里断开，再扫一次配对二维码）"
-    snapshot.connState == BridgeState.Connecting -> "还没连上 Mac，正在重试（看看 Mac 有没有开着、网络通不通）"
-    else -> "未连接"
-}
-
-/** 一个会话都没有时整区的状态（Inbox 与空词搜索页共用）：列表还在来的路上是骨架屏，其余是 [noSessionsText] 空态。 */
+/** 一个会话都没有时整区的状态（Inbox、搜索页、空间内页共用）：列表还在来的路上是骨架屏，连不上是报错卡，真没有是空白卡。 */
 @Composable
 fun NoSessionsState(snapshot: Snapshot) {
-    if (snapshot.listPending) SessionListSkeleton() else EmptyState(noSessionsText(snapshot))
+    if (snapshot.listPending) {
+        SessionListSkeleton()
+    } else {
+        ListCard(snapshot) { EmptyCard("还没有会话", detail = "Herdr 里没有在跑的 Claude Code、omp 或 opencode") }
+    }
 }
 
 /** 一个空间都没有时整区的状态：同 [NoSessionsState]；连上了、hc 也在，才说「暂无空间」。 */
 @Composable
 fun NoSpacesState(snapshot: Snapshot) {
-    val connected = snapshot.connState == BridgeState.Ready && snapshot.bridgeStatus?.hcConnected != false
+    if (snapshot.listPending) {
+        SpaceListSkeleton()
+    } else {
+        ListCard(snapshot) { EmptyCard("暂无空间", detail = "在 Herdr 里新建一个，或点右下角的 +", icon = HerdrIcons.Spaces) }
+    }
+}
+
+/** 列表为什么是空的：连接有问题就是报错卡，没问题才是 [empty]。 */
+@Composable
+private fun ListCard(snapshot: Snapshot, empty: @Composable () -> Unit) = CardArea {
     when {
-        snapshot.listPending -> SpaceListSkeleton()
-        connected -> EmptyState("暂无空间")
-        else -> EmptyState(noSessionsText(snapshot))
+        snapshot.connState == BridgeState.Ready && snapshot.bridgeStatus?.hcConnected == false ->
+            ErrorCard("hc 未连接", detail = "到 Mac 上检查 Herdr 是否在运行")
+        snapshot.connState == BridgeState.Ready -> empty()
+        snapshot.connState == BridgeState.Unauthorized ->
+            ErrorCard("Mac 不认这台手机的令牌", detail = "在设置里断开，再扫一次配对二维码")
+        snapshot.connState == BridgeState.Connecting ->
+            ErrorCard("还没连上 Mac", detail = "正在重试。看看 Mac 有没有开着、网络通不通")
+        else -> ErrorCard("未连接", detail = "到设置里看看连的是哪台 Mac")
     }
 }
 
@@ -308,42 +313,6 @@ internal fun isListComing(connState: BridgeState, bridgeStatus: BridgeStatus?): 
 
 /** 空列表该摆骨架屏：还在来的路上，也没等太久。 */
 private val Snapshot.listPending: Boolean get() = isListComing(connState, bridgeStatus) && !listWaitedOut
-
-/** 空态占位。 */
-@Composable
-fun EmptyState(text: String) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(text, fontSize = 13.sp, color = C.T2)
-        }
-    }
-}
-
-/**
- * 转圈 + 说明，整区居中（DESIGN.md loading-state）：只给「还没有内容可占位、又要等好几秒」的情形，说清在等什么——
- * 现在只有新建的会话等 Claude Code 启动。等内容用骨架屏（总规矩 8，`ui/Skeleton.kt`）。
- */
-@Composable
-fun LoadingState(text: String, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingRow(text) }
-}
-
-/** 「转圈 + 说明」那一行，包裹内容：会话页顶部的悬浮胶囊直接用它。 */
-@Composable
-fun LoadingRow(text: String, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(16.dp),
-            strokeWidth = 2.dp,
-            color = C.Tint,
-        )
-        Text(text, fontSize = 13.sp, color = C.T2)
-    }
-}
 
 // —— space 身份色（DESIGN.md identity-palette，同名稳定） ——
 

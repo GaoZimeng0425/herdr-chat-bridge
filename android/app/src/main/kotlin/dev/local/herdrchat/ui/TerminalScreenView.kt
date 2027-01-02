@@ -3,7 +3,6 @@ package dev.local.herdrchat.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,8 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -86,32 +83,12 @@ fun TerminalScreenView(
                 TerminalScreenUi.Loading -> Box(Modifier.terminalFrame()) {
                     SkeletonArea("正在读取终端画面…") { SkeletonCodeLines(TerminalSkeletonLines, raised = true) }
                 }
-                is TerminalScreenUi.Failed -> {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(
-                            state.message.ifBlank { "读取终端画面失败" },
-                            fontSize = 13.sp,
-                            color = C.T2,
-                        )
-                        Button(
-                            onClick = onRefresh,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = C.Light,
-                                contentColor = C.OnLight,
-                            ),
-                            modifier = Modifier.padding(top = 12.dp),
-                        ) {
-                            Text("重试")
-                        }
-                    }
+                is TerminalScreenUi.Failed -> CardArea {
+                    ErrorCard("读不到终端画面", detail = state.message.ifBlank { null }, action = CardAction("重试", onRefresh))
                 }
                 is TerminalScreenUi.Ready -> {
                     if (state.text.isBlank()) {
-                        EmptyState("（终端暂无输出）")
+                        CardArea { EmptyCard("终端还没有输出", icon = HerdrIcons.ToolCommand) }
                     } else {
                         Box(
                             modifier = Modifier.terminalFrame(

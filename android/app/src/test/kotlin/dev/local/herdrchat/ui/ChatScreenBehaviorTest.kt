@@ -40,9 +40,10 @@ class ChatScreenBehaviorTest {
     private val compose = createComposeRule()
 
     @Test
-    fun `刚新建的会话转圈处说正在启动`() {
+    fun `刚新建的会话 骨架屏上浮着提示说正在启动`() {
         show(Snapshot(openTerminal = "t1", loading = true, startingTerminal = "t1"))
         compose.onNodeWithText("正在启动 Claude Code…").assertIsDisplayed()
+        compose.onNodeWithContentDescription("会话加载中…").assertExists()
     }
 
     @Test

@@ -88,7 +88,7 @@ fun SpaceRow(space: Space, onClick: () -> Unit) {
 
 /**
  * 空间内会话列表：复用 Inbox 分组（+ tab 号序），顶层卡带单层子会话。
- * `space` 是空间的身份（见 chat 包的 `spaceKey`）；空间已经不在列表里时只剩标题和空列表。
+ * `space` 是空间的身份（见 chat 包的 `spaceKey`）；空间已经不在列表里、或里面没有会话时是空白卡。
  */
 @Composable
 fun SpaceInnerScreen(snapshot: Snapshot, space: String, onBack: () -> Unit, onOpen: (Agent) -> Unit) {
@@ -108,6 +108,10 @@ fun SpaceInnerScreen(snapshot: Snapshot, space: String, onBack: () -> Unit, onOp
         if (snapshot.spaces.isEmpty()) {
             // 进程被回收后直接恢复到这一页：列表还没来，不留空白
             NoSessionsState(snapshot)
+        } else if (target == null) {
+            CardArea { EmptyCard("这个空间已经不在了", icon = HerdrIcons.Spaces) }
+        } else if (groups.isEmpty()) {
+            CardArea { EmptyCard("这个空间里没有会话", detail = "点右下角的 + 新建一个") }
         } else {
             LazyColumn(
                 modifier = Modifier.fadingEdges(),

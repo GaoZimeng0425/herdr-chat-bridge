@@ -46,7 +46,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -285,49 +284,20 @@ fun ChatScreen(
                 .blurOnPress(),
         ) {
             when {
-                snapshot.openFailed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("会话加载失败", fontSize = 13.sp, color = C.T2)
-                        snapshot.openError?.let { reason ->
-                            Text(
-                                reason,
-                                fontSize = 13.sp,
-                                color = C.T2,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(start = 32.dp, top = 8.dp, end = 32.dp),
-                            )
-                        }
-                        Text(
-                            "重试",
-                            fontSize = 13.sp,
-                            color = C.Tint,
-                            modifier = Modifier.padding(top = 10.dp).clickable { onReopen() },
-                        )
-                    }
+                snapshot.openFailed -> CardArea {
+                    ErrorCard("会话加载失败", detail = snapshot.openError, action = CardAction("重试", onReopen))
                 }
-                // 新建的会话要等 Claude Code 启动，得说清在等什么；平时打开就先摆骨架
-                snapshot.loading -> if (snapshot.starting) LoadingState("正在启动 Claude Code…") else ChatSkeleton()
-                // 看不到内容的三种情况（没接入 / 没接上 / 不可用）：整串必然是空的——说实话，不说「从手机发第一句」；
-                // 字色用 secondary：暗底上要读得清（agent-adapters 02，用户对低对比敏感）
-                notice != null && blocks.isEmpty() && live.isEmpty() ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            notice,
-                            fontSize = 13.sp,
-                            color = C.T2,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 32.dp),
-                        )
-                    }
+                snapshot.loading -> {
+                    ChatSkeleton()
+                    // 新建的会话要等 Claude Code 启动好几秒，得说清在等什么
+                    if (snapshot.starting) LoadingToast("正在启动 Claude Code…", Modifier.align(Alignment.TopCenter))
+                }
+                // 看不到内容的三种情况（没接入 / 没接上 / 不可用）：整串必然是空的——说实话，不说「从手机发第一句」
+                notice != null && blocks.isEmpty() && live.isEmpty() -> CardArea { ErrorCard("看不到内容", detail = notice) }
                 // 列表是空的、且末尾既没有光标也没有等待行（列表为空而 Mods 报在回复时光标单独一行，
                 // 不能被「空会话」占位吞掉）才是空会话
                 blocks.isEmpty() && live.isEmpty() && cursorAt == CursorAt.None && !waitingReply ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            // 字色同上面的提示（secondary）：暗底上要读得清
-                            Text("空会话 · 从手机发第一句", fontSize = 13.sp, color = C.T2)
-                        }
-                    }
+                    CardArea { EmptyCard("空会话", detail = "从手机发第一句", icon = HerdrIcons.ToolAsk) }
                 else -> {
                     // 进入会话首帧就落在末项（2026-11-28 真机反馈：不要从顶部动画滚下来）：
                     // 列表状态等消息就绪后才建、初值即末项——末项不够高时测量阶段自己回补成
@@ -499,7 +469,7 @@ fun ChatScreen(
             val pending = snapshot.prompt
             if (pending == null && snapshot.promptError != null) {
                 // 卡已撤（多半别处先答了）：提示挂在卡外，后到的设备也看得见
-                PromptErrorLine(snapshot.promptError)
+                ErrorCard(snapshot.promptError, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), compact = true)
             }
             if (pending != null) {
                 ConfirmPanel(

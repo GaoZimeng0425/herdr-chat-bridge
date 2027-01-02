@@ -111,7 +111,7 @@ internal fun MainShell(
                         keepScreenOn = snapshot.keepScreenOn,
                         onKeepScreenOnChange = vm::setKeepScreenOn,
                     )
-                    sel == null -> EmptyState("从左侧选择一个会话")
+                    sel == null -> CardArea { EmptyCard("从左侧选择一个会话") }
                     else -> {
                         val chatSnapshot = snapshot.forChat(sel)
                         ChatScreen(

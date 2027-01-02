@@ -79,7 +79,11 @@ fun OnboardingScreen(snapshot: Snapshot, onConnect: (String, String) -> Unit, on
         )
         Spacer(Modifier.height(14.dp))
         if (snapshot.connState == dev.local.herdrchat.net.BridgeState.Disconnected && snapshot.url.isNotBlank()) {
-            Text("连接失败：检查手机和 Mac 是否在同一个网络（Tailscale 或飞连 / 局域网）、地址与 token 是否正确", fontSize = 12.sp, color = C.Err)
+            ErrorCard(
+                "连接失败",
+                detail = "检查手机和 Mac 是否在同一个网络（Tailscale 或飞连 / 局域网）、地址与 token 是否正确",
+                compact = true,
+            )
         }
     }
 }

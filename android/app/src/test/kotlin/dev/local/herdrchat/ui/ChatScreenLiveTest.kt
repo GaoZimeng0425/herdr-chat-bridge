@@ -300,7 +300,7 @@ class ChatScreenLiveTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("开头第一句").assertIsDisplayed()
-        compose.onNodeWithText("空会话 · 从手机发第一句").assertDoesNotExist()
+        compose.onNodeWithText("空会话").assertDoesNotExist()
     }
 
     @Test

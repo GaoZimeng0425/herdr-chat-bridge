@@ -86,7 +86,7 @@ class SnapshotForChatTest {
     fun `一条都没开过 第一帧是骨架屏 不是空会话`() {
         show(previous.copy(openTerminal = null, messages = emptyList(), openFailed = false).forChat("t2"))
         compose.onNodeWithContentDescription("会话加载中…").assertExists()
-        compose.onNodeWithText("空会话 · 从手机发第一句").assertDoesNotExist()
+        compose.onNodeWithText("空会话").assertDoesNotExist()
     }
 
     @Test

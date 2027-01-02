@@ -1,11 +1,7 @@
 package dev.local.herdrchat.ui.chat
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -15,12 +11,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import dev.local.herdrchat.ui.LoadingRow
-import dev.local.herdrchat.ui.theme.C
-import dev.local.herdrchat.ui.theme.S
+import dev.local.herdrchat.ui.CardAction
+import dev.local.herdrchat.ui.ErrorCard
+import dev.local.herdrchat.ui.LoadingToast
 import kotlinx.coroutines.delay
 
 /** 距顶部还剩这么多块以内就自动拉取更早一页，滑到顶之前就开始加载，不撞墙停顿。 */
@@ -105,7 +99,7 @@ private const val REFRESH_BADGE_DELAY_MS = 1_000L
 
 /**
  * 画面是上一次的、新内容还没回来：顶部悬浮轻提示，消息原样留着、位置不动。
- * [failed] = 没更新成，点一下重试。外形同 [HistoryLoadingBadge]。
+ * [failed] = 没更新成，换成报错卡的横条，点一下重试。
  */
 @Composable
 internal fun RefreshBadge(failed: Boolean, onRetry: () -> Unit, modifier: Modifier = Modifier) {
@@ -116,32 +110,24 @@ internal fun RefreshBadge(failed: Boolean, onRetry: () -> Unit, modifier: Modifi
     }
     if (!due) return
     if (!failed) {
-        LoadingRow("更新中…", modifier.floatingPill())
+        LoadingToast("更新中…", modifier)
         return
     }
-    Text(
-        "没更新成 · 点按重试",
-        fontSize = 13.sp,
-        color = C.T2,
-        modifier = modifier.floatingPill(onClick = onRetry),
+    ErrorCard(
+        "没更新成",
+        modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        detail = "现在看到的是上一次的内容",
+        action = CardAction("重试", onRetry),
+        compact = true,
     )
 }
-
-/** 悬浮胶囊：压在滚动正文上，走遮蔽配方；可点时按压反馈裁在胶囊里。 */
-private fun Modifier.floatingPill(onClick: (() -> Unit)? = null): Modifier = this
-    .padding(top = 8.dp)
-    .clip(S.pill)
-    .background(C.GlassVeil, S.pill)
-    .border(1.dp, C.GlassStroke, S.pill)
-    .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-    .padding(horizontal = 14.dp, vertical = 8.dp)
 
 /** 加载历史的提示出来了至少留这么久：一页常常一眨眼就回来，闪一下看不清。 */
 private const val HISTORY_BADGE_MIN_MS = 800L
 
 /**
  * 加载历史时固定在消息区顶部的提示（滑到顶自动翻、点指示条补到很早的那句都出）：不进入 LazyColumn 槽位，
- * 出现 / 消失零挤压消息位置。压在滚动正文之上故走遮蔽配方（DESIGN.md `glass.veil` + `glass.stroke` 裁 `S.pill`）。
+ * 出现 / 消失零挤压消息位置。外形是标准件 [LoadingToast]。
  * [loads] = 翻过几次：一页在一帧之内就回来时 [loading] 看着没变过，靠它照样出满 [HISTORY_BADGE_MIN_MS]。
  */
 @Composable
@@ -154,5 +140,5 @@ internal fun HistoryLoadingBadge(loading: Boolean, loads: Int, modifier: Modifie
         delay(HISTORY_BADGE_MIN_MS)
         fresh = false
     }
-    if (loading || fresh) LoadingRow("正在加载历史消息…", modifier.floatingPill())
+    if (loading || fresh) LoadingToast("正在加载历史消息…", modifier)
 }

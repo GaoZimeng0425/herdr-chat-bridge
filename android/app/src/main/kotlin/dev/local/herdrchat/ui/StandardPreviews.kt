@@ -153,22 +153,6 @@ internal fun FloatingTabBarPreview() {
 
 @Preview
 @Composable
-internal fun EmptyStatePreview() {
-    HerdrTheme { EmptyState(text = "（暂无会话记录）") }
-}
-
-@Preview
-@Composable
-internal fun LoadingStatePreview() {
-    HerdrTheme {
-        Box(Modifier.background(C.Bg).fillMaxWidth().height(96.dp)) {
-            LoadingState(text = "正在启动 Claude Code…")
-        }
-    }
-}
-
-@Preview
-@Composable
 internal fun RowCardPreview() {
     HerdrTheme {
         Column {

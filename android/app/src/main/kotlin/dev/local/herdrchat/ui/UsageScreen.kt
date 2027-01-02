@@ -60,7 +60,7 @@ fun UsageScreen(
             Text("用量", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = C.T1)
         }
         if (usage == null) {
-            EmptyState("还没有用量数据：任一会话向 Claude 发出一次请求后出现")
+            CardArea { EmptyCard("还没有用量数据", detail = "任一会话向 Claude 发出一次请求后出现") }
             return@Column
         }
         val page = usagePageFor(usage, nowMs, zone)

@@ -59,7 +59,7 @@ internal fun ConfirmPanel(
                 modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
             )
             if (error != null) {
-                Text(error, fontSize = 11.sp, color = C.Warn, modifier = Modifier.padding(bottom = 10.dp))
+                ErrorCard(error, Modifier.padding(bottom = 10.dp), compact = true)
             }
             if (answering) {
                 ConfirmChoice("提交中…", C.T3, Modifier.fillMaxWidth(), enabled = false, shimmer = true) {}
@@ -133,15 +133,4 @@ internal fun ConfirmChoice(
             modifier = Modifier.fillMaxWidth().then(if (shimmer) Modifier.mdShimmer() else Modifier),
         )
     }
-}
-
-/** 作答失败提示（卡已撤时单独停靠在输入栏上方）。 */
-@Composable
-internal fun PromptErrorLine(text: String) {
-    Text(
-        text,
-        fontSize = 11.sp,
-        color = C.Warn,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
-    )
 }

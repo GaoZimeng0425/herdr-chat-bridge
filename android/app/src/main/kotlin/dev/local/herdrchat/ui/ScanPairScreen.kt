@@ -15,11 +15,9 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -102,18 +100,8 @@ fun ScanPairScreen(onBack: () -> Unit, onConnect: (Pairing) -> Unit) {
                 CameraPreview(onText = { text -> mainExecutor.execute { handleScanned(text) } })
                 ScanFrame(notice)
             } else {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("需要相机权限才能扫码\n可在系统设置中开启", fontSize = 13.sp, color = C.T2, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(20.dp))
-                    Text(
-                        "手动输入",
-                        fontSize = 14.sp,
-                        color = C.T1,
-                        modifier = Modifier
-                            .pillGlass() // 次按钮 = 玻璃胶囊；总规矩 7：裁形在 clickable 之前
-                            .clickable { onBack() }
-                            .padding(horizontal = 28.dp, vertical = 12.dp),
-                    )
+                CardArea {
+                    ErrorCard("需要相机权限才能扫码", detail = "可在系统设置中开启", action = CardAction("手动输入", onBack))
                 }
             }
         }
@@ -149,7 +137,7 @@ private fun ScanFrame(notice: String?) {
             corner(right, bottom, -1f, -1f)
         }
         notice?.let {
-            Text(it, fontSize = 12.sp, color = C.Err, modifier = Modifier.padding(top = 14.dp))
+            ErrorCard(it, Modifier.padding(start = 40.dp, top = 14.dp, end = 40.dp), compact = true)
         }
     }
 }

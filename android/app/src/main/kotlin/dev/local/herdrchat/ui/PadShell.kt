@@ -258,7 +258,7 @@ private fun padDetailStub(): @Composable (String?, Boolean) -> Unit = { sel, set
             onDisconnect = {},
             onScanPair = {},
         )
-        sel == null -> EmptyState("从左侧选择一个会话")
+        sel == null -> CardArea { EmptyCard("从左侧选择一个会话") }
         else -> ChatScreen(
             snapshot = padPreviewSnapshot(selected = sel),
             draft = "",

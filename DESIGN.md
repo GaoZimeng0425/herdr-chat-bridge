@@ -71,6 +71,8 @@ spacing:
   row-inner: "12dp 水平 / 10dp 垂直"
   section-indent: 34dp           # 分组标题左缩进（对齐卡片内文字）
   avatar: 36dp                   # 方圆角头像（不再挂未读点）
+  status-card-max: 320dp         # 报错卡 / 空白卡最大宽（components.error-card）
+  status-card-icon: 40dp         # 卡上图标的圆底
   context-ring: 36dp              # 会话卡左侧上下文环的外径（占原空间头像的位置；轨道与弧同宽；session-card-v2 原是底部贴边 3dp 横条 context-bar-height，moshi-parity 04 换成环）
   context-ring-stroke: 3dp        # 上下文环的线宽（弧圆头、从 12 点顺时针）
   identity-dot: 8dp               # 会话卡第二行行首的空间身份点（头像换成环后身份色挪到这里，同名同色；moshi-parity 04）
@@ -160,7 +162,7 @@ glass:
   list-clearance: 88dp           # 主列表底部预留（胶囊 60+底距 14+余量 14——末项可完整滚出胶囊区可点）；带浮动按钮的列表改用 spacing.list-clearance-with-fab（搜索页等没有按钮的仍用本值）
 large-screen:                   # 大屏形态（android-pad 02 票）：单断点，双栏 or 手机，无 Medium 态
   breakpoint: "840dp（window-core Expanded 窗宽下界，只看窗宽不看设备型号；策略收 PadLayout 纯函数）。<840 一律手机形——含 600，用户拍板「600 就跟手机一样」，刻意跳过 Medium 半宽双栏态"
-  two-pane: "≥840 呈 ListDetailPaneScaffold 双栏：左列 = tab 内容（Inbox 分组列表 / Spaces 列表→空间内下钻）+ 底部胶囊行；右 pane = 选中会话聊天常驻（blocked 确认卡照常盖住 Composer）/ ⚙ 设置 / 未选中空态「从左侧选择一个会话」。AnimatedPane 仅作标准 pane 容器——Expanded 双栏常显、无转场可跑，不破无动画纪律（02 票评审 D3 记录）"
+  two-pane: "≥840 呈 ListDetailPaneScaffold 双栏：左列 = tab 内容（Inbox 分组列表 / Spaces 列表→空间内下钻）+ 底部胶囊行；右 pane = 选中会话聊天常驻（blocked 确认卡照常盖住 Composer）/ ⚙ 设置 / 未选中 = `empty-card`「从左侧选择一个会话」。AnimatedPane 仅作标准 pane 容器——Expanded 双栏常显、无转场可跑，不破无动画纪律（02 票评审 D3 记录）"
   left-bottom-row: "floating-tab-bar 同件复用：[Inbox|Spaces] 两 tab + ⚙（trailing 槽进同一玻璃胶囊，选中=chip 语言浅底黑字）；⚙=设置进右 pane，点任一会话让位回聊天；列表穿行其下、spacing.list-clearance-with-fab 底隙；左栏右下角有浮动「+」（`fab`），点开新建会话面板（`create-session-sheet`；停在某个空间里时默认建在这个空间）"
   selection: "选中会话 = shell 内部状态而非路由 push（saveable，旋转/跨 840 断点不丢）；双栏下系统返回键语义不被污染；ChatScreen 双栏不显返回箭头（列表常显），compact push 流保留"
   phone-unchanged: "<840 与现状一致：三 Tab pager + 悬浮胶囊 + push 聊天/返回栈零改动（600 回归有 Roborazzi 基线钉住）"
@@ -179,20 +181,21 @@ components:
   agent-badge: "agent 小角标（Common.kt AgentBadge，agent-adapters 02）：16dp 近白圆底（text-primary）+ 黑色（bg）agent 图形 11dp——Claude Code 星芒 / opencode 方框 / omp π（三家官方图形，单色化；`res/drawable/agent_badge_*.xml`）——叠在 36dp 头像右下角、右 / 下各出血 2dp。只有手机认得的种类（`AgentKind`：claude-code / omp / opencode）才叠；搜索行复用会话卡所以同样有。底与图形都是固定色、不跟卡片底色走：在身份色头像上和暗色卡片上对比度都在 17:1 以上。不是按钮、没有按压态"
   composer-status: "输入框下面的状态行（ui/chat/ComposerStatusLine.kt；2027-01-01 用户定「Composer 下面也可以加一些 status」，取代原先头部第二行里的那几样）：一行 11sp secondary、行高 14sp 的小字，左边模型 · effort（bridge 给的原值）· 上下文用量短条（`UsageBar`，固定 usage-chip-bar 46×5dp 全圆，绿 / 黄 / 红同一套分档）· 已用百分比，右边账户额度「5h 7%」「7d 76%」（认得的窗口都列；用到 80% 起字转 err 色）；各项之间 composer-status-gap。左右外距 composer-status-side、距底 composer-status-bottom，整行可点（内距 composer-status-pad，按压裁进 `rounded.child-row`）：打开会话信息抽屉（`session-info-sheet`）。放不下时先省略模型名，其余按内容定宽。缺哪项不显示哪项，一项都没有整行不出；额度是 Claude 账户的，别的 agent 不显示。键盘弹着时收起，确认卡盖住输入栏时也不出。内容是纯函数 `sessionStatusFor`（chat/SessionStatus.kt）与 `usageBriefsFor`（chat/AccountUsageModel.kt）。读屏只在条上念一次「上下文已用 N%」"
   harness-logo: "harness logo（Common.kt HarnessLogo）：标一条会话是哪个 agent 跑的的品牌图形，品牌色原样、不带底、不上色，等比放进 spacing.harness-logo 20dp 的方块——Claude Code（橙色方块图形）与 opencode（白框 + 灰内框，深色底那一版）取自 svgl.app，omp（近白 π + 橙色插头）svgl 上没有、用 omp 仓库的官方图形（`res/drawable/logo_*.xml`）。只有手机认得的种类（`AgentKind`）才有。与 `agent-badge` 是同一批种类的另一套用法：那个是列表头像上的单色小角标，底与图形都是固定色；放在会话页头部标题块的最左边、跟标题同一行顶对齐（chat-header 的 `harness` 槽）。不是按钮、没有按压态"
-  adapter-notice: "会话页看不到内容时的居中提示（agent-adapters 01 / 02，ChatScreen 消息区）：bridge 报的适配器状态为缺省 / 没报到 / 不可用时整串为空，消息区正中一行 13sp secondary 文字（左右内距 32dp、居中折行）说清是哪条会话、要做什么（`adapterNotice`：缺省 = 这种 agent 还没接入；没报到 / 不可用 = 按 agent 种类给要做的事）。适配器状态还有一种「版本旧」（mods-outdated）：那条会话历史照常、实时不完整，不出这个居中提示——进入时经 `AppToast` 提示一次（`outdatedModsNotice`，只有 Claude Code 出），换到同类会话再提示；看着会话的中途才得知版本不符（Mods 的心跳后到）时，这条流以会话换了收尾、重开后状态翻成版本旧，提示当场弹。同一个位置的「空会话 · 从手机发第一句」（同为 secondary，2026-12-04 从 tertiary 提上来）只留给真的还没有消息的会话（2026-12-04 用户真机反馈：opencode 正在干活，不能被说成空会话）"
+  adapter-notice: "会话页看不到内容时的居中提示（agent-adapters 01 / 02，ChatScreen 消息区）：bridge 报的适配器状态为缺省 / 没报到 / 不可用时整串为空，消息区正中一张 `error-card`「看不到内容」，说明里写是哪条会话、要做什么（`adapterNotice`：缺省 = 这种 agent 还没接入；没报到 / 不可用 = 按 agent 种类给要做的事）。适配器状态还有一种「版本旧」（mods-outdated）：那条会话历史照常、实时不完整，不出这个居中提示——进入时经 `AppToast` 提示一次（`outdatedModsNotice`，只有 Claude Code 出），换到同类会话再提示；看着会话的中途才得知版本不符（Mods 的心跳后到）时，这条流以会话换了收尾、重开后状态翻成版本旧，提示当场弹。同一个位置的「空会话 · 从手机发第一句」（同为 secondary，2026-12-04 从 tertiary 提上来）只留给真的还没有消息的会话（2026-12-04 用户真机反馈：opencode 正在干活，不能被说成空会话）"
   fading-edges: "列表上下缘渐隐 modifier（Offscreen+DstIn 真 mask 不依赖背景色；android-pad 03 票；聊天消息列表同挂 05 票）"
   floating-tab-bar: "悬浮玻璃胶囊 Tab 栏（android-pad 05 票，用户拍板 liquid glass 悬浮形态）：底部居中不贴底不贴左右、列表穿行其下、选中项=chip 语言浅底黑字小胶囊；pad 双栏左栏底部胶囊行同款复用（02 票）。角标槽（parity-1-discover 05）：tab 文字右侧 6dp 一枚 `tab-badge`，Inbox 格 = 「需要你」组条数，为 0 不出；选中态与无障碍语义（Role.Tab + 选中/未选中）不变，角标另报「N 个需要你」"
   tab-badge: "胶囊 tab 角标（parity-1-discover 05）：状态红底（`C.Err` #F87171）+ 黑字（on-button-primary）10.5sp semibold、全圆、最小 tab-badge-min、左右内距 4dp；>99 显「99+」。红色 = 「需要你」的状态色，见总规矩 5 的例外"
   top-banner: "顶部横幅（parity-1-discover 05）：挂在根布局顶部全局插槽（`TopSlotHost`，内容来自应用状态；演示条之后同挂这里），悬浮于整屏之上不挤压内容、pad 横跨两栏；外距 banner-outer。卡形 = row-card 16dp 圆角 + glass.veil 底 + glass.stroke 描边（与胶囊同材质，背后有内容但不走 Haze）；内容 = 36dp 空间头像（与会话卡同一件 SpaceAvatar）+ 标题（row-title 单行省略）/ 事件文案（row-sub：「需要你」「出错了，需要你」「完成了」）+ 右侧 8dp 状态点（需要你 / 出错 红、完成 绿）。整卡可点 = 打开该会话并消失，按压裁进圆角；5 秒自动消失；同一时刻只一条，新来的替换旧的；无动画（瞬现瞬隐）"
   glass-pill: "玻璃胶囊控件材质（Common.kt `Modifier.pillGlass`；2026-12-02 用户拍板「button 和 tab 都改成玻璃胶囊」的第一步——只换皮不动结构）：clip → 半透明提亮底（glass.pill-fill）→ 1dp 发丝描边（glass.pill-stroke），按压反馈裁进胶囊（总规矩 7）。单行的用全圆 `pill`（确认卡作答键与读屏选项、设置「断开连接」、引导页「连接」、扫码页「手动输入」），输入坞用 `input-field`（命令面板打开时合成同一个胶囊的上半截，中间的发丝线也用 `glass.pill-stroke`）、多行的选择题选项行与文本框用 `confirm-choice`。不走 Haze——这些控件背后没有内容。主按钮（发送键 / 选中 tab / 引导页「扫码配对」/ 终端页「重试」）仍浅底黑字；Tab 栏外层已是玻璃胶囊，里面的 tab 不单独套玻璃（套了只是多盖一层黑）。第二步（输入栏浮到消息列表之上、真模糊）另立票"
-  empty-state: "空态占位"
+  error-card: "报错卡（ui/StatusCard.kt `ErrorCard`，2027-01-02 用户定「报错有报错卡」，规矩见总规矩 8）：err 色警告图标 + 标题（出了什么事）+ 说明（原因 / 怎么办，可无）+ 键（「重试」等，可无）。大卡 = 整区居中（`CardArea`，装不下可滚）、最宽 status-card-max、surface-row 底 + row-card 圆角、内距 20×22，图标 20dp 放在 status-card-icon 圆底（surface-row-2）里，标题 14.5sp medium primary、说明 12.5sp secondary 居中折行，键 = 全圆浅底黑字。横条（compact）= 一行：surface-row-2 实心底、不描边（不和玻璃胶囊的按键混，也能直接压在正文上）+ row-card 圆角、内距 12×10，图标 16dp、标题 13sp、说明 11.5sp 靠左，键是右端 tint 字、整条可点。用在——大卡：列表连不上 Mac / hc 未连接 / 令牌不认、会话没打开成、看不到内容（`adapter-notice`）、终端读不到、工具详情拿不到、没有相机权限；横条：没更新成、命令清单拉取失败、内联改动拿不到、会话信息没取到、作答没送达、引导页连接失败、扫到的不是配对码"
+  empty-card: "空白卡（ui/StatusCard.kt `EmptyCard`，2027-01-02 用户定「空白有空白卡」）：形状、尺寸、大卡与横条两种同 `error-card`，只是图标换成说明这里该有什么的那枚（缺省收件箱）、secondary 色。用在——大卡：还没有会话、暂无空间、空间里没有会话 / 空间已经不在了、没有匹配的会话或空间、空会话、终端还没有输出、还没有用量数据、pad 右栏「从左侧选择一个会话」；横条：命令面板的「无可用命令」（带「刷新」）与「无匹配命令」"
   usage-chip: "账户用量小条（session-info 03）：Inbox 标题行右侧、连接状态之前；bridge 给过读数才出。全圆可点（按压裁进 pill），左 usage-chip-bar 进度条（context-bar-track 轨道，填充按用量分档：<50% 绿 / 50–80% 黄 / ≥80% 红，与上下文进度条同一套）+ 11.5sp secondary「5h 47%」+ tertiary 14dp 右箭头（HerdrIcons.Forward）；取 5 小时窗口，没有就取 7 天；重置时刻已过按 0% 算（本地钟每 30 秒重算，不向 bridge 取数）。点开进用量页"
   usage-page: "用量页（session-info 03，取 parity-wireframe C4 的子集：整页推，不做线框里的刷新钮 / 套餐行 / 各会话上下文余量）：顶栏返回 + 「用量」；额度用完时顶部一行 15dp err 色警告图标（HerdrIcons.Warning）+ 13sp err 色「5 小时额度已用完，15:10 恢复」（隔天带日期）；SectionHeader「Claude 额度」下 5 小时 / 7 天各一行（14.5sp primary 标题 + 右侧 12.5sp secondary「47% · 1 小时 8 分后重置」，用完转 err 色；下面一条 usage-bar-height 全圆进度条，配色同 usage-chip）；一行 12sp tertiary「N 分钟前更新（来自 Claude Code 最近一次请求）」；SectionHeader「提醒」下「额度恢复时提醒我」开关行（`toggle-switch`，只存设置）。没有读数时 EmptyState。手机与 pad 都整页推（同 terminal-screen）"
   search-box: "搜索框（parity-1-discover 04）：surface-row 底 + input-field 24dp 圆角整条裁形，左 16dp 放大镜（text-tertiary）+ 14sp 文字；两种形态同一外形——Inbox 标题下常驻的入口（只读，占位「搜索会话、空间、目录」，整条可点进搜索页）与搜索页顶部的输入框（返回钮 + 输入框，进页自动聚焦弹键盘，回车只收起键盘，有词时右端圆形清除钮，按压裁进圆角）"
   space-row: "空间行（RowCard 消费者，Spaces 页与搜索页空间组共用）：空间头像 + 名 + 「N 个会话 · M 个终端 · 最热状态」/ 空空间置灰「M 个终端 · 没有在跑的会话」+ 最热状态点 + ›"
-  loading-state: "转圈 + 说明（ui/Common.kt 的 LoadingState / LoadingRow）：16dp tint 转圈 + 13sp secondary 说明文字。**等内容不用它，用 `skeleton`**（总规矩 8）；现在只有两处：新建的会话等 Claude Code 启动（整区居中「正在启动 Claude Code…」，还没有内容可占位、要等好几秒，得说清在等什么），会话页顶部悬浮胶囊（`LoadingRow`：「正在加载历史消息…」「更新中…」，内容已经在屏上）"
+  loading-toast: "浮动的加载提示（ui/StatusCard.kt `LoadingToast`，总规矩 8）：压在内容上方居中的一颗玻璃胶囊（`glass.veil` 底 + `glass.stroke` 描边、全圆、距顶 8、内距 14×8），16dp tint 转圈 + 13sp secondary 说明；不占排版，出现 / 消失不挤内容。用在会话页消息区顶部：「正在加载历史消息…」「更新中…」，以及新建的会话等启动时骨架屏上的「正在启动 Claude Code…」"
   skeleton: "骨架屏标准件（ui/Skeleton.kt，2027-01-02 用户定「能用骨架屏的地方尽量用骨架屏」，规矩见总规矩 8）：照真内容的位置、尺寸、外框摆灰条，内容到了原地换上、面板尽量不跳。`SkeletonArea` = 一片骨架（带一道很淡的亮带：白 10%、宽 skeleton-shimmer、竖直，从左扫到右，节奏同工具行微光；里面的灰条读屏不念，只念一句「…加载中…」）；`SkeletonBar` = 一条灰条（默认 skeleton-line 高、全圆；小字 skeleton-line-small；黑底用 `skeleton`，卡片 / 代码块 / 面板 / 抽屉底用 `skeleton-raised`）；`SkeletonText` = 一行文字：占满真文字那一行的高、灰条居中，跟着字号缩放走；`SkeletonCodeLines` = 几行等宽小字。用在：第一次打开会话（`chat-skeleton`）；会话列表（Inbox、搜索页、空间内页）与空间列表连接中（分组标题条 + 几张卡：左 36dp 环 / 头像位、几行字、右端一条；卡片外形同 row-card，放不下从下面裁）；命令面板（图标徽 + 名字与说明 + 小签，高同候选列的限高）；终端读屏、内联改动（同一个框里几行）；工具详情（两段「小标题 + 几行」）；会话信息抽屉里 bridge 那几行；关标签页前问里面有什么（三行说明 + 两个键）"
-  chat-skeleton: "会话骨架屏（ui/chat/ChatSkeleton.kt，2027-01-01 用户定「message loading 应该有骨架屏」）：第一次打开会话、内容还没回来时，消息区照会话的样子摆几轮灰条——右边你的气泡（skeleton-bubble 高、`rounded.user-bubble`）、左边回复的几行字（skeleton-line 高、全圆、长短不一），灰条与亮带用标准件 `skeleton`，左右内距与底部预留同消息列表，贴着底摆、放不下从上面裁。读屏读作「会话加载中…」。新建的会话等 Claude Code 启动时不用它，仍是 loading-state「正在启动 Claude Code…」"
+  chat-skeleton: "会话骨架屏（ui/chat/ChatSkeleton.kt，2027-01-01 用户定「message loading 应该有骨架屏」）：第一次打开会话、内容还没回来时，消息区照会话的样子摆几轮灰条——右边你的气泡（skeleton-bubble 高、`rounded.user-bubble`）、左边回复的几行字（skeleton-line 高、全圆、长短不一），灰条与亮带用标准件 `skeleton`，左右内距与底部预留同消息列表，贴着底摆、放不下从上面裁。读屏读作「会话加载中…」。新建的会话等 Claude Code 启动时，上面再浮一颗 `loading-toast`「正在启动 Claude Code…」"
   toggle-switch: "滑动开关（ui/Common.kt `ToggleSwitch`，2027-01-01 用户定）：开 / 关两态一律用它，不再写「开 / 关」文字加对勾。全圆轨道 switch-track：开 = 浅底黑钮靠右（on-button-primary，同分段钮选中段），关 = `glass-pill` 底 secondary 钮靠左；瞬切无动画。放在 `SwitchRow`（ui/SettingsScreen.kt）行末：label 在左、点整行切换，按压裁进行卡圆角；无障碍 = Role.Switch。用处：设置页「保持屏幕常亮」、用量页「额度恢复时提醒我」"
   segmented-choice: "单选分段钮（ui/Common.kt `SegmentedChoice`，2026-12-02 用户定「选择应该是 toggle button」）：一行里选一个、选项名都短的单选——玻璃胶囊容器（`glass-pill` 材质，内距 segment-outer）里若干段，每段不窄于 segment-min、内距 segment-padding、段间 segment-gap；选中段 = 全圆浅底黑字（on-button-primary）semibold，未选段 = secondary 色；按压裁进段的全圆（总规矩 7），无动画；无障碍 = 单选钮组（selectableGroup + Role.RadioButton）。选项要说明时把名字缩短、在下面灰字只说明选中的那一档（设置页「工具调用」），不退回逐行打勾"
   markdown: "会话页 markdown 渲染器（ui/markdown）：commonmark 同步解析 + 自己逐块渲染，首帧即有真实高度；不用 compose-richtext（它的解析在副作用里异步做，首帧为空，「列表初值即末块」的落点会偏到更早的消息；且不公开语法树）"
@@ -202,7 +205,7 @@ components:
   thinking-block: "思考块（T3 的 thought 行与 reasoning 组）：进行中且还没展开时，行头直接显示至多 4 行思路（大脑图标顶对齐、弱化色），下面跟一行带微光的「思考中」，点一下展开；展开后思考全文按 markdown 渲染（正文刻度），限高 336 内滚；结束后默认收起，行头是「已思考」。与 T3 的结构差：T3 把思考和紧随的工具调用放进同一组、思路预览挂在工具组头上；这里思考与工具是两种独立的块"
   chat-image: "会话里的图片（message-model 08，ui/chat/ChatImage.kt）：整串里只有引用，图片框进入屏幕（列表滑到它）时才向 bridge 取，同一张只取一次、会话页开着时留着。框 = spacing.chat-image 固定大小、md-card 底 + 1dp md-border 发丝边框 + rounded.md-code-frame 8dp 裁形；三态同一个框：占位 = 20dp tertiary 图片图标 + micro-label「PNG · 418 KB」、取到 = 图等比放在框里（Fit，空出的两边露 md-card 底）、取失败 = 碎图图标 +「图片加载失败 · 点按重试」（点按重取，不自动重试）。位置：你粘贴的图在用户气泡里文字之后（上距 6）；工具看的图独占一块、靠左，打断前后工具组的合并；连着几张竖排间距 6。点已取到的图开 image-viewer；按压裁进圆角（总规矩 7）"
   image-viewer: "全屏看图（message-model 08，2026-12-03 用户定「固定框 + 点开全屏」）：整屏黑底（bg）对话框，图等比放满；双指缩放 1–5 倍、放大后可拖动；点一下或返回键收起；无动画、无保存 / 分享等其它操作（spec Out of Scope）"
-  tool-detail: "工具调用详情（tool-detail，ui/chat/ToolDetailPage.kt）：点一张已落盘的工具行打开的整屏页（承载同 image-viewer：整屏 bg 对话框，返回键 / 返回箭头收起，无动画）。顶栏就是标准件 chat-header：返回钮 + 工具标签 + 副标题「工具名 · 成功 / 失败 / 没有结果」（secondary，不着色），标题右槽（trailing）放「已复制」与复制钮（取到前只有返回与标签）。正文按段竖排（左右 18，列表懒加载）：段标题 11sp medium tertiary（失败段 md-danger），上距 tool-detail-section-gap、到正文 tool-detail-title-gap；正文 12sp 等宽（md-caption 刻度）折行、不横向滚动，长文按行分块（每块至多 2000 字）；改动段逐行着色（+ md-success、- md-danger、@@ tint，其余 secondary），说明段 secondary，其余 primary。取的时候正文区是骨架屏（`skeleton`）；拿不到 = 居中「拿不到这次调用的详情 · 点按重试」（13sp secondary，可点、按压裁 6dp 圆角，不自动重试）。复制 = 整份详情（每段标题 + 正文）进剪贴板"
+  tool-detail: "工具调用详情（tool-detail，ui/chat/ToolDetailPage.kt）：点一张已落盘的工具行打开的整屏页（承载同 image-viewer：整屏 bg 对话框，返回键 / 返回箭头收起，无动画）。顶栏就是标准件 chat-header：返回钮 + 工具标签 + 副标题「工具名 · 成功 / 失败 / 没有结果」（secondary，不着色），标题右槽（trailing）放「已复制」与复制钮（取到前只有返回与标签）。正文按段竖排（左右 18，列表懒加载）：段标题 11sp medium tertiary（失败段 md-danger），上距 tool-detail-section-gap、到正文 tool-detail-title-gap；正文 12sp 等宽（md-caption 刻度）折行、不横向滚动，长文按行分块（每块至多 2000 字）；改动段逐行着色（+ md-success、- md-danger、@@ tint，其余 secondary），说明段 secondary，其余 primary。取的时候正文区是骨架屏（`skeleton`）；拿不到 = `error-card`「拿不到这次调用的详情」（带「重试」，不自动重试）。复制 = 整份详情（每段标题 + 正文）进剪贴板"
   notice-row: "提示行（message-model 06）：会话里发生过的事，不是谁说的话——列表里独占一块、居中 micro-label（行高 caption 16），不带头像、不带按压态；不加分割线、不用状态色（总规矩 3 / 5）。四种：「已压缩上下文」、「已打断」、API 出错照原文（至多 3 行省略）、「<谁> 发来消息」（队友 / 别的会话发来的，只说是谁、不出原文）。打断前后的工具不跨它合并；「仅回答」也留着它；它是末块且 Claude 又在回复时光标单独一行"
   block-meta: "块下方的微标注行（message-time，ui/chat/BlockMeta.kt `BlockMetaLine`）：会话页每一块的下方、靠右一行 micro-label（行高 caption 16），上距块 spacing.block-meta-top——这一块的时间在前、turn 耗时签（⏱ Ns，仍只在该轮最后一块）在后，中间一个「·」（`14:02 · ⏱ 1m 03s`）。时间 = 块靠到的那条消息的 ts（协议 ProjectedEntry.ts，这一条第一行的时间戳）：用户气泡 / AI 正文 / 思考 / 图片 / 提示行取自己那条（思考跨消息合并的取首条），工具组取组里第一个工具所在的那条。写法按手机所在时区：今天「14:02」、昨天「昨天 23:50」、今年更早「12月18日 03:12」、不是今年带年份；不做日期分隔行。没有 ts 的块不出时间（进行中的块、手机自己临时显示的那句——落盘后跟着正式那条出现）；时间与耗时签都没有时这一行不占高度。时间取哪条、怎么写是纯函数 `chat/BlockTime.kt`，带测试"
   fab: "浮动操作按钮（Common.kt `Fab`，new-space-and-session 03；2026-12-28 用户嫌 28 小，改定 40 并加触达层）：列表页右下角的主按钮——spacing.fab 40dp 全圆、浅底黑字（button-primary / on-button-primary；总规矩 4：主按钮一律浅底黑字、tint 只点缀），里面一枚 spacing.fab-glyph 20dp「+」（HerdrIcons.Add）。触达分层：视觉圆外面一圈透明触达层，外径 = Material 最小交互尺寸（48dp，四周各多 4dp）——外层自己可点，按压反馈经共用的 InteractionSource 画在视觉圆上、裁进圆（总规矩 7）；触达层要真占布局位，普通 clickable 的 48dp 兜底会让给底下被直接点中的列表行。悬浮不占布局位——视觉圆距右缘 spacing.fab-end，底边在悬浮胶囊之上再空 14（spacing.fab-bottom），触达层离胶囊顶还有 10dp；所在列表底部留 spacing.list-clearance-with-fab。手机上 Inbox / Spaces 两页有（设置页不放），pad 双栏在左栏，空间内页也有（点开默认就建在这个空间）。无障碍读法「新建会话」。行为：底下垫着可点的一层（滚动的列表行）时，视觉圆外、触达层内归按钮，出了触达层归底下那层——没有测试钉（样式改动不加测试，2026-12-28 用户拍板），当初是用一次性探针核的"
@@ -211,18 +214,18 @@ components:
   text-action: "可点的一句次要文字（ui/Common.kt `TextAction`，「… · 点按重试」这类）：13sp secondary，内距 12×8，按压裁进 6dp 圆角"
   primary-button: "整宽主按钮（ui/Common.kt `PrimaryButton`，抽屉底部用）：全圆浅底黑字 semibold 14sp、内距纵 13；不可点时玻璃胶囊 + tertiary 字；提交中键里 12dp 转圈、不可点、照旧浅底黑字"
   folder-picker: "选 Mac 上的文件夹（ui/FolderPicker.kt，folder-picker，2027-01-02 用户定「应该加一个选择文件夹的功能」）：新建会话面板里点「浏览 Mac 上的文件夹…」后，同一个抽屉换成的一页，高度固定为屏高的 85%（一级一级走时抽屉不伸缩）。顶上 `chat-header`：返回（系统返回键同义，回到填好的面板）+ 这个文件夹的名字（个人文件夹 / 整台 Mac）+ 路径（个人文件夹缩写成 ~）。中间是行：第一行「上一级」（到顶就没有），下面每个子文件夹一行——`glass-pill` 材质 + `confirm-choice` 圆角全宽、内距 12×12、行间 6、18dp secondary 图标 + 13.5sp primary 名字 + 16dp tertiary ›；没有子文件夹写「里面没有文件夹」，太多时末尾写「太多了，只列了前 N 个」。底部固定 `primary-button`「选这个文件夹」= 选屏上这个。往里点时原来那级先留着，超过 0.3 秒才换骨架（`skeleton`，行只描边不铺玻璃底，不然灰条看不见）。打不开：原来那级留着、上面一句「原因 · 点按重试」；头一次就打不开则居中写，另给「从个人文件夹开始」"
-  session-info-sheet: "会话信息抽屉（session-info 02，ui/chat/SessionInfoSheet.kt）：点会话页头部或输入框下面的状态行弹出的底部抽屉（M3 ModalBottomSheet 承载：下滑 / 点遮罩 / 返回键关；pad 上同样贴底，宽度随 M3 默认上限）。外形同确认卡：Sheet 底 + confirm-panel-top 26dp 顶圆角；顶端 sheet-grab 把手（tertiary 色）；标题「会话信息」14sp semibold primary；下面逐行键值：左 13sp secondary 标签、右 13sp primary 值（靠右，单行省略；「用过的技能」可折至 3 行，项目与分支 2 行），行上下 info-row 内距，不加分割线（总规矩 3）。行序：模型（模型 · effort）/ 项目（目录名）/ 分支 / 上下文（「73%（730k / 1M）」，窗口未知只给已用）/ 总 token（「24.5M（输出 170k）」，输入含缓存）/ 压缩次数（为 0 不出）/ 会话时长（「27 小时 35 分」）/ 缓存命中（一位小数百分比）/ 缓存到期（钟点，过了写「已过期」）/ 权限模式（中文名；跳过所有确认时值用 err 色，见总规矩 5）/ 后台（「N 个在跑」，为 0 不出）/ 用过的技能（按首次出现「tdd · grilling」）。取不到的项整行不出、不留空行；bridge 那几项头一次还在取时，Agent 已有的几行下面接几行骨架（`skeleton`），取到换上、取失败收掉（不出错误态）。行规则是纯函数 `chat/SessionInfoRows.kt`"
+  session-info-sheet: "会话信息抽屉（session-info 02，ui/chat/SessionInfoSheet.kt）：点会话页头部或输入框下面的状态行弹出的底部抽屉（M3 ModalBottomSheet 承载：下滑 / 点遮罩 / 返回键关；pad 上同样贴底，宽度随 M3 默认上限）。外形同确认卡：Sheet 底 + confirm-panel-top 26dp 顶圆角；顶端 sheet-grab 把手（tertiary 色）；标题「会话信息」14sp semibold primary；下面逐行键值：左 13sp secondary 标签、右 13sp primary 值（靠右，单行省略；「用过的技能」可折至 3 行，项目与分支 2 行），行上下 info-row 内距，不加分割线（总规矩 3）。行序：模型（模型 · effort）/ 项目（目录名）/ 分支 / 上下文（「73%（730k / 1M）」，窗口未知只给已用）/ 总 token（「24.5M（输出 170k）」，输入含缓存）/ 压缩次数（为 0 不出）/ 会话时长（「27 小时 35 分」）/ 缓存命中（一位小数百分比）/ 缓存到期（钟点，过了写「已过期」）/ 权限模式（中文名；跳过所有确认时值用 err 色，见总规矩 5）/ 后台（「N 个在跑」，为 0 不出）/ 用过的技能（按首次出现「tdd · grilling」）。取不到的项整行不出、不留空行；bridge 那几项头一次还在取时，Agent 已有的几行下面接几行骨架（`skeleton`），取到换上、取失败换成 `error-card` 横条「其余几项没取到」（带「重试」；手上有上一次的结果就留着，不出卡）。行规则是纯函数 `chat/SessionInfoRows.kt`"
   session-action-sheet: "长按会话卡片的面板（ui/SessionActionSheet.kt）：承载与外形同 `session-info-sheet`（M3 ModalBottomSheet + Sheet 底 + confirm-panel-top + sheet-grab）。先是会话标题 14.5sp medium，下面两行选项「置顶 / 取消置顶」「关闭标签页」（`glass-pill` + `confirm-choice` 圆角全宽、内距 12×14、行间 6dp）。关标签页不可撤销，再点一层确认：标题「关闭标签页？」+ 13sp secondary 逐行写会结束什么（标签页里几个终端、各是什么、谁正在回复、子任务数、是否连空间一起关）+ 等宽两键「取消 | 关闭」（`glass-pill` 全圆，关闭字色 tint，同 confirm-panel 的两键）。问内容时是骨架屏（`skeleton`）；关闭途中两键换成一颗写「正在关…」的键（微光、不可点）。子会话里的普通程序长按没反应（置不了顶，也没有自己的标签页）"
   user-rail: "会话页左缘指示条（ui/chat/UserRail.kt，手机与 pad）：一句你说过的话一条短横线（含还没落盘的「发送中 / 等待中」；队友 / 子代理消息、任务结果、定时、系统提示不算），从上到下按先后排，整列在对话区里竖向居中；不到 2 条不出；整段会话都列：还没载入的那些由 Mac 打开会话时给目录（编号 + 开头几十个字，2027-01-01 用户定），点了先把历史一次补到那句再跳，等的时候顶部出「正在加载历史消息…」、又点了别的就改去那句、自己滑开 / 回了底部 / 发了话就不跳了（历史照样接上），没补到 Toast 说一声、原地不动；旧版 Mac 不给目录时只列已载入的。当前那一轮（停在底时是最后一句，不在底时是可视范围顶上那一行所属的那句；按着滑时是手指指的那句）= 12×2dp text-primary，其余 6×2dp text-tertiary；左缘内距 4dp、常距 12dp、放不下压到 6dp、再放不下只画当前附近一段，外面还有的那一头 4 条由淡到实（透明度 0.25 / 0.5 / 0.75 / 1）；整列高不超过对话区的 60%。压在列表上、不占排版。触摸带 28dp 宽、只占指示条的高：点一下跳到最近那条；按住 0.2 秒或上下滑时右侧浮出那句话开头（单行截断，`glass.veil` + `glass.stroke` 裁 `rounded.pill`，13sp）、每换一句轻震一下，松手跳到浮出来的那句，滑出带外接着往更早 / 更晚数；先横向动的、带外起手的不管（系统返回手势照常）。跳 = 让那句话停在可视范围顶上，远的先瞬移到跟前再滑最后一段（这是「无动画」的例外），系统关了动画就直接到；跳走就不再跟底，真到了底才接着跟（差一点点到底也不往下贴，不然会把那句顶出去）。每条读屏读作「跳到：<开头>」，键盘聚焦到的那条同样变长变亮"
-  confirm-panel: "挂起确认时的底部确认卡（盖住 Composer，会话页私有；chatv2 04 票起，stateless-bridge 11 改盖住）。工具权限（stateless-bridge 10）= ⚠ 标题「<agent 名> 想执行 <工具>」（agent 显示名，agent-adapters 02）+ 说明（text-primary，可空）+ 入参摘要（等宽 text-secondary）+ 作答失败提示（warn 行）+ 等宽两键「拒绝 | 批准」（玻璃胶囊 `glass-pill` 全圆，批准字色 tint）；选择题见 `question-panel` 行；认不出的内容只显「去 Mac 处理」（读屏兜底已于 2026-12-02 移除；zcode 只通知变体已随 zcode 支持移除 2026-11-23）；手机上答不了的提问（omp 的提问是一张表单，agent-adapters 09）= ⚠ 标题「<agent 名> 在问你」+ 表单的纯文字原文（12sp text-secondary、行距 18sp，超高同选择题内滚）+ 11sp tertiary「这道题手机上答不了 · 去 Mac 回答」，没有作答键"
+  confirm-panel: "挂起确认时的底部确认卡（盖住 Composer，会话页私有；chatv2 04 票起，stateless-bridge 11 改盖住）。工具权限（stateless-bridge 10）= ⚠ 标题「<agent 名> 想执行 <工具>」（agent 显示名，agent-adapters 02）+ 说明（text-primary，可空）+ 入参摘要（等宽 text-secondary）+ 作答失败提示（`error-card` 横条）+ 等宽两键「拒绝 | 批准」（玻璃胶囊 `glass-pill` 全圆，批准字色 tint）；选择题见 `question-panel` 行；认不出的内容只显「去 Mac 处理」（读屏兜底已于 2026-12-02 移除；zcode 只通知变体已随 zcode 支持移除 2026-11-23）；手机上答不了的提问（omp 的提问是一张表单，agent-adapters 09）= ⚠ 标题「<agent 名> 在问你」+ 表单的纯文字原文（12sp text-secondary、行距 18sp，超高同选择题内滚）+ 11sp tertiary「这道题手机上答不了 · 去 Mac 回答」，没有作答键"
   question-panel: "选择题卡（stateless-bridge 11，AskUserQuestion）：确认卡同停靠位同外形（Sheet 底 + confirm-panel-top），⚠ 标题「<agent 名> 在问你」（agent 显示名，agent-adapters 02）；每题 = header 用 Tag 小签（多选加 11sp tertiary「可多选」）+ 问题（13sp text-primary）+ 选项行（`glass-pill` 材质、`confirm-choice` 圆角全宽，单选 ○/● 多选 ☐/☑，label 13.5sp semibold + 说明 11.5sp secondary；选中 = 记号与 label 转 tint）+ 自由文本框（`glass-pill` 材质、`confirm-choice` 圆角，占位「或者直接输入…」）；选项与文字互斥；分页一次一题（2026-11-24 真机验收用户拍板），多题时标题行右端「‹ 1/2 ›」翻页（12sp secondary 页码，箭头两端置灰，按压裁进 `confirm-choice`）；单题超 `question-scroll-max` 内滚；底部全宽键（`glass-pill` 全圆胶囊）非末题 =「下一题」（本题答了 tint 才可点），末题 =「提交」（每题都答了 tint 才可点，否则 tertiary）；作答失败提示同 confirm-panel。omp 的提问（agent-adapters 09）落在同一张卡上、只有一题：问题下面可带一段说明（`context`，omp 让模型写进表单的决策依据，12sp text-secondary、行距 18sp，段落之间空行；没有不出）；没有选项的题是填空（只有文本框，占位「输入你的回答」）；填空只收英文、数字、空格与 ` - = [ ] ; ' , . / \`（omp 的原生框只接得了这些键），别的字服务端拒掉，原因照服务端的话显示在作答失败提示里（见 confirm-panel 的「作答失败提示」，同 `answer_*` 前缀的几种结局）"
-  scan-frame: "扫码取景框（扫码页私有）：居中 260dp 方形区域 + text-primary 色四角描边（臂长 14%·3dp），框下 C.Err 行内提示；相机权限被拒 = 空态文案 + `glass-pill` 手动输入次按钮"
-  widget: "Android 桌面小部件（RemoteViews，xml 镜像 token）。**结构 = 固定顶栏 + 可滚动行列表**（ListView + `WidgetListService` 数据源；2026-12-03 用户拍板「改为滚动」，替掉按格子高度裁定行数与「未展示」计数行——起因是 2×1 只画得出前 2 行、其余会话连提示都没有）：4×2 与 2×1 同一份布局，格子多高都滑得到全部会话，底部露出半行即「可滑」的提示；行距 = 列表 divider 6dp（ListView 不认 item 的 layout_margin）；列表底内距 6dp 且 clipToPadding=false（滑到底时末行距底边 6dp，滑动中从底边裁）；根布局 clipToOutline（滑到边缘的行按容器 16dp 圆角裁）；刷新 = 文字键（text-secondary，按压 = 全圆裁形涟漪 `widget_text_button`）。行卡 = RowCard（行题 text-primary、行副标题 text-secondary），点行 = 点击模板（必须 FLAG_MUTABLE，行上的 fill-in 补终端名）直达会话；顶栏数据时刻、空态 = EmptyState 一律 text-secondary（顶栏报快照的绝对时刻：在线「更新 20:58」、跨天带日期「更新 12-02 23:50」——不用相对年龄「刚刚 / N 分钟前」：RemoteViews 不会自己重绘，相对年龄只在重绘那一刻成立，会一直挂着「刚刚」；2026-12-03 用户反馈「widget 一直显示老数据」后改掉）。**连不上 = 清空报错、不留旧数据**（2026-12-03 用户拍板：Tailscale 被杀时小部件应该为空、应该报错；旧的「离线保数据、只标离线」作废）：刷新 Worker 拉取失败、或 app 前台连不上超过 8 秒（宽限，免得打开 app 时闪一下错误）→ 行列表清空，正文「连不上 Mac · 点「刷新」重试」，顶栏红点「离线 · 上次 HH:mm」（上次成功的时刻；从没成功过只写「离线」）；离线快照的行恒空（`markWidgetOffline` 单点写入，`displayedRows` 只认在线快照）——承载正文的位置不用 text-tertiary（黑底上对比度仅约 3:1；android-widget 06 票真机反馈「黑底黑字看不清」）；容器底 = `glass.veil`（90% 黑 + 16dp 圆角，行卡浮其上）——顶栏 / 空态直接落在容器上，容器太透会被浅色壁纸冲淡（原为黑 45%，白壁纸上 text-secondary 对比度仅约 1.2:1；2026-12-03 用户反馈「透明背景看不清文字」后提到 90%，白壁纸上约 6.3:1，StatusWidgetTest 钉住 ≥ 4.5:1）"
+  scan-frame: "扫码取景框（扫码页私有）：居中 260dp 方形区域 + text-primary 色四角描边（臂长 14%·3dp），框下 `error-card` 横条；相机权限被拒 = `error-card` + 「手动输入」"
+  widget: "Android 桌面小部件（RemoteViews，xml 镜像 token）。**结构 = 固定顶栏 + 可滚动行列表**（ListView + `WidgetListService` 数据源；2026-12-03 用户拍板「改为滚动」，替掉按格子高度裁定行数与「未展示」计数行——起因是 2×1 只画得出前 2 行、其余会话连提示都没有）：4×2 与 2×1 同一份布局，格子多高都滑得到全部会话，底部露出半行即「可滑」的提示；行距 = 列表 divider 6dp（ListView 不认 item 的 layout_margin）；列表底内距 6dp 且 clipToPadding=false（滑到底时末行距底边 6dp，滑动中从底边裁）；根布局 clipToOutline（滑到边缘的行按容器 16dp 圆角裁）；刷新 = 文字键（text-secondary，按压 = 全圆裁形涟漪 `widget_text_button`）。行卡 = RowCard（行题 text-primary、行副标题 text-secondary），点行 = 点击模板（必须 FLAG_MUTABLE，行上的 fill-in 补终端名）直达会话；顶栏数据时刻、空态文案一律 text-secondary（顶栏报快照的绝对时刻：在线「更新 20:58」、跨天带日期「更新 12-02 23:50」——不用相对年龄「刚刚 / N 分钟前」：RemoteViews 不会自己重绘，相对年龄只在重绘那一刻成立，会一直挂着「刚刚」；2026-12-03 用户反馈「widget 一直显示老数据」后改掉）。**连不上 = 清空报错、不留旧数据**（2026-12-03 用户拍板：Tailscale 被杀时小部件应该为空、应该报错；旧的「离线保数据、只标离线」作废）：刷新 Worker 拉取失败、或 app 前台连不上超过 8 秒（宽限，免得打开 app 时闪一下错误）→ 行列表清空，正文「连不上 Mac · 点「刷新」重试」，顶栏红点「离线 · 上次 HH:mm」（上次成功的时刻；从没成功过只写「离线」）；离线快照的行恒空（`markWidgetOffline` 单点写入，`displayedRows` 只认在线快照）——承载正文的位置不用 text-tertiary（黑底上对比度仅约 3:1；android-widget 06 票真机反馈「黑底黑字看不清」）；容器底 = `glass.veil`（90% 黑 + 16dp 圆角，行卡浮其上）——顶栏 / 空态直接落在容器上，容器太透会被浅色壁纸冲淡（原为黑 45%，白壁纸上 text-secondary 对比度仅约 1.2:1；2026-12-03 用户反馈「透明背景看不清文字」后提到 90%，白壁纸上约 6.3:1，StatusWidgetTest 钉住 ≥ 4.5:1）"
   floating-glyph: "玻璃浮动钮（Common.kt `FloatingGlassButton`，moshi-parity 02）：压在内容之上的**次级**圆形按钮——悬浮玻璃材质（glass.veil 底 + glass.stroke 描边，同悬浮 Tab 栏 / 「加载更早」胶囊），spacing.floating-glyph 36dp 全圆，里面一枚 spacing.floating-glyph-icon 18dp secondary 色图形；主按钮仍走 `fab`（浅底黑字，总规矩 4）。触达分层同 `fab`：外层最小交互尺寸（48dp）的触达层自己 clickable，内层视觉圆画按压反馈、裁进圆（总规矩 7）；调用方 padding 量的是视觉圆。现只有会话页「跳到底部」钮在用（HerdrIcons.JumpToBottom = AndroidX Rounded.VerticalAlignBottom）"
   jump-to-bottom: "会话页「跳到底部」钮（moshi-parity 02，对标 Moshi 的 jump-to-bottom control）：列表不贴着末尾时（`TailFollower.atLatest` 为假）在消息区右下浮出一颗 `floating-glyph`（视觉圆距右缘 jump-bottom-end 16、距底 jump-bottom-inset 10，压在列表渐隐之上、不占排版）；点一下瞬移回末项尾部并恢复跟底（`TailFollower.returnToTail`，无动画），之后新内容照常贴底；贴底时不出。无障碍读法「跳到底部」"
   activity-pill: "活动 pill（ui/chat/ActivitySheet.kt `ActivityPill`，moshi-parity 07，对标 Moshi 右上角的 activity pill）：会话页头部标题右边（chat-header 的 `trailing` 槽）一颗玻璃胶囊（`glass-pill` 全圆，内距 10×5）——机器人图形 14dp secondary + 在跑的数（12sp semibold primary）；这条会话有在跑的事（`Agent.tools` > 0，子代理与后台命令）才出，空闲会话头部不放。点开 `activity-sheet`"
   activity-sheet: "「在跑的事」面板（ui/chat/ActivitySheet.kt `ActivitySheet`，moshi-parity 07）：承载与外形同 `session-info-sheet`（M3 ModalBottomSheet + Sheet 底 + confirm-panel-top + sheet-grab），标题「在跑的事」14sp semibold。先列直接子会话——每行子会话类型图标（agent = 机器人 / 普通程序 = 终端，14dp tertiary）+ 名（13sp primary，单行省略）+ 四态状态标记（compact），整行可点、按压裁进 `rounded.child-row`，点了打开那条会话并收起面板（agent 进会话页、普通程序进只读终端画面，同列表卡片的分法）；bridge 报的在跑的数扣掉还在回复的子会话还有剩时，末行「另有 N 个后台命令在跑」（终端图标 + 13sp secondary；命令本身协议里没有逐条，只给计数）。内容是纯函数 `chat/SessionActivity.kt`（`activityFor`），带测试"
-  inline-diff: "行下的内联改动（ui/chat/WorkRows.kt `InlineDiff`，moshi-parity 06，对标 Moshi Patch 卡展开的红绿块）：改动类工具的行（`showsInlineDiff`：Edit / Write / apply-patch 等且已落盘）点一下在行下展开、再点收起（无动画；箭头读「展开 / 收起」而不是「查看详情」）。展开时按调用号取一次详情（`ToolDetailProjected`），只画改动段（`inlineDiffSections`：kind = Diff 的段，按先后）——等宽 md-caption 刻度 secondary 色，代码块底（md-card）+ 发丝边框（md-border）+ md-code-frame 圆角裁形、内距 10，限高 tool-group-max 内滚（只在溢出侧有 12 的边缘渐隐）；逐行着色同工具详情页（加 md-success、删 md-danger、`@@` tint）；缩进同思考块正文（thinking-indent）。取的时候同一个框里摆几行骨架（`skeleton`）；拿不到「拿不到这次调用的详情 · 点按重试」（13sp secondary，可点、按压裁 6dp，不自动重试）；详情里没有改动段时只剩末行。末行「完整详情 ›」（13sp tint，可点、按压裁 6dp）开整屏 `tool-detail`"
+  inline-diff: "行下的内联改动（ui/chat/WorkRows.kt `InlineDiff`，moshi-parity 06，对标 Moshi Patch 卡展开的红绿块）：改动类工具的行（`showsInlineDiff`：Edit / Write / apply-patch 等且已落盘）点一下在行下展开、再点收起（无动画；箭头读「展开 / 收起」而不是「查看详情」）。展开时按调用号取一次详情（`ToolDetailProjected`），只画改动段（`inlineDiffSections`：kind = Diff 的段，按先后）——等宽 md-caption 刻度 secondary 色，代码块底（md-card）+ 发丝边框（md-border）+ md-code-frame 圆角裁形、内距 10，限高 tool-group-max 内滚（只在溢出侧有 12 的边缘渐隐）；逐行着色同工具详情页（加 md-success、删 md-danger、`@@` tint）；缩进同思考块正文（thinking-indent）。取的时候同一个框里摆几行骨架（`skeleton`）；拿不到是 `error-card` 的横条（带「重试」，不自动重试）；详情里没有改动段时只剩末行。末行「完整详情 ›」（13sp tint，可点、按压裁 6dp）开整屏 `tool-detail`"
   collapsible-group-header: "可折叠分组的标题行（ui/InboxScreen.kt `CollapsibleGroupHeader`，moshi-parity 05，照 Moshi 的 WORKING / DONE / ARCHIVED 段头）：分组小标题的刻度与缩进（SectionHeader 同款：11.5sp tertiary、左缩进 34、上距 18 下距 8），行末条数（11.5sp tertiary）+ 6 间距 + 展开箭头（16dp tertiary，收起 ExpandMore / 展开 ExpandLess）；整行可点，按压裁进 `rounded.child-row`；无动画，展开收起瞬切。收起时这一组不放卡片。现在只有「已归档」一组是可折叠的（`SessionCardGroup.collapsible`），默认全收起、页面存活期内记着展开过哪些（`rememberExpandedGroups`，旋转不丢）"
   long-press-copy: "长按复制（ui/chat/WorkRows.kt `Modifier.longPressCopy`，moshi-parity 03，对标 Moshi Chat View 的长按消息）：按住 AI 正文或用户气泡的文字，把原文（markdown 不转义；用户气泡各段文字按空行接起来）复制进剪贴板，Toast「已复制」（同工具行）。只认长按——不占点击、不画按压底、不进「可点」语义；按住期间一动超过触容差就被列表滚动接手（算取消），提前抬起也算取消。**挂在 markdown 的段落 / 标题 / 列表项文字自己身上**（`MarkdownContent` 的 `longPressCopyText`），不挂外层：带链接的段落里 Text 自带的链接点按处理会先把整段的按下消费掉，所以识别器不要求「按下未被消费」；**按在链接上不复制**（用排好的版面查按下位置落在哪个字、在不在链接范围里，链接归 Text 自己处理）。「展开全文」行、工具行、重试这些可点件不在段落里，各管各的。一次性探针核过六种情形（纯正文 / 含链接段落的链接外 / 链接上 / 点一下链接 / 展开全文行 / 气泡正文），按规矩不加库测试"
 ---
@@ -240,7 +243,7 @@ components:
 2. **卡片底色统一 `surface-row`**——不用底色区分强调；强调只靠分组位置 + 状态点。
 3. **不用分割线**——分组靠留白 + SectionHeader。
 4. **tint 只做点缀**（勾/spinner/链接），不大面积铺；主按钮一律浅底黑字，次级按钮与选项一律玻璃胶囊（`glass-pill`，2026-12-02 用户拍板）。
-5. 状态色只用在 ≤8dp 的小点与圆环、用量进度条（`UsageBar`：账户用量小条、用量页的窗口条、会话页输入框下面的上下文条，同一套分档；会话卡的上下文用量自 moshi-parity 04 起画成同分档的 `context-ring`，不走 UsageBar）、用量页额度用完的警告行与用完窗口的百分比（err，session-info 03）、会话页状态行里用到 80% 起的额度（err，`composer-status`）、会话信息抽屉里「跳过所有确认」的权限模式值（err，session-info 02）、以及胶囊 Inbox 格的「需要你」计数角标（`tab-badge`）上。会话页消息件有几处例外，
+5. 状态色只用在 ≤8dp 的小点与圆环、用量进度条（`UsageBar`：账户用量小条、用量页的窗口条、会话页输入框下面的上下文条，同一套分档；会话卡的上下文用量自 moshi-parity 04 起画成同分档的 `context-ring`，不走 UsageBar）、用量页额度用完的警告行与用完窗口的百分比（err，session-info 03）、会话页状态行里用到 80% 起的额度（err，`composer-status`）、会话信息抽屉里「跳过所有确认」的权限模式值（err，session-info 02）、报错卡的警告图标（err，`error-card`）、以及胶囊 Inbox 格的「需要你」计数角标（`tab-badge`）上。会话页消息件有几处例外，
    照 T3 Code：失败的工具用 `md-danger`（图标 40% 透明度 + 11dp 的 ✕）、「已复制」用 `md-success`
    文字；工具调用详情（`tool-detail`，2026-12-03）里失败段的小标题用 `md-danger`，改动段加的行用 `md-success`、删的行用 `md-danger`、
    `@@` 行头用 tint——它们是 `md-*` token，不是列表状态色。`tools-badge-*` 是浅橘专用色，也不占状态色。
@@ -251,13 +254,15 @@ components:
    标准件，自带裁形）；直角反馈盖在圆角卡上 = 违规。全 app 按压反馈由 `HerdrTheme` 统一用
    无噪点、无扩散动画的 `press-overlay` 替代 M3 默认波纹（去 Android 12+ 系统 sparkle 雪花纹，
    同步对齐无动画纪律）。
-8. **等内容先用骨架屏**（2027-01-02 用户定「能用骨架屏的地方尽量用骨架屏」）：页面、列表、面板、抽屉里的内容还没到，
-   一律用标准件 `skeleton`（`ui/Skeleton.kt`）照真内容的样子占位，不用转圈加文字，也不留空白。只有三种情形不用：
-   - **在等一件事做完**（提交、关闭、作答）：按钮自己变——写「正在关…」「提交中…」或键里转圈；
-   - **内容已经在屏上**，只是在补更早的或更新：内容不动，顶上悬浮一颗小胶囊说明；
-   - **还没有内容可占位、又要等好几秒**（新建的会话等 Claude Code 启动）：转圈 + 一句话说清在等什么（`loading-state`）。
+8. **加载两种，报错有报错卡，空白有空白卡**（2027-01-02 用户定；前一天定的「能用骨架屏的地方尽量用骨架屏」并在这条里）：
+   - **加载 = 骨架屏或浮动提示，没有第三种**。内容还没到 → 骨架屏（`skeleton`），照真内容的样子占位，不留空白；内容已经在屏上、只是在补或更新 →
+     浮动提示（`loading-toast`），内容不动；还没有内容、又要等好几秒得说清在等什么（新建的会话等 Claude Code 启动）→ 骨架屏上再浮一颗提示。不再有整页转圈。
+   - **报错 = 报错卡（`error-card`）**，摆在内容本来该在的地方：出了什么事 + 原因或怎么办 + 能重来就给「重试」。整区出错用大卡；面板、抽屉、内联位置与压在正文上的用横条。
+   - **空白 = 空白卡（`empty-card`）**：这里没有什么 + 怎么才会有。确实没有才用它——没连上、没取到是报错，不能说成「暂无」。
 
-   骨架不能一直闪：等不到就换成写清原因的空态或「点按重试」（列表连接中最多 10 秒，全 app 共用一只表 `chat/ListWait.kt`，换页不重新计时）。图片框例外：框里写着「格式 · 大小」，本身就是占位。
+   骨架不能一直闪：等不到就换成报错卡（列表连接中最多 10 秒，全 app 共用一只表 `chat/ListWait.kt`，换页不重新计时）。
+   这三样说的是一块内容的状态。一个动作的状态跟着动作走：进行中按钮自己变（「正在关…」「提交中…」、键里转圈）；没成就标在那一件上
+   （没发出去的气泡、图片框里的碎图），没有地方可标的用 `AppToast`（「没能置顶」「没能新建」）。
 
 ## 风格依据
 
@@ -290,7 +295,7 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   显示规则（认得哪些窗口、重置已过按 0%、剩余时间与用完警告的写法）是纯函数 `chat/AccountUsageModel.kt`，带测试；分档配色与上下文进度条共用 `usageToneFor` / `ContextTone.color()`。
 - **SearchEntry / SearchField**（`ui/SearchScreen.kt`，parity-1-discover 04）：搜索框两形态，见 frontmatter `search-box`。
   搜索页 = 返回钮 + 输入框 + 两组结果（SectionHeader「会话」= SessionCard，Inbox 同序摊平不带组标题；「空间」= SpaceRow），
-  两组都空时 EmptyState「没有匹配的会话或空间」。过滤是纯函数 `chat/SessionSearch.kt`。
+  两组都空时 `empty-card`「没有匹配的会话或空间」。过滤是纯函数 `chat/SessionSearch.kt`。
 - **TopSlotHost / TopBanner**（`ui/TopBanner.kt`，parity-1-discover 05）：根布局顶部全局插槽与横幅，见 frontmatter `top-banner`。
   触发 / 抑制 / 替换是纯函数与小状态机 `chat/Banner.kt`（`bannerFor` / `BannerGate` / `TopSlot`），带测试。
 - **SpaceAvatar**（`ui/Common.kt`）：36dp 空间头像（身份色底 + 首字），会话卡与横幅共用；认得出的 agent 种类叠 AgentBadge（agent-adapters 02，横幅不叠）。
@@ -300,9 +305,8 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
   `composer-status`）是输入框下面的状态行，内容 = 纯函数 `chat/SessionStatus.kt` 与 `usageBriefsFor`。
 - **adapter-notice**（`chat/AdapterNotice.kt` + ChatScreen 消息区居中占位）：会话页看不到内容时的提示行，见 frontmatter `adapter-notice`；「版本旧」不走它，走 `AppToast` 进入时提示一次（`outdatedModsNotice`）。
 - **SpaceRow**（`ui/SpacesScreen.kt`）：空间行，Spaces 页与搜索页共用，见 frontmatter `space-row`。
-- **ScreenHeader / SectionHeader / DotLabel / Tag / IconBadge / EmptyState / LoadingState / SegmentedChoice / ToggleSwitch**（`ui/Common.kt`）：
+- **ScreenHeader / SectionHeader / DotLabel / Tag / IconBadge / SegmentedChoice / ToggleSwitch**（`ui/Common.kt`）：
   见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）；
-  LoadingState 只剩新建会话等启动一处，等内容一律用骨架屏（总规矩 8）；
   SegmentedChoice = 单选分段钮（frontmatter `segmented-choice`，2026-12-02）。
   同文件 **Fab**（浮动操作按钮）与 **GhostField**（文本输入框）见 frontmatter `fab` / `text-field`（new-space-and-session 03）。
   （SourceBadge 已随 zcode 支持移除，2026-11-23。）
@@ -316,7 +320,7 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
 - **UserRail**（`ui/chat/UserRail.kt`）：会话页左缘指示条，见 frontmatter `user-rail`。
 - **SkeletonArea / SkeletonBar / SkeletonText / SkeletonCodeLines**（`ui/Skeleton.kt`）：骨架屏标准件，见 frontmatter `skeleton` 与总规矩 8；同文件 `SessionListSkeleton` / `SpaceListSkeleton` 是两种列表的骨架。
 - **ChatSkeleton**（`ui/chat/ChatSkeleton.kt`）：第一次打开会话的骨架屏，见 frontmatter `chat-skeleton`。
-- **LoadingRow**（`ui/Common.kt`）：「转圈 + 说明」那一行，会话页顶部悬浮胶囊（`HistoryLoadingBadge` / `RefreshBadge`）用它。
+- **ErrorCard / EmptyCard / CardArea / LoadingToast**（`ui/StatusCard.kt`）：报错卡、空白卡、整区居中的容器、浮动加载提示，见 frontmatter `error-card` / `empty-card` / `loading-toast` 与总规矩 8。
 - **SessionActionSheet**（`ui/SessionActionSheet.kt`）：长按会话卡片的面板，见 frontmatter `session-action-sheet`。
 - **TextAction**（`ui/Common.kt`）：可点的一句次要文字，见 frontmatter `text-action`。
 - **PrimaryButton**（`ui/Common.kt`）：整宽主按钮，见 frontmatter `primary-button`。
@@ -368,14 +372,14 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   时间戳（协议早就带了，此前只用来算耗时）；正在生成中的块没有时间，落盘后出现。
   **加载更早**（2026-12-02 用户反馈改自动）：
   滑到顶部附近（距顶 ≤ 2 块）自动拉取更早一页（`HistoryProjected`，带最上面那条的编号），加载中固定在消息区顶部居中悬浮一颗遮蔽胶囊
-  「正在加载历史消息…」（`glass.veil` + `glass.stroke` 裁 `pill`，内距 14×8，内嵌 `LoadingRow`；出来了至少留 0.8 秒——一页常常一眨眼就回来，闪一下看不清；不占列表槽位、不挤压消息、
+  「正在加载历史消息…」（`loading-toast`；出来了至少留 0.8 秒——一页常常一眨眼就回来，闪一下看不清；不占列表槽位、不挤压消息、
   压在滚动正文之上仍清晰可读）；更早的消息从上面补进来后视口严格停在原消息原位不动（既不跳顶、
   也不被 `FollowListTail` 拉回底部；按 key 追踪原位，翻页从整份投影里往前取、没有跨页合并，`ui/chat/HistoryPager.kt`），
   用户自行继续往上滑看更早历史。
   **重开不丢画面**（2027-01-01 用户反馈：锁屏回来老是转圈、看到一半的位置没了）：同一条会话重开——锁屏 / 切后台
   回来、断线重连、从列表再点进来——消息一直留在屏上，不清屏、不转圈；新内容到了按编号接上（翻出来的更早消息也留着）。
   离开时停在底部的跟到最新，其余原地不动；从列表点进来的落在最新一条。超过 1 秒还没更新成，消息区顶部悬浮
-  「更新中…」胶囊（外形同「加载更早」），没更新成换成「没更新成 · 点按重试」。整区的加载态只剩第一次打开（骨架屏，`components.chat-skeleton`；点进去的第一帧就是它，不先闪上一条会话或「空会话」，`ui/ChatSnapshot.kt`）；
+  「更新中…」胶囊（外形同「加载更早」），没更新成换成 `error-card` 横条「没更新成」（带「重试」）。整区的加载态只剩第一次打开（骨架屏，`components.chat-skeleton`；点进去的第一帧就是它，不先闪上一条会话或「空会话」，`ui/ChatSnapshot.kt`）；
   会话内容全换了（`/clear`），或离开期间新增超过 200 条、接不上了，才重新落到末尾。
   **头部单行**：返回 + 标题（单行省略）。
   **进入即落在最新一条**（2026-11-28 真机反馈：不要从顶部动画滚下来）：列表初值就是
@@ -448,7 +452,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   （`replying`）为准——一轮结束 / 被打断后即使会话状态还是 working 也不再挂，不看会话状态；发送在途（Sending）与你说的话的
   占位不看它、立刻显示（刚点发送那一两秒投影层还没报在回复）；有挂起确认卡、末条发送失败时不显示。用户气泡不再单独显静态
   「发送中…」，只在失败时标红重试；确认卡作答后进入「提交中…」禁用态（微光）防弱网连点。
-  ② **页面 / 面板加载态** = 骨架屏（总规矩 8，`components.skeleton`；第一次打开会话 = `components.chat-skeleton`）；只有新建会话等启动用 `LoadingState`。
+  ② **页面 / 面板加载态** = 骨架屏（总规矩 8，`components.skeleton`；第一次打开会话 = `components.chat-skeleton`）；新建会话等启动时骨架上再浮一颗 `loading-toast`。
 - **发送键三态**（chatv2 01 票，2026-11-22 拍板）：`idle=发送 / working+空草稿=停止
   （点击=打断）/ working+有草稿=发送（语义=排队，两端 harness 自带，协议零改动）`；
   草稿 per-terminal 持久化（进程重启存活）；回复中途发的那句是等待中占位（`user-bubble-waiting`），
@@ -472,7 +476,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   `$.command.list()`（`CommandsService.List` 按终端读取），保留 Claude 原生顺序全量列出不截断；每行左端一枚来源图标徽（`icon-badge`）、
   右端一枚来源胶囊小签（`tag` 的胶囊形态）
   （`builtin`→`内置`、`plugin`→`插件`、`user`→`技能`、`mcp`→`MCP`）；过滤 = 前缀>子串；**点选 = 补全名字不提交**
-  （参数补完手动发）；失败/空态可点重试。**清单按会话上报**（命令随会话而异），所以空态提示必须点名「这条会话」：
+  （参数补完手动发）；失败 = `error-card` 横条、没有命令 = `empty-card` 横条，都可点重试。**清单按会话上报**（命令随会话而异），所以空态提示必须点名「这条会话」：
   「这条会话还没上报命令清单：在它的终端里敲 /reload-plugins，几秒后点这里」（2026-12-03 实锤——写成「需装 Mods」会让用户去拨 Mods 开关、
   在别的会话里重载）。
 - **快捷 chips 行（收藏胶囊）已删**（2026-12-03 用户拍板删除）：不再在输入栏上方显示收藏胶囊行，面板条目不再长按收藏。
@@ -480,7 +484,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 ## 交互纪律
 
 - **无动画**（2026-11-20 用户拍板）：页面/Tab/列表变化一律瞬切瞬变，不加任何转场与位移动画；HorizontalPager 仅作状态保持容器（userScrollEnabled=false）。
-  豁免只有两处：会话内「在处理」的动效——打字光标 1 秒一闪（`components.streaming-cursor`）、等待态文字微光（工作日志进行中行、「等待回复…」与确认卡「提交中…」，一道亮带扫过文字，照 T3 Code；骨架屏上是同节奏、淡得多的一道，`components.skeleton`）及 `LoadingState` 与提交键里的转圈；
+  豁免只有两处：会话内「在处理」的动效——打字光标 1 秒一闪（`components.streaming-cursor`）、等待态文字微光（工作日志进行中行、「等待回复…」与确认卡「提交中…」，一道亮带扫过文字，照 T3 Code；骨架屏上是同节奏、淡得多的一道，`components.skeleton`）及 `loading-toast` 与提交键里的转圈；
   以及点指示条跳到某句话时的最后一段滑动（`components.user-rail`，2026-12-26；系统关了动画就直接到）。其余照旧。
 
 ## Do's and Don'ts
@@ -496,7 +500,6 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 
 - BridgeClient.State→色 的 when 映射在 InboxScreen 与 SettingsScreen 各一份（2026-11-21 review 发现，重构时收 Common.kt）
 - rounded 内联值待逐票迁入 `S`（已收：row-card 16dp、avatar 12dp、child-row 6dp、confirm-panel-top 26dp（ConfirmPanel / 选择题卡；命令面板 2026-12-02 起并入输入坞，改走 input-field）、confirm-choice 14dp 与 tag 7dp（stateless-bridge 11）；CTA 16dp 等仍内联——新代码不新增内联，存量动到时迁入）
-- `EmptyState` 内多余的一层 Column（无害，顺手清）
 - ConnState 可改为 DotLabel 变体（颜色映射不同，暂保留）
 - 自写 markdown 渲染器（`ui/markdown`）的已知缺口：不支持任务列表勾选框与数学公式；
   图片只显示 alt 文字；内联 HTML 剥标签、HTML 块原样显示；语法高亮是单遍线性扫描的

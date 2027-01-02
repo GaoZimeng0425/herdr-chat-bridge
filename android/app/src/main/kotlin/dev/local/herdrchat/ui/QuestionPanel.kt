@@ -78,7 +78,7 @@ internal fun QuestionPanel(
             )
         }
         if (error != null) {
-            Text(error, fontSize = 11.sp, color = C.Warn, modifier = Modifier.padding(top = 10.dp))
+            ErrorCard(error, Modifier.padding(top = 10.dp), compact = true)
         }
         val responses = draft.responses
         val enabled = !answering && if (draft.isLastPage) responses != null else draft.isAnswered(page)

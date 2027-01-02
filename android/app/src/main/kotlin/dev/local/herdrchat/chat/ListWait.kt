@@ -7,7 +7,7 @@ import kotlinx.coroutines.launch
 
 /**
  * 会话 / 空间列表等了多久：连续等满 [LIMIT_MS] 就是 [over]，报一次 [onOver]。Mac 连不上时会一直重试，骨架屏不能跟着一直闪，
- * 到点换成写清原因的空态。全 app 共用一只表——换页、进搜索都不重新计时。
+ * 到点换成写清原因的报错卡。全 app 共用一只表——换页、进搜索都不重新计时。
  */
 class ListWait(private val scope: CoroutineScope, private val onOver: () -> Unit) {
     var over = false

@@ -663,7 +663,7 @@ class ChatScreenComposerAndWaitingTest {
         val h = show(baseSnapshot(state = "working", messages = emptyList(), projectedCursor = standalone))
 
         cursors().assertCountEquals(1)
-        compose.onNodeWithText("空会话 · 从手机发第一句").assertDoesNotExist()
+        compose.onNodeWithText("空会话").assertDoesNotExist()
         compose.onNodeWithText("等待回复…").assertDoesNotExist()
     }
 
@@ -673,7 +673,7 @@ class ChatScreenComposerAndWaitingTest {
         val h = show(baseSnapshot(state = "idle", messages = emptyList()))
 
         cursors().assertCountEquals(0)
-        compose.onNodeWithText("空会话 · 从手机发第一句").assertIsDisplayed()
+        compose.onNodeWithText("空会话").assertIsDisplayed()
         compose.onNodeWithText("等待回复…").assertDoesNotExist()
     }
 
@@ -740,6 +740,24 @@ class ChatScreenComposerAndWaitingTest {
         compose.waitForIdle()
         compose.onNodeWithContentDescription("会话列表加载中…").assertDoesNotExist()
         compose.onNodeWithText("还没连上 Mac", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `空列表 没连上是报错 连上了真没有才是空白 两种不混`() {
+        val up = BridgeStatus(hcConnected = true, bridgeVersion = "1", hcVersion = "1")
+        var snapshot by mutableStateOf(Snapshot(connState = BridgeState.Ready, bridgeStatus = up.copy(hcConnected = false)))
+        compose.setContent { HerdrTheme { SpacesScreen(snapshot = snapshot, onOpenSpace = {}) } }
+        compose.onNodeWithText("hc 未连接").assertIsDisplayed()
+        compose.onNodeWithText("暂无空间").assertDoesNotExist()
+
+        snapshot = snapshot.copy(connState = BridgeState.Unauthorized)
+        compose.waitForIdle()
+        compose.onNodeWithText("Mac 不认这台手机的令牌").assertIsDisplayed()
+
+        snapshot = snapshot.copy(connState = BridgeState.Ready, bridgeStatus = up)
+        compose.waitForIdle()
+        compose.onNodeWithText("暂无空间").assertIsDisplayed()
+        compose.onNodeWithText("hc 未连接").assertDoesNotExist()
     }
 
     @Test

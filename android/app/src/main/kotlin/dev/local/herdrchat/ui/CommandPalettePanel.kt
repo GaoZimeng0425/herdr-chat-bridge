@@ -58,25 +58,23 @@ internal fun CommandPalettePanel(
         when (state) {
             CommandCatalogUi.Idle -> {}
             CommandCatalogUi.Loading -> PaletteSkeleton()
-            CommandCatalogUi.Failed -> PanelHint(
-                "清单拉取失败 · 点此重试",
-                hint = null,
-                onTap = onRetry,
-            )
+            CommandCatalogUi.Failed -> ErrorCard("命令清单拉取失败", action = CardAction("重试", onRetry), compact = true)
             is CommandCatalogUi.Ready -> {
                 if (state.commands.isEmpty()) {
-                    PanelHint(
-                        "无可用命令 · 点此刷新",
+                    EmptyCard(
+                        "无可用命令",
                         // 清单按会话上报（命令随会话而异）：别的会话重载过插件不算，必须说清是「这条会话」
-                        hint = "这条会话还没上报命令清单：在它的终端里敲 /reload-plugins，几秒后点这里",
-                        onTap = onRetry,
+                        detail = "这条会话还没上报命令清单：在它的终端里敲 /reload-plugins，几秒后点刷新",
+                        icon = HerdrIcons.Search,
+                        action = CardAction("刷新", onRetry),
+                        compact = true,
                     )
                 } else {
                     val filtered = remember(state.commands, query) {
                         filterCommands(state.commands, query)
                     }
                     if (filtered.isEmpty()) {
-                        PanelHint("无匹配命令", hint = null)
+                        EmptyCard("无匹配命令", icon = HerdrIcons.Search, compact = true)
                     } else {
                         LazyColumn(Modifier.heightIn(max = PaletteListMax)) {
                             itemsIndexed(filtered, key = { index, command -> "$index:${command.name}" }) { _, command ->
@@ -171,30 +169,6 @@ private fun CommandRow(
             }
         }
         label?.let { Tag(it, pill = true) }
-    }
-}
-
-/** 面板单行提示（加载/失败/空态）；hint 是次行说明；onTap 非空即可点（重试/刷新）。 */
-@Composable
-private fun PanelHint(text: String, hint: String?, onTap: (() -> Unit)? = null) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .then(
-                if (onTap != null) {
-                    Modifier
-                        .clip(S.rowCard)
-                        .clickable { onTap() }
-                } else {
-                    Modifier
-                },
-            )
-            .padding(horizontal = 10.dp, vertical = 10.dp),
-    ) {
-        Text(text, fontSize = 13.sp, color = if (onTap != null) C.Tint else C.T2)
-        if (hint != null) {
-            Text(hint, fontSize = 10.5.sp, color = C.T3, modifier = Modifier.padding(top = 3.dp))
-        }
     }
 }
 

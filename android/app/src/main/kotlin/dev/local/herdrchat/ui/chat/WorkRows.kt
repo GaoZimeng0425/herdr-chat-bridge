@@ -63,10 +63,11 @@ import dev.local.herdrchat.chat.toolLabel
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.ToolDetail
 import dev.local.herdrchat.ui.AppToast
+import dev.local.herdrchat.ui.CardAction
+import dev.local.herdrchat.ui.ErrorCard
 import dev.local.herdrchat.ui.HerdrIcons
 import dev.local.herdrchat.ui.SkeletonArea
 import dev.local.herdrchat.ui.SkeletonCodeLines
-import dev.local.herdrchat.ui.TextAction
 import dev.local.herdrchat.ui.markdown.MarkdownContent
 import dev.local.herdrchat.ui.markdown.Mono
 import dev.local.herdrchat.ui.markdown.mdShimmer
@@ -209,7 +210,7 @@ internal fun ToolLogRow(
  * 行下的内联改动（DESIGN.md `inline-diff`，moshi-parity 06，对标 Moshi Patch 卡展开的红绿块）：展开时按调用号取一次详情，
  * 只画改动段（逐行着色同工具详情页：加 md-success、删 md-danger、`@@` tint），等宽 md-caption 刻度、代码块底与外框、
  * 限高 tool-group-max 内滚（溢出侧渐隐）；缩进同思考块正文。末尾一行「完整详情 ›」开整屏详情页（tool-detail）。
- * 取的时候同一个框里摆骨架；拿不到「点按重试」（不自动重试）；详情里没有改动段时只剩「完整详情 ›」。
+ * 取的时候同一个框里摆骨架；拿不到是报错卡的横条（不自动重试）；详情里没有改动段时只剩「完整详情 ›」。
  */
 @Composable
 private fun InlineDiff(load: suspend () -> ToolDetail, onOpenFull: (() -> Unit)?) {
@@ -236,7 +237,7 @@ private fun InlineDiff(load: suspend () -> ToolDetail, onOpenFull: (() -> Unit)?
             ToolDetailState.Loading -> Box(Modifier.diffFrame()) {
                 SkeletonArea("加载中…") { SkeletonCodeLines(DiffSkeletonLines, raised = true) }
             }
-            ToolDetailState.Failed -> TextAction("拿不到这次调用的详情 · 点按重试", onClick = { attempt++ })
+            ToolDetailState.Failed -> ErrorCard(TOOL_DETAIL_FAILED, action = CardAction("重试") { attempt++ }, compact = true)
             is ToolDetailState.Loaded -> if (diffs.isNotEmpty()) {
                 val scroll = rememberScrollState()
                 Column(

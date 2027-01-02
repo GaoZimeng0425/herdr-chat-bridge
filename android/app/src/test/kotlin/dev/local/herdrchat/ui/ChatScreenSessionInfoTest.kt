@@ -1,6 +1,7 @@
 package dev.local.herdrchat.ui
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.espresso.Espresso
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.SessionInfo
@@ -119,10 +121,19 @@ class ChatScreenSessionInfoTest {
         compose.waitForIdle()
         compose.onNodeWithContentDescription("会话信息加载中…").assertExists()
 
-        // 取失败：骨架收掉
+        // 取失败：骨架换成报错卡；点重试又摆骨架
         gate.completeExceptionally(IllegalStateException("bridge 断了"))
         compose.waitForIdle()
         compose.onNodeWithContentDescription("会话信息加载中…").assertDoesNotExist()
+        compose.onNodeWithText("其余几项没取到").assertExists()
+        gate = CompletableDeferred()
+        // 抽屉在 Robolectric 里落点不准，走语义点击
+        compose.onNodeWithText("重试").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("会话信息加载中…").assertExists()
+        compose.onNodeWithText("其余几项没取到").assertDoesNotExist()
+        gate.completeExceptionally(IllegalStateException("bridge 又断了"))
+        compose.waitForIdle()
 
         // 关掉重开再取：又摆上，取到换成真内容
         gate = CompletableDeferred()

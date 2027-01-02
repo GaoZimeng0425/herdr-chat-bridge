@@ -2,7 +2,6 @@ package dev.local.herdrchat.ui.chat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,7 +21,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -38,11 +36,13 @@ import dev.local.herdrchat.chat.toolLabel
 import dev.local.herdrchat.net.Part
 import dev.local.herdrchat.net.ToolDetail
 import dev.local.herdrchat.net.ToolDetailSection
+import dev.local.herdrchat.ui.CardAction
+import dev.local.herdrchat.ui.CardArea
+import dev.local.herdrchat.ui.ErrorCard
 import dev.local.herdrchat.ui.HerdrIcons
 import dev.local.herdrchat.ui.SkeletonArea
 import dev.local.herdrchat.ui.SkeletonCodeLines
 import dev.local.herdrchat.ui.SkeletonText
-import dev.local.herdrchat.ui.TextAction
 import dev.local.herdrchat.ui.markdown.Mono
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
@@ -62,9 +62,8 @@ sealed interface ToolDetailState {
 internal const val TOOL_DETAIL_TAG = "tool-detail"
 internal const val TOOL_DETAIL_LIST_TAG = "tool-detail-list"
 internal const val TOOL_DETAIL_CHUNK_TAG = "tool-detail-chunk"
-internal const val TOOL_DETAIL_RETRY_TAG = "tool-detail-retry"
 internal const val TOOL_DETAIL_LOADING_TAG = "tool-detail-loading"
-internal const val TOOL_DETAIL_RETRY_LABEL = "拿不到这次调用的详情 · 点按重试"
+internal const val TOOL_DETAIL_FAILED = "拿不到这次调用的详情"
 
 /** 一块正文至多这么多字（长文分块：一块一个文字件，几万字的段不塞进一个 Text）。 */
 internal const val DETAIL_CHUNK_CHARS = 2_000
@@ -236,7 +235,7 @@ internal fun ToolDetailContent(
         )
         when (state) {
             ToolDetailState.Loading -> DetailSkeleton(Modifier.testTag(TOOL_DETAIL_LOADING_TAG))
-            ToolDetailState.Failed -> RetryLabel(TOOL_DETAIL_RETRY_LABEL, onRetry)
+            ToolDetailState.Failed -> CardArea { ErrorCard(TOOL_DETAIL_FAILED, action = CardAction("重试", onRetry)) }
             is ToolDetailState.Loaded -> Sections(detail!!)
         }
     }
@@ -261,14 +260,6 @@ private fun DetailSkeleton(modifier: Modifier = Modifier) {
 
 /** 每段各行占多宽。 */
 private val DetailSkeletonSections = listOf(listOf(0.7f, 0.46f), listOf(0.92f, 0.8f, 0.96f, 0.64f, 0.86f, 0.4f))
-
-/** 拿不到详情时居中的「点按重试」：可点，按压裁进圆角（总规矩 7）。 */
-@Composable
-private fun RetryLabel(text: String, onRetry: () -> Unit) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        TextAction(text, onRetry, Modifier.testTag(TOOL_DETAIL_RETRY_TAG))
-    }
-}
 
 /** 分段正文：按先后竖排，段标题 + 正文块；列表懒加载，几万字也只组合看得到的那几块。 */
 @Composable

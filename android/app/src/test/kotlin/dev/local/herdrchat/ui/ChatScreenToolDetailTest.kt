@@ -21,9 +21,8 @@ import dev.local.herdrchat.net.ToolDetail
 import dev.local.herdrchat.net.ToolDetailSection
 import dev.local.herdrchat.net.ToolResult
 import dev.local.herdrchat.ui.chat.TOOL_DETAIL_CHUNK_TAG
+import dev.local.herdrchat.ui.chat.TOOL_DETAIL_FAILED
 import dev.local.herdrchat.ui.chat.TOOL_DETAIL_LOADING_TAG
-import dev.local.herdrchat.ui.chat.TOOL_DETAIL_RETRY_LABEL
-import dev.local.herdrchat.ui.chat.TOOL_DETAIL_RETRY_TAG
 import dev.local.herdrchat.ui.chat.TOOL_DETAIL_TAG
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import kotlinx.coroutines.CompletableDeferred
@@ -184,10 +183,9 @@ class ChatScreenToolDetailTest {
         })
 
         openDetail()
-        compose.onNodeWithTag(TOOL_DETAIL_RETRY_TAG).assertIsDisplayed()
-        compose.onNodeWithText(TOOL_DETAIL_RETRY_LABEL).assertIsDisplayed()
+        compose.onNodeWithText(TOOL_DETAIL_FAILED).assertIsDisplayed()
 
-        compose.onNodeWithTag(TOOL_DETAIL_RETRY_TAG).performClick()
+        compose.onNodeWithText("重试").performClick()
         compose.waitForIdle()
         assertEquals(2, calls)
         compose.onNodeWithText("npm test").assertIsDisplayed()
