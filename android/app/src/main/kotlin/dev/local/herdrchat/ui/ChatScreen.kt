@@ -92,7 +92,7 @@ import dev.local.herdrchat.chat.paletteQueryFor
 import dev.local.herdrchat.chat.placeholderMarks
 import dev.local.herdrchat.chat.projectedCursorAt
 import dev.local.herdrchat.chat.sessionStatusFor
-import dev.local.herdrchat.chat.showWaitingReply
+import dev.local.herdrchat.chat.showThinkingRow
 import dev.local.herdrchat.chat.shownLiveBlocks
 import dev.local.herdrchat.chat.splitPlaceholders
 import dev.local.herdrchat.chat.streamingBlocks
@@ -128,8 +128,6 @@ import dev.local.herdrchat.ui.chat.ListArrival
 import dev.local.herdrchat.ui.chat.NoticeRow
 import dev.local.herdrchat.ui.chat.RefreshBadge
 import dev.local.herdrchat.ui.chat.SessionInfoDrawer
-import dev.local.herdrchat.ui.chat.StreamingCursorLine
-import dev.local.herdrchat.ui.chat.TextWithCursor
 import dev.local.herdrchat.ui.chat.ThinkingBlock
 import dev.local.herdrchat.ui.chat.ToolDetailDialog
 import dev.local.herdrchat.ui.chat.ToolLogGroup
@@ -154,7 +152,7 @@ import kotlinx.coroutines.launch
  * 详情）；思考是 [ThinkingBlock]。有挂起确认时确认卡盖住输入栏；输入栏 = + / 输入框 / 发送
  * 三态；滑到顶部自动加载更早并保持视口原位。工具与思考按 [Snapshot.toolVisibility] 过滤。
  * pad 双栏（android-pad 02 票）：showBack=false。进入即落在最新一块：列表初值就是末块，
- * 不从顶部动画滚下来。回复进行中有打字光标（mods-live-channel 07，落点照投影层的锚定，见 [projectedCursorAt]）。进行中的正文（mods-live-channel 03）接在列表末尾，
+ * 不从顶部动画滚下来。回复进行中、正文没在长时有一行「思考中」（见 [showThinkingRow]）。进行中的正文（mods-live-channel 03）接在列表末尾，
  * 高过视口时贴着它的尾部（[FollowListTail]），用户往上翻时不拉回、自己发消息时回到末尾。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -227,20 +225,24 @@ fun ChatScreen(
     val live = remember(snapshot.liveBlocks, snapshot.messages) {
         shownLiveBlocks(snapshot.liveBlocks, snapshot.messages)
     }
-    // 你说的话的占位（message-model 05）画在最后（光标单独一行之后）
+    // 你说的话的占位（message-model 05）画在最后（「思考中」锚定在回复位置时排在它之后）
     val liveSplit = remember(live) { splitPlaceholders(live) }
-    // 打字光标（message-model 04）：照投影层给出的锚定画，不自行推断
-    val cursorAt = remember(snapshot.projectedCursor, blocks, live) { projectedCursorAt(snapshot.projectedCursor, blocks, live) }
-    // 「等待回复…」行：光标优先（用户 2026-12-02 定）——光标在画时它不出现。判定与让位规则见 showWaitingReply
-    val waitingReply = remember(replying, cursorAt, snapshot.prompt, blocks, snapshot.liveBlocks) {
-        showWaitingReply(
+    // 投影层给的锚定（message-model 04），不自行推断。用没滤过的进行中块：锚定在还没出字的正文上也要认得
+    val cursorAt = remember(snapshot.projectedCursor, blocks, snapshot.liveBlocks) {
+        projectedCursorAt(snapshot.projectedCursor, blocks, snapshot.liveBlocks)
+    }
+    // 列表里那一行「思考中」，出不出见 showThinkingRow
+    val thinking = remember(replying, cursorAt, snapshot.prompt, blocks, snapshot.liveBlocks) {
+        showThinkingRow(
             replying = replying,
-            cursorShown = cursorAt != CursorAt.None,
+            cursor = cursorAt,
             hasPendingPrompt = snapshot.prompt != null,
             blocks = blocks,
             liveBlocks = snapshot.liveBlocks,
         )
     }
+    // 投影层锚定在「Claude 的位置」时排在占位之前，其余挂在最末尾
+    val thinkingAtReply = thinking && cursorAt != CursorAt.None
     // 看不到内容时中间那一句（还没接入 / 没接上 / 不可用），见 [adapterNotice]；空列表不叫「空会话」
     val notice = remember(agent?.app, snapshot.adapterState) { adapterNotice(agent?.app, snapshot.adapterState) }
     // 「版本旧」进入时提示一声（mods-outdated）：`outdatedToast` 按 agent 种类 + 适配器状态算出（不是版本旧 = null），
@@ -251,7 +253,7 @@ fun ChatScreen(
         if (outdatedToast != null) AppToast.show(context, outdatedToast)
     }
     // 顶栏、消息区都是「输入框外面」：在上面按下即清焦点收键盘（blurOnPress 标准件；底部面板与快捷 chips 同理）
-    // 自动滚动触发条件只盯末尾（末块 key + 末块长度/工具数 + 进行中块 + 等待行/光标）：
+    // 自动滚动触发条件只盯末尾（末块 key + 末块长度/工具数 + 进行中块 + 「思考中」行）：
     // 头部前插更早的历史消息不改变末块，FollowListTail 不会把用户拉回底部
     val lastSig = when (val last = blocks.lastOrNull()) {
         is DisplayBlock.Rich -> last.text.lines().let { it.size to (it.lastOrNull()?.length ?: 0) }
@@ -259,10 +261,9 @@ fun ChatScreen(
         is DisplayBlock.Reasoning -> -2 to last.text.length
         else -> 0 to 0
     }
-    val contentKey = listOf(blocks.lastOrNull()?.key, lastSig.first, lastSig.second, live.size, waitingReply, cursorAt) + live.map { it.text.length }
+    val contentKey = listOf(blocks.lastOrNull()?.key, lastSig.first, lastSig.second, live.size, thinking, thinkingAtReply) + live.map { it.text.length }
     // 末项下标：顶部不再塞虚拟头项（加载指示悬浮在列表 Box 顶缘），首项恒为 blocks[0]；列表为空时钳到 0
-    val itemCount = blocks.size + live.size + (if (cursorAt == CursorAt.Alone) 1 else 0) +
-        (if (waitingReply) 1 else 0)
+    val itemCount = blocks.size + live.size + (if (thinking) 1 else 0)
     val lastIndex = itemCount - 1
     // 会话里的图片（message-model 08）：换会话即换一份，滑到才取、取过的留着
     val images = remember(snapshot.openTerminal, loadImage) {
@@ -350,6 +351,7 @@ fun ChatScreen(
                 val elapsed = if (working) workingElapsed(nowMs, agent?.stateSince ?: 0L) else null
                 ComposerBar(
                     haze = haze,
+                    below = { ComposerStatus(sessionStatus, snapshot.accountUsage, haze, onClick = { infoOpen = true }) },
                     draft = draft,
                     onDraftChange = onDraftChange,
                     working = working,
@@ -381,7 +383,6 @@ fun ChatScreen(
                         null
                     },
                 )
-                ComposerStatus(sessionStatus, snapshot.accountUsage, haze, onClick = { infoOpen = true })
                 Spacer(Modifier.navigationBarsPadding())
             }
         },
@@ -409,9 +410,8 @@ fun ChatScreen(
                 // 看不到内容的三种情况（没接入 / 没接上 / 不可用）：整串必然是空的——说实话，不说「从手机发第一句」
                 notice != null && blocks.isEmpty() && live.isEmpty() ->
                     Box(between) { CardArea { ErrorCard("看不到内容", detail = notice) } }
-                // 列表是空的、且末尾既没有光标也没有等待行（列表为空而 Mods 报在回复时光标单独一行，
-                // 不能被「空会话」占位吞掉）才是空会话
-                blocks.isEmpty() && live.isEmpty() && cursorAt == CursorAt.None && !waitingReply ->
+                // 列表是空的、且没有「思考中」才是空会话（列表为空而投影层报在回复时不能被占位吞掉）
+                blocks.isEmpty() && live.isEmpty() && !thinking ->
                     Box(between) { CardArea { EmptyCard("空会话", detail = "从手机发第一句", icon = HerdrIcons.ToolAsk) } }
                 else -> {
                     // 进入会话首帧就落在末项（2026-11-28 真机反馈：不要从顶部动画滚下来）：
@@ -449,7 +449,7 @@ fun ChatScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         // 两条栏多高就让出多少：滚到底时末块完整露在输入框之上（spacing.chat-list-bottom）
                         contentPadding = PaddingValues(
-                            start = S.chatListSide,
+                            start = S.chatListStart,
                             top = bars.calculateTopPadding() + 6.dp,
                             end = S.chatListSide,
                             bottom = bars.calculateBottomPadding() + S.chatListBottom,
@@ -465,15 +465,12 @@ fun ChatScreen(
                                         onRetry = onRetry,
                                         images = images,
                                     )
-                                    is DisplayBlock.Rich -> {
-                                        val cursorHere = cursorAt == CursorAt.Message(block.key)
-                                        AiRich(
-                                            text = block.text,
-                                            // 光标贴着它时也按流式画（末块纯文本，光标才贴得到字后面）
-                                            streaming = (block.messageId == lastAssistantId && working) || cursorHere,
-                                            cursor = cursorHere,
-                                        )
-                                    }
+                                    is DisplayBlock.Rich -> AiRich(
+                                        text = block.text,
+                                        // 投影层锚定着它时按流式画（这一轮还没说完）
+                                        streaming = (block.messageId == lastAssistantId && working) ||
+                                            cursorAt == CursorAt.Message(block.key),
+                                    )
                                     is DisplayBlock.Reasoning -> ThinkingBlock(
                                         text = block.text,
                                         // 「思考中」只标流式末块：同消息被正文隔开的较早思考块仍显「已思考」
@@ -511,24 +508,16 @@ fun ChatScreen(
                         }
                         // 进行中的块：各自和落盘后的正式消息同一个组件（正文两段式、思考折叠卡、你的话用户气泡），
                         // 落盘后换成正式消息时同一个下标、一样高（只是换了 key），列表不动
-                        liveItems(liveSplit.reply, cursorAt, replying)
-                        // Claude 还没出字：光标在 AI 的位置单独一行
-                        if (cursorAt == CursorAt.Alone) {
-                            item(key = "cursor") { StreamingCursorLine() }
-                        }
+                        liveItems(liveSplit.reply, replying)
+                        if (thinkingAtReply) thinkingItem()
                         // 你说的话的占位（message-model 05：发送中 / 等待中）挂在最末尾
-                        liveItems(liveSplit.placeholders, cursorAt, replying)
-                        // 光标没在画时的处理空档由这一行微光兜底（光标在画时 waitingReply 必为 false）
-                        if (waitingReply) {
-                            item(key = WAITING_REPLY_KEY) {
-                                Column(Modifier.testTag(blockTestTag(WAITING_REPLY_KEY))) { WaitingReplyRow() }
-                            }
-                        }
+                        liveItems(liveSplit.placeholders, replying)
+                        if (thinking && !thinkingAtReply) thinkingItem()
                     }
                     // 左缘指示条压在列表上、不占排版；弹窗和看大图是独立窗口，自然在它上面
                     // 还没载入的那些话也列上：点了先把历史补到那句再跳
                     val saidMarks = remember(blocks, snapshot.earlierSaid) { earlierMarks(snapshot.earlierSaid) + userMarks(blocks) }
-                    val placeholdersFrom = blocks.size + liveSplit.reply.size + (if (cursorAt == CursorAt.Alone) 1 else 0)
+                    val placeholdersFrom = blocks.size + liveSplit.reply.size + (if (thinkingAtReply) 1 else 0)
                     val marks = remember(saidMarks, liveSplit.placeholders, placeholdersFrom) {
                         saidMarks + placeholderMarks(liveSplit.placeholders, placeholdersFrom) { liveBlockKey(it.id) }
                     }
@@ -575,7 +564,7 @@ private fun Modifier.below(taken: Int): Modifier = layout { measurable, constrai
     layout(placed.width, placed.height) { placed.place(0, 0) }
 }
 
-/** 列表末尾「等待回复…」微光行的稳定 key。 */
+/** 列表里「思考中」那一行的稳定 key。 */
 internal const val WAITING_REPLY_KEY = "waiting-reply"
 
 /** 浮在消息区底下那一整块（确认卡 / 输入坞 / 状态行）的测试标记：它的顶边就是消息露出来的下沿。 */
@@ -598,7 +587,7 @@ internal fun blockTestTag(key: String): String = "block:$key"
  * [UiMessage]（没有时间、没有发送状态——它不是本地占位）。工具块不会到这里：它随正式消息一起分组（liveToolMessage）。
  */
 @Composable
-private fun LiveBlockItem(block: LiveBlock, cursor: Boolean, replying: Boolean) {
+private fun LiveBlockItem(block: LiveBlock, replying: Boolean) {
     when (block.kind) {
         // 一轮结束后留下的思考（07 票：被打断的半截留到下一轮开始）不再是「思考中」
         LiveBlockKind.THINKING -> ThinkingBlock(text = block.text, streaming = replying)
@@ -608,16 +597,23 @@ private fun LiveBlockItem(block: LiveBlock, cursor: Boolean, replying: Boolean) 
             onRetry = {},
             waiting = block.waiting,
         )
-        LiveBlockKind.TEXT, LiveBlockKind.TOOL -> AiStreaming(block.text, cursor = cursor)
+        LiveBlockKind.TEXT, LiveBlockKind.TOOL -> AiStreaming(block.text)
     }
 }
 
-/** 一段进行中的块接进列表（各带自己的 key 与测试标记）；[cursorAt] 决定光标贴在哪块正文后面。 */
-private fun LazyListScope.liveItems(blocks: List<LiveBlock>, cursorAt: CursorAt, replying: Boolean) {
+/** 一段进行中的块接进列表（各带自己的 key 与测试标记）。 */
+private fun LazyListScope.liveItems(blocks: List<LiveBlock>, replying: Boolean) {
     items(blocks, key = { liveBlockKey(it.id) }) { block ->
         Column(Modifier.testTag(blockTestTag(liveBlockKey(block.id)))) {
-            LiveBlockItem(block, cursor = cursorAt == CursorAt.LiveText(block.id), replying = replying)
+            LiveBlockItem(block, replying = replying)
         }
+    }
+}
+
+/** 「思考中」那一行：两个位置共用一个 key，挪位置时不重建、微光不从头扫。 */
+private fun LazyListScope.thinkingItem() {
+    item(key = WAITING_REPLY_KEY) {
+        Column(Modifier.testTag(blockTestTag(WAITING_REPLY_KEY))) { WaitingReplyRow() }
     }
 }
 
@@ -631,18 +627,16 @@ internal fun liveBlockKey(blockId: String): String = "live:$blockId"
 private const val LIVE_TAIL_OFFSET = 1 shl 20
 
 /** AI = 无容器全文宽文字流。流式态走两段式（AiStreaming，02 票），完成态 / 历史消息整条 markdown。
- *  打字光标（mods-live-channel 07）：亮灭跟着 Mods 的「说完了」（turn_done），不再挂会话状态——2026-11-28 撤掉
- *  旧光标正是因为它单独占一行、消失时机做不准；现在贴在最后一个字后面，只在 [cursor] 时画。
  *  长按复制原文（moshi-parity 03）：挂在 markdown 的段落上（`MarkdownContent.longPressCopyText`），已闭合的块各自可复制。 */
 @Composable
-private fun AiRich(text: String, streaming: Boolean, cursor: Boolean = false) {
-    if (streaming) AiStreaming(text, cursor) else MarkdownContent(text, longPressCopyText = text)
+private fun AiRich(text: String, streaming: Boolean) {
+    if (streaming) AiStreaming(text) else MarkdownContent(text, longPressCopyText = text)
 }
 
 /** 流式两段式（02 票）：已闭合块各自 Markdown——未变块靠 key(index, block) 整体 skip
  *  不重解析；末块纯文本，未闭合围栏不进 Markdown 消除反复开合闪烁。 */
 @Composable
-private fun AiStreaming(text: String, cursor: Boolean = false) {
+private fun AiStreaming(text: String) {
     val blocks = remember(text) { streamingBlocks(text) }
     Column {
         blocks.forEachIndexed { index, block ->
@@ -658,13 +652,10 @@ private fun AiStreaming(text: String, cursor: Boolean = false) {
                             Text(block.content, style = MdCode)
                         }
                     }
-                    is StreamBlock.OpenText ->
-                        if (cursor && index == blocks.lastIndex) TextWithCursor(block.text, MdBody) else Text(block.text, style = MdBody)
+                    is StreamBlock.OpenText -> Text(block.text, style = MdBody)
                 }
             }
         }
-        // 末块不是纯文本（代码块）或还没字：光标另起一行
-        if (cursor && blocks.lastOrNull() !is StreamBlock.OpenText) StreamingCursorLine()
     }
 }
 
@@ -699,6 +690,8 @@ internal fun ComposerBar(
     panel: (@Composable () -> Unit)? = null,
     /** 背后滚着消息时给它：胶囊走磨砂玻璃；null = 落在平底上，走普通玻璃胶囊。 */
     haze: HazeState? = null,
+    /** 贴在胶囊下沿、中间不留缝的东西（状态行托盘）。 */
+    below: @Composable () -> Unit = {},
 ) {
     val button = composerButton(working, draftBlank = draft.isBlank())
     val context = LocalContext.current
@@ -718,107 +711,110 @@ internal fun ComposerBar(
     // 输入坞（b4d90b5 形 + chatv2 01 行为结合）：一个 24 圆角 glass-pill 容器，+/输入/发送嵌在里面，
     // 多行生长时两侧按键贴底（Alignment.Bottom）；面板开着时向上长出面板、中间一条与描边同色的发丝线。
     // 三态路由/排队/计时占位全保留；总规矩 7：裁形在按键之前
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .then(if (haze != null) Modifier.frosted(haze, S.inputField, outline = true) else Modifier.pillGlass(S.inputField))
-            .blockTouches() // 胶囊空白处的按下不能漏给底下的消息
-            .testTag(COMPOSER_DOCK_TAG),
-    ) {
-        if (panel != null) {
-            panel()
-            HorizontalDivider(Modifier.fillMaxWidth(), thickness = 1.dp, color = C.PillStroke)
-        }
-        Row(
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+        Column(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 5.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.Bottom,
+                .padding(horizontal = 16.dp)
+                .then(if (haze != null) Modifier.frosted(haze, S.inputField, outline = true) else Modifier.pillGlass(S.inputField))
+                .blockTouches() // 胶囊空白处的按下不能漏给底下的消息
+                .testTag(COMPOSER_DOCK_TAG),
         ) {
-            // 与右侧发送键同尺寸（38dp）：底对齐的行里三个元素等高 = 单行时垂直居中，多行时按键贴着最后一行。
-            // 48dp 触达由 clickable 的最小交互尺寸向外扩展，不占布局高度（原先的 minimumInteractiveComponentSize
-            // 会把这一个按钮撑到 48dp，底对齐下多出的 10dp 全在上方，`+` 比文字和发送键高 5dp——用户 2026-12-02 反馈）
-            Box(
-                Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .clickable {
-                        // 点 `+` 是输入栏里的操作：输入框先进入聚焦态（键盘弹出），再开 / 关面板
-                        inputFocus.requestFocus()
-                        keyboardController?.show()
-                        onTogglePalette()
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    HerdrIcons.Add,
-                    contentDescription = if (panel != null) "关闭命令面板" else "命令面板",
-                    tint = if (panel != null) C.T1 else C.T2,
-                    modifier = Modifier.size(20.dp),
-                )
+            if (panel != null) {
+                panel()
+                HorizontalDivider(Modifier.fillMaxWidth(), thickness = 1.dp, color = C.PillStroke)
             }
-            BasicTextField(
-                value = fieldValue,
-                onValueChange = { next ->
-                    // 跟「上一次显示的文本」比，而不是跟 draft 比：draft 回流前同帧「键入又退格回旧值」
-                    // 时 next.text == draft，按 draft 比会漏掉这次回调，VM 的草稿就停在中间那版
-                    val textChanged = next.text != fieldValue.text
-                    fieldValue = next
-                    if (textChanged) onDraftChange(next.text)
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(inputFocus)
-                    .onFocusChanged { onInputFocusChanged(it.isFocused) }
-                    .testTag(COMPOSER_INPUT_TAG),
-                cursorBrush = SolidColor(C.Tint),
-                textStyle = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, color = C.T1),
-                maxLines = 4,
-                decorationBox = { field ->
-                    Box(
-                        Modifier.padding(horizontal = 10.dp, vertical = 9.dp).heightIn(min = 20.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (draft.isEmpty()) {
-                            Text(
-                                composerPlaceholder(failed, working, elapsed),
-                                fontSize = 14.sp,
-                                color = C.T3,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        field()
-                    }
-                },
-            )
-            Box(
-                Modifier.size(38.dp).clip(CircleShape).background(C.Light).clickable {
-                    when {
-                        // 有草稿可发就发（working 时=排队），发送后立刻失焦收起软键盘
-                        button == ComposerButton.Send && draft.isNotBlank() -> {
-                            dismissInput(focusManager, keyboardController)
-                            onSend(draft.trim())
-                        }
-                        button == ComposerButton.Stop -> onInterrupt { msg ->
-                            AppToast.show(context, msg)
-                        }
-                        failed -> {
-                            dismissInput(focusManager, keyboardController)
-                            onRetry()
-                        }
-                    }
-                },
-                contentAlignment = Alignment.Center,
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 5.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.Bottom,
             ) {
-                if (button == ComposerButton.Stop) {
-                    Icon(HerdrIcons.Stop, "停止", tint = C.OnLight, modifier = Modifier.size(19.dp))
-                } else {
-                    Icon(HerdrIcons.Send, "发送", tint = C.OnLight, modifier = Modifier.size(19.dp))
+                // 与右侧发送键同尺寸（38dp）：底对齐的行里三个元素等高 = 单行时垂直居中，多行时按键贴着最后一行。
+                // 48dp 触达由 clickable 的最小交互尺寸向外扩展，不占布局高度（原先的 minimumInteractiveComponentSize
+                // 会把这一个按钮撑到 48dp，底对齐下多出的 10dp 全在上方，`+` 比文字和发送键高 5dp——用户 2026-12-02 反馈）
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            // 点 `+` 是输入栏里的操作：输入框先进入聚焦态（键盘弹出），再开 / 关面板
+                            inputFocus.requestFocus()
+                            keyboardController?.show()
+                            onTogglePalette()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        HerdrIcons.Add,
+                        contentDescription = if (panel != null) "关闭命令面板" else "命令面板",
+                        tint = if (panel != null) C.T1 else C.T2,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                BasicTextField(
+                    value = fieldValue,
+                    onValueChange = { next ->
+                        // 跟「上一次显示的文本」比，而不是跟 draft 比：draft 回流前同帧「键入又退格回旧值」
+                        // 时 next.text == draft，按 draft 比会漏掉这次回调，VM 的草稿就停在中间那版
+                        val textChanged = next.text != fieldValue.text
+                        fieldValue = next
+                        if (textChanged) onDraftChange(next.text)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(inputFocus)
+                        .onFocusChanged { onInputFocusChanged(it.isFocused) }
+                        .testTag(COMPOSER_INPUT_TAG),
+                    cursorBrush = SolidColor(C.Tint),
+                    textStyle = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, color = C.T1),
+                    maxLines = 4,
+                    decorationBox = { field ->
+                        Box(
+                            Modifier.padding(horizontal = 10.dp, vertical = 9.dp).heightIn(min = 20.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (draft.isEmpty()) {
+                                Text(
+                                    composerPlaceholder(failed, working, elapsed),
+                                    fontSize = 14.sp,
+                                    color = C.T3,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            field()
+                        }
+                    },
+                )
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape).background(C.Light).clickable {
+                        when {
+                            // 有草稿可发就发（working 时=排队），发送后立刻失焦收起软键盘
+                            button == ComposerButton.Send && draft.isNotBlank() -> {
+                                dismissInput(focusManager, keyboardController)
+                                onSend(draft.trim())
+                            }
+                            button == ComposerButton.Stop -> onInterrupt { msg ->
+                                AppToast.show(context, msg)
+                            }
+                            failed -> {
+                                dismissInput(focusManager, keyboardController)
+                                onRetry()
+                            }
+                        }
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (button == ComposerButton.Stop) {
+                        Icon(HerdrIcons.Stop, "停止", tint = C.OnLight, modifier = Modifier.size(19.dp))
+                    } else {
+                        Icon(HerdrIcons.Send, "发送", tint = C.OnLight, modifier = Modifier.size(19.dp))
+                    }
                 }
             }
         }
+        below()
     }
 }
 
@@ -918,7 +914,7 @@ internal fun previewUser(text: String) = UiMessage(id = "u-" + text.hashCode(), 
 private fun previewAi(id: String, text: String) = UiMessage(id = id, role = "assistant", ts = "", parts = listOf(Part.Text(text)))
 
 /** 进行中有内容：上一条回复收尾，进行中的正文接在列表末尾（两段式：已闭合块 Markdown、末块纯文本），
- *  打字光标贴在最后一个字后面（mods-live-channel 07「亮」）。 */
+ *  字在长就是反馈，不出「思考中」。 */
 @Preview(widthDp = 360, heightDp = 640)
 @Composable
 internal fun ChatLiveTextPreview() {
@@ -997,13 +993,29 @@ internal fun ChatIdleNoLivePreview() {
     )
 }
 
-/** 刚发消息 / 处理空档：用户气泡下方不再显示静态「发送中…」，由列表末尾带微光的「等待回复…」统一承接。 */
+/** 刚发消息 / 处理空档：用户气泡下方不再显示静态「发送中…」，由列表末尾带微光的「思考中」统一承接。 */
 @Preview(widthDp = 360, heightDp = 640)
 @Composable
 internal fun ChatWaitingReplyPreview() {
     chatScreenPreview(
         previewAgent("working"),
         previewUser("帮我看一下 composer 发送后焦点没收起的问题").copy(sendState = SendState.Sending),
+    )
+}
+
+/** 输入框下沿贴着状态行托盘（composer-status）。 */
+@Preview(widthDp = 360, heightDp = 640)
+@Composable
+internal fun ChatComposerTrayPreview() {
+    chatScreenPreview(
+        previewAgent("idle").copy(
+            app = "claude",
+            model = "opus-5-6",
+            effort = "high",
+            contextUsedTokens = 730_000,
+            contextWindowTokens = 1_000_000,
+        ),
+        previewUser("跑一下测试"),
     )
 }
 

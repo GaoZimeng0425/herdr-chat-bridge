@@ -335,8 +335,8 @@ internal fun ThinkingBlock(text: String, streaming: Boolean) {
 private const val THOUGHT_PREVIEW_LINES = 4
 
 /**
- * 会话内统一的等待回复行：发送在途或 AI 处理空档（尚无思考 / 工具 / 进行中正文）时
- * 挂在列表末尾，复用微光工作行（与「思考中」同尺寸同图标格，过渡无跳动）。
+ * 会话内统一的「思考中」行：发送在途、Claude 还没出字或处理空档时出现（见 chat/showThinkingRow），
+ * 复用微光工作行（与思考块的「思考中」同尺寸同图标格，过渡无跳动）。
  */
 @Composable
 internal fun WaitingReplyRow() {
@@ -345,7 +345,7 @@ internal fun WaitingReplyRow() {
         iconTint = C.FgMuted,
         live = true,
         expanded = false,
-        label = "等待回复…",
+        label = "思考中",
         onToggle = null,
     )
 }

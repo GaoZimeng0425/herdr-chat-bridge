@@ -29,7 +29,7 @@ fun shownLiveBlocks(liveBlocks: List<LiveBlock>, messages: List<UiMessage>): Lis
     }
 }
 
-/** 进行中区域按画的位置分两段：Claude 的进行中块（光标贴着它们）与你说的话的占位。 */
+/** 进行中区域按画的位置分两段：Claude 的进行中块与你说的话的占位。 */
 data class LiveSplit(val reply: List<LiveBlock>, val placeholders: List<LiveBlock>)
 
 /**
@@ -68,30 +68,24 @@ internal fun saidText(parts: List<Part>): String =
     parts.filterIsInstance<Part.Text>().joinToString("\n") { it.text }.trim()
 
 /**
- * 是否在消息列表末尾展示统一的「等待回复…」微光行。
+ * 列表里要不要出那一行带微光的「思考中」。打字光标已撤（2027-01-02 用户定）：
  *
- * 「优先光标」（用户 2026-12-02 定）：打字光标（mods-live-channel 07）是「Claude 在回复」的主表达——
- * 只要光标在画（[cursorShown]），这一行一律不出现。「还在不在回复」以投影层给的 [replying] 为准（一轮结束 /
- * 被打断后即使会话状态还没翻回 idle，也不再挂等待行）。
- *
- * 其余规则：
- * - 有挂起确认卡（此时在等用户操作）→ 否；
- * - 已有进行中的实时反馈（思考中 / 正在跑的工具 / 已出字的进行中正文）→ 否；
- * - 末条用户消息发送失败（气泡已有红色重试提示）→ 否；
- * - 发送在途（Sending）、你说的话的占位（USER_INPUT）→ 是，不看 [replying]：
- *   刚点发送那一刻投影层还没报在回复，这一两秒的空档正是要靠这一行填上；
- * - 以上都不是：仍在回复（光标没地方贴，例如锚定还没落到屏幕上）且末块不是刚落盘的 AI 正文 → 是。
+ * - 有挂起确认卡（在等用户）、思考块或工具卡自带微光、末条发送失败 → 否（同一时刻最多一行带微光的反馈）；
+ * - 投影层把「在回复」锚定在有字的正文上（[cursor]）→ 否，字在长就是反馈；
+ * - 发送在途（Sending）、你说的话的占位 → 是，不看 [replying]：刚点发送那一两秒投影层还没报在回复；
+ * - 其余以投影层给的 [replying] 为准（不看会话状态）：Claude 还没出字、进行中的正文还是空的、
+ *   没有锚定且末块不是刚落盘的 AI 正文 → 是。
  */
-fun showWaitingReply(
+fun showThinkingRow(
     replying: Boolean,
-    cursorShown: Boolean,
+    cursor: CursorAt,
     hasPendingPrompt: Boolean,
     blocks: List<DisplayBlock>,
     liveBlocks: List<LiveBlock>,
 ): Boolean {
-    if (cursorShown) return false
-    if (hasPendingPrompt) return false
-    if (liveBlocks.any { it.kind == LiveBlockKind.THINKING || it.kind == LiveBlockKind.TOOL }) return false
+    if (hasPendingPrompt || cursor is CursorAt.Message) return false
+    // 一轮结束后留下的半截思考 / 工具卡不带微光，不算数
+    if (replying && liveBlocks.any { it.kind == LiveBlockKind.THINKING || it.kind == LiveBlockKind.TOOL }) return false
     if (liveBlocks.any { it.kind == LiveBlockKind.TEXT && it.text.isNotEmpty() }) return false
     val lastBlock = blocks.lastOrNull()
     if (lastBlock is DisplayBlock.Tools && lastBlock.tools.any { it.result == null }) return false
@@ -99,5 +93,5 @@ fun showWaitingReply(
     if (lastBlock is DisplayBlock.User && lastBlock.message.sendState == SendState.Failed) return false
     if (blocks.any { it is DisplayBlock.User && it.message.sendState == SendState.Sending }) return true
     if (liveBlocks.any { it.kind == LiveBlockKind.USER_INPUT && it.text.isNotBlank() }) return true
-    return replying && lastBlock !is DisplayBlock.Rich
+    return replying && (cursor != CursorAt.None || lastBlock !is DisplayBlock.Rich)
 }

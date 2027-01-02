@@ -113,18 +113,21 @@ object S {
     val fadeListBottom = 28.dp // fade.list-bottom：列表下缘渐隐（fadingEdges 的刻度）
     val frostBlur = 24.dp // frost.blur：磨砂玻璃的模糊半径
     val frostFade = 16.dp // frost.fade：通栏顶栏下沿的渐隐
+    val chatListStart = 24.dp // spacing.chat-list-start：聊天列表左内距，比右边宽，让开指示条
     val chatListSide = 18.dp // spacing.chat-list-side：聊天列表左右内距（骨架屏同用）
     val chatListBottom = 6.dp // spacing.chat-list-bottom：聊天列表末块与底部区之间的余量（另加底部区实测高度）
-    val cursorWidth = 2.dp // spacing.streaming-cursor-width：打字光标竖条宽（mods-live-channel 07）
 
     // spacing.user-rail-*：会话页左缘指示条
-    val railTouchWidth = 28.dp
+    val railTouchWidth = 36.dp
     val railInset = 4.dp
-    val railTickWidth = 6.dp
+    val railTickWidth = 8.dp
     val railTickCurrentWidth = 12.dp
     val railTickHeight = 2.dp
     val railSpacing = 12.dp
     val railMinSpacing = 6.dp
+    val railReach = 24.dp // 触摸带在整列上下各多接的一截
+    val railPeekEnd = 16.dp // 按住时浮出的卡片离对话区右缘至少这么远
+    val railPeek = RoundedCornerShape(12.dp)
     const val RAIL_HEIGHT_FRACTION = 0.6f
 
     val skeletonLine = 12.dp // spacing.skeleton-line：骨架屏一条文字的高（全圆）
@@ -157,10 +160,11 @@ object S {
     val harnessLogo = 20.dp // spacing.harness-logo：会话页头部标题块最左边的 harness 品牌图形外框（图形等比放进这个方块；harness-logo）
     val harnessGap = 8.dp // spacing.harness-gap：harness logo 与右边两行文字的间距
     val headerSubTop = 3.dp // spacing.header-sub-top：头部第二行与标题行的距离
-    val composerStatusSide = 16.dp // spacing.composer-status-side：输入框下面状态行左右外距（与输入框同缘）
+    val composerStatusSide = 40.dp // spacing.composer-status-side：状态行托盘离屏幕两侧（比输入框两边各窄一个圆角）
+    val composerTrayRadius = 14.dp // rounded.composer-tray：托盘下面两角
+    val composerTray = RoundedCornerShape(bottomStart = composerTrayRadius, bottomEnd = composerTrayRadius)
     val composerStatusPadX = 12.dp // spacing.composer-status-pad：状态行可点区的左右内距
-    val composerStatusPadY = 3.dp // spacing.composer-status-pad：同上，上下内距
-    val composerStatusBottom = 5.dp // spacing.composer-status-bottom：状态行与屏幕底边的距离
+    val composerStatusPadY = 4.dp // spacing.composer-status-pad：同上，上下内距
     val composerStatusGap = 8.dp // spacing.composer-status-gap：状态行各项之间的间距
     val childConnectorRadius = 7.dp // spacing.child-connector：子会话竖折底左圆角
     val childConnectorStroke = 1.5.dp // spacing.child-connector：子会话竖折线宽

@@ -28,9 +28,12 @@ import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** 会话页进入与滚动行为（2026-11-28 pad 真机反馈）：只读语义树，不比像素。 */
 @RunWith(RobolectricTestRunner::class)
+// 状态行托盘上下圆角不一样，命中测试要算真路径；默认的仿真图形算不了
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [33], qualifiers = "w800dp-h1280dp-xhdpi")
 class ChatScreenBehaviorTest {
 

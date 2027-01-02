@@ -21,10 +21,10 @@ class UserMarksTest {
             user("u1", Part.Text("第一句\n第二行")),
             DisplayBlock.Notice("n1", Notice(Notice.Kind.PeerMessage, "队友甲")),
             DisplayBlock.Rich("a1", "a1", "回复"),
-            user("u2", Part.Text("  " + "长".repeat(60))),
+            user("u2", Part.Text("  " + "长".repeat(90))),
         )
         assertEquals(
-            listOf(UserMark(1, "u1", "第一句"), UserMark(4, "u2", "长".repeat(40) + "…")),
+            listOf(UserMark(1, "u1", "第一句 第二行"), UserMark(4, "u2", "长".repeat(60))),
             userMarks(blocks),
         )
     }
@@ -32,7 +32,7 @@ class UserMarksTest {
     @Test
     fun `还没落盘的那几句接在后面`() {
         val waiting = listOf(LiveBlock("b1", LiveBlockKind.USER_INPUT, " 等着的一句\n第二行", waiting = true))
-        assertEquals(listOf(UserMark(7, "live:b1", "等着的一句")), placeholderMarks(waiting, firstIndex = 7) { "live:${it.id}" })
+        assertEquals(listOf(UserMark(7, "live:b1", "等着的一句 第二行")), placeholderMarks(waiting, firstIndex = 7) { "live:${it.id}" })
     }
 
     @Test

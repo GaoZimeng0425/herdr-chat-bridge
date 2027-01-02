@@ -410,7 +410,7 @@ class ChatScreenLiveTest {
         compose.waitForIdle()
         compose.onNodeWithText("上一条回复的结尾").assertDoesNotExist()
 
-        // 点了发送：本地占位追加在末尾（发送中），下面紧跟统一的「等待回复…」行
+        // 点了发送：本地占位追加在末尾（发送中），下面紧跟统一的「思考中」行
         snapshot.value = snapshot.value.copy(messages = snapshot.value.messages + user("local:1", "手机发来的一句", SendState.Sending))
         compose.waitForIdle()
 

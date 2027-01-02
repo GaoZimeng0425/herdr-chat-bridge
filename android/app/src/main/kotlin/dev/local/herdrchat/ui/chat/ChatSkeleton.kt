@@ -51,7 +51,7 @@ internal fun ChatSkeleton(modifier: Modifier = Modifier) {
                 .fillMaxWidth()
                 // 比对话区高就从上面裁掉，最底下那轮总是完整的
                 .wrapContentHeight(Alignment.Bottom, unbounded = true)
-                .padding(start = S.chatListSide, end = S.chatListSide, bottom = S.chatListBottom)
+                .padding(start = S.chatListStart, end = S.chatListSide, bottom = S.chatListBottom)
                 .skeletonShimmer(),
             verticalArrangement = Arrangement.spacedBy(S.skeletonBlockGap),
         ) {

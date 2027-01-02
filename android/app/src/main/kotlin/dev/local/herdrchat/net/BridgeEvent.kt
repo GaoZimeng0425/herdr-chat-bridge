@@ -89,8 +89,8 @@ data class ProjectedLiveBlock(
 )
 
 /**
- * 新消息模型（message-model 04）的打字光标状态：由投影层算好，手机照画、不再自行推断。
- * [replying] 控制思考中 / 进行中工具卡的微光；[anchor] 决定打字光标画在哪（None = 不画）。
+ * 新消息模型（message-model 04）的 cursor 状态：由投影层算好，手机不自行推断。
+ * [replying] 控制思考中 / 进行中工具卡的微光；[anchor] 是正在写的东西落在哪（决定出不出「思考中」）。
  */
 data class ProjectedCursor(
     val replying: Boolean = false,
