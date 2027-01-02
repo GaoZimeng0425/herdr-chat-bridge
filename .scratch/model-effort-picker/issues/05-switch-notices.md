@@ -23,3 +23,16 @@
 - [ ] 真机眼验留用户
 
 ## Comments
+
+2027-01-02 实现记录（分支 `feature/me-05-notices`）
+
+- 做到（投影测试与定向测试通过）：前后两条回复比较并出提示行、两项合一行；子代理 / 合成行 / 无模型的行不参与，缺 effort 不算变化
+  （同一模型下沿用上一次知道的档位）；首条之前不出、压缩前后照常比；实时与重开结果相同、编号稳定（提示行编号 = 换后那一行的 uuid 加
+  `#switch`）；翻页不漏不重（投影持有整串，翻页只切片）；`/model`、`/effort` 两种记录形态都不出条目，`/cost` 不变；
+  模型名写成 Opus 5.6，认不出的原样。
+- 「发送中」占位：以 `/` 开头的输入本来就不记占位（`recordSend`），已有测试 `commandFromPhoneMakesNoPlaceholder`，本票没改。
+- 夹具 `Tests/Fixtures/session-switch.jsonl` 按本机真实记录的行形状写成、内容虚构。
+- 协议改了：`NoticeKind` 新增 `NOTICE_KIND_SWITCHED = 5`，整句话放 `ProjectedNotice.text`（bridge 拼好）。排在 02 之后合并。
+- Mods 改了（0.12.0）：主会话回复行的上报带 `effort`，取自 `turn.step` 事件的 `e.effort`。**这个字段没实测**（验证归 01 票）：
+  若事件不带，只换 effort 的提示行实时不出、重开会话才出。
+- 没做：真机眼验（留用户）。

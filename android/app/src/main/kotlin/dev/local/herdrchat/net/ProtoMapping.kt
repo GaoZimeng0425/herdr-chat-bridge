@@ -174,6 +174,7 @@ object ProtoMapping {
         Bridge.NoticeKind.NOTICE_KIND_INTERRUPTED -> Notice(Notice.Kind.Interrupted)
         Bridge.NoticeKind.NOTICE_KIND_API_ERROR -> Notice(Notice.Kind.ApiError, n.text)
         Bridge.NoticeKind.NOTICE_KIND_PEER_MESSAGE -> Notice(Notice.Kind.PeerMessage, n.text)
+        Bridge.NoticeKind.NOTICE_KIND_SWITCHED -> Notice(Notice.Kind.Switched, n.text)
         else -> null
     }
 

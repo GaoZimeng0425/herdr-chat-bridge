@@ -15,12 +15,15 @@ struct RowDictionaryConsistencyTests {
     var agent: String { get }
     /// 这段对话里那次调用的工具名，这种 agent 自己的叫法。
     var toolName: String { get }
+    /// 回复用的模型（切换提示行用）：只有 Claude 的词典给。
+    var reply: ReplyConfig? { get }
     func run() -> (rows: [NeutralRow], entries: [ProjectedEntry])
   }
 
   private struct Recording<D: RowDictionary>: Conversation {
     let agent: String
     let toolName: String
+    var reply: ReplyConfig?
     let dictionary: D
     let records: [D.Record]
 
@@ -32,13 +35,14 @@ struct RowDictionaryConsistencyTests {
 
   @Test func sameConversationGivesTheSameNeutralRowsAndList() {
     let recordings: [any Conversation] = [
-      Recording(agent: "claude-code", toolName: "Bash", dictionary: ClaudeRowDictionary(), records: claudeConversation()),
+      Recording(
+        agent: "claude-code", toolName: "Bash", reply: ReplyConfig(model: "opus-5-5", modelName: "Opus 5.5"), dictionary: ClaudeRowDictionary(), records: claudeConversation()),
       Recording(agent: "omp", toolName: "bash", dictionary: OmpRowDictionary(), records: ompConversation()),
     ]
     for recording in recordings {
       let (rows, entries) = recording.run()
       #expect(
-        rows == expectedRows(tool: recording.toolName),
+        rows == expectedRows(tool: recording.toolName, reply: recording.reply),
         "\(recording.agent) 把这段对话翻成了别的中立行：\(rows)")
       #expect(
         entries == expectedEntries(tool: recording.toolName),
@@ -50,14 +54,14 @@ struct RowDictionaryConsistencyTests {
 
   private let ts = "2026-12-04T09:00:00.000Z"
 
-  /// 中立行（所有 agent 相同，工具名除外）。
-  private func expectedRows(tool: String) -> [NeutralRow] {
+  /// 中立行（所有 agent 相同，工具名与回复用的模型除外）。
+  private func expectedRows(tool: String, reply: ReplyConfig?) -> [NeutralRow] {
     [
       NeutralRow(id: "u1", ts: ts, kind: .user(text: "把圆角改成 12dp", images: [], spokenId: "u1")),
-      NeutralRow(id: "a1", ts: ts, kind: .assistant(parts: [.text("好，我来改。")], landedTools: [])),
+      NeutralRow(id: "a1", ts: ts, kind: .assistant(parts: [.text("好，我来改。")], landedTools: [], reply: reply)),
       NeutralRow(
         id: "a2", ts: ts,
-        kind: .assistant(parts: [.tool(id: "t1", name: tool, summary: "改 Theme.kt 的圆角", task: nil)], landedTools: ["t1"])),
+        kind: .assistant(parts: [.tool(id: "t1", name: tool, summary: "改 Theme.kt 的圆角", task: nil)], landedTools: ["t1"], reply: reply)),
       NeutralRow(
         id: "r1", ts: ts,
         kind: .toolResults(results: [NeutralToolResult(toolUseId: "t1", ok: true, preview: "改好了", createdTaskId: nil)], images: [])),

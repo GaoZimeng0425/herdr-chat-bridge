@@ -124,6 +124,14 @@ func assistantModel(_ r: [String: HcJSON]) -> String? {
   return model.hasPrefix("claude-") ? String(model.dropFirst("claude-".count)) : model
 }
 
+/// 模型号写成人看的样子（`claude-opus-5-6` → `Opus 5.6`，日期尾巴与 `[1m]` 不写）；认不出的原样给。
+func modelDisplayName(_ model: String) -> String {
+  let pattern = #/(?:claude-)?(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?(?:[-@]\d{8})?(?:\[1m\])?/#
+  guard let match = model.wholeMatch(of: pattern) else { return model }
+  let (_, family, major, minor) = match.output
+  return "\(family.capitalized) \(major)" + (minor.map { ".\($0)" } ?? "")
+}
+
 /// 一条非 sidechain 记录里带的推理强度（effort，如 "low" / "medium" / "high"）。空串或缺失归 nil。
 func recordEffort(_ r: [String: HcJSON]) -> String? {
   guard r["isSidechain"]?.bool != true else { return nil }

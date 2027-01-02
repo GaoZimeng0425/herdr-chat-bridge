@@ -36,7 +36,7 @@
 //     开着的会话靠它在一个间隔内重新被认出。
 
 const REPORT_VERSION = 1;
-const PLUGIN_VERSION = '0.11.0';
+const PLUGIN_VERSION = '0.12.0';
 const TOKEN_HEADER = 'X-Herdr-Mods-Token';
 // bridge 的地址与口令：Mac app 写在 Mods 目录里的生成文件
 const CONFIG_FILE = 'endpoint.json';
@@ -452,7 +452,11 @@ function forwardRow($, e, step) {
   const marks = [];
   const message = clipRow(e.message || {}, '', marks, 0);
   const extra = { door: e.door, origin: e.origin || {}, uuid: e.uuid || null, agentId: e.agentId || null, message: message };
-  if (step) extra.step = step;
+  if (step) {
+    extra.step = step;
+    // 这次请求用的 effort：会话记录里有、这一行的请求形态里没有，手机上「effort 已换成」的提示行靠它
+    if (typeof currentStep.effort === 'string') extra.effort = currentStep.effort;
+  }
   return report($, 'row', marks.length > 0 ? Object.assign(extra, { clipped: marks }) : extra, false);
 }
 
@@ -532,7 +536,7 @@ export function register(on) {
     const agentId = main ? null : e.agentId;
     const own = { turn: e.turnId, index: e.index };
     // 先记下这次请求（上报里要用它归并行），再去读配置、对会话号——后两步出错了也不影响后面的片段上报
-    if (main) currentStep = own;
+    if (main) currentStep = { turn: own.turn, index: own.index, effort: e.effort };
     else agentSteps.set(agentId, own);
     if (main) {
       try {

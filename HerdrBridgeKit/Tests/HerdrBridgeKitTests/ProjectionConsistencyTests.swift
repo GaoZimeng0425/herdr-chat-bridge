@@ -27,6 +27,7 @@ struct ProjectionConsistencyTests {
     ("session-notices", ProjectionFixture.notices),
     ("session-compaction", ProjectionFixture.compaction),
     ("session-images", ProjectionFixture.images),
+    ("session-switch", ProjectionFixture.switches),
   ]
 
   /// 已知例外（spec Testing Decisions 2）：自动压缩的「已压缩上下文」行 Mods 看不到、实时一侧不出，比对时从读文件那一侧去掉。
@@ -109,9 +110,12 @@ enum ModsDoorSimulator {
     var deferredRemoves: [String] = []
     for line in lines {
       guard let row = HcJSON.parse(Data(line.utf8))?.object else { continue }
+      // 子代理的行 Mods 带着 agentId 报，词典一份事件都不出
+      if row["isSidechain"]?.bool == true { continue }
       let uuid = row["uuid"]?.string
-      func emit(_ door: String, _ message: HcJSON, origin: HcJSON = [:]) {
-        reports.append(ProjectedLiveTests.row(world, door: door, uuid: uuid ?? UUID().uuidString, message: message, origin: origin))
+      func emit(_ door: String, _ message: HcJSON, origin: HcJSON = [:], effort: HcJSON? = nil) {
+        reports.append(ProjectedLiveTests.row(
+          world, door: door, uuid: uuid ?? UUID().uuidString, message: message, origin: origin, effort: effort))
       }
       switch row["type"]?.string {
       case "user":
@@ -135,7 +139,7 @@ enum ModsDoorSimulator {
         }
       case "assistant":
         emit("response", ["type": "assistant", "role": "assistant", "content": row["message"]?["content"] ?? []],
-          origin: ["model": row["message"]?["model"] ?? .null])
+          origin: ["model": row["message"]?["model"] ?? .null], effort: row["effort"])
       case "attachment":
         let attachment = row["attachment"]
         switch attachment?["type"]?.string {

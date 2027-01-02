@@ -106,13 +106,14 @@ struct ProjectedLiveTests {
 
   static func row(
     _ world: ModsLiveChannelTests.World, door: String, uuid: String?, message: HcJSON,
-    origin: HcJSON = [:], agentId: String? = nil, t: Double = 1_764_666_000_000
+    origin: HcJSON = [:], agentId: String? = nil, t: Double = 1_764_666_000_000, effort: HcJSON? = nil
   ) -> ModsReport {
     var fields: [String: HcJSON] = [
       "v": 1, "ev": "row", "sid": .string(world.sessionId), "term": "t1", "t": .number(t),
       "agentId": agentId.map { .string($0) } ?? .null, "door": .string(door), "origin": origin, "message": message,
     ]
     if let uuid { fields["uuid"] = .string(uuid) }
+    if let effort { fields["effort"] = effort }
     return world.report(.object(fields))
   }
 

@@ -558,10 +558,11 @@ message ProjectedEntry {
 }
 
 // 提示行（message-model 06）：对话里的一行说明，不是谁说的话。编号取它那一行的 uuid（压缩边界行、打断标记行、
-// API 出错行）。自动压缩的提示行只在重新打开会话时出现（Mods 侧没有自动压缩的信号）。
+// API 出错行；切换提示行取换后第一条回复那一行的 uuid 加 "#switch"）。自动压缩的提示行只在重新打开会话时出现（Mods 侧没有自动压缩的信号）。
 message ProjectedNotice {
   NoticeKind kind = 1;
-  string text = 2;  // API 出错时为 Claude Code 给的原文（如「API Error: …」「You've hit your limit…」）；队友消息为发送者名；其余为空
+  string text = 2;  // API 出错时为 Claude Code 给的原文（如「API Error: …」「You've hit your limit…」）；队友消息为发送者名；
+                    // 切换提示行为整句话（bridge 拼好，如「模型已换成 Opus 5.6」）；其余为空
 }
 
 enum NoticeKind {
@@ -570,6 +571,7 @@ enum NoticeKind {
   NOTICE_KIND_INTERRUPTED = 2;  // 被打断（在 Mac 上按了 Esc，含打断工具调用）
   NOTICE_KIND_API_ERROR = 3;    // API 出错（重试用尽、额度用完、未登录等，Claude Code 合成的那一行）
   NOTICE_KIND_PEER_MESSAGE = 4; // 别的会话 / 队友发来了消息（不是你说的话，不出气泡）；text = 发送者名
+  NOTICE_KIND_SWITCHED = 5;     // 前后两条回复的模型或 effort 变了（model-effort-picker 05）；text = 整句话
 }
 
 message ProjectedUser {

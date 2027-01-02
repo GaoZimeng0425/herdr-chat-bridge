@@ -182,7 +182,7 @@ struct OmpRowDictionary: RowDictionary {
     guard let first = rows.first else { return [] }
     let effect: LandedRow.Effect
     switch first.kind {
-    case .assistant(_, let landedTools):
+    case .assistant(_, let landedTools, _):
       effect = .assistant(step: landed.step, frontier: frontier(of: landed.entry), toolIds: Set(landedTools))
     case .user(let text, _, _):
       effect = .user(spoken: text, compaction: false)

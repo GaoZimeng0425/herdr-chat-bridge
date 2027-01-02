@@ -43,6 +43,9 @@ enum ProjectionFixture {
   /// 并行工具结果、打断（正文中途 / 工具调用中途）、API 出错（06）。
   static let notices: [String] = load("session-notices")
 
+  /// 会话里换模型与 effort（model-effort-picker 05）：两种记录形态的 /model、/effort，合成行、子代理、缺 effort、认不出的模型名。
+  static let switches: [String] = load("session-switch")
+
   /// 手动压缩（边界带 preservedSegment、摘要行、命令两行与 Compacted 回显）与自动压缩（这一轮的用户行在边界之前）（06）。
   static let compaction: [String] = load("session-compaction")
 
