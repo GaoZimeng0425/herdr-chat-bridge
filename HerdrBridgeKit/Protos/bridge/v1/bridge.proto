@@ -38,6 +38,9 @@
 //   close_tab_unconfirmed → UNAVAILABLE（关标签页：命令发出去了没等到回复，再查一遍它还在——说不准关没关）
 //   create_session_failed → FAILED_PRECONDITION（new-space-and-session 01：Mac 上的 Herdr 没能把新会话建出来——窗口程序
 //                                   不在、目录无效、命令非零退出或超时；原因跟在 message 里，前缀 "create_session_failed: "）
+//   no_folder          → NOT_FOUND（folder-picker：要看的文件夹不在，或不是文件夹）
+//   folder_unreadable  → FAILED_PRECONDITION（folder-picker：文件夹在，但读不了——多半是 Mac 的隐私设置没放行；原因跟在 message 里）
+//   folder_timeout     → DEADLINE_EXCEEDED（folder-picker：读文件夹一直没回，多半是 Mac 正弹窗问能不能访问）
 syntax = "proto3";
 
 package bridge.v1;
@@ -141,6 +144,12 @@ service AgentsService {
   // （手机据此提示「Herdr 没开」）、目录无效、命令非零退出或超时、找不到可执行文件；参数不合法（没选位置、
   // 新空间没给目录、超长）→ INVALID_ARGUMENT。bridge 不拉起 Herdr，也不换别的方式起终端。
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionReply);
+
+  // 看 Mac 上一个文件夹里有哪些子文件夹（folder-picker），新建空间时一级一级点着选目录用。只回文件夹，不回文件；
+  // 隐藏的、以及 .app 这类在访达里显示成一个文件的包不列。不存在 → NOT_FOUND（no_folder）；读不了 →
+  // FAILED_PRECONDITION（folder_unreadable）；限时 8 秒没读出来 → DEADLINE_EXCEEDED（folder_timeout）；
+  // 路径不是绝对路径也不以 ~ 开头、或超长 → INVALID_ARGUMENT。
+  rpc ListFolders(ListFoldersRequest) returns (ListFoldersReply);
 
   // 关标签页分两步，都经 Mac 上的 Herdr 窗口程序（不经 hc）。关掉撤不回，所以手机先用 InspectTab 问清这个终端所在
   // 标签页里有什么、写进确认框，用户点了确认再发 CloseTab，带上确认时看到的那几样。
@@ -320,6 +329,18 @@ message CreateSessionReply {
   string terminal = 1;  // 新会话的终端地址（拿它调 ChatService.OpenProjected）
   string space = 2;     // 所在空间的 id
   string tab = 3;       // 所在标签页的 id
+}
+
+message ListFoldersRequest {
+  string path = 1;  // 绝对路径，或以 ~ 开头（bridge 展开）；空 = 用户的个人文件夹
+}
+
+message ListFoldersReply {
+  string path = 1;              // 这个文件夹的绝对路径
+  string parent = 2;            // 上一级的绝对路径；空 = 已经是最上面
+  string home = 3;              // 用户的个人文件夹（手机把它缩写成 ~）
+  repeated string folders = 4;  // 子文件夹的名字，按访达的顺序
+  bool truncated = 5;           // 太多了，只给了前 1000 个
 }
 
 message InspectTabRequest {

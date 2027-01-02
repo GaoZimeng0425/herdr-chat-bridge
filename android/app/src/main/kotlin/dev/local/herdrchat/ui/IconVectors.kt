@@ -101,6 +101,13 @@ internal object IconVectors {
         }
     }
 
+    /** Filled.Folder */
+    val Folder: ImageVector by lazy {
+        glyph("Filled.Folder") {
+            path("M10.0 4.0 H4.0 c-1.1 0.0 -1.99 0.9 -1.99 2.0 L2.0 18.0 c0.0 1.1 0.9 2.0 2.0 2.0 h16.0 c1.1 0.0 2.0 -0.9 2.0 -2.0 V8.0 c0.0 -1.1 -0.9 -2.0 -2.0 -2.0 h-8.0 l-2.0 -2.0 Z")
+        }
+    }
+
     /** Rounded.ChatBubble */
     val ChatBubble: ImageVector by lazy {
         glyph("Rounded.ChatBubble") {

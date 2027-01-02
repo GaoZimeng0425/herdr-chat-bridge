@@ -2,7 +2,6 @@ package dev.local.herdrchat.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -17,7 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -34,10 +32,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.local.herdrchat.chat.FolderListing
 import dev.local.herdrchat.chat.NEW_SPACE
 import dev.local.herdrchat.chat.NewSessionDraft
 import dev.local.herdrchat.chat.projectDir
@@ -72,6 +70,7 @@ internal const val FIRST_MESSAGE_HINT = "想让 Claude 先做什么（可选）"
 fun CreateSessionSheet(
     ui: CreateSheetUi,
     spaces: List<Space>,
+    listFolders: (suspend (path: String) -> FolderListing)?,
     onDismiss: () -> Unit,
     onCreate: (NewSessionDraft) -> Unit,
 ) {
@@ -83,7 +82,7 @@ fun CreateSessionSheet(
         containerColor = C.Sheet,
         dragHandle = { SheetGrab() },
     ) {
-        CreateSessionContent(spaces, preset = ui.preset, submitting = ui.submitting, onCreate = onCreate)
+        CreateSessionContent(spaces, preset = ui.preset, submitting = ui.submitting, listFolders = listFolders, onCreate = onCreate)
     }
 }
 
@@ -95,6 +94,8 @@ fun CreateSessionSheet(
 fun BoxScope.CreateSessionEntry(
     ui: CreateSheetUi,
     spaces: List<Space>,
+    /** 看 Mac 上一个文件夹里的子文件夹（folder-picker）；null = 不给浏览入口（预览 / 测试）。必传：漏接时编译即报。 */
+    listFolders: (suspend (path: String) -> FolderListing)?,
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
     onCreate: (NewSessionDraft) -> Unit,
@@ -108,7 +109,7 @@ fun BoxScope.CreateSessionEntry(
                 .padding(end = S.fabEnd, bottom = S.fabBottom),
         )
     }
-    CreateSessionSheet(ui, spaces, onDismiss, onCreate)
+    CreateSessionSheet(ui, spaces, listFolders, onDismiss, onCreate)
 }
 
 /** 面板正文：放进哪 → （新空间才有）目录与名字 → 第一句 → 创建。空间多时只有中间滚，标题与「创建」一直在屏上。 */
@@ -117,6 +118,7 @@ internal fun CreateSessionContent(
     spaces: List<Space>,
     preset: String?,
     submitting: Boolean,
+    listFolders: (suspend (path: String) -> FolderListing)?,
     onCreate: (NewSessionDraft) -> Unit,
 ) {
     // 预选的空间得还在列表里（它可能已经没了）；面板每次打开都是新的，状态不从上次带过来
@@ -132,6 +134,19 @@ internal fun CreateSessionContent(
     val folders = spaces.map { it.folder }.filter { it.isNotBlank() }.distinct()
 
     val scroll = rememberScrollState()
+    var picking by rememberSaveable { mutableStateOf(false) }
+    if (picking && listFolders != null) {
+        FolderPicker(
+            start = folder.trim(),
+            listFolders = listFolders,
+            onBack = { picking = false },
+            onPick = {
+                folder = it
+                picking = false
+            },
+        )
+        return
+    }
     Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 22.dp)) {
         Text("新建会话", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.T1)
         // fill = false：内容少时面板照内容高，不撑满屏
@@ -170,6 +185,7 @@ internal fun CreateSessionContent(
                         FolderChip(projectDir(candidate), selected = folder == candidate, onClick = { folder = candidate })
                     }
                 }
+                if (listFolders != null) BrowseFoldersRow(Modifier.padding(top = 10.dp)) { picking = true }
                 GhostField(folder, FOLDER_HINT, onChange = { folder = it }, modifier = Modifier.padding(top = 10.dp))
                 SectionHeader("空间名", indent = 0.dp)
                 GhostField(name, NAME_HINT, onChange = { name = it }, keyboardType = KeyboardType.Text)
@@ -183,9 +199,11 @@ internal fun CreateSessionContent(
                 keyboardType = KeyboardType.Text,
             )
         }
-        CreateButton(
+        PrimaryButton(
+            "创建",
             enabled = canCreate,
             submitting = submitting,
+            modifier = Modifier.padding(top = 14.dp),
             onClick = { onCreate(NewSessionDraft(target = target, folder = folder, name = name, firstMessage = firstMessage)) },
         )
     }
@@ -252,33 +270,5 @@ private fun FolderChip(label: String, selected: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
         Text(label, fontSize = 12.sp, color = if (selected) C.OnLight else C.T2, maxLines = 1)
-    }
-}
-
-/** 创建键：主按钮（浅底黑字）；不可点时是玻璃胶囊 + tertiary 字；提交中键里转圈、照旧浅底黑字。 */
-@Composable
-private fun CreateButton(enabled: Boolean, submitting: Boolean, onClick: () -> Unit) {
-    val active = enabled || submitting
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 14.dp)
-            .then(if (active) Modifier.clip(S.pill).background(C.Light, S.pill) else Modifier.pillGlass())
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 13.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (submitting) {
-            CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp, color = C.OnLight)
-            Box(Modifier.size(8.dp))
-        }
-        Text(
-            "创建",
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (active) C.OnLight else C.T3,
-            textAlign = TextAlign.Center,
-        )
     }
 }

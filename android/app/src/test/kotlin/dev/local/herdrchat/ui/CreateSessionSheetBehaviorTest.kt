@@ -9,13 +9,17 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import dev.local.herdrchat.chat.FolderListing
 import dev.local.herdrchat.chat.NEW_SPACE
 import dev.local.herdrchat.chat.NewSessionDraft
 import dev.local.herdrchat.net.Space
 import dev.local.herdrchat.ui.theme.HerdrTheme
+import io.grpc.Status
+import io.grpc.StatusException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -54,9 +58,29 @@ class CreateSessionSheetBehaviorTest {
     private fun show(preset: String? = null, submitting: Boolean = false) {
         compose.setContent {
             HerdrTheme {
-                CreateSessionContent(spaces, preset = preset, submitting = submitting, onCreate = { drafts += it })
+                CreateSessionContent(
+                    spaces,
+                    preset = preset,
+                    submitting = submitting,
+                    listFolders = ::listFolders,
+                    onCreate = { drafts += it },
+                )
             }
         }
+        compose.waitForIdle()
+    }
+
+    /** 假的 Mac：个人文件夹 /Users/x 里有 code，code 里有 app。 */
+    private suspend fun listFolders(path: String): FolderListing {
+        val at = path.ifEmpty { "/Users/x" }
+        val folders = mapOf("/Users/x" to listOf("code"), "/Users/x/code" to listOf("app"), "/Users/x/code/app" to emptyList())
+        val inside = folders[at] ?: throw StatusException(Status.NOT_FOUND.withDescription("no_folder: Mac 上没有这个文件夹"))
+        return FolderListing(at, parent = at.substringBeforeLast('/'), home = "/Users/x", folders = inside)
+    }
+
+    private fun browse() {
+        compose.onNodeWithText("新空间…").performClick()
+        compose.onNodeWithText("浏览 Mac 上的文件夹…").performClick()
         compose.waitForIdle()
     }
 
@@ -65,7 +89,7 @@ class CreateSessionSheetBehaviorTest {
     @Test
     fun `容器：面板没开时什么都不画`() {
         compose.setContent {
-            HerdrTheme { CreateSessionSheet(ui = CreateSheetUi(open = false), spaces = spaces, onDismiss = {}, onCreate = {}) }
+            HerdrTheme { CreateSessionSheet(ui = CreateSheetUi(open = false), spaces = spaces, listFolders = null, onDismiss = {}, onCreate = {}) }
         }
         compose.waitForIdle()
         compose.onNodeWithText("新建会话").assertDoesNotExist()
@@ -75,7 +99,7 @@ class CreateSessionSheetBehaviorTest {
     fun `容器：面板开了才有标题`() {
         var ui by mutableStateOf(CreateSheetUi())
         compose.setContent {
-            HerdrTheme { CreateSessionSheet(ui = ui, spaces = spaces, onDismiss = {}, onCreate = {}) }
+            HerdrTheme { CreateSessionSheet(ui = ui, spaces = spaces, listFolders = null, onDismiss = {}, onCreate = {}) }
         }
         compose.waitForIdle()
         ui = CreateSheetUi(open = true)
@@ -130,6 +154,43 @@ class CreateSessionSheetBehaviorTest {
             listOf(NewSessionDraft(target = NEW_SPACE, folder = "/Users/x/herdr-chat-bridge", name = "", firstMessage = "先看一下 README")),
             drafts,
         )
+    }
+
+    @Test
+    fun `浏览文件夹 一级一级点进去 选定的填回目录 先填好的第一句还在`() {
+        show()
+        compose.onNodeWithText(FIRST_MESSAGE_HINT).performTextInput("开工")
+        browse()
+        compose.onNodeWithText("code").performClick()
+        compose.onNodeWithText("app").performClick()
+        compose.onNodeWithText("里面没有文件夹").assertExists()
+        compose.onNodeWithText("选这个文件夹").performClick()
+        createButton().performClick()
+        assertEquals(listOf(NewSessionDraft(target = NEW_SPACE, folder = "/Users/x/code/app", firstMessage = "开工")), drafts)
+    }
+
+    @Test
+    fun `浏览文件夹 能回上一级 返回不选就不改目录`() {
+        show()
+        browse()
+        compose.onNodeWithText("code").performClick()
+        compose.onNodeWithText("上一级").performClick()
+        compose.onNodeWithText("个人文件夹").assertExists()
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithText(FOLDER_HINT).assertExists()
+        createButton().assertIsNotEnabled()
+    }
+
+    @Test
+    fun `浏览文件夹 手输的那个不存在 说原因 能改从个人文件夹开始`() {
+        show()
+        compose.onNodeWithText("新空间…").performClick()
+        compose.onNodeWithText(FOLDER_HINT).performTextInput("/没有")
+        compose.onNodeWithText("浏览 Mac 上的文件夹…").performClick()
+        compose.onNodeWithText("Mac 上没有这个文件夹 · 点按重试").assertExists()
+        compose.onNodeWithText("选这个文件夹").assertIsNotEnabled()
+        compose.onNodeWithText("从个人文件夹开始").performClick()
+        compose.onNodeWithText("code").assertExists()
     }
 
     @Test

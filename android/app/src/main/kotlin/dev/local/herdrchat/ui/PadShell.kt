@@ -25,6 +25,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import dev.local.herdrchat.chat.FolderListing
 import dev.local.herdrchat.chat.NewSessionDraft
 import dev.local.herdrchat.chat.UiMessage
 import dev.local.herdrchat.chat.spaceKey
@@ -71,6 +72,7 @@ fun PadShell(
     /** 新建面板（new-space-and-session 03）：左栏的列表页都能点「+」。 */
     createSheet: CreateSheetUi = CreateSheetUi(),
     onOpenCreate: () -> Unit = {},
+    listFolders: (suspend (path: String) -> FolderListing)? = null,
     onCreateSession: (NewSessionDraft) -> Unit = {},
     onDismissCreate: () -> Unit = {},
 ) {
@@ -98,6 +100,7 @@ fun PadShell(
                     onOpenUsage = onOpenUsage,
                     createSheet = createSheet,
                     onOpenCreate = onOpenCreate,
+                    listFolders = listFolders,
                     onCreateSession = onCreateSession,
                     onDismissCreate = onDismissCreate,
                 )
@@ -134,6 +137,7 @@ private fun PadListPane(
     onOpenUsage: () -> Unit,
     createSheet: CreateSheetUi,
     onOpenCreate: () -> Unit,
+    listFolders: (suspend (path: String) -> FolderListing)?,
     onCreateSession: (NewSessionDraft) -> Unit,
     onDismissCreate: () -> Unit,
 ) {
@@ -185,6 +189,7 @@ private fun PadListPane(
         CreateSessionEntry(
             ui = createSheet,
             spaces = snapshot.spaces,
+            listFolders = listFolders,
             onOpen = onOpenCreate,
             onDismiss = onDismissCreate,
             onCreate = onCreateSession,

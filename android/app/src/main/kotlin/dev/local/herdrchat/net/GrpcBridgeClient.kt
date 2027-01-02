@@ -5,6 +5,7 @@ import bridge.v1.AgentsServiceGrpcKt
 import bridge.v1.Bridge
 import bridge.v1.ChatServiceGrpcKt
 import bridge.v1.CommandsServiceGrpcKt
+import dev.local.herdrchat.chat.FolderListing
 import dev.local.herdrchat.chat.NewSessionRequest
 import dev.local.remotelink.client.ClientLink
 import dev.local.remotelink.client.ClientState
@@ -251,6 +252,14 @@ class GrpcBridgeClient(
             CallOptions.DEFAULT.withDeadlineAfter(CREATE_DEADLINE_SECONDS, TimeUnit.SECONDS),
         ).createSession(builder.build(), connection.authMetadata())
         return reply.terminal
+    }
+
+    /** 看 Mac 上一个文件夹里的子文件夹（folder-picker，unary）；空路径 = 个人文件夹。bridge 自己限时 8 秒，这里放宽到等得到它的说法。 */
+    suspend fun listFolders(path: String): FolderListing {
+        val connection = connection()
+        val reply = agentsStub(connection, HISTORY_DEADLINE_SECONDS)
+            .listFolders(Bridge.ListFoldersRequest.newBuilder().setPath(path).build(), connection.authMetadata())
+        return FolderListing(reply.path, reply.parent, reply.home, reply.foldersList, reply.truncated)
     }
 
     /** 关标签页前问一遍里面有什么（unary；Mac 上要起一次子进程）。 */

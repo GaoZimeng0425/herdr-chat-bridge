@@ -38,6 +38,9 @@
 ///   close_tab_unconfirmed → UNAVAILABLE（关标签页：命令发出去了没等到回复，再查一遍它还在——说不准关没关）
 ///   create_session_failed → FAILED_PRECONDITION（new-space-and-session 01：Mac 上的 Herdr 没能把新会话建出来——窗口程序
 ///                                   不在、目录无效、命令非零退出或超时；原因跟在 message 里，前缀 "create_session_failed: "）
+///   no_folder          → NOT_FOUND（folder-picker：要看的文件夹不在，或不是文件夹）
+///   folder_unreadable  → FAILED_PRECONDITION（folder-picker：文件夹在，但读不了——多半是 Mac 的隐私设置没放行；原因跟在 message 里）
+///   folder_timeout     → DEADLINE_EXCEEDED（folder-picker：读文件夹一直没回，多半是 Mac 正弹窗问能不能访问）
 
 // DO NOT EDIT.
 // swift-format-ignore-file
@@ -2486,6 +2489,19 @@ public enum Bridge_V1_AgentsService: Sendable {
                 type: .unary
             )
         }
+        /// Namespace for "ListFolders" metadata.
+        public enum ListFolders: Sendable {
+            /// Request type for "ListFolders".
+            public typealias Input = Bridge_V1_ListFoldersRequest
+            /// Response type for "ListFolders".
+            public typealias Output = Bridge_V1_ListFoldersReply
+            /// Descriptor for "ListFolders".
+            public static let descriptor = GRPCCore.MethodDescriptor(
+                service: GRPCCore.ServiceDescriptor(fullyQualifiedService: "bridge.v1.AgentsService"),
+                method: "ListFolders",
+                type: .unary
+            )
+        }
         /// Namespace for "InspectTab" metadata.
         public enum InspectTab: Sendable {
             /// Request type for "InspectTab".
@@ -2517,6 +2533,7 @@ public enum Bridge_V1_AgentsService: Sendable {
             Watch.descriptor,
             Label.descriptor,
             CreateSession.descriptor,
+            ListFolders.descriptor,
             InspectTab.descriptor,
             CloseTab.descriptor
         ]
@@ -2621,6 +2638,27 @@ extension Bridge_V1_AgentsService {
             request: GRPCCore.StreamingServerRequest<Bridge_V1_CreateSessionRequest>,
             context: GRPCCore.ServerContext
         ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_CreateSessionReply>
+
+        /// Handle the "ListFolders" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 看 Mac 上一个文件夹里有哪些子文件夹（folder-picker），新建空间时一级一级点着选目录用。只回文件夹，不回文件；
+        /// > 隐藏的、以及 .app 这类在访达里显示成一个文件的包不列。不存在 → NOT_FOUND（no_folder）；读不了 →
+        /// > FAILED_PRECONDITION（folder_unreadable）；限时 8 秒没读出来 → DEADLINE_EXCEEDED（folder_timeout）；
+        /// > 路径不是绝对路径也不以 ~ 开头、或超长 → INVALID_ARGUMENT。
+        ///
+        /// - Parameters:
+        ///   - request: A streaming request of `Bridge_V1_ListFoldersRequest` messages.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A streaming response of `Bridge_V1_ListFoldersReply` messages.
+        func listFolders(
+            request: GRPCCore.StreamingServerRequest<Bridge_V1_ListFoldersRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ListFoldersReply>
 
         /// Handle the "InspectTab" method.
         ///
@@ -2748,6 +2786,27 @@ extension Bridge_V1_AgentsService {
             context: GRPCCore.ServerContext
         ) async throws -> GRPCCore.ServerResponse<Bridge_V1_CreateSessionReply>
 
+        /// Handle the "ListFolders" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 看 Mac 上一个文件夹里有哪些子文件夹（folder-picker），新建空间时一级一级点着选目录用。只回文件夹，不回文件；
+        /// > 隐藏的、以及 .app 这类在访达里显示成一个文件的包不列。不存在 → NOT_FOUND（no_folder）；读不了 →
+        /// > FAILED_PRECONDITION（folder_unreadable）；限时 8 秒没读出来 → DEADLINE_EXCEEDED（folder_timeout）；
+        /// > 路径不是绝对路径也不以 ~ 开头、或超长 → INVALID_ARGUMENT。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_ListFoldersRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A response containing a single `Bridge_V1_ListFoldersReply` message.
+        func listFolders(
+            request: GRPCCore.ServerRequest<Bridge_V1_ListFoldersRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.ServerResponse<Bridge_V1_ListFoldersReply>
+
         /// Handle the "InspectTab" method.
         ///
         /// > Source IDL Documentation:
@@ -2873,6 +2932,27 @@ extension Bridge_V1_AgentsService {
             context: GRPCCore.ServerContext
         ) async throws -> Bridge_V1_CreateSessionReply
 
+        /// Handle the "ListFolders" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 看 Mac 上一个文件夹里有哪些子文件夹（folder-picker），新建空间时一级一级点着选目录用。只回文件夹，不回文件；
+        /// > 隐藏的、以及 .app 这类在访达里显示成一个文件的包不列。不存在 → NOT_FOUND（no_folder）；读不了 →
+        /// > FAILED_PRECONDITION（folder_unreadable）；限时 8 秒没读出来 → DEADLINE_EXCEEDED（folder_timeout）；
+        /// > 路径不是绝对路径也不以 ~ 开头、或超长 → INVALID_ARGUMENT。
+        ///
+        /// - Parameters:
+        ///   - request: A `Bridge_V1_ListFoldersRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A `Bridge_V1_ListFoldersReply` to respond with.
+        func listFolders(
+            request: Bridge_V1_ListFoldersRequest,
+            context: GRPCCore.ServerContext
+        ) async throws -> Bridge_V1_ListFoldersReply
+
         /// Handle the "InspectTab" method.
         ///
         /// > Source IDL Documentation:
@@ -2953,6 +3033,17 @@ extension Bridge_V1_AgentsService.StreamingServiceProtocol {
             }
         )
         router.registerHandler(
+            forMethod: Bridge_V1_AgentsService.Method.ListFolders.descriptor,
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_ListFoldersRequest>(),
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_ListFoldersReply>(),
+            handler: { request, context in
+                try await self.listFolders(
+                    request: request,
+                    context: context
+                )
+            }
+        )
+        router.registerHandler(
             forMethod: Bridge_V1_AgentsService.Method.InspectTab.descriptor,
             deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_InspectTabRequest>(),
             serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_TabInfo>(),
@@ -3007,6 +3098,17 @@ extension Bridge_V1_AgentsService.ServiceProtocol {
         context: GRPCCore.ServerContext
     ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_CreateSessionReply> {
         let response = try await self.createSession(
+            request: GRPCCore.ServerRequest(stream: request),
+            context: context
+        )
+        return GRPCCore.StreamingServerResponse(single: response)
+    }
+
+    public func listFolders(
+        request: GRPCCore.StreamingServerRequest<Bridge_V1_ListFoldersRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_ListFoldersReply> {
+        let response = try await self.listFolders(
             request: GRPCCore.ServerRequest(stream: request),
             context: context
         )
@@ -3075,6 +3177,19 @@ extension Bridge_V1_AgentsService.SimpleServiceProtocol {
     ) async throws -> GRPCCore.ServerResponse<Bridge_V1_CreateSessionReply> {
         return GRPCCore.ServerResponse<Bridge_V1_CreateSessionReply>(
             message: try await self.createSession(
+                request: request.message,
+                context: context
+            ),
+            metadata: [:]
+        )
+    }
+
+    public func listFolders(
+        request: GRPCCore.ServerRequest<Bridge_V1_ListFoldersRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.ServerResponse<Bridge_V1_ListFoldersReply> {
+        return GRPCCore.ServerResponse<Bridge_V1_ListFoldersReply>(
+            message: try await self.listFolders(
                 request: request.message,
                 context: context
             ),
@@ -3208,6 +3323,32 @@ extension Bridge_V1_AgentsService {
             deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_CreateSessionReply>,
             options: GRPCCore.CallOptions,
             onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_CreateSessionReply>) async throws -> Result
+        ) async throws -> Result where Result: Sendable
+
+        /// Call the "ListFolders" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 看 Mac 上一个文件夹里有哪些子文件夹（folder-picker），新建空间时一级一级点着选目录用。只回文件夹，不回文件；
+        /// > 隐藏的、以及 .app 这类在访达里显示成一个文件的包不列。不存在 → NOT_FOUND（no_folder）；读不了 →
+        /// > FAILED_PRECONDITION（folder_unreadable）；限时 8 秒没读出来 → DEADLINE_EXCEEDED（folder_timeout）；
+        /// > 路径不是绝对路径也不以 ~ 开头、或超长 → INVALID_ARGUMENT。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_ListFoldersRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_ListFoldersRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_ListFoldersReply` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        func listFolders<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_ListFoldersRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_ListFoldersRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_ListFoldersReply>,
+            options: GRPCCore.CallOptions,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_ListFoldersReply>) async throws -> Result
         ) async throws -> Result where Result: Sendable
 
         /// Call the "InspectTab" method.
@@ -3400,6 +3541,43 @@ extension Bridge_V1_AgentsService {
             )
         }
 
+        /// Call the "ListFolders" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 看 Mac 上一个文件夹里有哪些子文件夹（folder-picker），新建空间时一级一级点着选目录用。只回文件夹，不回文件；
+        /// > 隐藏的、以及 .app 这类在访达里显示成一个文件的包不列。不存在 → NOT_FOUND（no_folder）；读不了 →
+        /// > FAILED_PRECONDITION（folder_unreadable）；限时 8 秒没读出来 → DEADLINE_EXCEEDED（folder_timeout）；
+        /// > 路径不是绝对路径也不以 ~ 开头、或超长 → INVALID_ARGUMENT。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_ListFoldersRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_ListFoldersRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_ListFoldersReply` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        public func listFolders<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_ListFoldersRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_ListFoldersRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_ListFoldersReply>,
+            options: GRPCCore.CallOptions = .defaults,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_ListFoldersReply>) async throws -> Result = { response in
+                try response.message
+            }
+        ) async throws -> Result where Result: Sendable {
+            try await self.client.unary(
+                request: request,
+                descriptor: Bridge_V1_AgentsService.Method.ListFolders.descriptor,
+                serializer: serializer,
+                deserializer: deserializer,
+                options: options,
+                onResponse: handleResponse
+            )
+        }
+
         /// Call the "InspectTab" method.
         ///
         /// > Source IDL Documentation:
@@ -3581,6 +3759,38 @@ extension Bridge_V1_AgentsService.ClientProtocol {
         )
     }
 
+    /// Call the "ListFolders" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 看 Mac 上一个文件夹里有哪些子文件夹（folder-picker），新建空间时一级一级点着选目录用。只回文件夹，不回文件；
+    /// > 隐藏的、以及 .app 这类在访达里显示成一个文件的包不列。不存在 → NOT_FOUND（no_folder）；读不了 →
+    /// > FAILED_PRECONDITION（folder_unreadable）；限时 8 秒没读出来 → DEADLINE_EXCEEDED（folder_timeout）；
+    /// > 路径不是绝对路径也不以 ~ 开头、或超长 → INVALID_ARGUMENT。
+    ///
+    /// - Parameters:
+    ///   - request: A request containing a single `Bridge_V1_ListFoldersRequest` message.
+    ///   - options: Options to apply to this RPC.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func listFolders<Result>(
+        request: GRPCCore.ClientRequest<Bridge_V1_ListFoldersRequest>,
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_ListFoldersReply>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        try await self.listFolders(
+            request: request,
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_ListFoldersRequest>(),
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_ListFoldersReply>(),
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
     /// Call the "InspectTab" method.
     ///
     /// > Source IDL Documentation:
@@ -3757,6 +3967,42 @@ extension Bridge_V1_AgentsService.ClientProtocol {
             metadata: metadata
         )
         return try await self.createSession(
+            request: request,
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "ListFolders" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 看 Mac 上一个文件夹里有哪些子文件夹（folder-picker），新建空间时一级一级点着选目录用。只回文件夹，不回文件；
+    /// > 隐藏的、以及 .app 这类在访达里显示成一个文件的包不列。不存在 → NOT_FOUND（no_folder）；读不了 →
+    /// > FAILED_PRECONDITION（folder_unreadable）；限时 8 秒没读出来 → DEADLINE_EXCEEDED（folder_timeout）；
+    /// > 路径不是绝对路径也不以 ~ 开头、或超长 → INVALID_ARGUMENT。
+    ///
+    /// - Parameters:
+    ///   - message: request message to send.
+    ///   - metadata: Additional metadata to send, defaults to empty.
+    ///   - options: Options to apply to this RPC, defaults to `.defaults`.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func listFolders<Result>(
+        _ message: Bridge_V1_ListFoldersRequest,
+        metadata: GRPCCore.Metadata = [:],
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_ListFoldersReply>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        let request = GRPCCore.ClientRequest<Bridge_V1_ListFoldersRequest>(
+            message: message,
+            metadata: metadata
+        )
+        return try await self.listFolders(
             request: request,
             options: options,
             onResponse: handleResponse

@@ -538,6 +538,30 @@ fun FloatingGlassButton(
 }
 
 /**
+ * 整宽主按钮（DESIGN.md `primary-button`，抽屉底部用）：浅底黑字；不可点时是玻璃胶囊 + tertiary 字；
+ * [submitting] = 提交中，键里转圈、不可点、照旧浅底黑字。
+ */
+@Composable
+fun PrimaryButton(text: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, submitting: Boolean = false) {
+    val active = enabled || submitting
+    Row(
+        modifier
+            .fillMaxWidth()
+            .then(if (active) Modifier.clip(S.pill).background(C.Light, S.pill) else Modifier.pillGlass())
+            .clickable(enabled = enabled && !submitting, onClick = onClick)
+            .padding(vertical = 13.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (submitting) {
+            CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp, color = C.OnLight)
+            Box(Modifier.size(8.dp))
+        }
+        Text(text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (active) C.OnLight else C.T3)
+    }
+}
+
+/**
  * 文本输入框（DESIGN.md `text-field`）：M3 TextField 换皮——surface-row 底、text-field 16dp 圆角、无指示线、
  * 13sp primary；占位 12sp tertiary。单行默认；多行时至多 4 行（再长内滚）。目录这类路径用默认的路径键盘。
  */

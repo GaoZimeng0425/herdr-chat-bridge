@@ -4,7 +4,7 @@ package dev.local.herdrchat.ui
  * 图标收口（DESIGN.md 组件组织 3）：组合代码不散落 glyph 字符串；
  * 存量文字图标（✋/⋯）随 2026-11-21 会话页输入栏范式化移除/替换。
  *
- * 图标全在 [IconVectors]（31 枚，从 AndroidX 图标库搬进来的路径数据）。应用不依赖任何 Material 图标库
+ * 图标全在 [IconVectors]（32 枚，从 AndroidX 图标库搬进来的路径数据）。应用不依赖任何 Material 图标库
  * （2026-12-20：全量图标库要占约 24 MB 代码，material3 本身也不带图标库）。这里只管「哪个名字是哪枚」。
  */
 object HerdrIcons {
@@ -74,6 +74,9 @@ object HerdrIcons {
 
     /** 会话页「跳到底部」浮动钮（moshi-parity 02）。 */
     val JumpToBottom = IconVectors.VerticalAlignBottom
+
+    /** 选文件夹（folder-picker）。 */
+    val Folder = IconVectors.Folder
 
     // —— 命令面板行的来源图标徽（2026-12-03） ——
     /** 命令来源图标：内置=终端 / 插件=拼图 / 技能=闪电（与工具行同一枚）/ MCP=集线器。 */

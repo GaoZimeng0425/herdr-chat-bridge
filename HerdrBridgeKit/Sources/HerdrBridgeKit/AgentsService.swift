@@ -16,6 +16,7 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
   let log: (@Sendable (String) -> Void)?
   /// 建成的终端记在这里，打开它时等它就绪。
   let fresh: FreshSessions?
+  private let folders = FolderLister()
 
   init(
     source: any AgentSource,
@@ -111,6 +112,30 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
     }
   }
 
+  /// 看 Mac 上一个文件夹里的子文件夹（folder-picker）；空路径 = 个人文件夹。
+  func listFolders(
+    request: Bridge_V1_ListFoldersRequest,
+    context: ServerContext
+  ) async throws -> Bridge_V1_ListFoldersReply {
+    let path = try Self.absoluteFolder(request.path.isEmpty ? "~" : request.path, what: "文件夹")
+    do {
+      let listing = try await folders.list(path)
+      return .with {
+        $0.path = listing.path
+        $0.parent = listing.parent
+        $0.home = FileManager.default.homeDirectoryForCurrentUser.path
+        $0.folders = listing.folders
+        $0.truncated = listing.truncated
+      }
+    } catch let error as FolderListerError {
+      switch error {
+      case .notFound: throw RPCError(code: .notFound, message: "no_folder: \(error)")
+      case .unreadable: throw RPCError(code: .failedPrecondition, message: "folder_unreadable: \(error)")
+      case .timedOut: throw RPCError(code: .deadlineExceeded, message: "folder_timeout: \(error)")
+      }
+    }
+  }
+
   func inspectTab(
     request: Bridge_V1_InspectTabRequest,
     context: ServerContext
@@ -182,9 +207,6 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
       let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
       return trimmed.isEmpty ? nil : trimmed
     }
-    func invalid(_ reason: String) -> RPCError {
-      RPCError(code: .invalidArgument, message: "bad_request: \(reason)")
-    }
     let firstMessage = trimmed(request.firstMessage)
     guard (firstMessage?.count ?? 0) <= 20_000 else {
       throw invalid("第一句太长（> 20000 字）")
@@ -198,16 +220,25 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
       let folder = trimmed(newSpace.folder) ?? ""
       let name = trimmed(newSpace.name) ?? ""
       guard !folder.isEmpty else { throw invalid("新空间要给目录") }
-      guard folder.hasPrefix("/") || folder.hasPrefix("~") else {
-        throw invalid("新空间目录要以 / 或 ~ 开头（Mac 上的绝对路径）：\(folder)")
-      }
-      guard folder.count <= 4096 else { throw invalid("目录太长（> 4096 字）") }
+      let expanded = try absoluteFolder(folder, what: "新空间目录")
       guard name.count <= 200 else { throw invalid("空间名太长（> 200 字）") }
-      let expanded = folder.hasPrefix("~") ? (folder as NSString).expandingTildeInPath : folder
       return .newSpace(folder: expanded, name: name, firstMessage: firstMessage)
     case nil:
       throw invalid("要选放进哪：现有空间或新空间")
     }
+  }
+
+  /// 手机给的文件夹路径 → 绝对路径：~ 展开，不是绝对路径或超长（> 4096 字符）拒绝。
+  private static func absoluteFolder(_ folder: String, what: String) throws -> String {
+    guard folder.hasPrefix("/") || folder.hasPrefix("~") else {
+      throw invalid("\(what)要以 / 或 ~ 开头（Mac 上的绝对路径）：\(folder)")
+    }
+    guard folder.count <= 4096 else { throw invalid("\(what)太长（> 4096 字）") }
+    return folder.hasPrefix("~") ? (folder as NSString).expandingTildeInPath : folder
+  }
+
+  private static func invalid(_ reason: String) -> RPCError {
+    RPCError(code: .invalidArgument, message: "bad_request: \(reason)")
   }
 
   /// 日志里的人话位置（不记第一句内容）。

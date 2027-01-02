@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import dev.local.herdrchat.chat.FolderListing
 import dev.local.herdrchat.chat.NewSessionDraft
 import dev.local.herdrchat.chat.ToolVisibility
 import dev.local.herdrchat.chat.needsYouCount
@@ -92,6 +93,7 @@ internal fun MainShell(
             createSheet = createSheet,
             // 左栏正停在某个空间里时，「+」默认就建在这个空间
             onOpenCreate = { vm.openCreateSheet(drilledSpace) },
+            listFolders = vm::listFolders,
             onCreateSession = vm::createSession,
             onDismissCreate = vm::closeCreateSheet,
             hazeState = hazeState,
@@ -165,6 +167,7 @@ internal fun MainShell(
             onDisconnect = vm::disconnect,
             createSheet = createSheet,
             onOpenCreate = { vm.openCreateSheet() },
+            listFolders = vm::listFolders,
             onCreateSession = vm::createSession,
             onDismissCreate = vm::closeCreateSheet,
         )
@@ -199,6 +202,7 @@ private fun PhoneTabs(
     onKeepScreenOnChange: (Boolean) -> Unit = {},
     createSheet: CreateSheetUi = CreateSheetUi(),
     onOpenCreate: () -> Unit = {},
+    listFolders: (suspend (path: String) -> FolderListing)?,
     onCreateSession: (NewSessionDraft) -> Unit = {},
     onDismissCreate: () -> Unit = {},
 ) {
@@ -232,6 +236,7 @@ private fun PhoneTabs(
         CreateSessionEntry(
             ui = createSheet,
             spaces = snapshot.spaces,
+            listFolders = listFolders,
             onOpen = onOpenCreate,
             onDismiss = onDismissCreate,
             onCreate = onCreateSession,
@@ -292,6 +297,7 @@ private fun phoneTabsPreview(tab: Int, empty: Boolean = false) {
             onScanPair = {},
             onConnect = { _, _ -> },
             onDisconnect = {},
+            listFolders = null,
         )
     }
 }

@@ -18,6 +18,7 @@ import dev.local.herdrchat.chat.BannerGate
 import dev.local.herdrchat.chat.ChatStore
 import dev.local.herdrchat.chat.CreateSessionOutcome
 import dev.local.herdrchat.chat.DraftStore
+import dev.local.herdrchat.chat.FolderListing
 import dev.local.herdrchat.chat.HistoryPaging
 import dev.local.herdrchat.chat.ListWait
 import dev.local.herdrchat.chat.LiveBlock
@@ -509,6 +510,16 @@ class AppViewModel(private val context: Context) : ViewModel() {
         throw e
     } catch (e: Exception) {
         Log.w(TAG, "toolDetail 失败: ${e.message}")
+        throw e
+    }
+
+    /** 看 Mac 上一个文件夹里的子文件夹（folder-picker）：失败记日志后照样抛出，选择页说原因。 */
+    suspend fun listFolders(path: String): FolderListing = try {
+        client.listFolders(path)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "listFolders 失败: ${e.message}")
         throw e
     }
 

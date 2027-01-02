@@ -337,6 +337,7 @@ fun RootNav(
                             CreateSessionEntry(
                                 createSheet,
                                 snapshot.spaces,
+                                listFolders = vm::listFolders,
                                 onOpen = { vm.openCreateSheet(space.key) },
                                 onDismiss = vm::closeCreateSheet,
                                 onCreate = vm::createSession,
