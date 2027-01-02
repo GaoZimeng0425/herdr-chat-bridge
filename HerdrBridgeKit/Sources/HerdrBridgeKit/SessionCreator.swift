@@ -10,8 +10,8 @@ public protocol SessionCreator: Sendable {
 
 /// 新建会话的输入（bridge 自己的类型，不透 proto）：放进现有空间，或连空间一起建。
 public enum NewSession: Sendable {
-  case inSpace(id: String, firstMessage: String?)
-  case newSpace(folder: String, name: String, firstMessage: String?)
+  case inSpace(id: String)
+  case newSpace(folder: String, name: String)
 }
 
 /// 新会话的终端地址（拿 terminal 调 ChatService.OpenProjected；space / tab 是 Herdr 的身份）。
@@ -75,20 +75,17 @@ public struct HerdrAppSessionCreator: SessionCreator {
 
   public func create(_ session: NewSession) async throws -> CreatedSession {
     // 请求 → 命令：现有空间 tab.new（指定空间 id）、新空间 space.new；整个对象序列化成
-    // 一个参数（不经 shell），argv/focus 恒定，名字与第一句空了就不带键
+    // 一个参数（不经 shell），argv/focus 恒定，名字空了就不带键
     let commandName: String
     var fields: [String: HcJSON] = ["argv": .array([.string("claude")]), "focus": false]
     switch session {
-    case .inSpace(let id, _):
+    case .inSpace(let id):
       commandName = "tab.new"
       fields["space"] = .string(id)
-    case .newSpace(let folder, let name, _):
+    case .newSpace(let folder, let name):
       commandName = "space.new"
       fields["folder"] = .string(folder)
       if !name.isEmpty { fields["name"] = .string(name) }
-    }
-    if let task = firstMessage(of: session), !task.isEmpty {
-      fields["task"] = .string(task)
     }
     let json = String(decoding: HcJSON.object(fields).encoded(), as: UTF8.self)
 
@@ -107,12 +104,6 @@ public struct HerdrAppSessionCreator: SessionCreator {
       // 它自己报了错（{"error": …}）优先；没有就 stderr 最后一行。定因走套接字探测
       let reported = HcJSON.parse(Data(stdout.utf8))?["error"]?.string
       throw await classify(reported: reported, stderr: stderr)
-    }
-  }
-
-  private func firstMessage(of session: NewSession) -> String? {
-    switch session {
-    case .inSpace(_, let firstMessage), .newSpace(_, _, let firstMessage): firstMessage
     }
   }
 

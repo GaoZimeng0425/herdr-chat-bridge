@@ -22,7 +22,7 @@
 | `bridge/` | **（已删，cutover 08）** 能力全部迁入 `HerdrBridgeKit/`（hcClient/ChatHub/transcriptReader/normalize + zcode 全链路）；契约在 proto | 迁移 01-08 票记录在 `.scratch/swift-grpc-bridge/` |
 | 确认流程 | **stateless-bridge 10–12 全 done（2026-11-24）**：PermissionRequest hook 为主（工具权限、选择题 AskUserQuestion，手机/平板/电脑先答者生效），hook 覆盖不到的终端弹框（信任文件夹等）与 hook 失效时**读屏兜底**（屏幕原文 + 解析出的选项，作答服务端重读核对后按键）；`ReadScreen` 已实装；详见技术方案 §6 | 三票各自真机验收过（工单 `.scratch/stateless-bridge/issues/10–12`） |
 | `mac/` | **HerdrChatBridge.app**（SwiftUI MenuBarExtra，LSUIElement）：状态图标（**C·herd 自绘剪影三态** `StatusBarGlyph.swift`：素形=hc 通/感叹号角标=hc 未通/斜杠=未运行）、启停 bridge、SMAppService 登录项开关、打开日志、退出；**「显示配对二维码」小窗**（R9，2026-11-21：`PairQrView` + kit `QrCode`，内容由 `remote-link` 的 `PairingCode` 编）；单进程（05 票收编，多进程体系下线）；`build.sh` 一键构建 | SwiftPM 构建 + 组包脚本 27 项行为测试；换构建链后的部署核对（2026-11-25：进程路径/签名者/登录项/7790 均对上）；菜单栏图标真机验证（2026-11-21）；QR golden+往返测试；**新构建链的真机眼验留用户**（图标三态、配对二维码、登录项开关、手机回连） |
-| `android/` | **UI v2（定稿 B·Grok 风）已装机**：底部三 Tab Inbox/Spaces/设置；Inbox=需要你→置顶→回复中→空闲→完成(折叠)（看板 chips 已于 2026-12-01 删除）；**会话卡片 v2（session-card-v2，2026-12-01）**：左中右三栏全部单行（头像 / 标题 · 空间 `#tab` · 模型 · effort / 时间 · 四态状态标记（兼未读）· 浅橘 tools 角标）+ 底部上下文用量进度条 + 圆角竖折的单层子会话（agent 与普通程序都挂在父卡下，普通程序点开是只读终端画面）；Spaces 一列+空间内列表；会话页 AI 无气泡（secondary 色文本流，弃 CLAUDE 标）+工具段跨消息合成一簇+markdown 样式（码块底/链接 tint）+确认面板覆盖 Composer+滑到顶加载更早（HistoryProjected）；**实时内容（message-model 09 起只走新路：照投影层的整串与四种操作画）**：逐段正文、思考中、工具卡开始就出现、你说的话的占位（发送中 / 等待中）、打字光标（投影层定位）、图片按引用取；**首启引导=扫码配对主按钮（手输兜底）+ 设置「重新配对」**（R9：CameraX+zxing，旋转/解码在 `net/QrDecode.kt` 带 6 测试；断开连接=解配对回引导页，两端同语义）；**C·herd 自定义 launcher 图标**；**搜索 / 跳转（parity-1-discover 04，2026-12-02）**：Inbox 标题下常驻搜索框，搜索页按标题 / 空间 / 标签页 / 目录末段 / 子会话名过滤，结果 = 会话卡片 + 空间行两组，pad 占左栏；**新建会话（new-space-and-session，2026-12-06）**：列表页右下角浮动「+」→ 新建会话面板（放进哪 / 新空间的目录与名字 / 可选第一句），建完直接进会话；空间按身份寻址（`spaceKey`），标准件 `Fab` / `GhostField` / `CreateSessionEntry`；**长按会话卡片**：置顶 / 关闭标签页（先确认）、**会话页左缘指示条**：一句你说过的话一条，点了跳过去（session-actions，2026-12-26，已装机） | `testDebugUnitTest` 全绿（spotless+截图 verify 机器门槛）；扫码配对真机眼验过（2026-11-21） |
+| `android/` | **UI v2（定稿 B·Grok 风）已装机**：底部三 Tab Inbox/Spaces/设置；Inbox=需要你→置顶→回复中→空闲→完成(折叠)（看板 chips 已于 2026-12-01 删除）；**会话卡片 v2（session-card-v2，2026-12-01）**：左中右三栏全部单行（头像 / 标题 · 空间 `#tab` · 模型 · effort / 时间 · 四态状态标记（兼未读）· 浅橘 tools 角标）+ 底部上下文用量进度条 + 圆角竖折的单层子会话（agent 与普通程序都挂在父卡下，普通程序点开是只读终端画面）；Spaces 一列+空间内列表；会话页 AI 无气泡（secondary 色文本流，弃 CLAUDE 标）+工具段跨消息合成一簇+markdown 样式（码块底/链接 tint）+确认面板覆盖 Composer+滑到顶加载更早（HistoryProjected）；**实时内容（message-model 09 起只走新路：照投影层的整串与四种操作画）**：逐段正文、思考中、工具卡开始就出现、你说的话的占位（发送中 / 等待中）、打字光标（投影层定位）、图片按引用取；**首启引导=扫码配对主按钮（手输兜底）+ 设置「重新配对」**（R9：CameraX+zxing，旋转/解码在 `net/QrDecode.kt` 带 6 测试；断开连接=解配对回引导页，两端同语义）；**C·herd 自定义 launcher 图标**；**搜索 / 跳转（parity-1-discover 04，2026-12-02）**：Inbox 标题下常驻搜索框，搜索页按标题 / 空间 / 标签页 / 目录末段 / 子会话名过滤，结果 = 会话卡片 + 空间行两组，pad 占左栏；**新建会话（new-space-and-session，2026-12-06）**：列表页右下角浮动「+」→ 新建会话面板（放进哪 / 新空间的目录与名字；不问第一句话，model-effort-picker 02），建完直接进会话；空间按身份寻址（`spaceKey`），标准件 `Fab` / `GhostField` / `CreateSessionEntry`；**长按会话卡片**：置顶 / 关闭标签页（先确认）、**会话页左缘指示条**：一句你说过的话一条，点了跳过去（session-actions，2026-12-26，已装机） | `testDebugUnitTest` 全绿（spotless+截图 verify 机器门槛）；扫码配对真机眼验过（2026-11-21） |
 | `ios/` | xcodegen 工程 + SwiftUI（07 票最小闭环：Inbox/聊天/设置）；**扫码配对 sheet**（R9：AVFoundation，引导/设置双入口；`NSCameraUsageDescription` 已声明；`DEVELOPMENT_TEAM` 收编 project.yml）；**message-model 09 起客户端库只走 OpenProjected**：发送成功即撤本地那句，而 iOS 不画进行中区域——那句话要等落盘才重新出现（回复中途说的会消失一整轮），按「iOS 暂缓」不修 | xcodebuild BUILD SUCCEEDED；扫码 sheet **真机眼验留用户**（Xcode 连机 Run） |
 | `protocol/` | **（已删，cutover 08）** WS fixtures 体系随旧层退役；Swift 测试输入在 `HerdrBridgeKit/Tests/Fixtures/` | — |
 
@@ -146,7 +146,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
   ① 用户报「点进会话先闪一下文字再显示骨架屏」：`openChat` 在 `LaunchedEffect` 里，要等第一帧画完才跑，那一帧的快照还是上一条会话（或一条都没有），于是先画出上一条的正文 /「空会话」/ 上次的「会话加载失败」。会话页改吃 `Snapshot.forChat(目标会话)`（`ui/ChatSnapshot.kt`），手机与 pad 右栏同用。给 `Snapshot` 加会话级字段时，这里也要跟着清。
   ② 用户报「新建面板要下滑才看到按钮」：只有中间滚，标题与「创建」固定，溢出侧渐隐。
   - 验证：`SnapshotForChatTest` 先红后绿，会话页 / 面板 / pad 行为测试、截图、`spotlessCheck` 过；Android 全量没跑。评审无 P1，P2 已改。有一次连着 `StartupBehaviorTest` 一起跑时卡满 9 分钟、没出结果，分开跑都过，原因没查（像下面记过的那次偶发）。
-  - **还差**：01-02 15:18 已装手机，没真机看过。看三处：点进会话直接是骨架屏；空间多时「创建」不用滑就在；在「第一句」里打字时键盘不挡按钮。手机横屏弹键盘时中间剩得很少，没处理。
+  - **还差**：01-02 15:18 已装手机，没真机看过。看两处：点进会话直接是骨架屏；空间多时「创建」不用滑就在。手机横屏弹键盘时中间剩得很少，没处理。
 - **等内容一律用骨架屏（2027-01-02；到 `91cd61d`，只动 Android，Mac 不用重新部署）**：用户定「能用骨架屏的地方尽量用骨架屏」，立进 DESIGN.md 总规矩 8（含三种不用的情形）。标准件 `ui/Skeleton.kt`；会话列表（Inbox / 搜索页 / 空间内页）、空间列表、命令面板、终端读屏、工具详情、内联改动、会话信息抽屉、关标签页前的查询都换了。转圈加文字只剩「正在启动 Claude Code…」与会话页顶部胶囊。
   顺带改的行为：列表等连接最多摆 10 秒骨架（`chat/ListWait.kt`，全 app 一只表），到点写「还没连上 Mac，正在重试…」；空间页没连上时不再误报「暂无空间」；正在关标签页时两键换成一颗「正在关…」。
   - 验证：`ui` 与 `chat` 两组测试、`StartupBehaviorTest`、截图、`spotlessCheck` 过；全量没跑。两轴评审无 P1，P2 / P3 全改。手机 01-02 15:18 已装（`874bd22` 的包，下面两条也都在里面），冷启动后列表正常；骨架屏本身**没真机看过**（连得太快没截到）。
@@ -336,7 +336,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 - **手机上新建空间和会话（new-space-and-session，2026-12-06 三票收官：快进合并 main `c9ec23f`，12:03 从 main 部署，APK 12:04
   从 main 出、设备没连没装；部署租约归 main）**：列表页右下角多一个浮动「+」（手机 Inbox / Spaces、Pad 左栏、单栏的空间内页；
   搜索页与手机设置页没有），点开是底部弹出的新建会话面板——先选「放进哪」（现有空间之一，或「新空间…」给目录与可选的名字），
-  可以顺手写第一句；建完直接进这条会话（Pad 开在右栏）。新建经 Mac 上的 Herdr 窗口程序（bridge 起一次性子进程
+  第一句话进了会话再说（model-effort-picker 02 删掉了面板里的输入框）；建完直接进这条会话（Pad 开在右栏）。新建经 Mac 上的 Herdr 窗口程序（bridge 起一次性子进程
   `herdr-app do tab.new|space.new '<一个 JSON 对象>'`，技术方案 §2.7、ADR 0002），Herdr.app 没开时手机报「没能新建」和原因，
   不拉起、不换起法。空间从此有身份（协议 `Space.id` / `folder`，按终端的 `herdr.space` 标签聚合，重名的空间分得开；Android 按
   id 寻址，旧 bridge 退回按名字）。记录在 `.scratch/new-space-and-session/`。
@@ -344,7 +344,7 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
     网络入口）——建空间 → 加标签页 → 认不存在的空间拿到 Herdr 自己的报错 → 关空间清理干净，快照里空间都带 id 与目录；
     两轴评审合并前一次（规范轴 COMMENT；规格轴一条 P1 = Pad 左栏开着搜索时「+」盖在搜索结果上，已返修并复审通过）。
   - **待用户**：① Pad 连上后装 main 出的 APK（`android/app/build/outputs/apk/debug/app-debug.apk`；手机 `1bef2518` 已于 12-08 10:40
-    装上 main 最新的包、带「+」；旧包配新 bridge 能用，只是没有「+」）；② 真机眼验清单在票 03「待用户」；③ 端到端（第一句随启动发出、回复逐段出现）要 Claude 还在登录态——
+    装上 main 最新的包、带「+」；旧包配新 bridge 能用，只是没有「+」）；② 真机眼验清单在票 03「待用户」；③ 端到端（进会话发第一句、回复逐段出现）要 Claude 还在登录态——
     12-05 晚这台 Mac 上登录已到期（`/login`）；④ 眼验完 `zsh mac/build.sh --release`。
   - 已知边界（都记在票面）：旧 APK 配新 bridge 时出现同名空间，旧包的 Spaces 页会因 key 重复崩（现有空间无重名，装新包即了）；
     app 被系统恢复时带回旧的钻入状态，那一页点返回再进即可；建完立刻打开可能先看到失败态，点重试。

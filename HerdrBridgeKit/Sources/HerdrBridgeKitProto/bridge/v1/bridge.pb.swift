@@ -253,6 +253,9 @@ public nonisolated enum Bridge_V1_NoticeKind: SwiftProtobuf.Enum, Swift.CaseIter
 
   /// 别的会话 / 队友发来了消息（不是你说的话，不出气泡）；text = 发送者名
   case peerMessage // = 4
+
+  /// 前后两条回复的模型或 effort 变了（model-effort-picker 05）；text = 整句话
+  case switched // = 5
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -266,6 +269,7 @@ public nonisolated enum Bridge_V1_NoticeKind: SwiftProtobuf.Enum, Swift.CaseIter
     case 2: self = .interrupted
     case 3: self = .apiError
     case 4: self = .peerMessage
+    case 5: self = .switched
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -277,6 +281,7 @@ public nonisolated enum Bridge_V1_NoticeKind: SwiftProtobuf.Enum, Swift.CaseIter
     case .interrupted: return 2
     case .apiError: return 3
     case .peerMessage: return 4
+    case .switched: return 5
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -288,6 +293,7 @@ public nonisolated enum Bridge_V1_NoticeKind: SwiftProtobuf.Enum, Swift.CaseIter
     .interrupted,
     .apiError,
     .peerMessage,
+    .switched,
   ]
 
 }
@@ -718,7 +724,7 @@ public nonisolated struct Bridge_V1_LabelRequest: Sendable {
   public init() {}
 }
 
-/// 新建会话的请求（new-space-and-session 01）。名字、目录、第一句都原样交给 Herdr，不经 shell。
+/// 新建会话的请求（new-space-and-session 01）。名字、目录都原样交给 Herdr，不经 shell。
 public nonisolated struct Bridge_V1_CreateSessionRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -743,9 +749,6 @@ public nonisolated struct Bridge_V1_CreateSessionRequest: Sendable {
     }
     set {place = .newSpace(newValue)}
   }
-
-  /// 可选：随启动一起发的第一句；空 = 不发
-  public var firstMessage: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -1494,7 +1497,7 @@ public nonisolated struct Bridge_V1_ProjectedEntry: Sendable {
 }
 
 /// 提示行（message-model 06）：对话里的一行说明，不是谁说的话。编号取它那一行的 uuid（压缩边界行、打断标记行、
-/// API 出错行）。自动压缩的提示行只在重新打开会话时出现（Mods 侧没有自动压缩的信号）。
+/// API 出错行；切换提示行取换后第一条回复那一行的 uuid 加 "#switch"）。自动压缩的提示行只在重新打开会话时出现（Mods 侧没有自动压缩的信号）。
 public nonisolated struct Bridge_V1_ProjectedNotice: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -1502,7 +1505,7 @@ public nonisolated struct Bridge_V1_ProjectedNotice: Sendable {
 
   public var kind: Bridge_V1_NoticeKind = .unspecified
 
-  /// API 出错时为 Claude Code 给的原文（如「API Error: …」「You've hit your limit…」）；队友消息为发送者名；其余为空
+  /// API 出错时为 Claude Code 给的原文（如「API Error: …」「You've hit your limit…」）；队友消息为发送者名；
   public var text: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -2086,7 +2089,7 @@ nonisolated extension Bridge_V1_AdapterState: SwiftProtobuf._ProtoNameProviding 
 }
 
 nonisolated extension Bridge_V1_NoticeKind: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0NOTICE_KIND_UNSPECIFIED\0\u{1}NOTICE_KIND_COMPACTED\0\u{1}NOTICE_KIND_INTERRUPTED\0\u{1}NOTICE_KIND_API_ERROR\0\u{1}NOTICE_KIND_PEER_MESSAGE\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0NOTICE_KIND_UNSPECIFIED\0\u{1}NOTICE_KIND_COMPACTED\0\u{1}NOTICE_KIND_INTERRUPTED\0\u{1}NOTICE_KIND_API_ERROR\0\u{1}NOTICE_KIND_PEER_MESSAGE\0\u{1}NOTICE_KIND_SWITCHED\0")
 }
 
 nonisolated extension Bridge_V1_AgentState: SwiftProtobuf._ProtoNameProviding {
@@ -2864,7 +2867,7 @@ nonisolated extension Bridge_V1_LabelRequest: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Bridge_V1_CreateSessionRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CreateSessionRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}space\0\u{3}new_space\0\u{3}first_message\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}space\0\u{3}new_space\0\u{b}first_message\0\u{c}\u{3}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -2893,7 +2896,6 @@ nonisolated extension Bridge_V1_CreateSessionRequest: SwiftProtobuf.Message, Swi
           self.place = .newSpace(v)
         }
       }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.firstMessage) }()
       default: break
       }
     }
@@ -2915,15 +2917,11 @@ nonisolated extension Bridge_V1_CreateSessionRequest: SwiftProtobuf.Message, Swi
     }()
     case nil: break
     }
-    if !self.firstMessage.isEmpty {
-      try visitor.visitSingularStringField(value: self.firstMessage, fieldNumber: 3)
-    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Bridge_V1_CreateSessionRequest, rhs: Bridge_V1_CreateSessionRequest) -> Bool {
     if lhs.place != rhs.place {return false}
-    if lhs.firstMessage != rhs.firstMessage {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

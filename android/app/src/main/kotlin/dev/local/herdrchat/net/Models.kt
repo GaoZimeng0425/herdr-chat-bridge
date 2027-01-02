@@ -88,9 +88,9 @@ data class TabInfo(
 /** [app] 空串 = 普通程序。 */
 data class TabTerminal(val terminal: String, val app: String = "", val status: String = "")
 
-/** 提示行（message-model 06）：会话里发生过的事，画成一行居中小字，不是谁说的话。API 出错带原文，队友消息带发送者名。 */
+/** 提示行（message-model 06）：会话里发生过的事，画成一行居中小字，不是谁说的话。API 出错带原文，队友消息带发送者名，切换模型 / effort 带整句话。 */
 data class Notice(val kind: Kind, val text: String = "") {
-    enum class Kind { Compacted, Interrupted, ApiError, PeerMessage }
+    enum class Kind { Compacted, Interrupted, ApiError, PeerMessage, Switched }
 }
 
 sealed interface Part {

@@ -9,10 +9,11 @@ struct NeutralRow: Equatable, Sendable {
     /// 你说的一句话（含插进这一轮的排队附件）。`spokenId` = 认「同一句只出一次」用的编号：同一句从两条路来时留在先到的位置。
     case user(text: String, images: [ImageRefValue], spokenId: String)
     /// AI 的内容块，按记录里的先后；`landedTools` = 这条记录里出现过的全部工具调用号（含不出卡的外壳工具）。
-    case assistant(parts: [NeutralPart], landedTools: [String])
+    /// `reply` = 这条是一次真正的回复时它用的模型与 effort（切换提示行只比这些；子代理、合成行、没有模型的不给）。
+    case assistant(parts: [NeutralPart], landedTools: [String], reply: ReplyConfig? = nil)
     /// 工具结果（一条记录里可能有好几个），连同工具看的图。投影只回填对得上出现过的调用的结果。
     case toolResults(results: [NeutralToolResult], images: [ImageRefValue])
-    /// 提示行：已压缩上下文 / 已打断 / API 出错（带原文）
+    /// 提示行：已压缩上下文 / 已打断 / API 出错（带原文）/ 队友消息。切换提示行不从这里来——投影比较前后两条回复得出
     case notice(ProjectedNoticeValue)
   }
 
@@ -21,6 +22,13 @@ struct NeutralRow: Equatable, Sendable {
   /// 第一行记录的时间戳，只用于显示
   let ts: String
   let kind: Kind
+}
+
+/// 一条回复用的模型与 effort。`modelName` = 给人看的名字（词典认，认不出的原样）；比较用 `model`。
+struct ReplyConfig: Equatable, Sendable {
+  let model: String
+  let modelName: String
+  var effort: String?
 }
 
 /// AI 的内容块。词典已经丢弃空正文、空思考与不出卡的工具。

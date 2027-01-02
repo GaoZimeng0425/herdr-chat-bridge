@@ -20,20 +20,15 @@ data class NewSessionDraft(
     val folder: String = "",
     /** 新空间的名字，可空（Herdr 按目录名叫它）。 */
     val name: String = "",
-    /** 随启动一起发的第一句，可空。 */
-    val firstMessage: String = "",
 ) {
     val isNewSpace: Boolean get() = target == NEW_SPACE
 }
 
 /** 交给 bridge 的新建请求：已经去过首尾空白、定好放进哪。 */
 sealed interface NewSessionRequest {
-    /** 随启动一起发的第一句；空串 = 不发。 */
-    val firstMessage: String
+    data class InSpace(val spaceId: String) : NewSessionRequest
 
-    data class InSpace(val spaceId: String, override val firstMessage: String) : NewSessionRequest
-
-    data class NewSpace(val folder: String, val name: String, override val firstMessage: String) : NewSessionRequest
+    data class NewSpace(val folder: String, val name: String) : NewSessionRequest
 }
 
 sealed interface CreateSessionOutcome {
@@ -46,14 +41,13 @@ sealed interface CreateSessionOutcome {
 
 /** 草稿 → 请求；还没选放进哪、或新空间没填目录时为 null（不发请求）。 */
 fun NewSessionDraft.toRequest(): NewSessionRequest? {
-    val first = firstMessage.trim()
     if (isNewSpace) {
         val dir = folder.trim()
         if (dir.isEmpty()) return null
-        return NewSessionRequest.NewSpace(dir, name.trim(), first)
+        return NewSessionRequest.NewSpace(dir, name.trim())
     }
     if (target.isBlank()) return null
-    return NewSessionRequest.InSpace(target, first)
+    return NewSessionRequest.InSpace(target)
 }
 
 /** 把 bridge 的失败翻成一句给用户看的话：有原因就去掉机器前缀原样带，没有就按状态码说。 */

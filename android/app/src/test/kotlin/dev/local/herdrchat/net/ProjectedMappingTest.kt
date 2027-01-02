@@ -200,6 +200,10 @@ class ProjectedMappingTest {
             Notice(Notice.Kind.ApiError, "API Error: Connection lost"),
             mapped(notice(Bridge.NoticeKind.NOTICE_KIND_API_ERROR, "API Error: Connection lost")).notice,
         )
+        assertEquals(
+            Notice(Notice.Kind.Switched, "模型已换成 Opus 5.6"),
+            mapped(notice(Bridge.NoticeKind.NOTICE_KIND_SWITCHED, "模型已换成 Opus 5.6")).notice,
+        )
         // 对端以后新增的提示种类：整条跳过
         assertNull(
             ProtoMapping.projectedEvent(

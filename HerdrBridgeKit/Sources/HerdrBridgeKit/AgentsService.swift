@@ -12,7 +12,7 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
   let sessionCreator: (any SessionCreator)?
   /// 关标签页的下游；nil = 这台 Mac 上没有配 Herdr。
   let tabCloser: (any TabCloser)?
-  /// 新建会话的日志出口（每次新建一行，不带第一句内容）；nil = 不记。
+  /// 新建会话的日志出口（每次新建一行）；nil = 不记。
   let log: (@Sendable (String) -> Void)?
   /// 建成的终端记在这里，打开它时等它就绪。
   let fresh: FreshSessions?
@@ -200,29 +200,25 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
     }
   }
 
-  /// 请求 → 下游输入：名字、目录、第一句先去掉首尾空白，第一句去完为空就当没给；
-  /// 目录以 ~ 开头展开成绝对路径；超长（名字 > 200、目录 > 4096、第一句 > 20000 字符）拒绝。
+  /// 请求 → 下游输入：名字、目录先去掉首尾空白；
+  /// 目录以 ~ 开头展开成绝对路径；超长（名字 > 200、目录 > 4096 字符）拒绝。
   static func validate(_ request: Bridge_V1_CreateSessionRequest) throws -> NewSession {
     func trimmed(_ text: String) -> String? {
       let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
       return trimmed.isEmpty ? nil : trimmed
     }
-    let firstMessage = trimmed(request.firstMessage)
-    guard (firstMessage?.count ?? 0) <= 20_000 else {
-      throw invalid("第一句太长（> 20000 字）")
-    }
     switch request.place {
     case .space(let id):
       // 空的身份不能往下传：Herdr 可能把「没给」当成 Mac 上当前选中的空间
       guard let id = trimmed(id) else { throw invalid("要选放进哪：现有空间的身份是空的") }
-      return .inSpace(id: id, firstMessage: firstMessage)
+      return .inSpace(id: id)
     case .newSpace(let newSpace):
       let folder = trimmed(newSpace.folder) ?? ""
       let name = trimmed(newSpace.name) ?? ""
       guard !folder.isEmpty else { throw invalid("新空间要给目录") }
       let expanded = try absoluteFolder(folder, what: "新空间目录")
       guard name.count <= 200 else { throw invalid("空间名太长（> 200 字）") }
-      return .newSpace(folder: expanded, name: name, firstMessage: firstMessage)
+      return .newSpace(folder: expanded, name: name)
     case nil:
       throw invalid("要选放进哪：现有空间或新空间")
     }
@@ -241,11 +237,11 @@ struct AgentsService: Bridge_V1_AgentsService.SimpleServiceProtocol {
     RPCError(code: .invalidArgument, message: "bad_request: \(reason)")
   }
 
-  /// 日志里的人话位置（不记第一句内容）。
+  /// 日志里的人话位置。
   static func describe(_ session: NewSession) -> String {
     switch session {
-    case .inSpace(let id, _): return "放进空间 \(id)"
-    case .newSpace(let folder, let name, _):
+    case .inSpace(let id): return "放进空间 \(id)"
+    case .newSpace(let folder, let name):
       return name.isEmpty ? "新空间 \(folder)" : "新空间 \(folder)（\(name)）"
     }
   }

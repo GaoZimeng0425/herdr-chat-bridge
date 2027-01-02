@@ -81,7 +81,8 @@ struct ClaudeRowDictionaryLiveTests {
             id: "a1",
             row: NeutralRow(
               id: "a1", ts: ts,
-              kind: .assistant(parts: [.thinking("想"), .text("好"), .tool(id: "t1", name: "Bash", summary: "ls", task: nil)], landedTools: ["t1"])),
+              kind: .assistant(parts: [.thinking("想"), .text("好"), .tool(id: "t1", name: "Bash", summary: "ls", task: nil)], landedTools: ["t1"],
+                reply: ReplyConfig(model: "opus-5-5", modelName: "Opus 5.5"))),
             effect: .assistant(step: Self.step, frontier: 2, toolIds: ["t1"])))
         ])
 

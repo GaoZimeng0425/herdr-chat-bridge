@@ -14,7 +14,7 @@ struct OmpRowDictionaryTests {
   static func shape(_ row: NeutralRow) -> String {
     switch row.kind {
     case .user(let text, _, _): return "user \(row.id) \(text)"
-    case .assistant(let parts, let landed):
+    case .assistant(let parts, let landed, _):
       return "ai \(row.id) " + parts.map(part).joined(separator: "|")
         + (landed.isEmpty ? "" : " landed=\(landed.joined(separator: ","))")
     case .toolResults(let results, _):
@@ -26,6 +26,7 @@ struct OmpRowDictionaryTests {
       case .interrupted: return "notice \(row.id) interrupted"
       case .apiError(let text): return "notice \(row.id) apiError \(text)"
       case .peerMessage(let sender): return "notice \(row.id) peer \(sender)"
+      case .switched(let text): return "notice \(row.id) switched \(text)"
       }
     }
   }
@@ -56,7 +57,7 @@ struct OmpRowDictionaryTests {
   }
 
   func assistantParts(_ row: NeutralRow) -> [NeutralPart] {
-    if case .assistant(let parts, _) = row.kind { parts } else { [] }
+    if case .assistant(let parts, _, _) = row.kind { parts } else { [] }
   }
 
   func results(_ row: NeutralRow) -> [NeutralToolResult] {
@@ -89,7 +90,7 @@ struct OmpRowDictionaryTests {
   }
 
   func landedTools(_ row: NeutralRow) -> [String] {
-    if case .assistant(_, let landed) = row.kind { landed } else { [] }
+    if case .assistant(_, let landed, _) = row.kind { landed } else { [] }
   }
 
   /// 真实会话（compacted）：压缩记录是一行「已压缩上下文」；系统注入（eval 的状态说明）与旁支的用量记录不出；

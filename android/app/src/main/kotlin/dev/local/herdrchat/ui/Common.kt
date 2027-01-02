@@ -546,7 +546,7 @@ fun PrimaryButton(text: String, enabled: Boolean, onClick: () -> Unit, modifier:
 
 /**
  * 文本输入框（DESIGN.md `text-field`）：M3 TextField 换皮——surface-row 底、text-field 16dp 圆角、无指示线、
- * 13sp primary；占位 12sp tertiary。单行默认；多行时至多 4 行（再长内滚）。目录这类路径用默认的路径键盘。
+ * 13sp primary；占位 12sp tertiary。单行；目录这类路径用默认的路径键盘。
  */
 @Composable
 fun GhostField(
@@ -554,15 +554,13 @@ fun GhostField(
     hint: String,
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    singleLine: Boolean = true,
     keyboardType: KeyboardType = KeyboardType.Uri,
 ) {
     TextField(
         value = value,
         onValueChange = onChange,
         modifier = modifier.fillMaxWidth(),
-        singleLine = singleLine,
-        maxLines = if (singleLine) 1 else 4,
+        singleLine = true,
         textStyle = TextStyle(fontSize = 13.sp, color = C.T1),
         placeholder = { Text(hint, fontSize = 12.sp, color = C.T3, maxLines = 1) },
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),

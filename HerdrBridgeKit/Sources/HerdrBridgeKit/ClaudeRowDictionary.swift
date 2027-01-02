@@ -50,7 +50,11 @@ struct ClaudeRowDictionary: RowDictionary {
     if let sender = peerMessageSender(plainText(content)) {
       return NeutralRow(id: id, ts: ts, kind: .notice(.peerMessage(sender)))
     }
-    if let text = slashCommand(row) ?? spoken(userInputText(row)) ?? pastedImageText(row) {
+    // 切换模型 / effort 的命令不算你说的话（model-effort-picker 05）：换了什么由投影比较回复出提示行。输出行本来就不出条目
+    // （`stripSystemTags` 剥光了）；记成 `local_command` 系统行的那种形态整个不出
+    let command = slashCommand(row)
+    if let command, isSwitchCommand(command) { return nil }
+    if let text = command ?? spoken(userInputText(row)) ?? pastedImageText(row) {
       // 你粘贴的图（08）：挂在这句话上，只给引用
       let images = row["isMeta"]?.bool == true ? [] : ImageRefValue.topLevel(content?.array ?? [], rowId: id)
       return NeutralRow(id: id, ts: ts, kind: .user(text: text, images: images, spokenId: id))
@@ -93,6 +97,18 @@ struct ClaudeRowDictionary: RowDictionary {
     return args.isEmpty ? name : "\(name) \(args)"
   }
 
+  private static func isSwitchCommand(_ command: String) -> Bool {
+    let name = command.prefix { $0 != " " }
+    return name == "/model" || name == "/effort"
+  }
+
+  /// 这一行是一次真正的回复时用的模型与 effort：合成行（`<synthetic>`）与没有模型的不算。
+  private static func replyConfig(_ row: Record) -> ReplyConfig? {
+    guard let model = assistantModel(row) else { return nil }
+    return ReplyConfig(
+      model: model, modelName: modelDisplayName(row["message"]?["model"]?.string ?? model), effort: recordEffort(row))
+  }
+
   /// `<tag>…</tag>` 里的文字（去掉首尾空白）；没有这个标签 → nil。
   private static func tagged(_ tag: String, in text: String) -> String? {
     guard let open = text.range(of: "<\(tag)>"),
@@ -133,7 +149,7 @@ struct ClaudeRowDictionary: RowDictionary {
       if block["type"]?.string == "tool_use", let toolId = block["id"]?.string { landed.append(toolId) }
       if let part = visiblePart(block) { parts.append(part) }
     }
-    return NeutralRow(id: id, ts: ts, kind: .assistant(parts: parts, landedTools: landed))
+    return NeutralRow(id: id, ts: ts, kind: .assistant(parts: parts, landedTools: landed, reply: replyConfig(row)))
   }
 
   /// API 出错那一行：Claude Code 合成的助手行（`<synthetic>`）、只有文字。文件里带 `isApiErrorMessage` 就以它为准；
@@ -228,7 +244,9 @@ struct ClaudeRowDictionary: RowDictionary {
     switch row.door {
     case "response":
       // 合成行（REPL 层的工具调用、API 出错）认 model：Mods 放在 origin 里，文件放在 message 里
-      let file = Self.fileRow(type: "assistant", uuid: row.uuid, ts: ts, content: content, model: row.origin["model"])
+      var file = Self.fileRow(type: "assistant", uuid: row.uuid, ts: ts, content: content, model: row.origin["model"])
+      // 文件里 effort 在行的顶层；Mods 放在信封里（取自这次请求）
+      if let effort = row.effort { file["effort"] = .string(effort) }
       return [
         .landed(LandedRow(
           id: row.uuid, row: Self.row(file),

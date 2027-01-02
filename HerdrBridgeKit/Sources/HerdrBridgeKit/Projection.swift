@@ -24,6 +24,8 @@ struct TranscriptProjection: Sendable {
   private var spokenIds: Set<String> = []
   /// 正在接 AI 块的那一条（下标）；用户消息、工具结果、提示行把它断开。
   private var openAssistant: Int?
+  /// 上一条真正的回复用的模型与 effort（切换提示行拿下一条跟它比）。
+  private var lastReply: ReplyConfig?
   /// 工具调用号 → 它的卡在哪一条的第几块。
   private var toolCards: [String: (entry: Int, part: Int)] = [:]
   /// 出现过的工具调用号（含不出卡的外壳）：结果行只有对得上它们才断开成组。
@@ -59,12 +61,38 @@ struct TranscriptProjection: Sendable {
       openAssistant = nil
       guard spokenIds.insert(spokenId).inserted else { return }
       entries.append(ProjectedEntry(id: row.id, ts: row.ts, kind: .user(text, images: images)))
-    case .assistant(let parts, let landedTools):
+    case .assistant(let parts, let landedTools, let reply):
+      if let reply { noteReply(reply, id: row.id, ts: row.ts) }
       applyAssistant(parts, landed: landedTools, id: row.id, ts: row.ts)
     case .toolResults(let results, let images):
       applyToolResults(results, images: images, id: row.id, ts: row.ts)
     case .notice(let notice):
       appendNotice(notice, id: row.id, ts: row.ts)
+    }
+  }
+
+  /// 这条回复的模型或 effort 与上一条不同：在它之前出一行提示。缺 effort 不算变化——同一个模型下沿用之前知道的那一档，
+  /// 换了模型就不知道了。提示行的编号从这一行派生（读文件与实时一侧同一个），不占这一行自己的编号。
+  private mutating func noteReply(_ reply: ReplyConfig, id: String, ts: String) {
+    var current = reply
+    if let last = lastReply {
+      let effortChanged = reply.effort != nil && last.effort != nil && reply.effort != last.effort
+      if let text = switchText(
+        model: reply.model != last.model ? reply.modelName : nil, effort: effortChanged ? reply.effort : nil)
+      {
+        appendNotice(.switched(text), id: id + "#switch", ts: ts)
+      }
+      if current.effort == nil, current.model == last.model { current.effort = last.effort }
+    }
+    lastReply = current
+  }
+
+  private func switchText(model: String?, effort: String?) -> String? {
+    switch (model, effort) {
+    case (let model?, let effort?): "模型已换成 \(model)，effort 换成 \(effort)"
+    case (let model?, nil): "模型已换成 \(model)"
+    case (nil, let effort?): "Effort 已换成 \(effort)"
+    case (nil, nil): nil
     }
   }
 
@@ -326,6 +354,9 @@ func toProto(_ entry: ProjectedEntry) -> Bridge_V1_ProjectedEntry {
         case .peerMessage(let sender):
           $0.kind = .peerMessage
           $0.text = sender
+        case .switched(let text):
+          $0.kind = .switched
+          $0.text = text
         }
       }
     }
@@ -572,6 +603,8 @@ enum ProjectedNoticeValue: Equatable, Sendable {
   case apiError(String)
   /// 别的会话 / 队友发来了消息，带发送者
   case peerMessage(String)
+  /// 前后两条回复的模型或 effort 变了，带整句话
+  case switched(String)
 }
 
 /// 整串里的一条：稳定编号 + 怎么画。

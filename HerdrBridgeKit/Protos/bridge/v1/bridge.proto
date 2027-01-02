@@ -137,7 +137,7 @@ service AgentsService {
   // 新建会话（new-space-and-session 01）：让 Mac 上的 Herdr 建一条新会话，回它的终端地址。
   // 放进现有空间 = 在那个空间里新开一个标签页，目录跟随该空间；新空间 = 连空间一起建（目录必填、名字可选，
   // 不填按目录名）。两种都在里面启动 Claude Code——启动命令与 Herdr 自己的「+」菜单一致，权限模式沿用用户自己的
-  // Claude 设置，bridge 不加任何权限参数。first_message 可选，随启动一起发。不切走 Mac 上正在看的空间。
+  // Claude 设置，bridge 不加任何权限参数。建会话不带第一句话，进了会话再说。不切走 Mac 上正在看的空间。
   // 成功只代表终端建了，不代表程序起对了：claude 启动即退时，手机上看到的是这条会话随即结束。
   // 新终端随后经 Watch 流的 updated 到达（一般先于本回复）。
   // 失败一律 FAILED_PRECONDITION（message 前缀 create_session_failed，原因在后）：Mac 上的 Herdr 窗口程序不在
@@ -309,7 +309,7 @@ message LabelRequest {
   map<string, string> labels = 2;  // 键值都为字符串；值空串 = 删除该键
 }
 
-// 新建会话的请求（new-space-and-session 01）。名字、目录、第一句都原样交给 Herdr，不经 shell。
+// 新建会话的请求（new-space-and-session 01）。名字、目录都原样交给 Herdr，不经 shell。
 message CreateSessionRequest {
   // 放进哪：现有空间（Space.id，目录跟随该空间）或新空间；两者必选其一，都不给、或 space 给了空串
   // → INVALID_ARGUMENT（空的身份不往下传：Herdr 可能把它当成 Mac 上当前选中的空间）
@@ -317,7 +317,7 @@ message CreateSessionRequest {
     string space = 1;
     NewSpace new_space = 2;
   }
-  string first_message = 3;  // 可选：随启动一起发的第一句；空 = 不发
+  reserved 3; reserved "first_message";  // 第一句已删（model-effort-picker 02）；旧手机带来的忽略
 }
 
 message NewSpace {
@@ -558,10 +558,11 @@ message ProjectedEntry {
 }
 
 // 提示行（message-model 06）：对话里的一行说明，不是谁说的话。编号取它那一行的 uuid（压缩边界行、打断标记行、
-// API 出错行）。自动压缩的提示行只在重新打开会话时出现（Mods 侧没有自动压缩的信号）。
+// API 出错行；切换提示行取换后第一条回复那一行的 uuid 加 "#switch"）。自动压缩的提示行只在重新打开会话时出现（Mods 侧没有自动压缩的信号）。
 message ProjectedNotice {
   NoticeKind kind = 1;
-  string text = 2;  // API 出错时为 Claude Code 给的原文（如「API Error: …」「You've hit your limit…」）；队友消息为发送者名；其余为空
+  string text = 2;  // API 出错时为 Claude Code 给的原文（如「API Error: …」「You've hit your limit…」）；队友消息为发送者名；
+                    // 切换提示行为整句话（bridge 拼好，如「模型已换成 Opus 5.6」）；其余为空
 }
 
 enum NoticeKind {
@@ -570,6 +571,7 @@ enum NoticeKind {
   NOTICE_KIND_INTERRUPTED = 2;  // 被打断（在 Mac 上按了 Esc，含打断工具调用）
   NOTICE_KIND_API_ERROR = 3;    // API 出错（重试用尽、额度用完、未登录等，Claude Code 合成的那一行）
   NOTICE_KIND_PEER_MESSAGE = 4; // 别的会话 / 队友发来了消息（不是你说的话，不出气泡）；text = 发送者名
+  NOTICE_KIND_SWITCHED = 5;     // 前后两条回复的模型或 effort 变了（model-effort-picker 05）；text = 整句话
 }
 
 message ProjectedUser {

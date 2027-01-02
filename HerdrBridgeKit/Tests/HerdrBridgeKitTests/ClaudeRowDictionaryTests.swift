@@ -60,8 +60,12 @@ struct ClaudeRowDictionaryTests {
     NeutralRow(id: id, ts: "2026-12-02T09:00:00Z", kind: .notice(value))
   }
 
-  private func assistantRow(_ id: String, _ parts: [NeutralPart], landed: [String] = []) -> NeutralRow {
-    NeutralRow(id: id, ts: "2026-12-02T09:00:00Z", kind: .assistant(parts: parts, landedTools: landed))
+  private static let reply = ReplyConfig(model: "opus-5-5", modelName: "Opus 5.5")
+
+  private func assistantRow(
+    _ id: String, _ parts: [NeutralPart], landed: [String] = [], reply: ReplyConfig? = reply
+  ) -> NeutralRow {
+    NeutralRow(id: id, ts: "2026-12-02T09:00:00Z", kind: .assistant(parts: parts, landedTools: landed, reply: reply))
   }
 
   // MARK: - 你说的话
@@ -138,7 +142,7 @@ struct ClaudeRowDictionaryTests {
     // 合成的「No response requested.」不是出错：照常是 AI 正文
     #expect(
       ClaudeRowDictionary.row(assistant("n4", blocks: [text("No response requested.")], model: "<synthetic>"))
-        == assistantRow("n4", [.text("No response requested.")]))
+        == assistantRow("n4", [.text("No response requested.")], reply: nil))
   }
 
   // MARK: - AI 内容块

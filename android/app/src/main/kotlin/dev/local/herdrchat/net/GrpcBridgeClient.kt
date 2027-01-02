@@ -250,7 +250,7 @@ class GrpcBridgeClient(
      */
     suspend fun createSession(request: NewSessionRequest): String {
         val connection = connection()
-        val builder = Bridge.CreateSessionRequest.newBuilder().setFirstMessage(request.firstMessage)
+        val builder = Bridge.CreateSessionRequest.newBuilder()
         when (request) {
             is NewSessionRequest.InSpace -> builder.setSpace(request.spaceId)
             is NewSessionRequest.NewSpace -> builder.setNewSpace(
