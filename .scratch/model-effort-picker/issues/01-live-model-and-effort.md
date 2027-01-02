@@ -10,7 +10,7 @@
 **Touches:** Mods（新增 `SessionStart`、`PostModelSwitch` 两个事件的上报，版本号）；上报格式与实时会话台；会话卡片数据里模型与 effort 的取值；
 默认设置的只读读取。不改协议。
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 新会话没有任何回复时，模型取 `SessionStart` 带的值，effort 取默认设置里该模型存过的档位；没存过时用 Claude 给该模型的默认档
       （实测：Sonnet 5.6、Haiku 5.5、Fable 5.2 是 medium，不跟随顶层 `effortLevel`）；都取不到就留空，不编

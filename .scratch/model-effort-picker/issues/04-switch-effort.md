@@ -8,7 +8,7 @@
 
 **Touches:** 03 的切换请求与弹窗；分档滑动条（新形态，先登记进 `DESIGN.md`）。
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 档位为 low、medium、high、xhigh、max 中该模型支持的那些，每档有名字；没有 `auto`、`ultracode`
 - [ ] 拖动途中不发请求，松手才发；松在原来的档位上不发

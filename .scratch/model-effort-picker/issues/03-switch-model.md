@@ -10,7 +10,7 @@
 **Touches:** 协议契约（会话服务的切换请求、可选模型与各自档位、错误码）；会话服务与经 hc 的发送；Mods 的 `PreModelSwitch` hook 与 bridge 的应答入口；
 状态行的点击区；新弹窗；`DESIGN.md`。
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 一元请求：带终端和要换的一项，**确认切成才返回**；请求与回复的形状要容得下 04 的 effort，04 不再改协议
 - [ ] 可选模型：Opus、Sonnet、Haiku、Fable 的最新版，连同各自支持的档位与存过的档位由 bridge 给；当前模型不在其中时单独列为「当前」
