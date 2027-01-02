@@ -72,7 +72,8 @@ internal fun MainShell(
         // 写在组合体里会随 snapshot 变化重跑 → 无限重开清空消息，HANDOFF 历史坑）。
         // openTerminal 已等于 selected 时跳过（手机 push 展开、重进 Main 的回写不重开）
         LaunchedEffect(selected) {
-            if (selected != null && snapshot.openTerminal != selected) vm.openChat(selected, entering = true)
+            // 读最新的：界面手里的 snapshot 可能晚一步，连点 A→B→A 时会误以为 A 还开着
+            if (selected != null && vm.snapshot.value.openTerminal != selected) vm.openChat(selected, entering = true)
         }
         PadShell(
             snapshot = snapshot,

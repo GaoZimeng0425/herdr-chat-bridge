@@ -89,6 +89,7 @@ data class Snapshot(
     val listWaitedOut: Boolean = false,
     val agents: List<Agent> = emptyList(),
     val spaces: List<dev.local.herdrchat.net.Space> = emptyList(),
+    /** 开着的会话；往下到 [earlierSaid]，以及 [draft]、[commands] 都是它的内容——加字段时 [forChat] 也要清。 */
     val openTerminal: String? = null,
     val messages: List<UiMessage> = emptyList(),
     /** 进行中的块（还没落盘的正文），接在消息列表末尾；见 [dev.local.herdrchat.chat.LiveBlock]。 */

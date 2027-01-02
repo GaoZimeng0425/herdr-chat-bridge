@@ -110,6 +110,19 @@ class SnapshotForChatTest {
     }
 
     @Test
+    fun `上次没打开成的会话再点进来 第一帧是骨架屏 不先闪加载失败`() {
+        show(previous.forChat("t1", entering = true))
+        compose.onNodeWithContentDescription("会话加载中…").assertExists()
+        compose.onNodeWithText("会话加载失败").assertDoesNotExist()
+    }
+
+    @Test
+    fun `加载过的会话再点进来 第一帧仍是原来的画面`() {
+        val loaded = previous.copy(openFailed = false, openError = null)
+        assertSame(loaded, loaded.forChat("t1", entering = true))
+    }
+
+    @Test
     fun `刚新建的会话 第一帧就说正在启动`() {
         show(previous.copy(startingTerminal = "t2").forChat("t2"))
         compose.onNodeWithText("正在启动 Claude Code…").assertExists()
