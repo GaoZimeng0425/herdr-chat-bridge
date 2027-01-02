@@ -2,6 +2,7 @@ package dev.local.herdrchat.ui
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -10,11 +11,15 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import dev.local.herdrchat.chat.ModelSwitching
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.ModelChoice
 import dev.local.herdrchat.ui.chat.COMPOSER_INFO_TAG
 import dev.local.herdrchat.ui.chat.COMPOSER_MODEL_TAG
+import dev.local.herdrchat.ui.chat.EFFORT_SLIDER_TAG
+import dev.local.herdrchat.ui.chat.EFFORT_SWITCHING_TAG
+import dev.local.herdrchat.ui.chat.EffortSlider
 import dev.local.herdrchat.ui.chat.MODEL_SWITCHING_TAG
 import dev.local.herdrchat.ui.chat.MODEL_SWITCH_TAG
 import dev.local.herdrchat.ui.chat.SESSION_INFO_TAG
@@ -30,7 +35,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 切换模型（model-effort-picker 03）：状态行的两个点击区、点一下就切、在切时转圈、没换成退回原值写原因。 */
+private val LEVELS = listOf("low", "medium", "high", "xhigh", "max")
+
+/** 切换模型与 effort（model-effort-picker 03 / 04）：状态行的两个点击区、点一下就切、在切时转圈、没换成退回原值写原因。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], qualifiers = "w400dp-h800dp-xhdpi")
 class ChatScreenModelSwitchTest {
@@ -58,9 +65,17 @@ class ChatScreenModelSwitchTest {
         var reply = CompletableDeferred<Unit>()
 
         override suspend fun options(terminal: String) = listOf(
-            ModelChoice("opus", "opus-5-6", "Opus 5.6"),
-            ModelChoice("sonnet", "sonnet-5-6", "Sonnet 5.6"),
+            ModelChoice("opus", "opus-5-6", "Opus 5.6", LEVELS, "high", ""),
+            ModelChoice("sonnet", "sonnet-5-6", "Sonnet 5.6", LEVELS, "", "medium"),
         )
+
+        var confirmed = true
+
+        override suspend fun switchEffort(terminal: String, level: String): Boolean {
+            asked += level
+            reply.await()
+            return confirmed
+        }
 
         override suspend fun switchModel(terminal: String, alias: String) {
             asked += alias
@@ -69,6 +84,92 @@ class ChatScreenModelSwitchTest {
     }
 
     private val models = FakeModels()
+
+    private fun slider() = compose.onNodeWithTag(EFFORT_SLIDER_TAG, useUnmergedTree = true)
+
+    private fun sliderAt() =
+        slider().fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current.toInt()
+
+    private fun slideTo(level: String) {
+        slider().performSemanticsAction(SemanticsActions.SetProgress) { it(LEVELS.indexOf(level).toFloat()) }
+        compose.waitForIdle()
+    }
+
+    private fun agentNow(model: String = "opus-5-6", effort: String) {
+        snapshot.value = snapshot.value.copy(agents = listOf(agent.copy(model = model, effort = effort)))
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun releasingOnTheOriginalLevelSendsNothing() {
+        show()
+        openModels()
+        assertEquals(2, sliderAt())
+        slideTo("high")
+        assertEquals(emptyList<String>(), models.asked)
+        slideTo("xhigh")
+        assertEquals(listOf("xhigh"), models.asked)
+        compose.onNodeWithTag(EFFORT_SWITCHING_TAG, useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun theSliderFollowsTheModelAndIsLockedWhileItSwitches() {
+        show()
+        openModels()
+        pick("Sonnet 5.6")
+        slider().assertIsNotEnabled()
+        agentNow(model = "sonnet-5-6", effort = "medium")
+        models.reply.complete(Unit)
+        compose.waitForIdle()
+        assertEquals(1, sliderAt())
+    }
+
+    @Test
+    fun effortFailureFallsBackWithTheReason() {
+        show()
+        openModels()
+        slideTo("low")
+        models.reply.completeExceptionally(
+            Status.FAILED_PRECONDITION.withDescription("effort_refused: Not applied: 档位被锁住").asException(),
+        )
+        compose.waitForIdle()
+        compose.onNodeWithText("档位被锁住", substring = true, useUnmergedTree = true).assertExists()
+        assertEquals(2, sliderAt())
+    }
+
+    @Test
+    fun unconfirmedMaxSaysSoUntilTheAgentCatchesUp() {
+        show()
+        openModels()
+        models.confirmed = false
+        slideTo("max")
+        models.reply.complete(Unit)
+        compose.waitForIdle()
+        compose.onNodeWithText("已发送，未确认", substring = true, useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("只对当前会话有效", substring = true, useUnmergedTree = true).assertExists()
+        assertEquals(4, sliderAt())
+        agentNow(effort = "max")
+        compose.onNodeWithText("已发送，未确认", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(4, sliderAt())
+    }
+
+    /** 拖动途中不发，松手才发。直接测滑动条本身：抽屉在 Robolectric 里落点不准。 */
+    @Test
+    fun draggingSendsOnlyOnRelease() {
+        val picked = mutableListOf<String>()
+        compose.setContent {
+            HerdrTheme { EffortSlider(LEVELS, level = "low", enabled = true, onPick = { picked += it }) }
+        }
+        slider().performTouchInput {
+            down(percentOffset(0.05f, 0.5f))
+            for (step in 2..19) moveTo(percentOffset(step * 0.05f, 0.5f))
+        }
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), picked)
+        slider().performTouchInput { up() }
+        compose.waitForIdle()
+        assertEquals(listOf("max"), picked)
+    }
 
     private fun show() {
         compose.setContent {

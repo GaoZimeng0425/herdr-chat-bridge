@@ -110,7 +110,7 @@ struct ClaudeRowDictionary: RowDictionary {
   }
 
   /// `<tag>…</tag>` 里的文字（去掉首尾空白）；没有这个标签 → nil。
-  private static func tagged(_ tag: String, in text: String) -> String? {
+  static func tagged(_ tag: String, in text: String) -> String? {
     guard let open = text.range(of: "<\(tag)>"),
       let close = text.range(of: "</\(tag)>", range: open.upperBound..<text.endIndex)
     else { return nil }

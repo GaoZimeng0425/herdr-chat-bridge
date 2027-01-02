@@ -76,6 +76,7 @@ import dev.local.herdrchat.chat.outdatedModsNotice
 import dev.local.herdrchat.chat.paletteQueryFor
 import dev.local.herdrchat.chat.placeholderMarks
 import dev.local.herdrchat.chat.projectedCursorAt
+import dev.local.herdrchat.chat.send
 import dev.local.herdrchat.chat.sessionStatusFor
 import dev.local.herdrchat.chat.showWaitingReply
 import dev.local.herdrchat.chat.shownLiveBlocks
@@ -185,16 +186,19 @@ fun ChatScreen(
     var modelOpen by remember(snapshot.openTerminal) { mutableStateOf(false) }
     val switchState = remember(snapshot.openTerminal) { ModelSwitchState() }
     val switchScope = rememberCoroutineScope()
+    LaunchedEffect(agent?.effort, switchState.unconfirmed) { switchState.effortIs(agent?.effort.orEmpty()) }
     if (modelOpen && agent != null && switching != null) {
         ModelSwitchDrawer(
             terminal = agent.terminal,
             models = switching,
             current = agent.model,
+            effort = agent.effort,
             pending = switchState.pending,
             failure = switchState.failure,
-            blocked = if (snapshot.prompt != null) "有确认卡等着，先处理它再换模型。" else null,
-            onPick = { alias ->
-                switchScope.launch { switchState.switch(alias) { switching.switchModel(agent.terminal, it) } }
+            unconfirmed = switchState.unconfirmed,
+            blocked = if (snapshot.prompt != null) "有确认卡等着，先处理它再切换。" else null,
+            onPick = { change ->
+                switchScope.launch { switchState.switch(change) { switching.send(agent.terminal, it) } }
             },
             onDismiss = { modelOpen = false },
         )

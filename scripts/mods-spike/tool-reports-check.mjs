@@ -77,7 +77,7 @@ assert.equal(tools[0].json.tool.input.description, '很长的输出');
 assert.equal(tools[0].json.tool.input.blob.length, 1000, '入参的字符串截到 1000 字');
 assert.equal(tools[0].json.tool.input.tool, undefined, '入参里不混进 tool / tool_use_id');
 assert.ok(!reports.some((r) => r.json.ev === 'append'), '0.10.0 起不再有旧路的 append 上报');
-assert.equal(beat.json.plugin.version, '0.13.0');
+assert.equal(beat.json.plugin.version, '0.14.0');
 const synthetic = reports.find((r) => r.json.ev === 'row' && r.json.uuid === 'u-s1');
 assert.ok(synthetic, '合成行原样转发');
 assert.equal(synthetic.json.step, undefined, '合成行不带 step');

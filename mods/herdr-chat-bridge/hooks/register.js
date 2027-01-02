@@ -14,6 +14,8 @@
 // 内置安全插件越过 user 层 Mods 的 classic 事件（2027-01-02 在 2.1.358 上实测）。
 // 0.13.0（model-effort-picker 03）：换模型的 PreModelSwitch / PostModelSwitch 是 hooks.json 里的命令钩子
 // （hooks/model-switch.sh），不在本模块里——这两个事件经 Mods 收不到。
+// 0.14.0（model-effort-picker 04）：设了 CLAUDE_CODE_EFFORT_LEVEL 时 hello 另带 effortLock——换档不会在这个会话里生效，
+// 回复中手机看不到命令的输出行，bridge 靠这一项如实说没换成。
 // 另有一份不是会话内容的清单：斜杠命令（commands：$.command.list() 的原样列表，每条说明截到 COMMAND_DESC_MAX 字）——
 // 会话启动、换会话、bridge 换地址、清单内容变了（/reload-plugins 等）时各报一次，手机 `/` 面板的数据源。
 // 还有账户用量（usage：session.measure 的 rateLimits 原样，5 小时 / 7 天窗口的已用百分比与重置时刻，session-info 03）——
@@ -42,7 +44,7 @@
 //     开着的会话靠它在一个间隔内重新被认出。
 
 const REPORT_VERSION = 1;
-const PLUGIN_VERSION = '0.13.0';
+const PLUGIN_VERSION = '0.14.0';
 const TOKEN_HEADER = 'X-Herdr-Mods-Token';
 // bridge 的地址与口令：Mac app 写在 Mods 目录里的生成文件
 const CONFIG_FILE = 'endpoint.json';
@@ -99,9 +101,21 @@ const USAGE_REFRESH_MS = 60000;
 // Claude 这一轮自己换的（请求上看到的）不会被心跳读到的旧值盖回去
 const current = { model: null, effort: null };
 let sessionModel = null;
+let effortLock = null;
+
+// 档位被环境变量锁住时换档不生效，回复中手机看不到命令的输出行，靠这一项知道
+async function readEffortLock($) {
+  try {
+    const level = await $.env.get('CLAUDE_CODE_EFFORT_LEVEL');
+    effortLock = typeof level === 'string' && level ? level : null;
+  } catch (err) {
+    // 读不到就当没锁
+  }
+}
 
 // 读一下会话的模型；换过了返回 true（原模型的 effort 作废）
 async function readSessionModel($) {
+  await readEffortLock($);
   let id;
   try {
     id = await $.session.model();
@@ -283,6 +297,7 @@ function helloPayload($) {
   const extra = { plugin: pluginInfo($), blocks: carriedBlocks() };
   if (current.model) extra.model = current.model;
   if (current.effort) extra.effort = current.effort;
+  if (effortLock) extra.effortLock = effortLock;
   return envelope('hello', extra);
 }
 

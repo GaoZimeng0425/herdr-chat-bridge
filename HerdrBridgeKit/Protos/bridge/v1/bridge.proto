@@ -119,15 +119,17 @@ service ChatService {
   // 错误：无此终端 NOT_FOUND；终端不是 Claude / 已结束 / 还在启动 → 同 SwitchSetting 的那几档。
   rpc SwitchOptions(SwitchOptionsRequest) returns (SwitchOptionsReply);
 
-  // 在会话里换模型（model-effort-picker 03；effort 归 04，眼下回 UNIMPLEMENTED）：bridge 经 hc 往终端发 `/model <别名>`，
-  // Claude 报了换成（PostModelSwitch）才返回；选的就是当前模型时直接成功、不发命令。终端里的「Switch model?」确认框由
-  // bridge 放行（只放行这一次请求）。要换的这一下不记成「待落盘的发送」、不出占位。
+  // 在会话里换模型或 effort（model-effort-picker 03 / 04）：bridge 经 hc 往终端发 `/model <别名>` 或 `/effort <档>`，
+  // 确认换成才返回。换模型以 PostModelSwitch 确认，选的就是当前模型时直接成功、不发命令；终端里的「Switch model?」确认框由
+  // bridge 放行（只放行这一次请求）。换 effort 空闲时以命令的输出行确认，回复中以默认设置里该模型的档位确认；回复中切
+  // `max` 两样都没有，发出后立刻回 confirmed = false，实际档位随下一次请求经 Agent.effort 推来。
+  // 要换的这一下不记成「待落盘的发送」、不出占位。
   // 限时：至多 75 秒（含 hc 等 Mac 上没打完的草稿最长 60 秒），客户端的限时要比它长。
   // 错误（message 前缀在前、冒号后是给人看的话）：无此终端 NOT_FOUND（no_such_terminal）；
   // FAILED_PRECONDITION：not_claude（里面不是 Claude Code）、session_ended（会话已结束）、session_not_ready（还在启动）、
-  // prompt_pending（有确认卡等着，或终端停在一个等你回应的框上）；ABORTED switch_in_progress（这个终端上正在切，两台设备
-  // 一起点时后到的那个）；DEADLINE_EXCEEDED switch_unconfirmed（到点没等到换成，可能换了也可能没换，到 Mac 上看）；
-  // UNAVAILABLE（hc send: …）；不认识的别名 → INVALID_ARGUMENT。
+  // prompt_pending（有确认卡等着，或终端停在一个等你回应的框上）、effort_refused（命令说档位没改成，冒号后是它的原话）；
+  // ABORTED switch_in_progress（这个终端上正在切，两台设备一起点时后到的那个）；DEADLINE_EXCEEDED switch_unconfirmed（到点没等到换成，可能换了也可能没换，到 Mac 上看）；
+  // UNAVAILABLE（hc send: …）；不认识的别名或档位 → INVALID_ARGUMENT。
   rpc SwitchSetting(SwitchSettingRequest) returns (SwitchSettingReply);
 }
 
@@ -152,12 +154,12 @@ message SwitchSettingRequest {
   string terminal = 1;
   oneof change {
     string model = 2;  // ModelChoice.alias
-    string effort = 3; // 档位（04 接上）
+    string effort = 3; // 档位：low / medium / high / xhigh / max
   }
 }
 
 message SwitchSettingReply {
-  bool confirmed = 1; // false = 命令已发出、还没法确认（只有 04 回复进行中切到 max 会用到）
+  bool confirmed = 1; // false = 命令已发出、还没法确认（只有回复进行中切到 max 会这样）
 }
 
 // Agent 视图流。

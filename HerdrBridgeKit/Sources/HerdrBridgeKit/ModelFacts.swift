@@ -16,21 +16,35 @@ public struct ModelFacts: Sendable, Equatable {
     /// 这一档是哪个模型的。
     public var model: String
     public var at: Int64
+    /// 这个模型换过去之前的各档：换档时还在进行的那一轮，回复记录写的一直是那一轮开始时的档位（2.1.358 实测），
+    /// 落盘再晚也不能盖回去。
+    public var replaced: Set<String> = []
   }
 
   public var model: Model?
   public var effort: Effort?
+  /// 这个进程的 `CLAUDE_CODE_EFFORT_LEVEL`（Mods 0.14.0 起报到带着）：设了它，换档不会在这个会话里生效。
+  public var effortLock: String? = nil
 
-  public var isEmpty: Bool { model == nil && effort == nil }
+  public var isEmpty: Bool { model == nil && effort == nil && effortLock == nil }
 
   /// 逐项取时刻更新的那个；没带的项保留手上的。返回有没有变。
   mutating func merge(_ newer: ModelFacts) -> Bool {
     let before = self
+    // 环境变量在进程活着时不变：只有带着它的报到会写
+    if let lock = newer.effortLock { effortLock = lock }
     if var next = newer.model, next.at >= (model?.at ?? .min) {
       if next.replaced == nil, next.id == model?.id { next.replaced = model?.replaced }
       model = next
     }
-    if let next = newer.effort, next.at >= (effort?.at ?? .min) { effort = next }
+    if var next = newer.effort, next.at >= (effort?.at ?? .min) {
+      if let old = effort, old.model == next.model {
+        next.replaced.formUnion(old.replaced)
+        next.replaced.insert(old.level)
+      }
+      next.replaced.remove(next.level)
+      effort = next
+    }
     return self != before
   }
 
@@ -45,6 +59,7 @@ public struct ModelFacts: Sendable, Equatable {
     {
       facts.effort = Effort(level: level, model: model, at: at)
     }
+    if let lock = envelope["effortLock"]?.string, !lock.isEmpty { facts.effortLock = lock }
     return facts.isEmpty ? nil : facts
   }
 }
@@ -93,8 +108,11 @@ func applyModelFacts(_ facts: ModelFacts, to tail: TranscriptTail, claudeDir: UR
 
   // 这个模型的几个来源里取最新的一档；换过模型后，别的模型的档位不算数
   var candidates: [(level: String, at: Int64)] = []
-  if !tail.effort.isEmpty, tail.model == result.model { candidates.append((tail.effort, tail.effortAt)) }
-  if let effort = facts.effort, shortModelName(effort.model) == result.model {
+  let reportedEffort = facts.effort.flatMap { shortModelName($0.model) == result.model ? $0 : nil }
+  if !tail.effort.isEmpty, tail.model == result.model, reportedEffort?.replaced.contains(tail.effort) != true {
+    candidates.append((tail.effort, tail.effortAt))
+  }
+  if let effort = reportedEffort {
     candidates.append((effort.level, effort.at))
   }
   if let newest = candidates.max(by: { $0.at < $1.at }) {

@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +30,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.chat.ModelSwitching
+import dev.local.herdrchat.chat.SettingChange
 import dev.local.herdrchat.chat.SwitchFailure
 import dev.local.herdrchat.chat.switchFailureReason
 import dev.local.herdrchat.net.ModelChoice
@@ -42,6 +45,7 @@ import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
 import kotlinx.coroutines.CancellationException
+import kotlin.math.roundToInt
 
 /** 弹窗里那几项模型取到了没有。 */
 private sealed interface Choices {
@@ -53,18 +57,20 @@ private sealed interface Choices {
 }
 
 /**
- * 切换模型的弹窗连同它的取数（model-effort-picker 03）：打开时取一次可选项。切换由调用方发起（关掉弹窗不打断它）。
- * [current] = 这条会话此刻的模型（Agent.model）；[blocked] 非空 = 整体不可点并写这句原因。
+ * 切换模型与 effort 的弹窗连同它的取数（model-effort-picker 03 / 04）：打开时取一次可选项。切换由调用方发起
+ * （关掉弹窗不打断它）。[current] / [effort] = 这条会话此刻的值（Agent）；[blocked] 非空 = 整体不可点并写这句原因。
  */
 @Composable
 fun ModelSwitchDrawer(
     terminal: String,
     models: ModelSwitching,
     current: String,
-    pending: String?,
+    effort: String,
+    pending: SettingChange?,
     failure: SwitchFailure?,
+    unconfirmed: String?,
     blocked: String?,
-    onPick: (alias: String) -> Unit,
+    onPick: (SettingChange) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var choices by remember(terminal) { mutableStateOf<Choices>(Choices.Loading) }
@@ -81,9 +87,9 @@ fun ModelSwitchDrawer(
     }
     AppSheet(onDismiss) {
         Column(Modifier.fillMaxWidth().testTag(MODEL_SWITCH_TAG).padding(start = 18.dp, end = 18.dp, bottom = 22.dp)) {
-            Text("切换模型", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.T1)
+            Text("模型与 effort", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.T1)
             Text(
-                blocked ?: "换模型会重读全部上下文；选的模型也会成为新会话的默认。",
+                blocked ?: "换模型会重读全部上下文；选的模型和 effort 也会成为新会话的默认。",
                 Modifier.padding(top = 4.dp, bottom = 6.dp),
                 fontSize = 11.5.sp,
                 color = C.T2,
@@ -94,15 +100,33 @@ fun ModelSwitchDrawer(
                 }
                 is Choices.Failed ->
                     ErrorCard(state.reason, action = CardAction("重试") { attempt++ }, compact = true)
-                is Choices.Loaded -> state.models.forEach { choice ->
-                    ModelRow(
-                        choice,
-                        selected = choice.model == current,
-                        switching = pending != null && pending == choice.alias,
-                        enabled = blocked == null && pending == null && choice.alias.isNotEmpty(),
-                        failure = failure?.takeIf { it.alias == choice.alias }?.reason,
-                        onClick = { onPick(choice.alias) },
-                    )
+                is Choices.Loaded -> {
+                    state.models.forEach { choice ->
+                        val change = SettingChange.Model(choice.alias)
+                        ModelRow(
+                            choice,
+                            selected = choice.model == current,
+                            switching = pending == change,
+                            enabled = blocked == null && pending == null && choice.alias.isNotEmpty(),
+                            failure = failure?.takeIf { it.change == change }?.reason,
+                            onClick = { onPick(change) },
+                        )
+                    }
+                    // 当前模型不在可选之列时不知道它支持哪几档，不出滑动条
+                    val model = state.models.firstOrNull { it.model == current }
+                    if (model != null && model.efforts.isNotEmpty()) {
+                        val sending = (pending as? SettingChange.Effort)?.level
+                        EffortSlider(
+                            model.efforts,
+                            level = sending ?: unconfirmed
+                                ?: effort.ifEmpty { model.savedEffort.ifEmpty { model.defaultEffort } },
+                            enabled = blocked == null && pending == null,
+                            switching = sending != null,
+                            unconfirmed = unconfirmed != null,
+                            failure = failure?.takeIf { it.change is SettingChange.Effort }?.reason,
+                            onPick = { onPick(SettingChange.Effort(it)) },
+                        )
+                    }
                 }
             }
         }
@@ -154,8 +178,76 @@ private fun ModelRow(
     }
 }
 
+/**
+ * effort 分档滑动条：一档一个停靠点，松手才发，松在原档不发。[level] 空 = 不知道现在是哪一档。
+ */
+@Composable
+internal fun EffortSlider(
+    levels: List<String>,
+    level: String,
+    enabled: Boolean,
+    onPick: (String) -> Unit,
+    switching: Boolean = false,
+    unconfirmed: Boolean = false,
+    failure: String? = null,
+) {
+    // 拖动中、以及刚松手还没进入「切换中」时的位置；会话的值一变就作废
+    var dragged by remember(level, switching, failure) { mutableStateOf<Int?>(null) }
+    val at = dragged ?: levels.indexOf(level)
+    val shown = levels.getOrNull(at)
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(S.gapInline)) {
+            Text("Effort", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.T1)
+            if (shown == null) Text("当前档位未知", fontSize = 11.5.sp, color = C.T2)
+            if (switching) {
+                CircularProgressIndicator(
+                    Modifier.size(12.dp).testTag(EFFORT_SWITCHING_TAG),
+                    strokeWidth = 1.5.dp,
+                    color = C.Tint,
+                )
+            }
+        }
+        Slider(
+            value = at.coerceAtLeast(0).toFloat(),
+            onValueChange = { dragged = it.roundToInt() },
+            onValueChangeFinished = {
+                val picked = dragged?.let(levels::getOrNull)
+                if (picked == null || picked == level) dragged = null else onPick(picked)
+            },
+            modifier = Modifier.testTag(EFFORT_SLIDER_TAG),
+            enabled = enabled,
+            valueRange = 0f..(levels.size - 1).coerceAtLeast(1).toFloat(),
+            steps = (levels.size - 2).coerceAtLeast(0),
+            colors = SliderDefaults.colors(thumbColor = C.Tint, activeTrackColor = C.Tint),
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            levels.forEach { name ->
+                Text(name, fontSize = 11.5.sp, color = if (name == shown) C.Tint else C.T2)
+            }
+        }
+        val notes = listOfNotNull(
+            "已发送，未确认".takeIf { unconfirmed },
+            "max 只对当前会话有效".takeIf { shown == "max" },
+            failure,
+        )
+        notes.forEach { Text(it, Modifier.padding(top = 4.dp), fontSize = 11.5.sp, color = C.T2) }
+    }
+}
+
+const val EFFORT_SLIDER_TAG = "effort-slider"
+const val EFFORT_SWITCHING_TAG = "effort-switching"
 const val MODEL_SWITCH_TAG = "model-switch-sheet"
 const val MODEL_SWITCHING_TAG = "model-switching"
+
+@Preview(widthDp = 390)
+@Composable
+internal fun EffortSliderPreview() {
+    HerdrTheme {
+        Column(Modifier.background(C.Sheet).padding(16.dp)) {
+            EffortSlider(listOf("low", "medium", "high", "xhigh", "max"), "max", enabled = true, onPick = {}, unconfirmed = true)
+        }
+    }
+}
 
 // —— Roborazzi 基线：选中 / 正在切 / 没换成 ——
 

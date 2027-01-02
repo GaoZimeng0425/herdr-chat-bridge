@@ -55,7 +55,7 @@ class GrpcBridgeClient(
         const val UNARY_DEADLINE_SECONDS = 10L
         const val HISTORY_DEADLINE_SECONDS = 15L
         const val CREATE_DEADLINE_SECONDS = 15L // 新建会话：bridge 那边限时 10 秒
-        const val SWITCH_DEADLINE_SECONDS = 90L // 换模型：bridge 那边限时 75 秒
+        const val SWITCH_DEADLINE_SECONDS = 90L // 换模型 / effort：bridge 那边限时 75 秒
         const val TAB_DEADLINE_SECONDS = 25L // 关标签页：bridge 那边查、关、（关的超时了）再查，各限时 5 秒
     }
 
@@ -395,6 +395,13 @@ class GrpcBridgeClient(
         val connection = connection()
         val request = Bridge.SwitchSettingRequest.newBuilder().setTerminal(terminal).setModel(alias).build()
         unaryStub(connection, SWITCH_DEADLINE_SECONDS).switchSetting(request, connection.authMetadata())
+    }
+
+    /** 换 effort（unary）：同上；false = 命令已发出、还没法确认。 */
+    suspend fun switchEffort(terminal: String, level: String): Boolean {
+        val connection = connection()
+        val request = Bridge.SwitchSettingRequest.newBuilder().setTerminal(terminal).setEffort(level).build()
+        return unaryStub(connection, SWITCH_DEADLINE_SECONDS).switchSetting(request, connection.authMetadata()).confirmed
     }
 
     // —— 内部 ——

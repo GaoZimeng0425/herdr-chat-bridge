@@ -8,7 +8,7 @@ struct CatalogModel: Sendable {
 }
 
 enum ModelCatalog {
-  private static let allEfforts = ["low", "medium", "high", "xhigh", "max"]
+  static let allEfforts = ["low", "medium", "high", "xhigh", "max"]
 
   static let models = [
     CatalogModel(alias: "opus", id: "claude-opus-5-6", efforts: allEfforts),

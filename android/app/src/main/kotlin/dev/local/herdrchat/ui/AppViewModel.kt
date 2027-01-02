@@ -541,6 +541,9 @@ class AppViewModel(private val context: Context) : ViewModel() {
 
         override suspend fun switchModel(terminal: String, alias: String) =
             logged("switchModel") { client.switchModel(terminal, alias) }
+
+        override suspend fun switchEffort(terminal: String, level: String) =
+            logged("switchEffort") { client.switchEffort(terminal, level) }
     }
 
     private suspend fun <T> logged(what: String, call: suspend () -> T): T = try {

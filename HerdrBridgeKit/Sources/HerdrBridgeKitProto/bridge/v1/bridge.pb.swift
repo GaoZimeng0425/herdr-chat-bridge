@@ -418,7 +418,7 @@ public nonisolated struct Bridge_V1_SwitchSettingRequest: Sendable {
     set {change = .model(newValue)}
   }
 
-  /// 档位（04 接上）
+  /// 档位：low / medium / high / xhigh / max
   public var effort: String {
     get {
       if case .effort(let v)? = change {return v}
@@ -432,7 +432,7 @@ public nonisolated struct Bridge_V1_SwitchSettingRequest: Sendable {
   public nonisolated enum OneOf_Change: Equatable, Sendable {
     /// ModelChoice.alias
     case model(String)
-    /// 档位（04 接上）
+    /// 档位：low / medium / high / xhigh / max
     case effort(String)
 
   }
@@ -445,7 +445,7 @@ public nonisolated struct Bridge_V1_SwitchSettingReply: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// false = 命令已发出、还没法确认（只有 04 回复进行中切到 max 会用到）
+  /// false = 命令已发出、还没法确认（只有回复进行中切到 max 会这样）
   public var confirmed: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()

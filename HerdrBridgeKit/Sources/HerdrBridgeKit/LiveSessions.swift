@@ -186,6 +186,21 @@ public actor LiveSessions {
     return true
   }
 
+  func effortLock(terminal: String, pid: Int32) -> String? {
+    modelFacts(terminal: terminal, pid: pid)?.effortLock
+  }
+
+  /// 手机换成了 effort：不等下一次请求，卡片立刻换上。`replaced` = 换之前的那一档。
+  func noteEffort(terminal: String, level: String, model: String, replaced: String) async {
+    guard !model.isEmpty else { return }
+    let reported = terminalFacts[terminal]?.facts.model?.id
+    let id = reported.flatMap { shortModelName($0) == model ? $0 : nil } ?? "claude-" + model
+    let effort = ModelFacts.Effort(
+      level: level, model: id, at: Int64(Date().timeIntervalSince1970 * 1000),
+      replaced: Set([replaced]).subtracting(["", level]))
+    if await note(ModelFacts(effort: effort), terminal: terminal) { await onFactsChange?(terminal) }
+  }
+
   /// `PreModelSwitch` / `PostModelSwitch` 钩子来一次，返回值原样成为钩子的输出（空 = 不表态）。
   /// 只认终端前台那个 Claude 的会话：终端里嵌套起的别的 claude 带着同一个终端号。
   public func modelSwitchHook(_ hook: ModelSwitchHook) async -> Data {
@@ -310,6 +325,11 @@ public actor LiveSessions {
       var entry = sessions[key] ?? Entry()
       for report in sequence { apply(report, to: &entry, terminal: terminal) }
       sessions[key] = entry
+      for report in sequence {
+        if case .row(let row) = report.event, row.door == "command", row.agentId == nil {
+          await switches.observeCommandRow(terminal: terminal, text: plainText(row.message["content"]))
+        }
+      }
       var changed = false
       for facts in sequence.compactMap(\.facts) {
         if await note(facts, terminal: terminal) { changed = true }

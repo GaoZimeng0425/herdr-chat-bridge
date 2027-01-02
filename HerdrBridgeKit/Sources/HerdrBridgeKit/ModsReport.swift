@@ -95,6 +95,7 @@ public struct ModsRow: Sendable, Equatable {
 ///   就整条认不出。每块带 `agentId`（0.11.0 起；子代理的块有值，缺省或 null = 主会话）。
 ///   `model` = `{"id":"claude-opus-5-6","at":<毫秒>}`、`effort` = `{"level":"high","model":"claude-opus-5-6","at":<毫秒>}`
 ///   （Mods 0.12.0，可省略）：Claude 此刻用的模型与 effort 和 Mods 看到它的时刻，换了就立刻再报一声 `hello`。
+///   `effortLock` = `"low"`（Mods 0.14.0，可省略）：这个进程设了 `CLAUDE_CODE_EFFORT_LEVEL`。
 /// - `delta`：一段正文（`kind = text`）或思考（`thinking`），接在 `step` 这一请求第 `block` 块的后面。
 ///   `block` 是响应里内容块的下标（有思考块时正文是 1）。思考片段可以是空串（Opus 5.5 / Sonnet 5.5 实测，05 票）。
 /// - `prompt`（05 票）：你发的一句话（`prompt.submit` 的原文；手机上发的经 hc 敲进终端，与 Mac 上敲的同一条路）。
