@@ -40,7 +40,7 @@ fun SessionActionSheet(
     onDismiss: () -> Unit,
 ) {
     if (menu == null) return
-    AppSheet(onDismiss) {
+    AppSheet(onDismiss, dismissible = (menu as? SessionMenu.Confirm)?.closing != true) {
         SessionActionContent(menu, agents, onPin, onAskClose, onConfirmClose, onDismiss)
     }
 }

@@ -30,7 +30,7 @@ fun AppSheet(onDismiss: () -> Unit, dismissible: Boolean = true, content: @Compo
     // 记住同一个函数：它是抽屉状态的 key，换了会把抽屉重置回没打开
     val confirm = remember { { value: SheetValue -> value != SheetValue.Hidden || canHide } }
     ModalBottomSheet(
-        // 返回键不问 confirmValueChange，这里再拦一道
+        // 返回键被 confirmValueChange 拒了也照样回调，这里再拦一道
         onDismissRequest = { if (canHide) onDismiss() },
         // 让出状态栏要放在抽屉外面：放里面的话，M3 会边拖边收掉这段留白，标题不动、底部的键先被推出屏幕。
         // 用 statusBarsPadding：它在抽屉自己的窗口里取高度，在这里直接读 WindowInsets 拿到的是主窗口的

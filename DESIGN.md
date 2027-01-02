@@ -94,7 +94,7 @@ spacing:
   jump-bottom-inset: 10dp         # 同上，距消息区底边
   usage-chip-bar: "46×5dp 全圆"   # Inbox 标题行账户用量小条里的进度条（session-info 03）
   usage-bar-height: 6dp          # 用量页每个窗口的进度条高（全圆；session-info 03）
-  sheet-grab: "36×4dp 全圆"       # 底部抽屉顶端的拖拽把手（session-info-sheet；session-info 02）
+  sheet-grab: "36×4dp 全圆"       # 底部抽屉顶端的拖拽把手（app-sheet；session-info 02）
   info-row: "8dp 纵"             # 会话信息抽屉每行的上下内距（session-info 02）
   status-indicator: 12dp         # 会话卡右侧状态标记占位格（四态同一外径 8dp：红/绿实心点、黄/灰圆环 1.5dp 线宽；子会话行缩为 6.5dp/1.25dp。2026-12-02 用户拍板：尺寸一致、不要半环）
   tools-badge-min: 18dp          # tools 圆形角标最小宽高（超过 99 显「99+」）
@@ -334,6 +334,7 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
 - **SkeletonArea / SkeletonBar / SkeletonText / SkeletonCodeLines**（`ui/Skeleton.kt`）：骨架屏标准件，见 frontmatter `skeleton` 与总规矩 8；同文件 `SessionListSkeleton` / `SpaceListSkeleton` 是两种列表的骨架。
 - **ChatSkeleton**（`ui/chat/ChatSkeleton.kt`）：第一次打开会话的骨架屏，见 frontmatter `chat-skeleton`。
 - **ErrorCard / EmptyCard / CardArea / LoadingToast**（`ui/StatusCard.kt`）：报错卡、空白卡、整区居中的容器、浮动加载提示，见 frontmatter `error-card` / `empty-card` / `loading-toast` 与总规矩 8。
+- **AppSheet**（`ui/AppSheet.kt`）：底部抽屉，见 frontmatter `app-sheet`；四个抽屉都用它。
 - **SessionActionSheet**（`ui/SessionActionSheet.kt`）：长按会话卡片的面板，见 frontmatter `session-action-sheet`。
 - **TextAction**（`ui/Common.kt`）：可点的一句次要文字，见 frontmatter `text-action`。
 - **PrimaryButton**（`ui/Common.kt`）：整宽主按钮，见 frontmatter `primary-button`。

@@ -53,8 +53,8 @@ internal fun ActivityPill(count: Int, onClick: () -> Unit) {
 }
 
 /**
- * 「在跑的事」面板（moshi-parity 07，对标 Moshi 的 Agents and shells 面板）：承载与外形同 `session-info-sheet`
- * （[AppSheet]），标题「在跑的事」。先列直接子会话——每行
+ * 「在跑的事」面板（moshi-parity 07，对标 Moshi 的 Agents and shells 面板）：承载与外形用
+ * `app-sheet`（[AppSheet]），标题「在跑的事」。先列直接子会话——每行
  * 子会话类型图标（agent = 机器人 / 普通程序 = 终端）+ 名 + 四态状态标记，整行可点、点了打开那条会话并收起面板
  * （agent 进会话页，普通程序进只读终端画面，同列表卡片的分法）；子会话之外 bridge 还报着在跑的数时，末行
  * 「另有 N 个后台命令在跑」（命令本身协议里没有逐条，只给计数）。
