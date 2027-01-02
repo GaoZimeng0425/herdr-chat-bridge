@@ -128,6 +128,12 @@ wsServer 要点（历史：bun/TS 时代的实现，代码已随 cutover 08 删�
 
 ## 下一步
 
+- **新建空间能浏览 Mac 上的文件夹（2027-01-02；到 `11b2d07`，两端都已部署装机）**：用户要「加一个选择文件夹的功能」。面板「目录」一节多一行「浏览 Mac 上的文件夹…」，同一个抽屉里换成选择页（`ui/FolderPicker.kt`，逻辑在 `chat/FolderBrowser.kt`）；协议加一元请求 `AgentsService.ListFolders`（`FolderLister.swift`）。规格 `.scratch/folder-picker/spec.md`。
+  - 系统第一次让 bridge 看「文稿」「桌面」「下载」时会在 Mac 上弹窗，答之前读目录卡住：bridge 8 秒到点就回，手机提示去 Mac 上看一眼。
+  - 验证：Swift `FolderListerTests` 8 条、Android 定向测试与 `spotlessCheck` 过，两端全量没跑；两轴评审无 P1，P2 已改。部署后直接请求线上 bridge，能列出个人文件夹。
+  - **还差**：手机 15:36 已装，没真机点过。看：能一级级点进去并选定；系统返回键回到面板而不是关掉它；列表拉到顶再往下拉不会关面板。
+  - 已知：名字以空格结尾的文件夹选了建不对（提交时去首尾空白）；`/Volumes` 被系统标成隐藏，外接盘只能手输。
+  - 另见：`TabCloserLoopbackTests` 的两条 `timedOutClose…` 单独跑也时过时不过（5 次里 2 次红，限时 1.5 秒偏紧），与本次无关，没修。
 - **点进会话不再先闪文字 + 新建面板「创建」一直在屏上（2027-01-02；到 `69fb368`，只改 Android）**：
   ① 用户报「点进会话先闪一下文字再显示骨架屏」：`openChat` 在 `LaunchedEffect` 里，要等第一帧画完才跑，那一帧的快照还是上一条会话（或一条都没有），于是先画出上一条的正文 /「空会话」/ 上次的「会话加载失败」。会话页改吃 `Snapshot.forChat(目标会话)`（`ui/ChatSnapshot.kt`），手机与 pad 右栏同用。给 `Snapshot` 加会话级字段时，这里也要跟着清。
   ② 用户报「新建面板要下滑才看到按钮」：只有中间滚，标题与「创建」固定，溢出侧渐隐。
