@@ -1,6 +1,6 @@
 # model-effort-picker — 在会话里切换模型与 effort
 
-Status: ready-for-agent
+Status: wontfix
 
 ## Problem Statement
 
@@ -92,3 +92,7 @@ omp 等其他 agent、iOS、旧版本模型、自定义模型、`opusplan`、`au
 - `PreModelSwitch`、`PostModelSwitch` 要 Claude Code 2.1.251 以上。已开着的会话要 `/reload-plugins` 或重启才有新 hook；在那之前换模型可能仍会弹框，
   到时限要如实报错，并提示去 Mac 上看。
 - hc 发送会等用户在 Mac 输入框里没打完的草稿，最长 60 秒，切换的时限要把它算进去。
+
+## Comments
+
+2027-01-02 用户决定整个不做：模型和 effort 的当前值没有办法可靠取得。实现留在分支 `feature/model-effort-picker`（未合进 main、未部署）。

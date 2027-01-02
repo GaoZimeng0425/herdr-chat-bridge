@@ -8,7 +8,7 @@
 
 **Touches:** 协议的新建请求（去掉第一句字段）；Agents 服务与新建会话的下游；新建面板；`DESIGN.md` 的 `create-session-sheet`；技术方案相应小节。
 
-**Status:** ready-for-agent
+**Status:** wontfix
 
 - [ ] 面板没有「第一句」；放进哪、目录、空间名、创建键的行为不变
 - [ ] 协议删掉该字段，编号与名字都 `reserved`，不复用；头部注释跟着改；Swift 产物重生成入库；三端同一个提交，iOS 能编译
