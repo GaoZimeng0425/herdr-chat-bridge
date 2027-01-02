@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -278,6 +281,8 @@ fun ChatScreen(
     // 顶栏与底部区浮在消息区之上（frosted-chat）：消息区铺满整页、滚到两条栏和系统栏底下，按两条栏的实测高度留白。
     // 用 Scaffold 是为了首帧就拿到高度，列表初值落点不用等量完再挪
     val haze = rememberHazeState()
+    // 顶栏实测高：底部区（确认卡、命令面板）最高只到它下沿，不盖过去
+    var topBarHeight by remember { mutableIntStateOf(0) }
     Scaffold(
         // 左右让开横屏时的导航条与刘海；上下不让，消息要滚到系统栏底下
         modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
@@ -291,7 +296,7 @@ fun ChatScreen(
                 subtitle = agent?.let { chatSubtitle(it.cwd, it.branch) }.orEmpty(),
                 showBack = showBack,
                 onBack = onBack,
-                modifier = Modifier.frosted(haze).statusBarsPadding().blurOnPress(),
+                modifier = Modifier.onSizeChanged { topBarHeight = it.height }.frosted(haze).statusBarsPadding().blurOnPress(),
                 onOpenInfo = if (agent != null) ({ infoOpen = true }) else null,
                 harness = sessionStatus?.kind?.let { kind -> { HarnessLogo(kind) } },
                 // 标题右边：有在跑的事时一颗活动 pill（moshi-parity 07）
@@ -302,7 +307,7 @@ fun ChatScreen(
             // 底部区：确认卡 > `/` 或 `+` 命令面板；挂起确认时确认卡盖住输入栏（草稿 per-terminal 持久化，
             // 卡撤后原样回来）。命令面板经 ComposerBar 的 panel 槽与输入栏合成同一个胶囊
             // 键盘弹起时整块抬到键盘之上；导航栏那一段由里面各件自己垫（确认卡的底色要铺过去）
-            Column(Modifier.imePadding().testTag(BOTTOM_AREA_TAG)) {
+            Column(Modifier.below(topBarHeight).imePadding().testTag(BOTTOM_AREA_TAG)) {
                 // 点选命令：面板关掉，命令拼进草稿（用户已写的字跟在命令后面，不丢）
                 val pickCommand: (String) -> Unit = { name ->
                     paletteOpenedByButton = false
@@ -561,6 +566,13 @@ fun ChatScreen(
             }
         }
     }
+}
+
+/** 高度上限扣掉 [taken] 像素：底部区让开顶栏。 */
+private fun Modifier.below(taken: Int): Modifier = layout { measurable, constraints ->
+    val max = (constraints.maxHeight - taken).coerceAtLeast(constraints.minHeight)
+    val placed = measurable.measure(constraints.copy(maxHeight = max))
+    layout(placed.width, placed.height) { placed.place(0, 0) }
 }
 
 /** 列表末尾「等待回复…」微光行的稳定 key。 */

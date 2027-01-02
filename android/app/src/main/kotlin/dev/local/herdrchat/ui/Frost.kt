@@ -36,7 +36,7 @@ fun Modifier.frosted(state: HazeState, shape: Shape = RectangleShape, outline: B
             state,
             HazeStyle(
                 backgroundColor = C.Bg,
-                tints = listOf(HazeTint(Color.Black.copy(alpha = 0.45f)), HazeTint(Color.White.copy(alpha = 0.06f))),
+                tints = listOf(HazeTint(C.FrostShade), HazeTint(C.FrostLift)),
                 blurRadius = S.frostBlur,
                 noiseFactor = 0f,
             ),

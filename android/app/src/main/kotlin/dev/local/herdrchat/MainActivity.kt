@@ -353,7 +353,7 @@ fun RootNav(
                                 nav.popBackStack()
                             }
                         }
-                        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                        InsideBars {
                             SpaceInnerScreen(snapshot, space = space.key, onBack = { nav.popBackStack() }, onOpen = { agent ->
                                 nav.navigate(agentRoute(agent))
                             })

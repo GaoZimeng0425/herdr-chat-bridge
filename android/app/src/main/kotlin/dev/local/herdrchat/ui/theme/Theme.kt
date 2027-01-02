@@ -52,6 +52,8 @@ object C {
     // 悬浮玻璃件（DESIGN.md glass token，pad 05 票：Haze 接入后 veil 降至「微微看到背后」）
     val GlassVeil = Color(0xE6000000) // 悬浮胶囊底 ≈90% 黑（用户拍板：透明度 10%=遮蔽 90%，微见背后）
     val GlassStroke = Color(0x14FFFFFF) // 1dp 描边 白 8%
+    val FrostShade = Color(0x73000000) // frost.tint 下层：黑 45%
+    val FrostLift = Color(0x0FFFFFFF) // frost.tint 上层：白 6%
     val PressOverlay = Color(0x14FFFFFF) // press-overlay：按压态均匀纯色叠层（白 8%，替代 Android 12+ 系统噪点波纹）
 
     // 玻璃胶囊控件（DESIGN.md glass.pill；作答键 / 选项行 / 输入栏 / 次按钮）：都落在平黑底或

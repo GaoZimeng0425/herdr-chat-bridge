@@ -75,7 +75,7 @@ rounded:
   md-code-frame: 8dp             # 代码块 / 表格外框
   md-tool-row: 5.25dp            # rounded.md-tool-row：工具行 / 「展开全文 / 收起」行的按下底（rounded-md）
   child-row: 6dp                 # 子会话行点击裁形（session-card-v2）
-  input-field: 24dp              # 输入坞容器（glass-pill 材质）：Composer 一体化容器，命令面板打开时与它合成同一个胶囊（上半截）
+  input-field: 24dp              # 输入坞容器（会话页 frost 材质）：Composer 一体化容器，命令面板打开时与它合成同一个胶囊（上半截）
   text-field: 16dp               # 文本输入框（Common.kt GhostField：配对页手输框、新建会话面板；new-space-and-session 03）
   pill: "全圆（CircleShape）——单行按钮 / 断开连接 / 次按钮的裁形，glass-pill 的默认形状"
 spacing:
@@ -204,7 +204,7 @@ components:
   floating-tab-bar: "悬浮玻璃胶囊 Tab 栏（android-pad 05 票，用户拍板 liquid glass 悬浮形态）：底部居中不贴底不贴左右、列表穿行其下、选中项=chip 语言浅底黑字小胶囊；pad 双栏左栏底部胶囊行同款复用（02 票）。角标槽（parity-1-discover 05）：tab 文字右侧 6dp 一枚 `tab-badge`，Inbox 格 = 「需要你」组条数，为 0 不出；选中态与无障碍语义（Role.Tab + 选中/未选中）不变，角标另报「N 个需要你」"
   tab-badge: "胶囊 tab 角标（parity-1-discover 05）：状态红底（`C.Err` #F87171）+ 黑字（on-button-primary）10.5sp semibold、全圆、最小 tab-badge-min、左右内距 4dp；>99 显「99+」。红色 = 「需要你」的状态色，见总规矩 5 的例外"
   top-banner: "顶部横幅（parity-1-discover 05）：挂在根布局顶部全局插槽（`TopSlotHost`，内容来自应用状态；演示条之后同挂这里），悬浮于整屏之上不挤压内容、pad 横跨两栏；外距 banner-outer。卡形 = row-card 16dp 圆角 + glass.veil 底 + glass.stroke 描边（与胶囊同材质，背后有内容但不走 Haze）；内容 = 36dp 空间头像（与会话卡同一件 SpaceAvatar）+ 标题（row-title 单行省略）/ 事件文案（row-sub：「需要你」「出错了，需要你」「完成了」）+ 右侧 8dp 状态点（需要你 / 出错 红、完成 绿）。整卡可点 = 打开该会话并消失，按压裁进圆角；5 秒自动消失；同一时刻只一条，新来的替换旧的；无动画（瞬现瞬隐）"
-  glass-pill: "玻璃胶囊控件材质（Common.kt `Modifier.pillGlass`；2026-12-02 用户拍板「button 和 tab 都改成玻璃胶囊」的第一步——只换皮不动结构）：clip → 半透明提亮底（glass.pill-fill）→ 1dp 发丝描边（glass.pill-stroke），按压反馈裁进胶囊（总规矩 7）。单行的用全圆 `pill`（确认卡作答键与读屏选项、设置「断开连接」、引导页「连接」），输入坞用 `input-field`（命令面板打开时合成同一个胶囊的上半截，中间的发丝线也用 `glass.pill-stroke`）、多行的选择题选项行与文本框用 `confirm-choice`。不走 Haze——这些控件背后没有内容。主按钮（发送键 / 选中 tab / 引导页「扫码配对」/ 报错卡、空白卡大卡上的键）仍浅底黑字；Tab 栏外层已是玻璃胶囊，里面的 tab 不单独套玻璃（套了只是多盖一层黑）。第二步（输入栏浮到消息列表之上、真模糊）另立票"
+  glass-pill: "玻璃胶囊控件材质（Common.kt `Modifier.pillGlass`；2026-12-02 用户拍板「button 和 tab 都改成玻璃胶囊」的第一步——只换皮不动结构）：clip → 半透明提亮底（glass.pill-fill）→ 1dp 发丝描边（glass.pill-stroke），按压反馈裁进胶囊（总规矩 7）。单行的用全圆 `pill`（确认卡作答键与读屏选项、设置「断开连接」、引导页「连接」），输入坞用 `input-field`（会话页里它浮在消息上，材质换成 `frost`，只有落在平底上的预览仍是本材质；命令面板打开时合成同一个胶囊的上半截，中间的发丝线也用 `glass.pill-stroke`）、多行的选择题选项行与文本框用 `confirm-choice`。不走 Haze——这些控件背后没有内容。主按钮（发送键 / 选中 tab / 引导页「扫码配对」/ 报错卡、空白卡大卡上的键）仍浅底黑字；Tab 栏外层已是玻璃胶囊，里面的 tab 不单独套玻璃（套了只是多盖一层黑）。第二步（输入栏浮到消息列表之上、真模糊）另立票"
   error-card: "报错卡（ui/StatusCard.kt `ErrorCard`，2027-01-02 用户定「报错有报错卡」，规矩见总规矩 8）：err 色警告图标 + 标题（出了什么事）+ 说明（原因 / 怎么办，可无）+ 键（「重试」等，可无）。大卡 = 整区居中（`CardArea`，装不下可滚；有悬浮胶囊与「+」的列表页底部让出 list-clearance-with-fab）、最宽 status-card-max、surface-row 底 + row-card 圆角、内距 20×22，图标 20dp 放在 status-card-icon 圆底（surface-emphasis）里，标题 14.5sp medium primary、说明 12.5sp secondary 居中折行，键 = 全圆浅底黑字。横条（compact）= 一行：surface-emphasis 实心底、不描边（不和玻璃胶囊的按键混，也能直接压在正文上）+ row-card 圆角、内距 12×10，图标 16dp、标题 13sp、说明 11.5sp 靠左，键是右端 tint 字、整条可点。用在——大卡：列表连不上 Mac / hc 未连接 / 令牌不认、会话没打开成、看不到内容（`adapter-notice`）、终端读不到、工具详情拿不到、没有相机权限；横条：没更新成、命令清单拉取失败、内联改动拿不到、会话信息没取到、作答没送达（「已在别处处理」不是失败，走 `AppToast`）、引导页连接失败、扫到的不是配对码"
   empty-card: "空白卡（ui/StatusCard.kt `EmptyCard`，2027-01-02 用户定「空白有空白卡」）：形状、尺寸、大卡与横条两种同 `error-card`，只是图标换成说明这里该有什么的那枚（缺省收件箱）、secondary 色。用在——大卡：还没有会话、暂无空间、空间里没有会话 / 空间已经不在了、没有匹配的会话或空间、空会话、终端还没有输出、这次调用没有内容、还没有用量数据、pad 右栏「从左侧选择一个会话」；横条：命令面板的「无可用命令」（带「刷新」）与「无匹配命令」"
   usage-chip: "账户用量小条（session-info 03）：Inbox 标题行右侧、连接状态之前；bridge 给过读数才出。全圆可点（按压裁进 pill），左 usage-chip-bar 进度条（context-bar-track 轨道，填充按用量分档：<50% 绿 / 50–80% 黄 / ≥80% 红，与上下文进度条同一套）+ 11.5sp secondary「5h 47%」+ tertiary 14dp 右箭头（HerdrIcons.Forward）；取 5 小时窗口，没有就取 7 天；重置时刻已过按 0% 算（本地钟每 30 秒重算，不向 bridge 取数）。点开进用量页"
@@ -446,7 +446,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 - **输入栏占位符**：idle =「发一句话 · 输入 / 选命令」——手打 `/` 搜索命令的提示（`+` 开面板 browse 全量，见「输入栏范式」）
   （2026-11-28 真机反馈：输入栏上方的引导胶囊撤掉）；其余态见「已工作计时占位符」。
 - **输入栏范式**（2026-11-21 真机反馈三轮拍板，grokbot 对齐；chatv2 01 行为 + 容器形
-  2026-11-22 结合落地；2026-12-02 补齐 blur 与 `+` 命令入口，同日按用户反馈改定）：**一体化容器**——+ / 输入 / 发送嵌在同一个 24 圆角 glass-pill
+  2026-11-22 结合落地；2026-12-02 补齐 blur 与 `+` 命令入口，同日按用户反馈改定）：**一体化容器**——+ / 输入 / 发送嵌在同一个 24 圆角 frost
   容器内（不是三个独立按键）。三个元素**单行时垂直居中**：两侧按键与输入框同高（38dp，`+` 不再额外撑 48dp 触达——触达由 `clickable`
   向外扩展，不占布局），行底对齐；多行生长时两侧按键贴底（= 贴着输入框的最后一行）。发送键三态见下。
   **左侧 `+` 开 / 关命令面板，只切面板、草稿一个字都不动**（用户 2026-12-02 定「往输入框里加 `/` 很蠢」——面板开关是独立状态，

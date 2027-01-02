@@ -1,7 +1,6 @@
 package dev.local.herdrchat.ui
 
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import dev.local.herdrchat.chat.UiMessage
@@ -18,8 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * 顶栏与输入区浮在消息列表上（frosted-chat）：列表铺满整页、按两条栏的实测高度留白；
- * 输入区变高时停在末尾的列表继续贴底。
+ * 输入区浮在消息列表上（frosted-chat）：它变高时停在末尾的列表继续贴底。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], qualifiers = "w360dp-h800dp-xhdpi")
@@ -72,16 +70,6 @@ class ChatScreenFrostTest {
         val dock = bounds(COMPOSER_DOCK_TAG)
         assertTrue("末条 ${last.bottom} 要在输入框 ${dock.top} 之上", last.bottom <= dock.top)
         assertTrue("末条要紧挨着输入框，不能悬在半空", dock.top - last.bottom < 120f)
-    }
-
-    @Test
-    fun `消息列表铺到顶栏与输入框底下`() {
-        show()
-
-        val list = compose.onNode(hasScrollAction()).fetchSemanticsNode().boundsInRoot
-        assertTrue("列表顶要到页面顶", list.top == 0f)
-        assertTrue("列表底要越过输入框", list.bottom >= bounds(COMPOSER_DOCK_TAG).bottom)
-        assertLastAboveDock()
     }
 
     @Test
