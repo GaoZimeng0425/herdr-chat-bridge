@@ -36,6 +36,7 @@ import dev.local.herdrchat.chat.bannerFor
 import dev.local.herdrchat.chat.clearBanner
 import dev.local.herdrchat.chat.dismiss
 import dev.local.herdrchat.chat.openFailureReason
+import dev.local.herdrchat.chat.screenFailureReason
 import dev.local.herdrchat.chat.show
 import dev.local.herdrchat.chat.toRequest
 import dev.local.herdrchat.chat.withPinOverrides
@@ -151,7 +152,7 @@ data class Snapshot(
     /** 根布局顶部全局插槽的内容（parity-1-discover 05：横幅；演示条之后也挂这里）。 */
     val topSlot: TopSlot = TopSlot(),
 ) {
-    /** 打开着的是刚新建、还没来过整串的会话：转圈处写「正在启动」，先不让发话。 */
+    /** 打开着的是刚新建、还没来过整串的会话：骨架屏上浮着「正在启动」，先不让发话。 */
     val starting: Boolean get() = openTerminal != null && openTerminal == startingTerminal
 }
 
@@ -656,7 +657,12 @@ class AppViewModel(private val context: Context) : ViewModel() {
         publish()
         launchUnary(
             "answerPrompt",
-            onFail = { store.markAnswerFailed(requestId, alreadyHandled = isPromptResolved(it), error = it) },
+            onFail = {
+                val alreadyHandled = isPromptResolved(it)
+                store.markAnswerFailed(requestId, alreadyHandled = alreadyHandled, error = it)
+                // 不是失败，卡也撤了：说一声就好
+                if (alreadyHandled) AppToast.show(context, "这个确认已在别处处理")
+            },
         ) { send(terminal) }
     }
 
@@ -732,7 +738,7 @@ class AppViewModel(private val context: Context) : ViewModel() {
             } catch (e: Exception) {
                 Log.w(TAG, "readScreen 失败: ${e.message}")
                 if (terminalScreenTerminal == terminal) {
-                    terminalScreenUi = TerminalScreenUi.Failed(e.message ?: "读取终端画面失败")
+                    terminalScreenUi = TerminalScreenUi.Failed(screenFailureReason(e))
                 }
             }
             publish()

@@ -28,6 +28,7 @@ import dev.local.herdrchat.chat.LiveBlock
 import dev.local.herdrchat.chat.PaletteCommand
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.UiMessage
+import dev.local.herdrchat.chat.spaceKey
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.net.BridgeStatus
@@ -38,6 +39,7 @@ import dev.local.herdrchat.net.Prompt
 import dev.local.herdrchat.net.PromptContent
 import dev.local.herdrchat.net.Question
 import dev.local.herdrchat.net.QuestionOption
+import dev.local.herdrchat.net.Space
 import dev.local.herdrchat.ui.chat.STREAMING_CURSOR_TAG
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import org.junit.Assert.assertEquals
@@ -740,6 +742,43 @@ class ChatScreenComposerAndWaitingTest {
         compose.waitForIdle()
         compose.onNodeWithContentDescription("会话列表加载中…").assertDoesNotExist()
         compose.onNodeWithText("还没连上 Mac", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `命令清单拉取失败点重试 没有命令点刷新`() {
+        val h = show(baseSnapshot(commands = CommandCatalogUi.Failed))
+        compose.onNodeWithTag(COMPOSER_INPUT_TAG).performClick()
+        h.draft.value = "/"
+        compose.waitForIdle()
+        val opened = h.commandRetries
+        compose.onNodeWithText("命令清单拉取失败").assertIsDisplayed()
+        compose.onNodeWithText("重试").performClick()
+        assertEquals(opened + 1, h.commandRetries)
+
+        h.snapshot.value = baseSnapshot(commands = CommandCatalogUi.Ready(emptyList()))
+        compose.waitForIdle()
+        compose.onNodeWithText("无可用命令").assertIsDisplayed()
+        compose.onNodeWithText("刷新").performClick()
+        assertEquals(opened + 2, h.commandRetries)
+    }
+
+    @Test
+    fun `空间内页 没有会话和空间没了各有说法 断线时不说没了`() {
+        val up = BridgeStatus(hcConnected = true, bridgeVersion = "1", hcVersion = "1")
+        val lab = Space(name = "LAB", terminals = 1, agents = 0, hottest = null)
+        var snapshot by mutableStateOf(Snapshot(connState = BridgeState.Ready, bridgeStatus = up, spaces = listOf(lab)))
+        var space by mutableStateOf(spaceKey(lab))
+        compose.setContent { HerdrTheme { SpaceInnerScreen(snapshot, space, onBack = {}, onOpen = {}) } }
+        compose.onNodeWithText("这个空间里没有会话").assertIsDisplayed()
+
+        space = "name:没了"
+        compose.waitForIdle()
+        compose.onNodeWithText("这个空间已经不在了").assertIsDisplayed()
+
+        snapshot = snapshot.copy(connState = BridgeState.Connecting, listWaitedOut = true)
+        compose.waitForIdle()
+        compose.onNodeWithText("还没连上 Mac").assertIsDisplayed()
+        compose.onNodeWithText("这个空间已经不在了").assertDoesNotExist()
     }
 
     @Test

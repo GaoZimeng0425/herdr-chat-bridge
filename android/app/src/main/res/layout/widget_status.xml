@@ -7,7 +7,7 @@
      列表自带 6dp 底内距且 clipToPadding=false：滑到底时末行距底边 6dp，滑动中的行从底边裁掉；
      根布局 clipToOutline：滑到边缘的行按 16dp 圆角裁，不露方角。
      空态（无会话 / 从未连过）时列表 GONE、empty_text VISIBLE（同一布局两态复用）。
-     用色对齐 app 标准件：顶栏数据时刻 = DotLabel、空态 = EmptyState——承载正文的位置用
+     用色对齐 app 标准件：顶栏数据时刻 = DotLabel、空态文案同理——承载正文的位置用
      text-secondary，text-tertiary 在黑底上对比度只有约 3:1（06 票）。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"

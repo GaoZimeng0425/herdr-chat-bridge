@@ -158,7 +158,7 @@ class ChatStoreTest {
     }
 
     @Test
-    fun `作答失败 已处理则撤卡提示 其他失败留卡可重试`() {
+    fun `作答失败 已处理则撤卡不报错 其他失败留卡可重试`() {
         val store = ChatStore()
         store.open("tA")
         store.onEvent(BridgeEvent.PromptShown(permission("r1", "ls")))
@@ -171,13 +171,13 @@ class ChatStoreTest {
         store.markAnswerFailed("r1", alreadyHandled = true)
         assertNull(store.prompt)
         assertTrue(!store.promptAnswering)
-        assertEquals("这个确认已在别处处理", store.promptError)
+        assertNull(store.promptError)
         store.open("tA")
         assertNull(store.promptError)
     }
 
     @Test
-    fun `作答失败 服务端说清了原因的照说 其余是固定的一句 已处理的另说`() {
+    fun `作答失败 服务端说清了原因的照说 其余是固定的一句 已处理的不算失败`() {
         val store = ChatStore()
         store.open("tA")
         store.onEvent(BridgeEvent.PromptShown(permission("r1", "ls")))
@@ -219,7 +219,7 @@ class ChatStoreTest {
             alreadyHandled = true,
             error = io.grpc.StatusException(io.grpc.Status.ABORTED.withDescription("prompt_resolved: 该确认已被处理")),
         )
-        assertEquals("这个确认已在别处处理", store.promptError)
+        assertNull(store.promptError)
     }
 
     @Test

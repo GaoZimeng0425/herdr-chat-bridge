@@ -23,6 +23,17 @@ class OpenFailureTest {
     }
 
     @Test
+    fun terminalScreenReasonsReadAsPlainChinese() {
+        fun screen(status: Status, description: String) = screenFailureReason(StatusException(status.withDescription(description)))
+        assertEquals("连不上 Mac", screen(Status.UNAVAILABLE, "io exception"))
+        assertEquals("这个终端已经不在了", screen(Status.NOT_FOUND, "no_such_terminal: t1"))
+        assertEquals("Mac 一直没回应", screen(Status.DEADLINE_EXCEEDED, "deadline exceeded after 5s"))
+        // 说不成人话的带上状态码，查问题时有线索；不是 gRPC 报的错就不写原因
+        assertEquals("Mac 没能读出来（INTERNAL）", screen(Status.INTERNAL, "hc read: connection closed"))
+        assertEquals("", screenFailureReason(RuntimeException("boom")))
+    }
+
+    @Test
     fun timeoutHasAReasonToo() {
         assertEquals("一直没收到会话内容", openFailureReason(RuntimeException("打开会话超时")))
     }

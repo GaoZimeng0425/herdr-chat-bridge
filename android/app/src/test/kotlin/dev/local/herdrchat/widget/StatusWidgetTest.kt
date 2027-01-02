@@ -147,7 +147,7 @@ class StatusWidgetTest {
         assertEquals("android.permission.BIND_REMOTEVIEWS", info.permission)
     }
 
-    // —— 用色：承载正文的文字用 secondary（对齐 app 的 DotLabel / EmptyState）——
+    // —— 用色：承载正文的文字用 secondary（对齐 app 的 DotLabel）——
     // tertiary 在黑底上对比度只有约 3:1，06 票真机反馈「黑底 + 黑字什么都看不清」
 
     @Test

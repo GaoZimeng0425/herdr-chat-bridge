@@ -38,6 +38,7 @@ import dev.local.herdrchat.net.ToolDetail
 import dev.local.herdrchat.net.ToolDetailSection
 import dev.local.herdrchat.ui.CardAction
 import dev.local.herdrchat.ui.CardArea
+import dev.local.herdrchat.ui.EmptyCard
 import dev.local.herdrchat.ui.ErrorCard
 import dev.local.herdrchat.ui.HerdrIcons
 import dev.local.herdrchat.ui.SkeletonArea
@@ -50,7 +51,7 @@ import dev.local.herdrchat.ui.theme.Ty
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
-/** 详情页此刻的样子：还在取、取到了、取失败（可点按重试）。 */
+/** 详情页此刻的样子：还在取、取到了、取失败（报错卡，可重试）。 */
 sealed interface ToolDetailState {
     data object Loading : ToolDetailState
 
@@ -188,7 +189,7 @@ internal fun ToolDetailDialog(
 
 /**
  * 详情页的画面：顶栏是标准件 [ChatHeader]（返回 + 工具标签 +「工具名 · 状态」小字，右槽放「已复制」与复制钮），下面三态同一块地方——
- * 取的时候骨架屏、取到了分段正文、拿不到「点按重试」。与对话框承载分开，截图基线直接拍它。
+ * 取的时候骨架屏、取到了分段正文、拿不到是报错卡。与对话框承载分开，截图基线直接拍它。
  */
 @Composable
 internal fun ToolDetailContent(
@@ -236,7 +237,11 @@ internal fun ToolDetailContent(
         when (state) {
             ToolDetailState.Loading -> DetailSkeleton(Modifier.testTag(TOOL_DETAIL_LOADING_TAG))
             ToolDetailState.Failed -> CardArea { ErrorCard(TOOL_DETAIL_FAILED, action = CardAction("重试", onRetry)) }
-            is ToolDetailState.Loaded -> Sections(detail!!)
+            is ToolDetailState.Loaded -> if (state.detail.sections.isEmpty()) {
+                CardArea { EmptyCard("这次调用没有内容", detail = "没有参数，也没有结果", icon = HerdrIcons.ToolOther) }
+            } else {
+                Sections(state.detail)
+            }
         }
     }
 }

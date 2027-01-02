@@ -3,6 +3,18 @@ version: 1.1
 name: herdr chat
 platforms: [android, ios(最小闭环，不跟新功能)]
 source-of-truth: "android/app/src/main/kotlin/dev/local/herdrchat/ui/theme/Theme.kt 与本表同步修改；ios/HerdrChat/App/Theme.swift 只跟基础 token——会话页消息样式（md-*）只落 Android（2026-11-28 拍板）"
+colors:
+  bg: "#000000"                  # 纯黑底（Grok 风，无分割线，留白分组）
+  surface-row: "#17171B"         # 卡片底（行卡片、报错卡 / 空白卡的大卡）
+  surface-emphasis: "#1F1F24"    # 抬升一档的底：头像底、状态卡的图标圆底与横条（Theme.kt C.Surf2）
+  surface-sheet: "#131316"       # 底部抽屉 / 确认卡底
+  tint: "#7AB6FF"                # 唯一强调色，不大面积使用
+  state-ok: "#4ADE80"            # 状态色的用处见总规矩 5
+  state-warn: "#FBBF24"
+  state-err: "#F87171"
+  text-primary: "#F4F4F5"
+  text-secondary: "#9B9BA3"
+  text-tertiary: "#5F5F66"       # 分组标题 / 占位 / 时间
   button-primary: "#F4F4F5"      # 主按钮/发送键 = 浅底黑字（Grok 标志）
   on-button-primary: "#000000"
   press-overlay: "#14FFFFFF"     # 按压态均匀纯色叠层（白 8%；HerdrTheme 统一覆写 LocalIndication，替代 Android 12+ 系统噪点波纹）
@@ -181,16 +193,16 @@ components:
   agent-badge: "agent 小角标（Common.kt AgentBadge，agent-adapters 02）：16dp 近白圆底（text-primary）+ 黑色（bg）agent 图形 11dp——Claude Code 星芒 / opencode 方框 / omp π（三家官方图形，单色化；`res/drawable/agent_badge_*.xml`）——叠在 36dp 头像右下角、右 / 下各出血 2dp。只有手机认得的种类（`AgentKind`：claude-code / omp / opencode）才叠；搜索行复用会话卡所以同样有。底与图形都是固定色、不跟卡片底色走：在身份色头像上和暗色卡片上对比度都在 17:1 以上。不是按钮、没有按压态"
   composer-status: "输入框下面的状态行（ui/chat/ComposerStatusLine.kt；2027-01-01 用户定「Composer 下面也可以加一些 status」，取代原先头部第二行里的那几样）：一行 11sp secondary、行高 14sp 的小字，左边模型 · effort（bridge 给的原值）· 上下文用量短条（`UsageBar`，固定 usage-chip-bar 46×5dp 全圆，绿 / 黄 / 红同一套分档）· 已用百分比，右边账户额度「5h 7%」「7d 76%」（认得的窗口都列；用到 80% 起字转 err 色）；各项之间 composer-status-gap。左右外距 composer-status-side、距底 composer-status-bottom，整行可点（内距 composer-status-pad，按压裁进 `rounded.child-row`）：打开会话信息抽屉（`session-info-sheet`）。放不下时先省略模型名，其余按内容定宽。缺哪项不显示哪项，一项都没有整行不出；额度是 Claude 账户的，别的 agent 不显示。键盘弹着时收起，确认卡盖住输入栏时也不出。内容是纯函数 `sessionStatusFor`（chat/SessionStatus.kt）与 `usageBriefsFor`（chat/AccountUsageModel.kt）。读屏只在条上念一次「上下文已用 N%」"
   harness-logo: "harness logo（Common.kt HarnessLogo）：标一条会话是哪个 agent 跑的的品牌图形，品牌色原样、不带底、不上色，等比放进 spacing.harness-logo 20dp 的方块——Claude Code（橙色方块图形）与 opencode（白框 + 灰内框，深色底那一版）取自 svgl.app，omp（近白 π + 橙色插头）svgl 上没有、用 omp 仓库的官方图形（`res/drawable/logo_*.xml`）。只有手机认得的种类（`AgentKind`）才有。与 `agent-badge` 是同一批种类的另一套用法：那个是列表头像上的单色小角标，底与图形都是固定色；放在会话页头部标题块的最左边、跟标题同一行顶对齐（chat-header 的 `harness` 槽）。不是按钮、没有按压态"
-  adapter-notice: "会话页看不到内容时的居中提示（agent-adapters 01 / 02，ChatScreen 消息区）：bridge 报的适配器状态为缺省 / 没报到 / 不可用时整串为空，消息区正中一张 `error-card`「看不到内容」，说明里写是哪条会话、要做什么（`adapterNotice`：缺省 = 这种 agent 还没接入；没报到 / 不可用 = 按 agent 种类给要做的事）。适配器状态还有一种「版本旧」（mods-outdated）：那条会话历史照常、实时不完整，不出这个居中提示——进入时经 `AppToast` 提示一次（`outdatedModsNotice`，只有 Claude Code 出），换到同类会话再提示；看着会话的中途才得知版本不符（Mods 的心跳后到）时，这条流以会话换了收尾、重开后状态翻成版本旧，提示当场弹。同一个位置的「空会话 · 从手机发第一句」（同为 secondary，2026-12-04 从 tertiary 提上来）只留给真的还没有消息的会话（2026-12-04 用户真机反馈：opencode 正在干活，不能被说成空会话）"
+  adapter-notice: "会话页看不到内容时的居中提示（agent-adapters 01 / 02，ChatScreen 消息区）：bridge 报的适配器状态为缺省 / 没报到 / 不可用时整串为空，消息区正中一张 `error-card`「看不到内容」，说明里写是哪条会话、要做什么（`adapterNotice`：缺省 = 这种 agent 还没接入；没报到 / 不可用 = 按 agent 种类给要做的事）。适配器状态还有一种「版本旧」（mods-outdated）：那条会话历史照常、实时不完整，不出这个居中提示——进入时经 `AppToast` 提示一次（`outdatedModsNotice`，只有 Claude Code 出），换到同类会话再提示；看着会话的中途才得知版本不符（Mods 的心跳后到）时，这条流以会话换了收尾、重开后状态翻成版本旧，提示当场弹。同一个位置的 `empty-card`「空会话」只留给真的还没有消息的会话（2026-12-04 用户真机反馈：opencode 正在干活，不能被说成空会话）"
   fading-edges: "列表上下缘渐隐 modifier（Offscreen+DstIn 真 mask 不依赖背景色；android-pad 03 票；聊天消息列表同挂 05 票）"
   floating-tab-bar: "悬浮玻璃胶囊 Tab 栏（android-pad 05 票，用户拍板 liquid glass 悬浮形态）：底部居中不贴底不贴左右、列表穿行其下、选中项=chip 语言浅底黑字小胶囊；pad 双栏左栏底部胶囊行同款复用（02 票）。角标槽（parity-1-discover 05）：tab 文字右侧 6dp 一枚 `tab-badge`，Inbox 格 = 「需要你」组条数，为 0 不出；选中态与无障碍语义（Role.Tab + 选中/未选中）不变，角标另报「N 个需要你」"
   tab-badge: "胶囊 tab 角标（parity-1-discover 05）：状态红底（`C.Err` #F87171）+ 黑字（on-button-primary）10.5sp semibold、全圆、最小 tab-badge-min、左右内距 4dp；>99 显「99+」。红色 = 「需要你」的状态色，见总规矩 5 的例外"
   top-banner: "顶部横幅（parity-1-discover 05）：挂在根布局顶部全局插槽（`TopSlotHost`，内容来自应用状态；演示条之后同挂这里），悬浮于整屏之上不挤压内容、pad 横跨两栏；外距 banner-outer。卡形 = row-card 16dp 圆角 + glass.veil 底 + glass.stroke 描边（与胶囊同材质，背后有内容但不走 Haze）；内容 = 36dp 空间头像（与会话卡同一件 SpaceAvatar）+ 标题（row-title 单行省略）/ 事件文案（row-sub：「需要你」「出错了，需要你」「完成了」）+ 右侧 8dp 状态点（需要你 / 出错 红、完成 绿）。整卡可点 = 打开该会话并消失，按压裁进圆角；5 秒自动消失；同一时刻只一条，新来的替换旧的；无动画（瞬现瞬隐）"
-  glass-pill: "玻璃胶囊控件材质（Common.kt `Modifier.pillGlass`；2026-12-02 用户拍板「button 和 tab 都改成玻璃胶囊」的第一步——只换皮不动结构）：clip → 半透明提亮底（glass.pill-fill）→ 1dp 发丝描边（glass.pill-stroke），按压反馈裁进胶囊（总规矩 7）。单行的用全圆 `pill`（确认卡作答键与读屏选项、设置「断开连接」、引导页「连接」、扫码页「手动输入」），输入坞用 `input-field`（命令面板打开时合成同一个胶囊的上半截，中间的发丝线也用 `glass.pill-stroke`）、多行的选择题选项行与文本框用 `confirm-choice`。不走 Haze——这些控件背后没有内容。主按钮（发送键 / 选中 tab / 引导页「扫码配对」/ 终端页「重试」）仍浅底黑字；Tab 栏外层已是玻璃胶囊，里面的 tab 不单独套玻璃（套了只是多盖一层黑）。第二步（输入栏浮到消息列表之上、真模糊）另立票"
-  error-card: "报错卡（ui/StatusCard.kt `ErrorCard`，2027-01-02 用户定「报错有报错卡」，规矩见总规矩 8）：err 色警告图标 + 标题（出了什么事）+ 说明（原因 / 怎么办，可无）+ 键（「重试」等，可无）。大卡 = 整区居中（`CardArea`，装不下可滚）、最宽 status-card-max、surface-row 底 + row-card 圆角、内距 20×22，图标 20dp 放在 status-card-icon 圆底（surface-row-2）里，标题 14.5sp medium primary、说明 12.5sp secondary 居中折行，键 = 全圆浅底黑字。横条（compact）= 一行：surface-row-2 实心底、不描边（不和玻璃胶囊的按键混，也能直接压在正文上）+ row-card 圆角、内距 12×10，图标 16dp、标题 13sp、说明 11.5sp 靠左，键是右端 tint 字、整条可点。用在——大卡：列表连不上 Mac / hc 未连接 / 令牌不认、会话没打开成、看不到内容（`adapter-notice`）、终端读不到、工具详情拿不到、没有相机权限；横条：没更新成、命令清单拉取失败、内联改动拿不到、会话信息没取到、作答没送达、引导页连接失败、扫到的不是配对码"
-  empty-card: "空白卡（ui/StatusCard.kt `EmptyCard`，2027-01-02 用户定「空白有空白卡」）：形状、尺寸、大卡与横条两种同 `error-card`，只是图标换成说明这里该有什么的那枚（缺省收件箱）、secondary 色。用在——大卡：还没有会话、暂无空间、空间里没有会话 / 空间已经不在了、没有匹配的会话或空间、空会话、终端还没有输出、还没有用量数据、pad 右栏「从左侧选择一个会话」；横条：命令面板的「无可用命令」（带「刷新」）与「无匹配命令」"
+  glass-pill: "玻璃胶囊控件材质（Common.kt `Modifier.pillGlass`；2026-12-02 用户拍板「button 和 tab 都改成玻璃胶囊」的第一步——只换皮不动结构）：clip → 半透明提亮底（glass.pill-fill）→ 1dp 发丝描边（glass.pill-stroke），按压反馈裁进胶囊（总规矩 7）。单行的用全圆 `pill`（确认卡作答键与读屏选项、设置「断开连接」、引导页「连接」），输入坞用 `input-field`（命令面板打开时合成同一个胶囊的上半截，中间的发丝线也用 `glass.pill-stroke`）、多行的选择题选项行与文本框用 `confirm-choice`。不走 Haze——这些控件背后没有内容。主按钮（发送键 / 选中 tab / 引导页「扫码配对」/ 报错卡、空白卡大卡上的键）仍浅底黑字；Tab 栏外层已是玻璃胶囊，里面的 tab 不单独套玻璃（套了只是多盖一层黑）。第二步（输入栏浮到消息列表之上、真模糊）另立票"
+  error-card: "报错卡（ui/StatusCard.kt `ErrorCard`，2027-01-02 用户定「报错有报错卡」，规矩见总规矩 8）：err 色警告图标 + 标题（出了什么事）+ 说明（原因 / 怎么办，可无）+ 键（「重试」等，可无）。大卡 = 整区居中（`CardArea`，装不下可滚；有悬浮胶囊与「+」的列表页底部让出 list-clearance-with-fab）、最宽 status-card-max、surface-row 底 + row-card 圆角、内距 20×22，图标 20dp 放在 status-card-icon 圆底（surface-emphasis）里，标题 14.5sp medium primary、说明 12.5sp secondary 居中折行，键 = 全圆浅底黑字。横条（compact）= 一行：surface-emphasis 实心底、不描边（不和玻璃胶囊的按键混，也能直接压在正文上）+ row-card 圆角、内距 12×10，图标 16dp、标题 13sp、说明 11.5sp 靠左，键是右端 tint 字、整条可点。用在——大卡：列表连不上 Mac / hc 未连接 / 令牌不认、会话没打开成、看不到内容（`adapter-notice`）、终端读不到、工具详情拿不到、没有相机权限；横条：没更新成、命令清单拉取失败、内联改动拿不到、会话信息没取到、作答没送达（「已在别处处理」不是失败，走 `AppToast`）、引导页连接失败、扫到的不是配对码"
+  empty-card: "空白卡（ui/StatusCard.kt `EmptyCard`，2027-01-02 用户定「空白有空白卡」）：形状、尺寸、大卡与横条两种同 `error-card`，只是图标换成说明这里该有什么的那枚（缺省收件箱）、secondary 色。用在——大卡：还没有会话、暂无空间、空间里没有会话 / 空间已经不在了、没有匹配的会话或空间、空会话、终端还没有输出、这次调用没有内容、还没有用量数据、pad 右栏「从左侧选择一个会话」；横条：命令面板的「无可用命令」（带「刷新」）与「无匹配命令」"
   usage-chip: "账户用量小条（session-info 03）：Inbox 标题行右侧、连接状态之前；bridge 给过读数才出。全圆可点（按压裁进 pill），左 usage-chip-bar 进度条（context-bar-track 轨道，填充按用量分档：<50% 绿 / 50–80% 黄 / ≥80% 红，与上下文进度条同一套）+ 11.5sp secondary「5h 47%」+ tertiary 14dp 右箭头（HerdrIcons.Forward）；取 5 小时窗口，没有就取 7 天；重置时刻已过按 0% 算（本地钟每 30 秒重算，不向 bridge 取数）。点开进用量页"
-  usage-page: "用量页（session-info 03，取 parity-wireframe C4 的子集：整页推，不做线框里的刷新钮 / 套餐行 / 各会话上下文余量）：顶栏返回 + 「用量」；额度用完时顶部一行 15dp err 色警告图标（HerdrIcons.Warning）+ 13sp err 色「5 小时额度已用完，15:10 恢复」（隔天带日期）；SectionHeader「Claude 额度」下 5 小时 / 7 天各一行（14.5sp primary 标题 + 右侧 12.5sp secondary「47% · 1 小时 8 分后重置」，用完转 err 色；下面一条 usage-bar-height 全圆进度条，配色同 usage-chip）；一行 12sp tertiary「N 分钟前更新（来自 Claude Code 最近一次请求）」；SectionHeader「提醒」下「额度恢复时提醒我」开关行（`toggle-switch`，只存设置）。没有读数时 EmptyState。手机与 pad 都整页推（同 terminal-screen）"
+  usage-page: "用量页（session-info 03，取 parity-wireframe C4 的子集：整页推，不做线框里的刷新钮 / 套餐行 / 各会话上下文余量）：顶栏返回 + 「用量」；额度用完时顶部一行 15dp err 色警告图标（HerdrIcons.Warning）+ 13sp err 色「5 小时额度已用完，15:10 恢复」（隔天带日期）；SectionHeader「Claude 额度」下 5 小时 / 7 天各一行（14.5sp primary 标题 + 右侧 12.5sp secondary「47% · 1 小时 8 分后重置」，用完转 err 色；下面一条 usage-bar-height 全圆进度条，配色同 usage-chip）；一行 12sp tertiary「N 分钟前更新（来自 Claude Code 最近一次请求）」；SectionHeader「提醒」下「额度恢复时提醒我」开关行（`toggle-switch`，只存设置）。没有读数时 `empty-card`。手机与 pad 都整页推（同 terminal-screen）"
   search-box: "搜索框（parity-1-discover 04）：surface-row 底 + input-field 24dp 圆角整条裁形，左 16dp 放大镜（text-tertiary）+ 14sp 文字；两种形态同一外形——Inbox 标题下常驻的入口（只读，占位「搜索会话、空间、目录」，整条可点进搜索页）与搜索页顶部的输入框（返回钮 + 输入框，进页自动聚焦弹键盘，回车只收起键盘，有词时右端圆形清除钮，按压裁进圆角）"
   space-row: "空间行（RowCard 消费者，Spaces 页与搜索页空间组共用）：空间头像 + 名 + 「N 个会话 · M 个终端 · 最热状态」/ 空空间置灰「M 个终端 · 没有在跑的会话」+ 最热状态点 + ›"
   loading-toast: "浮动的加载提示（ui/StatusCard.kt `LoadingToast`，总规矩 8）：压在内容上方居中的一颗玻璃胶囊（`glass.veil` 底 + `glass.stroke` 描边、全圆、距顶 8、内距 14×8），16dp tint 转圈 + 13sp secondary 说明；不占排版，出现 / 消失不挤内容。用在会话页消息区顶部：「正在加载历史消息…」「更新中…」，以及新建的会话等启动时骨架屏上的「正在启动 Claude Code…」"
@@ -240,7 +252,7 @@ components:
 
 1. **新 UI 一律优先组装 §Components 标准件**（Common.kt + RowCard.kt）；
    标准件覆盖不了的形态，**先补本表再造，不私开同义新件**。
-2. **卡片底色统一 `surface-row`**——不用底色区分强调；强调只靠分组位置 + 状态点。
+2. **卡片底色统一 `surface-row`**——不用底色区分强调；强调只靠分组位置 + 状态点。唯一例外：嵌在面板 / 抽屉里、压在正文上的报错卡与空白卡横条用 `surface-emphasis`（它们底下的面已经接近 `surface-row`，同色看不出边界）。
 3. **不用分割线**——分组靠留白 + SectionHeader。
 4. **tint 只做点缀**（勾/spinner/链接），不大面积铺；主按钮一律浅底黑字，次级按钮与选项一律玻璃胶囊（`glass-pill`，2026-12-02 用户拍板）。
 5. 状态色只用在 ≤8dp 的小点与圆环、用量进度条（`UsageBar`：账户用量小条、用量页的窗口条、会话页输入框下面的上下文条，同一套分档；会话卡的上下文用量自 moshi-parity 04 起画成同分档的 `context-ring`，不走 UsageBar）、用量页额度用完的警告行与用完窗口的百分比（err，session-info 03）、会话页状态行里用到 80% 起的额度（err，`composer-status`）、会话信息抽屉里「跳过所有确认」的权限模式值（err，session-info 02）、报错卡的警告图标（err，`error-card`）、以及胶囊 Inbox 格的「需要你」计数角标（`tab-badge`）上。会话页消息件有几处例外，
@@ -303,7 +315,7 @@ Grok（xAI app）的简洁语法：纯黑底、大间距、16-22 圆角、AI 输
 - **HarnessLogo**（`ui/Common.kt`）：harness 品牌图形（品牌色原样、不带底），见 frontmatter `harness-logo`；会话页经 chat-header 的
   `harness` 槽放在标题块最左边、跟标题同一行。**ComposerStatusLine**（`ui/chat/ComposerStatusLine.kt`，见 frontmatter
   `composer-status`）是输入框下面的状态行，内容 = 纯函数 `chat/SessionStatus.kt` 与 `usageBriefsFor`。
-- **adapter-notice**（`chat/AdapterNotice.kt` + ChatScreen 消息区居中占位）：会话页看不到内容时的提示行，见 frontmatter `adapter-notice`；「版本旧」不走它，走 `AppToast` 进入时提示一次（`outdatedModsNotice`）。
+- **adapter-notice**（`chat/AdapterNotice.kt` + ChatScreen 消息区居中占位）：会话页看不到内容时的报错卡，见 frontmatter `adapter-notice`；「版本旧」不走它，走 `AppToast` 进入时提示一次（`outdatedModsNotice`）。
 - **SpaceRow**（`ui/SpacesScreen.kt`）：空间行，Spaces 页与搜索页共用，见 frontmatter `space-row`。
 - **ScreenHeader / SectionHeader / DotLabel / Tag / IconBadge / SegmentedChoice / ToggleSwitch**（`ui/Common.kt`）：
   见 frontmatter。SectionHeader 间距单点 18dp（历史三处 20/16/24 不一致已收编）；
@@ -477,7 +489,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
   右端一枚来源胶囊小签（`tag` 的胶囊形态）
   （`builtin`→`内置`、`plugin`→`插件`、`user`→`技能`、`mcp`→`MCP`）；过滤 = 前缀>子串；**点选 = 补全名字不提交**
   （参数补完手动发）；失败 = `error-card` 横条、没有命令 = `empty-card` 横条，都可点重试。**清单按会话上报**（命令随会话而异），所以空态提示必须点名「这条会话」：
-  「这条会话还没上报命令清单：在它的终端里敲 /reload-plugins，几秒后点这里」（2026-12-03 实锤——写成「需装 Mods」会让用户去拨 Mods 开关、
+  「这条会话还没上报命令清单：在它的终端里敲 /reload-plugins，几秒后点刷新」（2026-12-03 实锤——写成「需装 Mods」会让用户去拨 Mods 开关、
   在别的会话里重载）。
 - **快捷 chips 行（收藏胶囊）已删**（2026-12-03 用户拍板删除）：不再在输入栏上方显示收藏胶囊行，面板条目不再长按收藏。
 
@@ -492,7 +504,7 @@ core:ui 放跨 feature 组合件。映射到本仓（单 module）：
 - ✅ 空间/终端数等弱信息用 secondary 小字；❌ 不给它们彩色
 - ✅ 未知/无值安静留空；❌ 不写「未知 / —」占位
 - ✅ 主按钮浅底黑字；❌ 蓝底大按钮（tint 沉淀给系统层）
-- ✅ 次级按钮 / 选项用玻璃胶囊 `glass-pill`；❌ 再新开 Surf2 实心按钮（2026-12-02）
+- ✅ 次级按钮 / 选项用玻璃胶囊 `glass-pill`；❌ 再新开 Surf2 实心按钮（2026-12-02；报错卡 / 空白卡的横条是卡不是按钮，键只是右端那个 tint 字）
 - ❌ 不加分割线、不给强调组换底色（2026-11-20 两次拍板否决）
 - ✅ 按压/涟漪被圆角裁住（clip 先于 clickable / 用标准件）；❌ 直角反馈盖圆角卡（2026-11-21）
 

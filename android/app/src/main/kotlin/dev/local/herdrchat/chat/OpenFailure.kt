@@ -23,3 +23,14 @@ fun openFailureReason(error: Throwable): String {
         else -> "没打开（${status.code}）"
     }
 }
+
+/** 终端画面没读成时给用户看的原因；说不出来是空串。 */
+fun screenFailureReason(error: Throwable): String {
+    val code = error.grpcStatus()?.code ?: return ""
+    return when (code) {
+        Status.Code.UNAVAILABLE -> "连不上 Mac"
+        Status.Code.NOT_FOUND -> "这个终端已经不在了"
+        Status.Code.DEADLINE_EXCEEDED -> "Mac 一直没回应"
+        else -> "Mac 没能读出来（$code）"
+    }
+}

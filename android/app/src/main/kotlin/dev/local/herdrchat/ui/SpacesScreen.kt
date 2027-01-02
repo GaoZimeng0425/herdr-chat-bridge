@@ -105,13 +105,15 @@ fun SpaceInnerScreen(snapshot: Snapshot, space: String, onBack: () -> Unit, onOp
             }
             Text(target?.name ?: "空间", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         }
-        if (snapshot.spaces.isEmpty()) {
-            // 进程被回收后直接恢复到这一页：列表还没来，不留空白
-            NoSessionsState(snapshot)
-        } else if (target == null) {
-            CardArea { EmptyCard("这个空间已经不在了", icon = HerdrIcons.Spaces) }
-        } else if (groups.isEmpty()) {
-            CardArea { EmptyCard("这个空间里没有会话", detail = "点右下角的 + 新建一个") }
+        if (groups.isEmpty()) {
+            // 进程被回收后直接恢复到这一页时列表还没来；断着线时手上的列表是旧的，也不能说「不在了」
+            NoSessionsState(snapshot) {
+                if (target == null && snapshot.spaces.isNotEmpty()) {
+                    EmptyCard("这个空间已经不在了", icon = HerdrIcons.Spaces)
+                } else {
+                    EmptyCard("这个空间里没有会话", detail = "点右下角的 + 新建一个")
+                }
+            }
         } else {
             LazyColumn(
                 modifier = Modifier.fadingEdges(),

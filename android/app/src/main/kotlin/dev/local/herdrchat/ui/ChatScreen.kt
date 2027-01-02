@@ -468,7 +468,7 @@ fun ChatScreen(
             }
             val pending = snapshot.prompt
             if (pending == null && snapshot.promptError != null) {
-                // 卡已撤（多半别处先答了）：提示挂在卡外，后到的设备也看得见
+                // 没答成、卡又撤了（多半别处答了）：原因还要看得到
                 ErrorCard(snapshot.promptError, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), compact = true)
             }
             if (pending != null) {
@@ -1042,7 +1042,7 @@ internal fun DockedConfirmPreview() {
                         description = "清理并重新构建",
                     ),
                 ),
-                error = "这个确认已在别处处理",
+                error = "作答没送达，请重试",
                 onAnswer = { _, _ -> },
                 onAnswerQuestion = { _, _ -> },
             )

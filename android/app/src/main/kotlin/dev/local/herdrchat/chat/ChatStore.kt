@@ -387,12 +387,12 @@ class ChatStore {
         answeringPromptId = requestId
     }
 
-    /** 作答失败：已被别处处理（alreadyHandled）→ 撤卡并提示；其他失败 → 卡留着，提示服务端给的原因（没给 = 可重试）。 */
+    /** 作答失败：已被别处处理（alreadyHandled）→ 撤卡、不算失败（由调用方说一声）；其他失败 → 卡留着，提示服务端给的原因（没给 = 可重试）。 */
     fun markAnswerFailed(requestId: String, alreadyHandled: Boolean, error: Throwable? = null) {
         if (answeringPromptId == requestId) answeringPromptId = null
         if (alreadyHandled) {
             prompts = prompts.filterNot { it.requestId == requestId }
-            promptError = "这个确认已在别处处理"
+            promptError = null
         } else {
             promptError = answerFailureText(error)
         }

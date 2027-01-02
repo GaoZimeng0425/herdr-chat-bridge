@@ -272,14 +272,13 @@ fun IconBadge(icon: ImageVector, contentDescription: String?, modifier: Modifier
     }
 }
 
-/** 一个会话都没有时整区的状态（Inbox、搜索页、空间内页共用）：列表还在来的路上是骨架屏，连不上是报错卡，真没有是空白卡。 */
+/** 一个会话都没有时整区的状态（Inbox、搜索页、空间内页共用）：列表还在来的路上是骨架屏，连不上是报错卡，真没有才是空白卡 [empty]。 */
 @Composable
-fun NoSessionsState(snapshot: Snapshot) {
-    if (snapshot.listPending) {
-        SessionListSkeleton()
-    } else {
-        ListCard(snapshot) { EmptyCard("还没有会话", detail = "Herdr 里没有在跑的 Claude Code、omp 或 opencode") }
-    }
+fun NoSessionsState(
+    snapshot: Snapshot,
+    empty: @Composable () -> Unit = { EmptyCard("还没有会话", detail = "Herdr 里没有在跑的 Claude Code、omp 或 opencode") },
+) {
+    if (snapshot.listPending) SessionListSkeleton() else ListCard(snapshot, empty)
 }
 
 /** 一个空间都没有时整区的状态：同 [NoSessionsState]；连上了、hc 也在，才说「暂无空间」。 */
@@ -294,7 +293,7 @@ fun NoSpacesState(snapshot: Snapshot) {
 
 /** 列表为什么是空的：连接有问题就是报错卡，没问题才是 [empty]。 */
 @Composable
-private fun ListCard(snapshot: Snapshot, empty: @Composable () -> Unit) = CardArea {
+private fun ListCard(snapshot: Snapshot, empty: @Composable () -> Unit) = CardArea(bottom = S.listClearanceWithFab) {
     when {
         snapshot.connState == BridgeState.Ready && snapshot.bridgeStatus?.hcConnected == false ->
             ErrorCard("hc 未连接", detail = "到 Mac 上检查 Herdr 是否在运行")

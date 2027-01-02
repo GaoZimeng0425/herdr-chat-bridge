@@ -192,6 +192,30 @@ class ChatScreenToolDetailTest {
     }
 
     @Test
+    fun `详情里什么都没有 说清楚不留白`() {
+        show(load = { _, _ -> detail.copy(sections = emptyList()) })
+        openDetail()
+        compose.onNodeWithText("这次调用没有内容").assertIsDisplayed()
+    }
+
+    @Test
+    fun `内联改动拿不到是报错卡 点重试再取`() {
+        var calls = 0
+        val edit = Part.Tool(toolUseId = "call-2", name = "Edit", summary = "改一行", result = ToolResult(ok = true))
+        show(tools = listOf(edit), load = { _, _ ->
+            calls++
+            if (calls == 1) error("连不上") else detail.copy(sections = listOf(ToolDetailSection(ToolDetailSection.Kind.Diff, "改动", "+新的一行")))
+        })
+        compose.onNodeWithText("改一行").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(TOOL_DETAIL_FAILED).assertIsDisplayed()
+        compose.onNodeWithText("重试").performClick()
+        compose.waitForIdle()
+        assertEquals(2, calls)
+        compose.onNodeWithText("+新的一行").assertIsDisplayed()
+    }
+
+    @Test
     fun `复制钮把整份详情放进剪贴板`() {
         show(load = { _, _ -> detail })
         openDetail()

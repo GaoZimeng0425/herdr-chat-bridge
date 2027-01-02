@@ -111,7 +111,7 @@ fun SearchScreen(
             if (query.isBlank() || noData) {
                 NoSessionsState(snapshot)
             } else {
-                CardArea { EmptyCard("没有匹配的会话或空间", detail = "换个词试试", icon = HerdrIcons.Search) }
+                CardArea(bottom = S.listClearance) { EmptyCard("没有匹配的会话或空间", detail = "换个词试试", icon = HerdrIcons.Search) }
             }
         } else {
             LazyColumn(

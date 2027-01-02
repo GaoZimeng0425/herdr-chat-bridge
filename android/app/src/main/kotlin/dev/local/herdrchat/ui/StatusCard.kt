@@ -23,9 +23,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.ui.theme.C
@@ -40,11 +42,11 @@ import dev.local.herdrchat.ui.theme.S
 /** 卡上的那个键（重试 / 刷新 / 手动输入）。 */
 data class CardAction(val label: String, val onClick: () -> Unit)
 
-/** 整区摆一张卡：居中；键盘弹起、字号放大装不下时可以滚。 */
+/** 整区摆一张卡：居中；键盘弹起、字号放大装不下时可以滚。[bottom] = 底部让给悬浮件的高。 */
 @Composable
-fun CardArea(content: @Composable () -> Unit) {
+fun CardArea(bottom: Dp = 16.dp, content: @Composable () -> Unit) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 24.dp, top = 16.dp, end = 24.dp, bottom = bottom),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) { content() }
@@ -130,7 +132,7 @@ private fun FullCard(icon: ImageVector, tint: Color, title: String, detail: Stri
                     .padding(top = 16.dp)
                     .clip(S.pill) // 总规矩 7
                     .background(C.Light, S.pill)
-                    .clickable(onClick = action.onClick)
+                    .clickable(role = Role.Button, onClick = action.onClick)
                     .padding(horizontal = 28.dp, vertical = 11.dp),
             )
         }
@@ -145,7 +147,7 @@ private fun CompactCard(icon: ImageVector, tint: Color, title: String, detail: S
             .fillMaxWidth()
             .clip(S.rowCard) // 总规矩 7：裁形在 clickable 之前
             .background(C.Surf2, S.rowCard)
-            .then(if (action != null) Modifier.clickable(onClick = action.onClick) else Modifier)
+            .then(if (action != null) Modifier.clickable(role = Role.Button, onClick = action.onClick) else Modifier)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
