@@ -139,6 +139,7 @@ class SearchScreenBehaviorTest {
             HerdrTheme {
                 PadShell(
                     snapshot = snapshot,
+                    listFolders = null,
                     info = padWindowInfo(840f, 832f),
                     selected = null,
                     onSelect = { selected += it.terminal },

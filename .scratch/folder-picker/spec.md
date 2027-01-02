@@ -1,6 +1,6 @@
 # folder-picker — 新建空间时浏览 Mac 上的文件夹
 
-Status: in-progress
+Status: done
 
 2027-01-02 用户：「应该加一个选择文件夹的功能，现在只能选择以前加过的项目文件夹」。
 

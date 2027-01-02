@@ -1,7 +1,6 @@
 package dev.local.herdrchat.ui.chat
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -44,6 +42,7 @@ import dev.local.herdrchat.ui.HerdrIcons
 import dev.local.herdrchat.ui.SkeletonArea
 import dev.local.herdrchat.ui.SkeletonCodeLines
 import dev.local.herdrchat.ui.SkeletonText
+import dev.local.herdrchat.ui.TextAction
 import dev.local.herdrchat.ui.markdown.Mono
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
@@ -267,16 +266,7 @@ private val DetailSkeletonSections = listOf(listOf(0.7f, 0.46f), listOf(0.92f, 0
 @Composable
 private fun RetryLabel(text: String, onRetry: () -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(
-            text,
-            fontSize = Ty.labelSize,
-            color = C.T2,
-            modifier = Modifier
-                .testTag(TOOL_DETAIL_RETRY_TAG)
-                .clip(S.childRow)
-                .clickable(onClick = onRetry)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        )
+        TextAction(text, onRetry, Modifier.testTag(TOOL_DETAIL_RETRY_TAG))
     }
 }
 

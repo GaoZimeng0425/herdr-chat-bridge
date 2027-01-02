@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import dev.local.herdrchat.chat.FolderListing
+import dev.local.herdrchat.chat.ListFolders
 import dev.local.herdrchat.chat.NewSessionDraft
 import dev.local.herdrchat.chat.ToolVisibility
 import dev.local.herdrchat.chat.needsYouCount
@@ -202,7 +202,7 @@ private fun PhoneTabs(
     onKeepScreenOnChange: (Boolean) -> Unit = {},
     createSheet: CreateSheetUi = CreateSheetUi(),
     onOpenCreate: () -> Unit = {},
-    listFolders: (suspend (path: String) -> FolderListing)?,
+    listFolders: ListFolders?,
     onCreateSession: (NewSessionDraft) -> Unit = {},
     onDismissCreate: () -> Unit = {},
 ) {

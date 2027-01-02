@@ -53,6 +53,8 @@ struct FolderListerTests {
       folders: ["项目10", "项目2", ".git", "Some.app"], files: ["README.md"]
     ) { root in
       try FileManager.default.createSymbolicLink(atPath: root + "/链接", withDestinationPath: root + "/项目2")
+      try FileManager.default.createSymbolicLink(
+        atPath: root + "/应用链接", withDestinationPath: root + "/Some.app")
       let reply = try await listFolders(root)
       #expect(reply.path == root)
       #expect(reply.parent == (root as NSString).deletingLastPathComponent)
@@ -96,6 +98,8 @@ struct FolderListerTests {
       let error = try await failure(locked)
       #expect(error?.code == .failedPrecondition)
       #expect(error?.message.hasPrefix("folder_unreadable: ") == true)
+      let inside = try await failure(locked + "/里面")
+      #expect(inside?.message.hasPrefix("folder_unreadable: ") == true, "上级不让看，不能说成没有这个文件夹")
     }
   }
 

@@ -29,16 +29,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.chat.FolderBrowser
 import dev.local.herdrchat.chat.FolderBrowserUi
 import dev.local.herdrchat.chat.FolderListing
+import dev.local.herdrchat.chat.ListFolders
 import dev.local.herdrchat.ui.chat.ChatHeader
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
@@ -56,7 +61,7 @@ internal fun BrowseFoldersRow(modifier: Modifier = Modifier, onClick: () -> Unit
 @Composable
 internal fun FolderPicker(
     start: String,
-    listFolders: suspend (path: String) -> FolderListing,
+    listFolders: ListFolders,
     onBack: () -> Unit,
     onPick: (path: String) -> Unit,
 ) {
@@ -102,16 +107,23 @@ private fun FolderPickerBody(ui: FolderBrowserUi, onOpen: (String) -> Unit, onRe
         }
         ui.problem != null -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
             ProblemLine(ui.problem, onRetry)
-            TextAction("从个人文件夹开始") { onOpen("") }
+            TextAction("从个人文件夹开始", onClick = { onOpen("") })
         }
     }
+}
+
+/** 列表滚到头剩下的位移不往外传：不然拉到顶再往下拉会把整个抽屉拖关，填好的都没了。 */
+private object KeepScrollInside : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset = available
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = available
 }
 
 @Composable
 private fun FolderList(listing: FolderListing, onOpen: (String) -> Unit) {
     // 换了文件夹从头列，不留上一级滚到的位置
     key(listing.path) {
-        LazyColumn(Modifier.fillMaxSize().fadingEdges(top = 0.dp)) {
+        LazyColumn(Modifier.fillMaxSize().nestedScroll(KeepScrollInside).fadingEdges(top = 0.dp)) {
             if (listing.parent.isNotEmpty()) {
                 item(key = "..") { FolderRow("上一级", HerdrIcons.ExpandLess, deeper = false) { onOpen(listing.parent) } }
             }
@@ -175,17 +187,6 @@ private fun FolderRowsSkeleton() {
 
 @Composable
 private fun ProblemLine(reason: String, onRetry: () -> Unit) = TextAction("$reason · 点按重试", onRetry)
-
-@Composable
-private fun TextAction(text: String, onClick: () -> Unit) {
-    Text(
-        text,
-        fontSize = 13.sp,
-        color = C.T2,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.clip(S.childRow).clickable(onClick = onClick).padding(8.dp),
-    )
-}
 
 @Composable
 private fun Note(text: String) {

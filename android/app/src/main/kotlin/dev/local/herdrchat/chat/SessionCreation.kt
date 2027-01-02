@@ -59,11 +59,7 @@ fun NewSessionDraft.toRequest(): NewSessionRequest? {
 /** 把 bridge 的失败翻成一句给用户看的话：有原因就去掉机器前缀原样带，没有就按状态码说。 */
 internal fun createFailureReason(status: Status): String {
     status.description.orEmpty().removePrefix(CREATE_FAILED_PREFIX).removePrefix(BAD_REQUEST_PREFIX).trim().takeIf { it.isNotEmpty() }?.let { return it }
-    return when (status.code) {
-        Status.Code.UNIMPLEMENTED -> "Mac 上的 bridge 还是旧版，不支持新建会话"
-        Status.Code.UNAVAILABLE, Status.Code.DEADLINE_EXCEEDED -> "连不上 Mac，稍后再试"
-        else -> "没建成（${status.code}）"
-    }
+    return status.plainReason(outdated = "不支持新建会话", failed = "没建成")
 }
 
 /**

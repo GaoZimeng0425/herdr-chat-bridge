@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -67,6 +68,7 @@ import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.net.BridgeStatus
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
+import dev.local.herdrchat.ui.theme.Ty
 
 // —— 通用 UI 小组件（各屏共用，样式单点） ——
 
@@ -535,6 +537,18 @@ fun FloatingGlassButton(
             Icon(icon, contentDescription = null, tint = C.T2, modifier = Modifier.size(S.floatingGlyphIcon))
         }
     }
+}
+
+/** 可点的一句次要文字（DESIGN.md `text-action`，「… · 点按重试」这类）：按压裁进圆角（总规矩 7）。 */
+@Composable
+fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        fontSize = Ty.labelSize,
+        color = C.T2,
+        textAlign = TextAlign.Center,
+        modifier = modifier.clip(S.childRow).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+    )
 }
 
 /**

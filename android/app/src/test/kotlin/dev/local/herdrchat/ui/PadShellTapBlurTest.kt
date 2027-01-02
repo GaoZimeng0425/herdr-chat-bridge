@@ -54,6 +54,7 @@ class PadShellTapBlurTest {
             HerdrTheme {
                 PadShell(
                     snapshot = snapshot,
+                    listFolders = null,
                     info = padWindowInfo(1280f, 832f),
                     selected = selected,
                     onSelect = {},
@@ -177,6 +178,7 @@ class PadShellTapBlurTest {
             HerdrTheme {
                 PadShell(
                     snapshot = snapshot,
+                    listFolders = null,
                     info = padWindowInfo(1280f, 832f),
                     selected = null,
                     onSelect = { selected += it.terminal },

@@ -36,6 +36,9 @@ data class FolderListing(
     fun child(name: String): String = if (path == "/") "/$name" else "$path/$name"
 }
 
+/** 按路径取 Mac 上一个文件夹，空串 = 个人文件夹。 */
+typealias ListFolders = suspend (path: String) -> FolderListing
+
 data class FolderBrowserUi(
     /** 屏上这个文件夹；往下点时它先留着，等新的到了再换。 */
     val listing: FolderListing? = null,
@@ -46,11 +49,11 @@ data class FolderBrowserUi(
     val problem: String? = null,
 )
 
-/** 在 Mac 的文件夹里一级一级走（folder-picker）。[load] 按路径取一个文件夹，空串 = 个人文件夹。 */
+/** 在 Mac 的文件夹里一级一级走（folder-picker）。*/
 class FolderBrowser(
     private val scope: CoroutineScope,
     private val skeletonAfterMs: Long = SKELETON_AFTER_MS,
-    private val load: suspend (path: String) -> FolderListing,
+    private val load: ListFolders,
 ) {
     private val _ui = MutableStateFlow(FolderBrowserUi())
     val ui: StateFlow<FolderBrowserUi> = _ui
@@ -95,9 +98,5 @@ private val FOLDER_PREFIXES = listOf("no_folder: ", "folder_unreadable: ", "fold
 internal fun folderFailureReason(status: Status): String {
     val said = status.description.orEmpty()
     FOLDER_PREFIXES.firstOrNull(said::startsWith)?.let { return said.removePrefix(it) }
-    return when (status.code) {
-        Status.Code.UNIMPLEMENTED -> "Mac 上的 bridge 还是旧版，不能浏览文件夹"
-        Status.Code.UNAVAILABLE, Status.Code.DEADLINE_EXCEEDED -> "连不上 Mac，稍后再试"
-        else -> "没打开（${status.code}）"
-    }
+    return status.plainReason(outdated = "不能浏览文件夹", failed = "没打开")
 }

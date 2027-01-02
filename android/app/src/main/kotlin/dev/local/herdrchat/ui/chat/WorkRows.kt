@@ -66,6 +66,7 @@ import dev.local.herdrchat.ui.AppToast
 import dev.local.herdrchat.ui.HerdrIcons
 import dev.local.herdrchat.ui.SkeletonArea
 import dev.local.herdrchat.ui.SkeletonCodeLines
+import dev.local.herdrchat.ui.TextAction
 import dev.local.herdrchat.ui.markdown.MarkdownContent
 import dev.local.herdrchat.ui.markdown.Mono
 import dev.local.herdrchat.ui.markdown.mdShimmer
@@ -235,15 +236,7 @@ private fun InlineDiff(load: suspend () -> ToolDetail, onOpenFull: (() -> Unit)?
             ToolDetailState.Loading -> Box(Modifier.diffFrame()) {
                 SkeletonArea("加载中…") { SkeletonCodeLines(DiffSkeletonLines, raised = true) }
             }
-            ToolDetailState.Failed -> Text(
-                "拿不到这次调用的详情 · 点按重试",
-                fontSize = Ty.labelSize,
-                color = C.T2,
-                modifier = Modifier
-                    .clip(S.childRow) // 总规矩 7
-                    .clickable { attempt++ }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            )
+            ToolDetailState.Failed -> TextAction("拿不到这次调用的详情 · 点按重试", onClick = { attempt++ })
             is ToolDetailState.Loaded -> if (diffs.isNotEmpty()) {
                 val scroll = rememberScrollState()
                 Column(

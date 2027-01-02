@@ -28,7 +28,7 @@ enum FolderListerError: Error, Equatable, CustomStringConvertible {
 /// 看 Mac 上一个文件夹里有哪些子文件夹。
 ///
 /// 系统第一次让 bridge 看「文稿」「桌面」这类文件夹时会弹窗，答之前读目录的调用一直不返回：
-/// 所以读放在自己的线程上，到点就先回 ``FolderListerError/timedOut``（那次读等答了弹窗自己结束）。
+/// 所以每次读都单开一条线程（不占公用的线程池，卡住几条也不耽误计时和别的请求），到点就先回 ``FolderListerError/timedOut``（那次读等答了弹窗自己结束）。
 struct FolderLister: Sendable {
   static let limit = 1000
 
@@ -38,7 +38,7 @@ struct FolderLister: Sendable {
   func list(_ path: String) async throws -> FolderListing {
     try await withCheckedThrowingContinuation { continuation in
       let reply = FirstReply(continuation)
-      DispatchQueue.global(qos: .userInitiated).async {
+      Thread.detachNewThread {
         reply.settle(Result { try read(path) })
       }
       DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeout) {
@@ -51,7 +51,9 @@ struct FolderLister: Sendable {
     let files = FileManager.default
     let url = URL(filePath: path, directoryHint: .isDirectory).standardizedFileURL
     let folder = url.path(percentEncoded: false)
-    guard isFolder(folder) else { throw FolderListerError.notFound }
+    guard isFolder(folder) else {
+      throw isForbidden(folder) ? FolderListerError.unreadable : FolderListerError.notFound
+    }
     let names: [String]
     do {
       names = try files.contentsOfDirectory(atPath: folder)
@@ -72,8 +74,16 @@ struct FolderLister: Sendable {
   /// 是文件夹（指向文件夹的链接也算），没被系统标成隐藏，也不是 .app 这类包。
   private static func isListed(_ url: URL) -> Bool {
     guard isFolder(url.path(percentEncoded: false)) else { return false }
-    let values = try? url.resourceValues(forKeys: [.isHiddenKey, .isPackageKey])
-    return values?.isHidden != true && values?.isPackage != true
+    let isHidden = try? url.resourceValues(forKeys: [.isHiddenKey]).isHidden
+    // 是不是包要看链接指向的那个：系统不替我们跟过去
+    let isPackage = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isPackageKey]).isPackage
+    return isHidden != true && isPackage != true
+  }
+
+  /// 看不到是因为没权限（上级锁着），不是不存在。
+  private static func isForbidden(_ path: String) -> Bool {
+    var info = stat()
+    return stat(path, &info) != 0 && (errno == EACCES || errno == EPERM)
   }
 
   private static func isFolder(_ path: String) -> Bool {

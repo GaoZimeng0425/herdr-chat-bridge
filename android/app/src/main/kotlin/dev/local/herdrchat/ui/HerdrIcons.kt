@@ -4,7 +4,7 @@ package dev.local.herdrchat.ui
  * 图标收口（DESIGN.md 组件组织 3）：组合代码不散落 glyph 字符串；
  * 存量文字图标（✋/⋯）随 2026-11-21 会话页输入栏范式化移除/替换。
  *
- * 图标全在 [IconVectors]（32 枚，从 AndroidX 图标库搬进来的路径数据）。应用不依赖任何 Material 图标库
+ * 图标全在 [IconVectors]（33 枚，从 AndroidX 图标库搬进来的路径数据）。应用不依赖任何 Material 图标库
  * （2026-12-20：全量图标库要占约 24 MB 代码，material3 本身也不带图标库）。这里只管「哪个名字是哪枚」。
  */
 object HerdrIcons {

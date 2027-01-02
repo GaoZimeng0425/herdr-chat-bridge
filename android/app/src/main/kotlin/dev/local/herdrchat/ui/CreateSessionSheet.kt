@@ -35,7 +35,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.local.herdrchat.chat.FolderListing
+import dev.local.herdrchat.chat.ListFolders
 import dev.local.herdrchat.chat.NEW_SPACE
 import dev.local.herdrchat.chat.NewSessionDraft
 import dev.local.herdrchat.chat.projectDir
@@ -70,7 +70,7 @@ internal const val FIRST_MESSAGE_HINT = "想让 Claude 先做什么（可选）"
 fun CreateSessionSheet(
     ui: CreateSheetUi,
     spaces: List<Space>,
-    listFolders: (suspend (path: String) -> FolderListing)?,
+    listFolders: ListFolders?,
     onDismiss: () -> Unit,
     onCreate: (NewSessionDraft) -> Unit,
 ) {
@@ -95,7 +95,7 @@ fun BoxScope.CreateSessionEntry(
     ui: CreateSheetUi,
     spaces: List<Space>,
     /** 看 Mac 上一个文件夹里的子文件夹（folder-picker）；null = 不给浏览入口（预览 / 测试）。必传：漏接时编译即报。 */
-    listFolders: (suspend (path: String) -> FolderListing)?,
+    listFolders: ListFolders?,
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
     onCreate: (NewSessionDraft) -> Unit,
@@ -118,7 +118,7 @@ internal fun CreateSessionContent(
     spaces: List<Space>,
     preset: String?,
     submitting: Boolean,
-    listFolders: (suspend (path: String) -> FolderListing)?,
+    listFolders: ListFolders?,
     onCreate: (NewSessionDraft) -> Unit,
 ) {
     // 预选的空间得还在列表里（它可能已经没了）；面板每次打开都是新的，状态不从上次带过来
