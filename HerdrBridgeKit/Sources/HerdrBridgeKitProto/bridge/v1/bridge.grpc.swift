@@ -2620,7 +2620,7 @@ extension Bridge_V1_AgentsService {
         /// > 新建会话（new-space-and-session 01）：让 Mac 上的 Herdr 建一条新会话，回它的终端地址。
         /// > 放进现有空间 = 在那个空间里新开一个标签页，目录跟随该空间；新空间 = 连空间一起建（目录必填、名字可选，
         /// > 不填按目录名）。两种都在里面启动 Claude Code——启动命令与 Herdr 自己的「+」菜单一致，权限模式沿用用户自己的
-        /// > Claude 设置，bridge 不加任何权限参数。first_message 可选，随启动一起发。不切走 Mac 上正在看的空间。
+        /// > Claude 设置，bridge 不加任何权限参数。建会话不带第一句话，进了会话再说。不切走 Mac 上正在看的空间。
         /// > 成功只代表终端建了，不代表程序起对了：claude 启动即退时，手机上看到的是这条会话随即结束。
         /// > 新终端随后经 Watch 流的 updated 到达（一般先于本回复）。
         /// > 失败一律 FAILED_PRECONDITION（message 前缀 create_session_failed，原因在后）：Mac 上的 Herdr 窗口程序不在
@@ -2767,7 +2767,7 @@ extension Bridge_V1_AgentsService {
         /// > 新建会话（new-space-and-session 01）：让 Mac 上的 Herdr 建一条新会话，回它的终端地址。
         /// > 放进现有空间 = 在那个空间里新开一个标签页，目录跟随该空间；新空间 = 连空间一起建（目录必填、名字可选，
         /// > 不填按目录名）。两种都在里面启动 Claude Code——启动命令与 Herdr 自己的「+」菜单一致，权限模式沿用用户自己的
-        /// > Claude 设置，bridge 不加任何权限参数。first_message 可选，随启动一起发。不切走 Mac 上正在看的空间。
+        /// > Claude 设置，bridge 不加任何权限参数。建会话不带第一句话，进了会话再说。不切走 Mac 上正在看的空间。
         /// > 成功只代表终端建了，不代表程序起对了：claude 启动即退时，手机上看到的是这条会话随即结束。
         /// > 新终端随后经 Watch 流的 updated 到达（一般先于本回复）。
         /// > 失败一律 FAILED_PRECONDITION（message 前缀 create_session_failed，原因在后）：Mac 上的 Herdr 窗口程序不在
@@ -2913,7 +2913,7 @@ extension Bridge_V1_AgentsService {
         /// > 新建会话（new-space-and-session 01）：让 Mac 上的 Herdr 建一条新会话，回它的终端地址。
         /// > 放进现有空间 = 在那个空间里新开一个标签页，目录跟随该空间；新空间 = 连空间一起建（目录必填、名字可选，
         /// > 不填按目录名）。两种都在里面启动 Claude Code——启动命令与 Herdr 自己的「+」菜单一致，权限模式沿用用户自己的
-        /// > Claude 设置，bridge 不加任何权限参数。first_message 可选，随启动一起发。不切走 Mac 上正在看的空间。
+        /// > Claude 设置，bridge 不加任何权限参数。建会话不带第一句话，进了会话再说。不切走 Mac 上正在看的空间。
         /// > 成功只代表终端建了，不代表程序起对了：claude 启动即退时，手机上看到的是这条会话随即结束。
         /// > 新终端随后经 Watch 流的 updated 到达（一般先于本回复）。
         /// > 失败一律 FAILED_PRECONDITION（message 前缀 create_session_failed，原因在后）：Mac 上的 Herdr 窗口程序不在
@@ -3301,7 +3301,7 @@ extension Bridge_V1_AgentsService {
         /// > 新建会话（new-space-and-session 01）：让 Mac 上的 Herdr 建一条新会话，回它的终端地址。
         /// > 放进现有空间 = 在那个空间里新开一个标签页，目录跟随该空间；新空间 = 连空间一起建（目录必填、名字可选，
         /// > 不填按目录名）。两种都在里面启动 Claude Code——启动命令与 Herdr 自己的「+」菜单一致，权限模式沿用用户自己的
-        /// > Claude 设置，bridge 不加任何权限参数。first_message 可选，随启动一起发。不切走 Mac 上正在看的空间。
+        /// > Claude 设置，bridge 不加任何权限参数。建会话不带第一句话，进了会话再说。不切走 Mac 上正在看的空间。
         /// > 成功只代表终端建了，不代表程序起对了：claude 启动即退时，手机上看到的是这条会话随即结束。
         /// > 新终端随后经 Watch 流的 updated 到达（一般先于本回复）。
         /// > 失败一律 FAILED_PRECONDITION（message 前缀 create_session_failed，原因在后）：Mac 上的 Herdr 窗口程序不在
@@ -3506,7 +3506,7 @@ extension Bridge_V1_AgentsService {
         /// > 新建会话（new-space-and-session 01）：让 Mac 上的 Herdr 建一条新会话，回它的终端地址。
         /// > 放进现有空间 = 在那个空间里新开一个标签页，目录跟随该空间；新空间 = 连空间一起建（目录必填、名字可选，
         /// > 不填按目录名）。两种都在里面启动 Claude Code——启动命令与 Herdr 自己的「+」菜单一致，权限模式沿用用户自己的
-        /// > Claude 设置，bridge 不加任何权限参数。first_message 可选，随启动一起发。不切走 Mac 上正在看的空间。
+        /// > Claude 设置，bridge 不加任何权限参数。建会话不带第一句话，进了会话再说。不切走 Mac 上正在看的空间。
         /// > 成功只代表终端建了，不代表程序起对了：claude 启动即退时，手机上看到的是这条会话随即结束。
         /// > 新终端随后经 Watch 流的 updated 到达（一般先于本回复）。
         /// > 失败一律 FAILED_PRECONDITION（message 前缀 create_session_failed，原因在后）：Mac 上的 Herdr 窗口程序不在
@@ -3729,7 +3729,7 @@ extension Bridge_V1_AgentsService.ClientProtocol {
     /// > 新建会话（new-space-and-session 01）：让 Mac 上的 Herdr 建一条新会话，回它的终端地址。
     /// > 放进现有空间 = 在那个空间里新开一个标签页，目录跟随该空间；新空间 = 连空间一起建（目录必填、名字可选，
     /// > 不填按目录名）。两种都在里面启动 Claude Code——启动命令与 Herdr 自己的「+」菜单一致，权限模式沿用用户自己的
-    /// > Claude 设置，bridge 不加任何权限参数。first_message 可选，随启动一起发。不切走 Mac 上正在看的空间。
+    /// > Claude 设置，bridge 不加任何权限参数。建会话不带第一句话，进了会话再说。不切走 Mac 上正在看的空间。
     /// > 成功只代表终端建了，不代表程序起对了：claude 启动即退时，手机上看到的是这条会话随即结束。
     /// > 新终端随后经 Watch 流的 updated 到达（一般先于本回复）。
     /// > 失败一律 FAILED_PRECONDITION（message 前缀 create_session_failed，原因在后）：Mac 上的 Herdr 窗口程序不在
@@ -3939,7 +3939,7 @@ extension Bridge_V1_AgentsService.ClientProtocol {
     /// > 新建会话（new-space-and-session 01）：让 Mac 上的 Herdr 建一条新会话，回它的终端地址。
     /// > 放进现有空间 = 在那个空间里新开一个标签页，目录跟随该空间；新空间 = 连空间一起建（目录必填、名字可选，
     /// > 不填按目录名）。两种都在里面启动 Claude Code——启动命令与 Herdr 自己的「+」菜单一致，权限模式沿用用户自己的
-    /// > Claude 设置，bridge 不加任何权限参数。first_message 可选，随启动一起发。不切走 Mac 上正在看的空间。
+    /// > Claude 设置，bridge 不加任何权限参数。建会话不带第一句话，进了会话再说。不切走 Mac 上正在看的空间。
     /// > 成功只代表终端建了，不代表程序起对了：claude 启动即退时，手机上看到的是这条会话随即结束。
     /// > 新终端随后经 Watch 流的 updated 到达（一般先于本回复）。
     /// > 失败一律 FAILED_PRECONDITION（message 前缀 create_session_failed，原因在后）：Mac 上的 Herdr 窗口程序不在

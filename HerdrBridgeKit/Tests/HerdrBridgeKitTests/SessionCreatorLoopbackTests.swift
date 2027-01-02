@@ -7,7 +7,7 @@ import Testing
 
 /// CreateSession 的回环测试（new-space-and-session 01）：真 server + 假的 ``SessionCreator``。
 /// 断言下游收到的 NewSession、客户端拿到的回复或状态码与 message 前缀、~ 展开与长度上限、
-/// 一次请求只调一次下游（不重复起进程）、每次新建一行日志（不带第一句内容）。
+/// 一次请求只调一次下游（不重复起进程）、每次新建一行日志。
 @Suite
 struct SessionCreatorLoopbackTests {
 
@@ -52,8 +52,8 @@ struct SessionCreatorLoopbackTests {
 
   func describe(_ session: NewSession) -> String {
     switch session {
-    case .inSpace(let id, let firstMessage): return "inSpace(\(id), \(firstMessage ?? "nil"))"
-    case .newSpace(let folder, let name, let firstMessage): return "newSpace(\(folder), \(name), \(firstMessage ?? "nil"))"
+    case .inSpace(let id): return "inSpace(\(id))"
+    case .newSpace(let folder, let name): return "newSpace(\(folder), \(name))"
     }
   }
 
@@ -107,27 +107,23 @@ struct SessionCreatorLoopbackTests {
   @Test func existingSpaceReachesTheCreatorAndRepliesWithTheAddress() async throws {
     let fake = FakeCreator()
     try await withServer(creator: fake) { server, _ in
-      let reply = try await createSession(server) {
-        $0.space = "sp9"
-        $0.firstMessage = "跑一下"
-      }
+      let reply = try await createSession(server) { $0.space = "sp9" }
       #expect(reply.terminal == "t9new")
       #expect(reply.space == "sp-new")
       #expect(reply.tab == "tb-new")
-      #expect(fake.calls.map(describe) == ["inSpace(sp9, 跑一下)"])
+      #expect(fake.calls.map(describe) == ["inSpace(sp9)"])
     }
   }
 
-  /// 新空间：目录以 ~ 开头由 bridge 展开成绝对路径再交给下游；第一句为空 = 没给。
-  @Test func newSpaceExpandsTildeAndDropsEmptyFirstMessage() async throws {
+  /// 新空间：目录以 ~ 开头由 bridge 展开成绝对路径再交给下游。
+  @Test func newSpaceExpandsTilde() async throws {
     let fake = FakeCreator()
     try await withServer(creator: fake) { server, _ in
       _ = try await createSession(server) {
         $0.newSpace = .with { $0.folder = "~/Documents/新项目"; $0.name = "新项目" }
-        $0.firstMessage = "   "
       }
       let home = FileManager.default.homeDirectoryForCurrentUser.path
-      #expect(fake.calls.map(describe) == ["newSpace(\(home)/Documents/新项目, 新项目, nil)"])
+      #expect(fake.calls.map(describe) == ["newSpace(\(home)/Documents/新项目, 新项目)"])
     }
   }
 
@@ -137,9 +133,34 @@ struct SessionCreatorLoopbackTests {
     try await withServer(creator: fake) { server, _ in
       _ = try await createSession(server) {
         $0.newSpace = .with { $0.folder = " /tmp/proj "; $0.name = " 名字 " }
-        $0.firstMessage = " 开工 "
       }
-      #expect(fake.calls.map(describe) == ["newSpace(/tmp/proj, 名字, 开工)"])
+      #expect(fake.calls.map(describe) == ["newSpace(/tmp/proj, 名字)"])
+    }
+  }
+
+  // MARK: - 旧手机
+
+  /// 旧手机还带着已删掉的第一句（3 号字段，现已 reserved）来请求：忽略它，会话照建，超长也不拒、不进下游与日志。
+  @Test func retiredFirstMessageFromAnOldPhoneIsIgnored() async throws {
+    let fake = FakeCreator()
+    try await withServer(creator: fake) { server, log in
+      for sentence in ["旧手机的话", String(repeating: "x", count: 20_001)] {
+        let text = Array(sentence.utf8)
+        var length = text.count
+        var bytes: [UInt8] = [0x0A, 3] + Array("sp9".utf8) + [0x1A]  // 1 号 space，3 号旧字段
+        while length >= 0x80 {
+          bytes.append(UInt8(length & 0x7F | 0x80))
+          length >>= 7
+        }
+        bytes += [UInt8(length)] + text
+        let old = try Bridge_V1_CreateSessionRequest(serializedBytes: bytes)
+        let reply = try await createSession(server) { $0 = old }
+        #expect(reply.terminal == "t9new")
+      }
+      #expect(fake.calls.count == 2)
+      for seen in fake.calls.map({ String(describing: $0) }) + log.lines {
+        #expect(!seen.contains("旧手机的话") && !seen.contains("xxxx"), "旧字段不往下传：\(seen.prefix(80))")
+      }
     }
   }
 
@@ -228,17 +249,6 @@ struct SessionCreatorLoopbackTests {
         $0.newSpace = .with { $0.folder = "/" + String(repeating: "d", count: 4096) }
       }
       #expect(error.code == .invalidArgument)
-      // 第一句 > 20000（两种放置都拒）
-      error = try await createSessionError(server) {
-        $0.space = "sp9"
-        $0.firstMessage = String(repeating: "说", count: 20_001)
-      }
-      #expect(error.code == .invalidArgument)
-      error = try await createSessionError(server) {
-        $0.newSpace = .with { $0.folder = "/tmp" }
-        $0.firstMessage = String(repeating: "说", count: 20_001)
-      }
-      #expect(error.code == .invalidArgument)
       #expect(await fake.calls.isEmpty)
     }
   }
@@ -252,7 +262,6 @@ struct SessionCreatorLoopbackTests {
           $0.folder = "/" + String(repeating: "d", count: 4095)
           $0.name = String(repeating: "名", count: 200)
         }
-        $0.firstMessage = String(repeating: "说", count: 20_000)
       }
       #expect(await fake.calls.count == 1)
     }
@@ -260,13 +269,10 @@ struct SessionCreatorLoopbackTests {
 
   // MARK: - 日志
 
-  @Test func eachAttemptLogsOneLineWithoutTheFirstMessage() async throws {
+  @Test func eachAttemptLogsOneLine() async throws {
     let fake = FakeCreator()
     try await withServer(creator: fake) { server, log in
-      _ = try await createSession(server) {
-        $0.space = "sp9"
-        $0.firstMessage = "这句话不能出现在日志里"
-      }
+      _ = try await createSession(server) { $0.space = "sp9" }
       _ = try await createSession(server) {
         $0.newSpace = .with { $0.folder = "/tmp/proj"; $0.name = "新项目" }
       }
@@ -277,9 +283,6 @@ struct SessionCreatorLoopbackTests {
       #expect(lines[0].contains("sp9") && lines[0].contains("t9new"), "成功行带位置与结果终端：\(lines[0])")
       #expect(lines[1].contains("/tmp/proj"), "新空间行带目录：\(lines[1])")
       #expect(lines[2].contains("超时") || lines[2].contains("timedOut"), "失败行带原因：\(lines[2])")
-      for line in lines {
-        #expect(!line.contains("不能出现在日志里"), "日志不记第一句内容：\(line)")
-      }
     }
   }
 }

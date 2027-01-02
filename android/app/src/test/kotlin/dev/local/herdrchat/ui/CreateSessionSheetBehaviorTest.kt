@@ -124,7 +124,7 @@ class CreateSessionSheetBehaviorTest {
     }
 
     @Test
-    fun `选现有空间点创建 交出去的是这个空间的身份 第一句为空`() {
+    fun `选现有空间点创建 交出去的是这个空间的身份`() {
         show()
         compose.onNodeWithText("Octok").performClick()
         createButton().performClick()
@@ -148,25 +148,23 @@ class CreateSessionSheetBehaviorTest {
         compose.onAllNodesWithText("herdr-chat-bridge").assertCountEquals(1)
         compose.onNodeWithText("herdr-chat-bridge").performClick()
         compose.onNode(hasSetTextAction() and hasText("/Users/x/herdr-chat-bridge")).assertExists()
-        compose.onNodeWithText(FIRST_MESSAGE_HINT).performTextInput("先看一下 README")
         createButton().performClick()
         assertEquals(
-            listOf(NewSessionDraft(target = NEW_SPACE, folder = "/Users/x/herdr-chat-bridge", name = "", firstMessage = "先看一下 README")),
+            listOf(NewSessionDraft(target = NEW_SPACE, folder = "/Users/x/herdr-chat-bridge", name = "")),
             drafts,
         )
     }
 
     @Test
-    fun `浏览文件夹 一级一级点进去 选定的填回目录 先填好的第一句还在`() {
+    fun `浏览文件夹 一级一级点进去 选定的填回目录`() {
         show()
-        compose.onNodeWithText(FIRST_MESSAGE_HINT).performTextInput("开工")
         browse()
         compose.onNodeWithText("code").performClick()
         compose.onNodeWithText("app").performClick()
         compose.onNodeWithText("里面没有文件夹").assertExists()
         compose.onNodeWithText("选这个文件夹").performClick()
         createButton().performClick()
-        assertEquals(listOf(NewSessionDraft(target = NEW_SPACE, folder = "/Users/x/code/app", firstMessage = "开工")), drafts)
+        assertEquals(listOf(NewSessionDraft(target = NEW_SPACE, folder = "/Users/x/code/app")), drafts)
     }
 
     @Test

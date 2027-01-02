@@ -724,7 +724,7 @@ public nonisolated struct Bridge_V1_LabelRequest: Sendable {
   public init() {}
 }
 
-/// 新建会话的请求（new-space-and-session 01）。名字、目录、第一句都原样交给 Herdr，不经 shell。
+/// 新建会话的请求（new-space-and-session 01）。名字、目录都原样交给 Herdr，不经 shell。
 public nonisolated struct Bridge_V1_CreateSessionRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -749,9 +749,6 @@ public nonisolated struct Bridge_V1_CreateSessionRequest: Sendable {
     }
     set {place = .newSpace(newValue)}
   }
-
-  /// 可选：随启动一起发的第一句；空 = 不发
-  public var firstMessage: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -2870,7 +2867,7 @@ nonisolated extension Bridge_V1_LabelRequest: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Bridge_V1_CreateSessionRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CreateSessionRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}space\0\u{3}new_space\0\u{3}first_message\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}space\0\u{3}new_space\0\u{b}first_message\0\u{c}\u{3}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -2899,7 +2896,6 @@ nonisolated extension Bridge_V1_CreateSessionRequest: SwiftProtobuf.Message, Swi
           self.place = .newSpace(v)
         }
       }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.firstMessage) }()
       default: break
       }
     }
@@ -2921,15 +2917,11 @@ nonisolated extension Bridge_V1_CreateSessionRequest: SwiftProtobuf.Message, Swi
     }()
     case nil: break
     }
-    if !self.firstMessage.isEmpty {
-      try visitor.visitSingularStringField(value: self.firstMessage, fieldNumber: 3)
-    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Bridge_V1_CreateSessionRequest, rhs: Bridge_V1_CreateSessionRequest) -> Bool {
     if lhs.place != rhs.place {return false}
-    if lhs.firstMessage != rhs.firstMessage {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
