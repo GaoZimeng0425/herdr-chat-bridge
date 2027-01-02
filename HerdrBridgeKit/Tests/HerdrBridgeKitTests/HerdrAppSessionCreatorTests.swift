@@ -101,13 +101,13 @@ struct HerdrAppSessionCreatorTests {
 
   // MARK: - 请求 → 命令
 
-  @Test func tabNewCarriesSpaceArgvTaskFocusAndReadsTheReply() async throws {
+  @Test func tabNewCarriesSpaceArgvFocusAndReadsTheReply() async throws {
     let log = FileManager.default.temporaryDirectory
       .appendingPathComponent("herdr-argv-\(UUID().uuidString).log")
     let exe = try makeExecutable(mode: "success", argvLog: log)
     defer { try? FileManager.default.removeItem(at: exe) }
     let creator = makeCreator(executable: exe, socketPath: silentSocket)
-    let created = try await creator.create(.inSpace(id: "sp9", firstMessage: "跑一下"))
+    let created = try await creator.create(.inSpace(id: "sp9"))
     #expect(created.terminal == "t9new")
     #expect(created.space == "sp-new1")
     #expect(created.tab == "tb-new1")
@@ -116,18 +116,18 @@ struct HerdrAppSessionCreatorTests {
     #expect(argv.count == 3, "整个对象序列化成一个参数：\(argv)")
     let fields = try payload(argv)
     #expect(fields["space"] as? String == "sp9")
-    #expect(fields["task"] as? String == "跑一下")
+    #expect(fields["task"] == nil, "新建不带第一句：\(fields)")
     #expect(fields["focus"] as? Bool == false)
     #expect(fields["argv"] as? [String] == ["claude"])
   }
 
-  @Test func spaceNewWithoutOptionalsOmitsNameAndTask() async throws {
+  @Test func spaceNewWithoutANameOmitsIt() async throws {
     let log = FileManager.default.temporaryDirectory
       .appendingPathComponent("herdr-argv-\(UUID().uuidString).log")
     let exe = try makeExecutable(mode: "success", argvLog: log)
     defer { try? FileManager.default.removeItem(at: exe) }
     let creator = makeCreator(executable: exe, socketPath: silentSocket)
-    _ = try await creator.create(.newSpace(folder: "/tmp/proj", name: "", firstMessage: nil))
+    _ = try await creator.create(.newSpace(folder: "/tmp/proj", name: ""))
     let (argv, _) = try recordedArgv(log)
     #expect(Array(argv.prefix(2)) == ["do", "space.new"], "新空间走 space.new：\(argv)")
     let fields = try payload(argv)
@@ -135,19 +135,18 @@ struct HerdrAppSessionCreatorTests {
     #expect(fields["focus"] as? Bool == false)
     #expect(fields["argv"] as? [String] == ["claude"])
     #expect(fields["name"] == nil, "名字空就不带这个键：\(fields)")
-    #expect(fields["task"] == nil, "第一句空就不带这个键：\(fields)")
   }
 
-  @Test func spaceNewCarriesNameAndTaskWhenGiven() async throws {
+  @Test func spaceNewCarriesTheNameWhenGiven() async throws {
     let log = FileManager.default.temporaryDirectory
       .appendingPathComponent("herdr-argv-\(UUID().uuidString).log")
     let exe = try makeExecutable(mode: "success", argvLog: log)
     defer { try? FileManager.default.removeItem(at: exe) }
     let creator = makeCreator(executable: exe, socketPath: silentSocket)
-    _ = try await creator.create(.newSpace(folder: "/tmp/proj", name: "新项目", firstMessage: "先看看"))
+    _ = try await creator.create(.newSpace(folder: "/tmp/proj", name: "新项目"))
     let fields = try payload(try recordedArgv(log).0)
     #expect(fields["name"] as? String == "新项目")
-    #expect(fields["task"] as? String == "先看看")
+    #expect(fields["task"] == nil)
     #expect(fields["folder"] as? String == "/tmp/proj")
   }
 
@@ -157,7 +156,7 @@ struct HerdrAppSessionCreatorTests {
     let creator = makeCreator(
       executable: URL(fileURLWithPath: "/nonexistent/herdr-app-for-test"),
       socketPath: silentSocket)
-    guard case .notInstalled? = await failureOf("可执行文件不存在", { try await creator.create(.inSpace(id: "sp9", firstMessage: nil)) })
+    guard case .notInstalled? = await failureOf("可执行文件不存在", { try await creator.create(.inSpace(id: "sp9")) })
     else {
       Issue.record("应判 .notInstalled")
       return
@@ -174,7 +173,7 @@ struct HerdrAppSessionCreatorTests {
     let cleanup = try listeningSocket(at: socket)
     defer { cleanup() }
     let creator = makeCreator(executable: exe, socketPath: socket)
-    guard case .failed(let detail)? = await failureOf("命令报错", { try await creator.create(.inSpace(id: "sp9", firstMessage: nil)) })
+    guard case .failed(let detail)? = await failureOf("命令报错", { try await creator.create(.inSpace(id: "sp9")) })
     else {
       Issue.record("应判 .failed")
       return
@@ -189,7 +188,7 @@ struct HerdrAppSessionCreatorTests {
     let exe = try makeExecutable(mode: "exit1", argvLog: log)
     defer { try? FileManager.default.removeItem(at: exe) }
     let creator = makeCreator(executable: exe, socketPath: silentSocket)
-    guard case .herdrNotRunning? = await failureOf("窗口进程不在", { try await creator.create(.inSpace(id: "sp9", firstMessage: nil)) })
+    guard case .herdrNotRunning? = await failureOf("窗口进程不在", { try await creator.create(.inSpace(id: "sp9")) })
     else {
       Issue.record("应判 .herdrNotRunning")
       return
@@ -204,7 +203,7 @@ struct HerdrAppSessionCreatorTests {
     defer { try? FileManager.default.removeItem(at: exe) }
     // 套接字没人听：窗口进程不在
     let silent = makeCreator(executable: exe, socketPath: silentSocket)
-    guard case .herdrNotRunning? = await failureOf("缺字段+没人听", { try await silent.create(.inSpace(id: "sp9", firstMessage: nil)) })
+    guard case .herdrNotRunning? = await failureOf("缺字段+没人听", { try await silent.create(.inSpace(id: "sp9")) })
     else {
       Issue.record("应判 .herdrNotRunning")
       return
@@ -214,7 +213,7 @@ struct HerdrAppSessionCreatorTests {
     let cleanup = try listeningSocket(at: socket)
     defer { cleanup() }
     let listening = makeCreator(executable: exe, socketPath: socket)
-    guard case .failed? = await failureOf("缺字段+有人听", { try await listening.create(.inSpace(id: "sp9", firstMessage: nil)) })
+    guard case .failed? = await failureOf("缺字段+有人听", { try await listening.create(.inSpace(id: "sp9")) })
     else {
       Issue.record("应判 .failed")
       return
@@ -231,7 +230,7 @@ struct HerdrAppSessionCreatorTests {
     let cleanup = try listeningSocket(at: socket)
     defer { cleanup() }
     let creator = makeCreator(executable: exe, socketPath: socket)
-    guard case .failed(let detail)? = await failureOf("stderr 兜底", { try await creator.create(.inSpace(id: "sp9", firstMessage: nil)) })
+    guard case .failed(let detail)? = await failureOf("stderr 兜底", { try await creator.create(.inSpace(id: "sp9")) })
     else {
       Issue.record("应判 .failed")
       return
@@ -250,7 +249,7 @@ struct HerdrAppSessionCreatorTests {
     let exe = try makeExecutable(mode: "hang", argvLog: log)
     defer { try? FileManager.default.removeItem(at: exe) }
     let creator = makeCreator(executable: exe, socketPath: silentSocket, timeout: Self.hangTimeout)
-    guard case .timedOut? = await failureOf("挂起", { try await creator.create(.inSpace(id: "sp9", firstMessage: nil)) })
+    guard case .timedOut? = await failureOf("挂起", { try await creator.create(.inSpace(id: "sp9")) })
     else {
       Issue.record("应判 .timedOut")
       return
@@ -272,7 +271,7 @@ struct HerdrAppSessionCreatorTests {
     let verdict = await withTaskGroup(of: String.self) { group in
       group.addTask {
         do {
-          _ = try await creator.create(.inSpace(id: "sp9", firstMessage: nil))
+          _ = try await creator.create(.inSpace(id: "sp9"))
           return "没报错"
         } catch let error as SessionCreatorError {
           return "\(error)"

@@ -53,10 +53,9 @@ data class CreateSheetUi(
     val submitting: Boolean = false,
 )
 
-/** 三个输入框的占位文字（行为测试按它们找输入框，不把文案写死在测试里）。 */
+/** 两个输入框的占位文字（行为测试按它们找输入框，不把文案写死在测试里）。 */
 internal const val FOLDER_HINT = "~/code/我的项目"
 internal const val NAME_HINT = "不填按目录名"
-internal const val FIRST_MESSAGE_HINT = "想让 Claude 先做什么（可选）"
 
 /**
  * 新建会话面板（DESIGN.md create-session-sheet）：Inbox / Spaces / 空间内页的浮动「+」点开。
@@ -102,7 +101,7 @@ fun BoxScope.CreateSessionEntry(
     CreateSessionSheet(ui, spaces, listFolders, onDismiss, onCreate)
 }
 
-/** 面板正文：放进哪 → （新空间才有）目录与名字 → 第一句 → 创建。标题与「创建」固定，只有中间滚。 */
+/** 面板正文：放进哪 → （新空间才有）目录与名字 → 创建。标题与「创建」固定，只有中间滚。 */
 @Composable
 internal fun CreateSessionContent(
     spaces: List<Space>,
@@ -117,7 +116,6 @@ internal fun CreateSessionContent(
     }
     var folder by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
-    var firstMessage by rememberSaveable { mutableStateOf("") }
     val newSpace = target == NEW_SPACE
     val canCreate = target.isNotBlank() && (!newSpace || folder.isNotBlank()) && !submitting
     // 目录候选 = 现有空间的目录去重（有的空间目录取不到）
@@ -152,7 +150,7 @@ internal fun CreateSessionContent(
                 "创建",
                 enabled = canCreate,
                 submitting = submitting,
-                onClick = { onCreate(NewSessionDraft(target = target, folder = folder, name = name, firstMessage = firstMessage)) },
+                onClick = { onCreate(NewSessionDraft(target = target, folder = folder, name = name)) },
             )
         },
     ) {
@@ -190,14 +188,6 @@ internal fun CreateSessionContent(
                 SectionHeader("空间名", indent = 0.dp)
                 GhostField(name, NAME_HINT, onChange = { name = it }, keyboardType = KeyboardType.Text)
             }
-            SectionHeader("第一句", indent = 0.dp)
-            GhostField(
-                firstMessage,
-                FIRST_MESSAGE_HINT,
-                onChange = { firstMessage = it },
-                singleLine = false,
-                keyboardType = KeyboardType.Text,
-            )
         }
     }
 }

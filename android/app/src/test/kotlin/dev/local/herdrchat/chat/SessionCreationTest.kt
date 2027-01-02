@@ -14,15 +14,15 @@ import java.io.IOException
 class SessionCreationTest {
 
     @Test
-    fun `放进现有空间 只带空间身份和第一句 目录与名字不跟着走`() {
-        val request = NewSessionDraft(target = "sp1", folder = "/x", name = "n", firstMessage = "  先看一下  ").toRequest()
-        assertEquals(NewSessionRequest.InSpace("sp1", "先看一下"), request)
+    fun `放进现有空间 只带空间身份 目录与名字不跟着走`() {
+        val request = NewSessionDraft(target = "sp1", folder = "/x", name = "n").toRequest()
+        assertEquals(NewSessionRequest.InSpace("sp1"), request)
     }
 
     @Test
-    fun `新空间 目录必填 名字与第一句可空 首尾空白去掉`() {
-        val request = NewSessionDraft(target = NEW_SPACE, folder = " ~/code/app ", name = " App ", firstMessage = "  ").toRequest()
-        assertEquals(NewSessionRequest.NewSpace("~/code/app", "App", ""), request)
+    fun `新空间 目录必填 首尾空白去掉`() {
+        val request = NewSessionDraft(target = NEW_SPACE, folder = " ~/code/app ", name = " App ").toRequest()
+        assertEquals(NewSessionRequest.NewSpace("~/code/app", "App"), request)
     }
 
     @Test
@@ -39,7 +39,7 @@ class SessionCreationTest {
             "t9"
         }
         val outcome = creation.submit(NewSessionDraft(target = "sp1"))
-        assertEquals(listOf<NewSessionRequest>(NewSessionRequest.InSpace("sp1", "")), sent)
+        assertEquals(listOf<NewSessionRequest>(NewSessionRequest.InSpace("sp1")), sent)
         assertEquals(CreateSessionOutcome.Created("t9"), outcome)
     }
 
