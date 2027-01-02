@@ -113,6 +113,51 @@ service ChatService {
   // 客户端在抽屉打开时取一次、抽屉开着时该会话的 Agent 有变化（turn / state）再取，服务端无定时器。
   // 无此终端 NOT_FOUND；非 agent FAILED_PRECONDITION；会话未落盘回全空的 SessionInfoReply。
   rpc SessionInfo(SessionInfoRequest) returns (SessionInfoReply);
+
+  // 弹窗里能换成什么（model-effort-picker 03）：四个系列的最新版，各带支持的档位与存过的档位；当前模型不在其中时
+  // 在最前面多一条 alias 为空的（只展示，不能点）。当前选中哪一条由手机拿 Agent.model 对 ModelChoice.model。
+  // 错误：无此终端 NOT_FOUND；终端不是 Claude / 已结束 / 还在启动 → 同 SwitchSetting 的那几档。
+  rpc SwitchOptions(SwitchOptionsRequest) returns (SwitchOptionsReply);
+
+  // 在会话里换模型（model-effort-picker 03；effort 归 04，眼下回 UNIMPLEMENTED）：bridge 经 hc 往终端发 `/model <别名>`，
+  // Claude 报了换成（PostModelSwitch）才返回；选的就是当前模型时直接成功、不发命令。终端里的「Switch model?」确认框由
+  // bridge 放行（只放行这一次请求）。要换的这一下不记成「待落盘的发送」、不出占位。
+  // 限时：至多 75 秒（含 hc 等 Mac 上没打完的草稿最长 60 秒），客户端的限时要比它长。
+  // 错误（message 前缀在前、冒号后是给人看的话）：无此终端 NOT_FOUND（no_such_terminal）；
+  // FAILED_PRECONDITION：not_claude（里面不是 Claude Code）、session_ended（会话已结束）、session_not_ready（还在启动）、
+  // prompt_pending（有确认卡等着，或终端停在一个等你回应的框上）；ABORTED switch_in_progress（这个终端上正在切，两台设备
+  // 一起点时后到的那个）；DEADLINE_EXCEEDED switch_unconfirmed（到点没等到换成，可能换了也可能没换，到 Mac 上看）；
+  // UNAVAILABLE（hc send: …）；不认识的别名 → INVALID_ARGUMENT。
+  rpc SwitchSetting(SwitchSettingRequest) returns (SwitchSettingReply);
+}
+
+message SwitchOptionsRequest {
+  string terminal = 1;
+}
+
+message SwitchOptionsReply {
+  repeated ModelChoice models = 1;
+}
+
+message ModelChoice {
+  string alias = 1;           // 发给 SwitchSetting 的值（opus / sonnet / haiku / fable）；空 = 当前但不在可选之列
+  string model = 2;           // 与 Agent.model 同形的短名，如 "opus-5-6"
+  string name = 3;            // 给人看的名字，如 "Opus 5.6"
+  repeated string efforts = 4; // 支持的档位，低到高
+  string saved_effort = 5;    // 默认设置里这个模型存过的档位；没存过为空
+  string default_effort = 6;  // 没存过时 Claude 给的默认档；没实测过为空
+}
+
+message SwitchSettingRequest {
+  string terminal = 1;
+  oneof change {
+    string model = 2;  // ModelChoice.alias
+    string effort = 3; // 档位（04 接上）
+  }
+}
+
+message SwitchSettingReply {
+  bool confirmed = 1; // false = 命令已发出、还没法确认（只有 04 回复进行中切到 max 会用到）
 }
 
 // Agent 视图流。

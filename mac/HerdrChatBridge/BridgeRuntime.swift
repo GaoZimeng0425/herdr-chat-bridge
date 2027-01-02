@@ -369,7 +369,8 @@ final class BridgeRuntime: ObservableObject {
         probes: [
           "omp": { json in await omp?.ingest(json) ?? .unrecognized },
           "opencode": { json in await opencode?.ingest(json) ?? .unrecognized },
-        ])
+        ],
+        modelSwitch: { await live.modelSwitchHook($0) })
       modsEndpoint = endpoint
       try ModsEndpointConfig(port: endpoint.port, token: token).write(to: location.endpointConfigURL)
       log.write("mods 上报入口：\(endpoint.host):\(endpoint.port)（配置 \(location.endpointConfigURL.path)）")

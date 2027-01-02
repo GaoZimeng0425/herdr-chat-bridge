@@ -170,7 +170,8 @@ public actor HcConnection {
   }
 
   /// 普通请求（hello / terminal.send / …）；错误抛 ``HcRpcError``，超时/死连接抛普通 Error。
-  public func request(_ method: String, params: HcJSON = [:]) async throws -> HcJSON {
+  /// `timeout`：这一条的限时；不给用连接的缺省（`terminal.send` 可能要等 Mac 上没打完的草稿，得给长的）。
+  public func request(_ method: String, params: HcJSON = [:], timeout: Duration? = nil) async throws -> HcJSON {
     if dead {
       throw ConnectionClosedError()
     }
@@ -179,7 +180,7 @@ public actor HcConnection {
     let (stream, continuation) = AsyncStream<Result<HcJSON, Error>>.makeStream(
       bufferingPolicy: .bufferingNewest(1)
     )
-    let timeout = options.requestTimeout
+    let timeout = timeout ?? options.requestTimeout
     let timeoutTask = Task { [weak self] in
       try? await Task.sleep(for: timeout)
       await self?.respond(id: id, with: .failure(RequestTimeoutError(method: method)))

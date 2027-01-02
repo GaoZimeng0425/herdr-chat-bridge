@@ -55,6 +55,10 @@ public actor LiveSessions {
   private let hc: HcClient
   private let options: Options
 
+  /// 正在进行的换模型：发起的那头在这里记号，钩子在这里问（model-effort-picker 03）。
+  nonisolated let switches = ModelSwitches()
+  nonisolated var claudeDir: URL? { options.claudeDir }
+
   /// 一份实时状态的键：哪个会话、在哪个终端上。OpenProjected 流按它订阅，上报按它落地。
   private struct Key: Hashable {
     var sessionId: String
@@ -180,6 +184,26 @@ public actor LiveSessions {
     guard facts.merge(newer) else { return false }
     terminalFacts[terminal] = (pid, facts)
     return true
+  }
+
+  /// `PreModelSwitch` / `PostModelSwitch` 钩子来一次，返回值原样成为钩子的输出（空 = 不表态）。
+  /// 只认终端前台那个 Claude 的会话：终端里嵌套起的别的 claude 带着同一个终端号。
+  public func modelSwitchHook(_ hook: ModelSwitchHook) async -> Data {
+    guard let pid = await hc.get(hook.terminal)?.foreground?.pid,
+      sessionId(pid: pid, claudeDir: options.claudeDir) == hook.sessionId
+    else { return Data() }
+    switch hook.event {
+    case .pre:
+      let allowed = await switches.consumeAllowance(terminal: hook.terminal, toModel: hook.toModel)
+      return allowed ? ModelSwitchHook.allow : Data()
+    case .post:
+      // 先记下当前值再确认：请求返回时卡片已是新值
+      let model = ModelFacts.Model(
+        id: hook.toModel, at: Int64(Date().timeIntervalSince1970 * 1000), replaced: hook.fromModel)
+      if await note(ModelFacts(model: model), terminal: hook.terminal) { await onFactsChange?(hook.terminal) }
+      await switches.confirm(terminal: hook.terminal, toModel: hook.toModel)
+      return Data()
+    }
   }
 
   // MARK: - 上报
@@ -617,6 +641,14 @@ public actor LiveSessions {
       let reported = sessions[Key(sessionId: sid, terminal: terminal)]?.modsVersion
     else { return false }
     return reported != expected
+  }
+
+  /// 这个终端当前会话的 Mods 报到过、且不是旧版。
+  func modsCurrent(terminal: String) -> Bool {
+    guard let sid = terminalSessions[terminal], let entry = sessions[Key(sessionId: sid, terminal: terminal)],
+      entry.connected
+    else { return false }
+    return !modsOutdated(terminal: terminal)
   }
 
   /// `plugin` = 「名字@版本」：取最后一个 `@` 之后的部分（名字里也可能有 `@`）；没有 `@` 或后面为空 → nil。

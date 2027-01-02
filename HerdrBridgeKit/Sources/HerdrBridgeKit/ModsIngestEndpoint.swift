@@ -22,11 +22,15 @@ public final class ModsIngestEndpoint: Sendable {
 
   public static let reportPath = "/report"
   public static let tokenHeader = "X-Herdr-Mods-Token"
+  /// 换模型的两个钩子走这里（model-effort-picker 03）：请求体是钩子的标准输入，回话体原样成为钩子的输出。
+  public static let modelSwitchPath = "/model-switch"
+  public static let terminalHeader = "X-Herdr-Terminal"
   public static let maxBodyBytes = 4 * 1024 * 1024
 
   public typealias Sink = @Sendable (ModsReport) async -> Void
   /// 收探头的上报（信封原样，口令已核过）；交出怎么回它。
   public typealias ProbeSink = @Sendable (HcJSON) async -> ProbeAck
+  public typealias ModelSwitchSink = @Sendable (ModelSwitchHook) async -> Data
 
   private static let loopbackHost = "127.0.0.1"
 
@@ -45,13 +49,16 @@ public final class ModsIngestEndpoint: Sendable {
     token: @escaping @Sendable () -> String?,
     log: @escaping @Sendable (String) -> Void = { _ in },
     sink: @escaping Sink,
-    probes: [String: ProbeSink] = [:]
+    probes: [String: ProbeSink] = [:],
+    modelSwitch: @escaping ModelSwitchSink = { _ in Data() }
   ) async throws -> ModsIngestEndpoint {
     let rejections = RejectionLedger()
     let server = try await HTTP1Server.start(
       .loopback(host: loopbackHost, port: port), maxBodyBytes: maxBodyBytes
     ) { head, body in
-      guard head.method == .POST, head.uri == reportPath else { return HTTP1Reply(status: 404) }
+      guard head.method == .POST, head.uri == reportPath || head.uri == modelSwitchPath else {
+        return HTTP1Reply(status: 404)
+      }
       guard
         let expected = token(), !expected.isEmpty,
         let presented = head.headers.first(name: tokenHeader),
@@ -63,6 +70,11 @@ public final class ModsIngestEndpoint: Sendable {
       guard let body else {
         log("mods: 拒绝一条上报：超过 \(maxBodyBytes) 字节（413）")
         return HTTP1Reply(status: 413)
+      }
+      if head.uri == modelSwitchPath {
+        let terminal = head.headers.first(name: terminalHeader) ?? ""
+        guard let hook = ModelSwitchHook.parse(body, terminal: terminal) else { return HTTP1Reply(status: 422) }
+        return HTTP1Reply(status: 200, body: await modelSwitch(hook))
       }
       guard let json = HcJSON.parse(body), let envelope = json.object else {
         log("mods: 拒绝一条上报：不是 JSON 对象（400）")

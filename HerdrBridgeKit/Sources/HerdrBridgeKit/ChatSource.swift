@@ -46,6 +46,14 @@ public protocol ChatSource: Sendable {
   /// 会话信息（session-info 02）：会话文件里算得出的几项。nil = 无此终端；非 agent 抛
   /// ``ChatSourceError/notAnAgent``；会话未落盘回全空。默认实现回 UNIMPLEMENTED（内存假源不提供）。
   func sessionInfo(terminal: String) async throws -> Bridge_V1_SessionInfoReply?
+
+  /// 弹窗里能换成什么（model-effort-picker 03）。默认实现回 UNIMPLEMENTED（内存假源不提供）。
+  func switchOptions(terminal: String) async throws -> Bridge_V1_SwitchOptionsReply
+
+  /// 换这个终端上会话的模型 / effort，确认换成才返回（错误见 proto 的 SwitchSetting）。默认实现同上。
+  func switchSetting(
+    terminal: String, change: Bridge_V1_SwitchSettingRequest.OneOf_Change?
+  ) async throws -> Bridge_V1_SwitchSettingReply
 }
 
 /// openProjected() 的原子产物：先落整串、后消费事件流。
@@ -72,6 +80,16 @@ extension ChatSource {
 
   public func sessionInfo(terminal: String) async throws -> Bridge_V1_SessionInfoReply? {
     throw RPCError(code: .unimplemented, message: "sessionInfo: 这个会话源不提供会话信息")
+  }
+
+  public func switchOptions(terminal: String) async throws -> Bridge_V1_SwitchOptionsReply {
+    throw RPCError(code: .unimplemented, message: "switchOptions: 这个会话源不提供切换")
+  }
+
+  public func switchSetting(
+    terminal: String, change: Bridge_V1_SwitchSettingRequest.OneOf_Change?
+  ) async throws -> Bridge_V1_SwitchSettingReply {
+    throw RPCError(code: .unimplemented, message: "switchSetting: 这个会话源不提供切换")
   }
 }
 

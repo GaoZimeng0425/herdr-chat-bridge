@@ -78,6 +78,7 @@ class ChatScreenImagesTest {
                     onLoadEarlier = {},
                     onLoadThrough = { _, _ -> false },
                     loadSessionInfo = null,
+                    modelSwitching = null,
                     loadImage = load,
                     loadToolDetail = null,
                 )

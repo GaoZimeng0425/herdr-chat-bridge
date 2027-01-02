@@ -92,6 +92,7 @@ class ChatScreenToolDetailTest {
                     onLoadEarlier = {},
                     onLoadThrough = { _, _ -> false },
                     loadSessionInfo = null,
+                    modelSwitching = null,
                     loadImage = null,
                     loadToolDetail = load,
                     // 「返回」只留给详情页的返回箭头（会话页头部的不画）

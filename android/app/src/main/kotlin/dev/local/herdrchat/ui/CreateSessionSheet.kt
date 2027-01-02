@@ -232,7 +232,7 @@ private fun SpaceChoice(
 
 /** 单选记号：16dp 圆，未选空心（tertiary 1.5dp 线）、选中 tint 实心。 */
 @Composable
-private fun RadioMark(selected: Boolean) {
+internal fun RadioMark(selected: Boolean) {
     Box(
         Modifier
             .size(16.dp)

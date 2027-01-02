@@ -12,6 +12,8 @@
 // at = 看到它的时刻。来源：$.session.model()（会话开始、心跳、命令的行落下之后）、每次主会话请求实际带的 model / effort
 // （turn.step）、换档命令的输出行。变了就立刻再报一声 hello。不订 classic.SessionStart / classic.PostModelSwitch：
 // 内置安全插件越过 user 层 Mods 的 classic 事件（2027-01-02 在 2.1.358 上实测）。
+// 0.13.0（model-effort-picker 03）：换模型的 PreModelSwitch / PostModelSwitch 是 hooks.json 里的命令钩子
+// （hooks/model-switch.sh），不在本模块里——这两个事件经 Mods 收不到。
 // 另有一份不是会话内容的清单：斜杠命令（commands：$.command.list() 的原样列表，每条说明截到 COMMAND_DESC_MAX 字）——
 // 会话启动、换会话、bridge 换地址、清单内容变了（/reload-plugins 等）时各报一次，手机 `/` 面板的数据源。
 // 还有账户用量（usage：session.measure 的 rateLimits 原样，5 小时 / 7 天窗口的已用百分比与重置时刻，session-info 03）——
@@ -40,7 +42,7 @@
 //     开着的会话靠它在一个间隔内重新被认出。
 
 const REPORT_VERSION = 1;
-const PLUGIN_VERSION = '0.12.0';
+const PLUGIN_VERSION = '0.13.0';
 const TOKEN_HEADER = 'X-Herdr-Mods-Token';
 // bridge 的地址与口令：Mac app 写在 Mods 目录里的生成文件
 const CONFIG_FILE = 'endpoint.json';

@@ -65,6 +65,20 @@ data class SessionInfo(
     val cacheExpiresAtMs: Long = 0,
 )
 
+/**
+ * 弹窗里能换成的一个模型（model-effort-picker 03，proto ModelChoice）。[alias] 是发给 bridge 的值，空 = 当前但不在可选之列；
+ * [model] 与 Agent.model 同形，拿来认当前选中的是哪一条。
+ */
+data class ModelChoice(
+    val alias: String,
+    val model: String,
+    val name: String,
+    val efforts: List<String> = emptyList(),
+    // 默认设置里存过的档位与没存过时的默认档；空串 = 没有
+    val savedEffort: String = "",
+    val defaultEffort: String = "",
+)
+
 data class ChatMessage(
     val id: String,
     val terminal: String = "",

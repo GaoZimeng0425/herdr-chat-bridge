@@ -1,4 +1,12 @@
 {
-  "description": "herdr-chat-bridge 的 hooks 模块",
-  "modules": ["./register.js"]
+  "description": "herdr-chat-bridge 的 hooks 模块与换模型的两个命令钩子",
+  "modules": ["./register.js"],
+  "hooks": {
+    "PreModelSwitch": [
+      { "hooks": [{ "type": "command", "command": "/bin/sh \"${CLAUDE_PLUGIN_ROOT}/hooks/model-switch.sh\"", "timeout": 10 }] }
+    ],
+    "PostModelSwitch": [
+      { "hooks": [{ "type": "command", "command": "/bin/sh \"${CLAUDE_PLUGIN_ROOT}/hooks/model-switch.sh\"", "timeout": 10 }] }
+    ]
+  }
 }

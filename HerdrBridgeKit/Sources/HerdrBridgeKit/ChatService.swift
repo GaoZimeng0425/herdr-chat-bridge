@@ -134,6 +134,20 @@ struct ChatService: Bridge_V1_ChatService.SimpleServiceProtocol {
     return reply
   }
 
+  func switchOptions(
+    request: Bridge_V1_SwitchOptionsRequest,
+    context: ServerContext
+  ) async throws -> Bridge_V1_SwitchOptionsReply {
+    try await mapError { try await source.switchOptions(terminal: request.terminal) }
+  }
+
+  func switchSetting(
+    request: Bridge_V1_SwitchSettingRequest,
+    context: ServerContext
+  ) async throws -> Bridge_V1_SwitchSettingReply {
+    try await mapError { try await source.switchSetting(terminal: request.terminal, change: request.change) }
+  }
+
   private func mapError(_ body: () async throws -> Void) async throws -> Google_Protobuf_Empty {
     try await mapError { () async throws -> Google_Protobuf_Empty in
       try await body()

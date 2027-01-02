@@ -61,6 +61,7 @@ struct ModsLiveChannelTests {
     let agents: Bridge_V1_AgentsService.Client<HTTP2ClientTransport.Posix>
     let hc: HcClient
     let base: HcChatSourceTests
+    let source: HcChatSource
 
     var jsonl: URL { claudeDir.appendingPathComponent("projects/-Users-demo/\(sessionId).jsonl") }
 
@@ -160,6 +161,7 @@ struct ModsLiveChannelTests {
     hcEnv: [String: String] = [:],
     compactionTailWaits: [Duration] = CompactionTailReader.defaultWaits,
     expectedModsVersion: String? = nil,
+    switchLimit: Duration = HcChatSource.defaultSwitchLimit,
     _ body: (World) async throws -> R
   ) async throws -> R {
     let clock = Clock()
@@ -177,8 +179,9 @@ struct ModsLiveChannelTests {
         return live
       },
       followLive: true,
-      compactionTailWaits: compactionTailWaits
-    ) { server, claudeDir, sessionId, _, _ in
+      compactionTailWaits: compactionTailWaits,
+      switchLimit: switchLimit
+    ) { server, claudeDir, sessionId, source, _ in
       try await withGRPCClient(
         transport: .http2NIOPosix(
           target: .ipv4(host: server.host, port: server.port), transportSecurity: .plaintext)
@@ -186,7 +189,7 @@ struct ModsLiveChannelTests {
         try await body(World(
           claudeDir: claudeDir, sessionId: sessionId, live: ref.value!, log: log, clock: clock,
           chat: Bridge_V1_ChatService.Client(wrapping: grpc),
-          agents: Bridge_V1_AgentsService.Client(wrapping: grpc), hc: ref.hc!, base: base))
+          agents: Bridge_V1_AgentsService.Client(wrapping: grpc), hc: ref.hc!, base: base, source: source))
       }
     }
   }

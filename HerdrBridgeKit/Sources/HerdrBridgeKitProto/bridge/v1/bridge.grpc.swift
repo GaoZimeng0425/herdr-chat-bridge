@@ -182,6 +182,32 @@ public enum Bridge_V1_ChatService: Sendable {
                 type: .unary
             )
         }
+        /// Namespace for "SwitchOptions" metadata.
+        public enum SwitchOptions: Sendable {
+            /// Request type for "SwitchOptions".
+            public typealias Input = Bridge_V1_SwitchOptionsRequest
+            /// Response type for "SwitchOptions".
+            public typealias Output = Bridge_V1_SwitchOptionsReply
+            /// Descriptor for "SwitchOptions".
+            public static let descriptor = GRPCCore.MethodDescriptor(
+                service: GRPCCore.ServiceDescriptor(fullyQualifiedService: "bridge.v1.ChatService"),
+                method: "SwitchOptions",
+                type: .unary
+            )
+        }
+        /// Namespace for "SwitchSetting" metadata.
+        public enum SwitchSetting: Sendable {
+            /// Request type for "SwitchSetting".
+            public typealias Input = Bridge_V1_SwitchSettingRequest
+            /// Response type for "SwitchSetting".
+            public typealias Output = Bridge_V1_SwitchSettingReply
+            /// Descriptor for "SwitchSetting".
+            public static let descriptor = GRPCCore.MethodDescriptor(
+                service: GRPCCore.ServiceDescriptor(fullyQualifiedService: "bridge.v1.ChatService"),
+                method: "SwitchSetting",
+                type: .unary
+            )
+        }
         /// Descriptors for all methods in the "bridge.v1.ChatService" service.
         public static let descriptors: [GRPCCore.MethodDescriptor] = [
             OpenProjected.descriptor,
@@ -192,7 +218,9 @@ public enum Bridge_V1_ChatService: Sendable {
             Interrupt.descriptor,
             AnswerPrompt.descriptor,
             ReadScreen.descriptor,
-            SessionInfo.descriptor
+            SessionInfo.descriptor,
+            SwitchOptions.descriptor,
+            SwitchSetting.descriptor
         ]
     }
 }
@@ -422,6 +450,52 @@ extension Bridge_V1_ChatService {
             request: GRPCCore.StreamingServerRequest<Bridge_V1_SessionInfoRequest>,
             context: GRPCCore.ServerContext
         ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_SessionInfoReply>
+
+        /// Handle the "SwitchOptions" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 弹窗里能换成什么（model-effort-picker 03）：四个系列的最新版，各带支持的档位与存过的档位；当前模型不在其中时
+        /// > 在最前面多一条 alias 为空的（只展示，不能点）。当前选中哪一条由手机拿 Agent.model 对 ModelChoice.model。
+        /// > 错误：无此终端 NOT_FOUND；终端不是 Claude / 已结束 / 还在启动 → 同 SwitchSetting 的那几档。
+        ///
+        /// - Parameters:
+        ///   - request: A streaming request of `Bridge_V1_SwitchOptionsRequest` messages.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A streaming response of `Bridge_V1_SwitchOptionsReply` messages.
+        func switchOptions(
+            request: GRPCCore.StreamingServerRequest<Bridge_V1_SwitchOptionsRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_SwitchOptionsReply>
+
+        /// Handle the "SwitchSetting" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 在会话里换模型（model-effort-picker 03；effort 归 04，眼下回 UNIMPLEMENTED）：bridge 经 hc 往终端发 `/model <别名>`，
+        /// > Claude 报了换成（PostModelSwitch）才返回；选的就是当前模型时直接成功、不发命令。终端里的「Switch model?」确认框由
+        /// > bridge 放行（只放行这一次请求）。要换的这一下不记成「待落盘的发送」、不出占位。
+        /// > 限时：至多 75 秒（含 hc 等 Mac 上没打完的草稿最长 60 秒），客户端的限时要比它长。
+        /// > 错误（message 前缀在前、冒号后是给人看的话）：无此终端 NOT_FOUND（no_such_terminal）；
+        /// > FAILED_PRECONDITION：not_claude（里面不是 Claude Code）、session_ended（会话已结束）、session_not_ready（还在启动）、
+        /// > prompt_pending（有确认卡等着，或终端停在一个等你回应的框上）；ABORTED switch_in_progress（这个终端上正在切，两台设备
+        /// > 一起点时后到的那个）；DEADLINE_EXCEEDED switch_unconfirmed（到点没等到换成，可能换了也可能没换，到 Mac 上看）；
+        /// > UNAVAILABLE（hc send: …）；不认识的别名 → INVALID_ARGUMENT。
+        ///
+        /// - Parameters:
+        ///   - request: A streaming request of `Bridge_V1_SwitchSettingRequest` messages.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A streaming response of `Bridge_V1_SwitchSettingReply` messages.
+        func switchSetting(
+            request: GRPCCore.StreamingServerRequest<Bridge_V1_SwitchSettingRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_SwitchSettingReply>
     }
 
     /// Service protocol for the "bridge.v1.ChatService" service.
@@ -635,6 +709,52 @@ extension Bridge_V1_ChatService {
             request: GRPCCore.ServerRequest<Bridge_V1_SessionInfoRequest>,
             context: GRPCCore.ServerContext
         ) async throws -> GRPCCore.ServerResponse<Bridge_V1_SessionInfoReply>
+
+        /// Handle the "SwitchOptions" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 弹窗里能换成什么（model-effort-picker 03）：四个系列的最新版，各带支持的档位与存过的档位；当前模型不在其中时
+        /// > 在最前面多一条 alias 为空的（只展示，不能点）。当前选中哪一条由手机拿 Agent.model 对 ModelChoice.model。
+        /// > 错误：无此终端 NOT_FOUND；终端不是 Claude / 已结束 / 还在启动 → 同 SwitchSetting 的那几档。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_SwitchOptionsRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A response containing a single `Bridge_V1_SwitchOptionsReply` message.
+        func switchOptions(
+            request: GRPCCore.ServerRequest<Bridge_V1_SwitchOptionsRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.ServerResponse<Bridge_V1_SwitchOptionsReply>
+
+        /// Handle the "SwitchSetting" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 在会话里换模型（model-effort-picker 03；effort 归 04，眼下回 UNIMPLEMENTED）：bridge 经 hc 往终端发 `/model <别名>`，
+        /// > Claude 报了换成（PostModelSwitch）才返回；选的就是当前模型时直接成功、不发命令。终端里的「Switch model?」确认框由
+        /// > bridge 放行（只放行这一次请求）。要换的这一下不记成「待落盘的发送」、不出占位。
+        /// > 限时：至多 75 秒（含 hc 等 Mac 上没打完的草稿最长 60 秒），客户端的限时要比它长。
+        /// > 错误（message 前缀在前、冒号后是给人看的话）：无此终端 NOT_FOUND（no_such_terminal）；
+        /// > FAILED_PRECONDITION：not_claude（里面不是 Claude Code）、session_ended（会话已结束）、session_not_ready（还在启动）、
+        /// > prompt_pending（有确认卡等着，或终端停在一个等你回应的框上）；ABORTED switch_in_progress（这个终端上正在切，两台设备
+        /// > 一起点时后到的那个）；DEADLINE_EXCEEDED switch_unconfirmed（到点没等到换成，可能换了也可能没换，到 Mac 上看）；
+        /// > UNAVAILABLE（hc send: …）；不认识的别名 → INVALID_ARGUMENT。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_SwitchSettingRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A response containing a single `Bridge_V1_SwitchSettingReply` message.
+        func switchSetting(
+            request: GRPCCore.ServerRequest<Bridge_V1_SwitchSettingRequest>,
+            context: GRPCCore.ServerContext
+        ) async throws -> GRPCCore.ServerResponse<Bridge_V1_SwitchSettingReply>
     }
 
     /// Simple service protocol for the "bridge.v1.ChatService" service.
@@ -847,6 +967,52 @@ extension Bridge_V1_ChatService {
             request: Bridge_V1_SessionInfoRequest,
             context: GRPCCore.ServerContext
         ) async throws -> Bridge_V1_SessionInfoReply
+
+        /// Handle the "SwitchOptions" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 弹窗里能换成什么（model-effort-picker 03）：四个系列的最新版，各带支持的档位与存过的档位；当前模型不在其中时
+        /// > 在最前面多一条 alias 为空的（只展示，不能点）。当前选中哪一条由手机拿 Agent.model 对 ModelChoice.model。
+        /// > 错误：无此终端 NOT_FOUND；终端不是 Claude / 已结束 / 还在启动 → 同 SwitchSetting 的那几档。
+        ///
+        /// - Parameters:
+        ///   - request: A `Bridge_V1_SwitchOptionsRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A `Bridge_V1_SwitchOptionsReply` to respond with.
+        func switchOptions(
+            request: Bridge_V1_SwitchOptionsRequest,
+            context: GRPCCore.ServerContext
+        ) async throws -> Bridge_V1_SwitchOptionsReply
+
+        /// Handle the "SwitchSetting" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 在会话里换模型（model-effort-picker 03；effort 归 04，眼下回 UNIMPLEMENTED）：bridge 经 hc 往终端发 `/model <别名>`，
+        /// > Claude 报了换成（PostModelSwitch）才返回；选的就是当前模型时直接成功、不发命令。终端里的「Switch model?」确认框由
+        /// > bridge 放行（只放行这一次请求）。要换的这一下不记成「待落盘的发送」、不出占位。
+        /// > 限时：至多 75 秒（含 hc 等 Mac 上没打完的草稿最长 60 秒），客户端的限时要比它长。
+        /// > 错误（message 前缀在前、冒号后是给人看的话）：无此终端 NOT_FOUND（no_such_terminal）；
+        /// > FAILED_PRECONDITION：not_claude（里面不是 Claude Code）、session_ended（会话已结束）、session_not_ready（还在启动）、
+        /// > prompt_pending（有确认卡等着，或终端停在一个等你回应的框上）；ABORTED switch_in_progress（这个终端上正在切，两台设备
+        /// > 一起点时后到的那个）；DEADLINE_EXCEEDED switch_unconfirmed（到点没等到换成，可能换了也可能没换，到 Mac 上看）；
+        /// > UNAVAILABLE（hc send: …）；不认识的别名 → INVALID_ARGUMENT。
+        ///
+        /// - Parameters:
+        ///   - request: A `Bridge_V1_SwitchSettingRequest` message.
+        ///   - context: Context providing information about the RPC.
+        /// - Throws: Any error which occurred during the processing of the request. Thrown errors
+        ///     of type `RPCError` are mapped to appropriate statuses. All other errors are converted
+        ///     to an internal error.
+        /// - Returns: A `Bridge_V1_SwitchSettingReply` to respond with.
+        func switchSetting(
+            request: Bridge_V1_SwitchSettingRequest,
+            context: GRPCCore.ServerContext
+        ) async throws -> Bridge_V1_SwitchSettingReply
     }
 }
 
@@ -953,6 +1119,28 @@ extension Bridge_V1_ChatService.StreamingServiceProtocol {
                 )
             }
         )
+        router.registerHandler(
+            forMethod: Bridge_V1_ChatService.Method.SwitchOptions.descriptor,
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_SwitchOptionsRequest>(),
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_SwitchOptionsReply>(),
+            handler: { request, context in
+                try await self.switchOptions(
+                    request: request,
+                    context: context
+                )
+            }
+        )
+        router.registerHandler(
+            forMethod: Bridge_V1_ChatService.Method.SwitchSetting.descriptor,
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_SwitchSettingRequest>(),
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_SwitchSettingReply>(),
+            handler: { request, context in
+                try await self.switchSetting(
+                    request: request,
+                    context: context
+                )
+            }
+        )
     }
 }
 
@@ -1052,6 +1240,28 @@ extension Bridge_V1_ChatService.ServiceProtocol {
         context: GRPCCore.ServerContext
     ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_SessionInfoReply> {
         let response = try await self.sessionInfo(
+            request: GRPCCore.ServerRequest(stream: request),
+            context: context
+        )
+        return GRPCCore.StreamingServerResponse(single: response)
+    }
+
+    public func switchOptions(
+        request: GRPCCore.StreamingServerRequest<Bridge_V1_SwitchOptionsRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_SwitchOptionsReply> {
+        let response = try await self.switchOptions(
+            request: GRPCCore.ServerRequest(stream: request),
+            context: context
+        )
+        return GRPCCore.StreamingServerResponse(single: response)
+    }
+
+    public func switchSetting(
+        request: GRPCCore.StreamingServerRequest<Bridge_V1_SwitchSettingRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.StreamingServerResponse<Bridge_V1_SwitchSettingReply> {
+        let response = try await self.switchSetting(
             request: GRPCCore.ServerRequest(stream: request),
             context: context
         )
@@ -1176,6 +1386,32 @@ extension Bridge_V1_ChatService.SimpleServiceProtocol {
     ) async throws -> GRPCCore.ServerResponse<Bridge_V1_SessionInfoReply> {
         return GRPCCore.ServerResponse<Bridge_V1_SessionInfoReply>(
             message: try await self.sessionInfo(
+                request: request.message,
+                context: context
+            ),
+            metadata: [:]
+        )
+    }
+
+    public func switchOptions(
+        request: GRPCCore.ServerRequest<Bridge_V1_SwitchOptionsRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.ServerResponse<Bridge_V1_SwitchOptionsReply> {
+        return GRPCCore.ServerResponse<Bridge_V1_SwitchOptionsReply>(
+            message: try await self.switchOptions(
+                request: request.message,
+                context: context
+            ),
+            metadata: [:]
+        )
+    }
+
+    public func switchSetting(
+        request: GRPCCore.ServerRequest<Bridge_V1_SwitchSettingRequest>,
+        context: GRPCCore.ServerContext
+    ) async throws -> GRPCCore.ServerResponse<Bridge_V1_SwitchSettingReply> {
+        return GRPCCore.ServerResponse<Bridge_V1_SwitchSettingReply>(
+            message: try await self.switchSetting(
                 request: request.message,
                 context: context
             ),
@@ -1440,6 +1676,62 @@ extension Bridge_V1_ChatService {
             deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_SessionInfoReply>,
             options: GRPCCore.CallOptions,
             onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_SessionInfoReply>) async throws -> Result
+        ) async throws -> Result where Result: Sendable
+
+        /// Call the "SwitchOptions" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 弹窗里能换成什么（model-effort-picker 03）：四个系列的最新版，各带支持的档位与存过的档位；当前模型不在其中时
+        /// > 在最前面多一条 alias 为空的（只展示，不能点）。当前选中哪一条由手机拿 Agent.model 对 ModelChoice.model。
+        /// > 错误：无此终端 NOT_FOUND；终端不是 Claude / 已结束 / 还在启动 → 同 SwitchSetting 的那几档。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_SwitchOptionsRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_SwitchOptionsRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_SwitchOptionsReply` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        func switchOptions<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_SwitchOptionsRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_SwitchOptionsRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_SwitchOptionsReply>,
+            options: GRPCCore.CallOptions,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_SwitchOptionsReply>) async throws -> Result
+        ) async throws -> Result where Result: Sendable
+
+        /// Call the "SwitchSetting" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 在会话里换模型（model-effort-picker 03；effort 归 04，眼下回 UNIMPLEMENTED）：bridge 经 hc 往终端发 `/model <别名>`，
+        /// > Claude 报了换成（PostModelSwitch）才返回；选的就是当前模型时直接成功、不发命令。终端里的「Switch model?」确认框由
+        /// > bridge 放行（只放行这一次请求）。要换的这一下不记成「待落盘的发送」、不出占位。
+        /// > 限时：至多 75 秒（含 hc 等 Mac 上没打完的草稿最长 60 秒），客户端的限时要比它长。
+        /// > 错误（message 前缀在前、冒号后是给人看的话）：无此终端 NOT_FOUND（no_such_terminal）；
+        /// > FAILED_PRECONDITION：not_claude（里面不是 Claude Code）、session_ended（会话已结束）、session_not_ready（还在启动）、
+        /// > prompt_pending（有确认卡等着，或终端停在一个等你回应的框上）；ABORTED switch_in_progress（这个终端上正在切，两台设备
+        /// > 一起点时后到的那个）；DEADLINE_EXCEEDED switch_unconfirmed（到点没等到换成，可能换了也可能没换，到 Mac 上看）；
+        /// > UNAVAILABLE（hc send: …）；不认识的别名 → INVALID_ARGUMENT。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_SwitchSettingRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_SwitchSettingRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_SwitchSettingReply` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        func switchSetting<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_SwitchSettingRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_SwitchSettingRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_SwitchSettingReply>,
+            options: GRPCCore.CallOptions,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_SwitchSettingReply>) async throws -> Result
         ) async throws -> Result where Result: Sendable
     }
 
@@ -1804,6 +2096,84 @@ extension Bridge_V1_ChatService {
                 onResponse: handleResponse
             )
         }
+
+        /// Call the "SwitchOptions" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 弹窗里能换成什么（model-effort-picker 03）：四个系列的最新版，各带支持的档位与存过的档位；当前模型不在其中时
+        /// > 在最前面多一条 alias 为空的（只展示，不能点）。当前选中哪一条由手机拿 Agent.model 对 ModelChoice.model。
+        /// > 错误：无此终端 NOT_FOUND；终端不是 Claude / 已结束 / 还在启动 → 同 SwitchSetting 的那几档。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_SwitchOptionsRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_SwitchOptionsRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_SwitchOptionsReply` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        public func switchOptions<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_SwitchOptionsRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_SwitchOptionsRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_SwitchOptionsReply>,
+            options: GRPCCore.CallOptions = .defaults,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_SwitchOptionsReply>) async throws -> Result = { response in
+                try response.message
+            }
+        ) async throws -> Result where Result: Sendable {
+            try await self.client.unary(
+                request: request,
+                descriptor: Bridge_V1_ChatService.Method.SwitchOptions.descriptor,
+                serializer: serializer,
+                deserializer: deserializer,
+                options: options,
+                onResponse: handleResponse
+            )
+        }
+
+        /// Call the "SwitchSetting" method.
+        ///
+        /// > Source IDL Documentation:
+        /// >
+        /// > 在会话里换模型（model-effort-picker 03；effort 归 04，眼下回 UNIMPLEMENTED）：bridge 经 hc 往终端发 `/model <别名>`，
+        /// > Claude 报了换成（PostModelSwitch）才返回；选的就是当前模型时直接成功、不发命令。终端里的「Switch model?」确认框由
+        /// > bridge 放行（只放行这一次请求）。要换的这一下不记成「待落盘的发送」、不出占位。
+        /// > 限时：至多 75 秒（含 hc 等 Mac 上没打完的草稿最长 60 秒），客户端的限时要比它长。
+        /// > 错误（message 前缀在前、冒号后是给人看的话）：无此终端 NOT_FOUND（no_such_terminal）；
+        /// > FAILED_PRECONDITION：not_claude（里面不是 Claude Code）、session_ended（会话已结束）、session_not_ready（还在启动）、
+        /// > prompt_pending（有确认卡等着，或终端停在一个等你回应的框上）；ABORTED switch_in_progress（这个终端上正在切，两台设备
+        /// > 一起点时后到的那个）；DEADLINE_EXCEEDED switch_unconfirmed（到点没等到换成，可能换了也可能没换，到 Mac 上看）；
+        /// > UNAVAILABLE（hc send: …）；不认识的别名 → INVALID_ARGUMENT。
+        ///
+        /// - Parameters:
+        ///   - request: A request containing a single `Bridge_V1_SwitchSettingRequest` message.
+        ///   - serializer: A serializer for `Bridge_V1_SwitchSettingRequest` messages.
+        ///   - deserializer: A deserializer for `Bridge_V1_SwitchSettingReply` messages.
+        ///   - options: Options to apply to this RPC.
+        ///   - handleResponse: A closure which handles the response and returns its result to
+        ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+        ///       already finished.
+        /// - Returns: The result of `handleResponse`.
+        public func switchSetting<Result>(
+            request: GRPCCore.ClientRequest<Bridge_V1_SwitchSettingRequest>,
+            serializer: some GRPCCore.MessageSerializer<Bridge_V1_SwitchSettingRequest>,
+            deserializer: some GRPCCore.MessageDeserializer<Bridge_V1_SwitchSettingReply>,
+            options: GRPCCore.CallOptions = .defaults,
+            onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_SwitchSettingReply>) async throws -> Result = { response in
+                try response.message
+            }
+        ) async throws -> Result where Result: Sendable {
+            try await self.client.unary(
+                request: request,
+                descriptor: Bridge_V1_ChatService.Method.SwitchSetting.descriptor,
+                serializer: serializer,
+                deserializer: deserializer,
+                options: options,
+                onResponse: handleResponse
+            )
+        }
     }
 }
 
@@ -2100,6 +2470,74 @@ extension Bridge_V1_ChatService.ClientProtocol {
             request: request,
             serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_SessionInfoRequest>(),
             deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_SessionInfoReply>(),
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "SwitchOptions" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 弹窗里能换成什么（model-effort-picker 03）：四个系列的最新版，各带支持的档位与存过的档位；当前模型不在其中时
+    /// > 在最前面多一条 alias 为空的（只展示，不能点）。当前选中哪一条由手机拿 Agent.model 对 ModelChoice.model。
+    /// > 错误：无此终端 NOT_FOUND；终端不是 Claude / 已结束 / 还在启动 → 同 SwitchSetting 的那几档。
+    ///
+    /// - Parameters:
+    ///   - request: A request containing a single `Bridge_V1_SwitchOptionsRequest` message.
+    ///   - options: Options to apply to this RPC.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func switchOptions<Result>(
+        request: GRPCCore.ClientRequest<Bridge_V1_SwitchOptionsRequest>,
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_SwitchOptionsReply>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        try await self.switchOptions(
+            request: request,
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_SwitchOptionsRequest>(),
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_SwitchOptionsReply>(),
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "SwitchSetting" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 在会话里换模型（model-effort-picker 03；effort 归 04，眼下回 UNIMPLEMENTED）：bridge 经 hc 往终端发 `/model <别名>`，
+    /// > Claude 报了换成（PostModelSwitch）才返回；选的就是当前模型时直接成功、不发命令。终端里的「Switch model?」确认框由
+    /// > bridge 放行（只放行这一次请求）。要换的这一下不记成「待落盘的发送」、不出占位。
+    /// > 限时：至多 75 秒（含 hc 等 Mac 上没打完的草稿最长 60 秒），客户端的限时要比它长。
+    /// > 错误（message 前缀在前、冒号后是给人看的话）：无此终端 NOT_FOUND（no_such_terminal）；
+    /// > FAILED_PRECONDITION：not_claude（里面不是 Claude Code）、session_ended（会话已结束）、session_not_ready（还在启动）、
+    /// > prompt_pending（有确认卡等着，或终端停在一个等你回应的框上）；ABORTED switch_in_progress（这个终端上正在切，两台设备
+    /// > 一起点时后到的那个）；DEADLINE_EXCEEDED switch_unconfirmed（到点没等到换成，可能换了也可能没换，到 Mac 上看）；
+    /// > UNAVAILABLE（hc send: …）；不认识的别名 → INVALID_ARGUMENT。
+    ///
+    /// - Parameters:
+    ///   - request: A request containing a single `Bridge_V1_SwitchSettingRequest` message.
+    ///   - options: Options to apply to this RPC.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func switchSetting<Result>(
+        request: GRPCCore.ClientRequest<Bridge_V1_SwitchSettingRequest>,
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_SwitchSettingReply>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        try await self.switchSetting(
+            request: request,
+            serializer: GRPCProtobuf.ProtobufSerializer<Bridge_V1_SwitchSettingRequest>(),
+            deserializer: GRPCProtobuf.ProtobufDeserializer<Bridge_V1_SwitchSettingReply>(),
             options: options,
             onResponse: handleResponse
         )
@@ -2434,6 +2872,82 @@ extension Bridge_V1_ChatService.ClientProtocol {
             metadata: metadata
         )
         return try await self.sessionInfo(
+            request: request,
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "SwitchOptions" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 弹窗里能换成什么（model-effort-picker 03）：四个系列的最新版，各带支持的档位与存过的档位；当前模型不在其中时
+    /// > 在最前面多一条 alias 为空的（只展示，不能点）。当前选中哪一条由手机拿 Agent.model 对 ModelChoice.model。
+    /// > 错误：无此终端 NOT_FOUND；终端不是 Claude / 已结束 / 还在启动 → 同 SwitchSetting 的那几档。
+    ///
+    /// - Parameters:
+    ///   - message: request message to send.
+    ///   - metadata: Additional metadata to send, defaults to empty.
+    ///   - options: Options to apply to this RPC, defaults to `.defaults`.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func switchOptions<Result>(
+        _ message: Bridge_V1_SwitchOptionsRequest,
+        metadata: GRPCCore.Metadata = [:],
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_SwitchOptionsReply>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        let request = GRPCCore.ClientRequest<Bridge_V1_SwitchOptionsRequest>(
+            message: message,
+            metadata: metadata
+        )
+        return try await self.switchOptions(
+            request: request,
+            options: options,
+            onResponse: handleResponse
+        )
+    }
+
+    /// Call the "SwitchSetting" method.
+    ///
+    /// > Source IDL Documentation:
+    /// >
+    /// > 在会话里换模型（model-effort-picker 03；effort 归 04，眼下回 UNIMPLEMENTED）：bridge 经 hc 往终端发 `/model <别名>`，
+    /// > Claude 报了换成（PostModelSwitch）才返回；选的就是当前模型时直接成功、不发命令。终端里的「Switch model?」确认框由
+    /// > bridge 放行（只放行这一次请求）。要换的这一下不记成「待落盘的发送」、不出占位。
+    /// > 限时：至多 75 秒（含 hc 等 Mac 上没打完的草稿最长 60 秒），客户端的限时要比它长。
+    /// > 错误（message 前缀在前、冒号后是给人看的话）：无此终端 NOT_FOUND（no_such_terminal）；
+    /// > FAILED_PRECONDITION：not_claude（里面不是 Claude Code）、session_ended（会话已结束）、session_not_ready（还在启动）、
+    /// > prompt_pending（有确认卡等着，或终端停在一个等你回应的框上）；ABORTED switch_in_progress（这个终端上正在切，两台设备
+    /// > 一起点时后到的那个）；DEADLINE_EXCEEDED switch_unconfirmed（到点没等到换成，可能换了也可能没换，到 Mac 上看）；
+    /// > UNAVAILABLE（hc send: …）；不认识的别名 → INVALID_ARGUMENT。
+    ///
+    /// - Parameters:
+    ///   - message: request message to send.
+    ///   - metadata: Additional metadata to send, defaults to empty.
+    ///   - options: Options to apply to this RPC, defaults to `.defaults`.
+    ///   - handleResponse: A closure which handles the response and returns its result to
+    ///       the caller. Returning from the closure will cancel the RPC if it hasn't
+    ///       already finished.
+    /// - Returns: The result of `handleResponse`.
+    public func switchSetting<Result>(
+        _ message: Bridge_V1_SwitchSettingRequest,
+        metadata: GRPCCore.Metadata = [:],
+        options: GRPCCore.CallOptions = .defaults,
+        onResponse handleResponse: @Sendable @escaping (GRPCCore.ClientResponse<Bridge_V1_SwitchSettingReply>) async throws -> Result = { response in
+            try response.message
+        }
+    ) async throws -> Result where Result: Sendable {
+        let request = GRPCCore.ClientRequest<Bridge_V1_SwitchSettingRequest>(
+            message: message,
+            metadata: metadata
+        )
+        return try await self.switchSetting(
             request: request,
             options: options,
             onResponse: handleResponse

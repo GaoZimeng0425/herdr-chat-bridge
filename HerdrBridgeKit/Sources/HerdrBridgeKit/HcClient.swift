@@ -159,11 +159,11 @@ public actor HcClient {
   }
 
   /// 普通请求（terminal.send/keys/read/…），走请求连接。
-  public func request(_ method: String, params: HcJSON = [:]) async throws -> HcJSON {
+  public func request(_ method: String, params: HcJSON = [:], timeout: Duration? = nil) async throws -> HcJSON {
     let deadline = ContinuousClock.now + opts.requestTimeout
     while running {
       if let conn = requestConn, await conn.isAlive() {
-        return try await conn.request(method, params: params)
+        return try await conn.request(method, params: params, timeout: timeout)
       }
       if ContinuousClock.now >= deadline {
         throw HcRequestConnNotReadyError()
@@ -362,9 +362,9 @@ extension HcClient {
   /// 写路径透传（terminal.send/interrupt/keys/label 共用）：失败归一 UNAVAILABLE
   /// （04 票合并档——断线、请求超时、JSON-RPC 错误都算 hc 不可达；message 前缀带
   /// 方法来源如 "hc send: …"）。任务取消原样重抛，不伪装成 hc 故障。
-  func passthrough(_ method: String, params: HcJSON, failPrefix: String) async throws {
+  func passthrough(_ method: String, params: HcJSON, failPrefix: String, timeout: Duration? = nil) async throws {
     do {
-      _ = try await request(method, params: params)
+      _ = try await request(method, params: params, timeout: timeout)
     } catch let cancelled as CancellationError {
       throw cancelled  // 调用方取消（客户端断开/超时）不是 hc 的错
     } catch {

@@ -55,6 +55,7 @@ class GrpcBridgeClient(
         const val UNARY_DEADLINE_SECONDS = 10L
         const val HISTORY_DEADLINE_SECONDS = 15L
         const val CREATE_DEADLINE_SECONDS = 15L // 新建会话：bridge 那边限时 10 秒
+        const val SWITCH_DEADLINE_SECONDS = 90L // 换模型：bridge 那边限时 75 秒
         const val TAB_DEADLINE_SECONDS = 25L // 关标签页：bridge 那边查、关、（关的超时了）再查，各限时 5 秒
     }
 
@@ -377,6 +378,23 @@ class GrpcBridgeClient(
             CallOptions.DEFAULT.withDeadlineAfter(HISTORY_DEADLINE_SECONDS, TimeUnit.SECONDS),
         )
         return ProtoMapping.sessionInfo(stub.sessionInfo(request, connection.authMetadata()))
+    }
+
+    /** 弹窗里能换成的模型（unary 15s，model-effort-picker 03）。 */
+    suspend fun switchOptions(terminal: String): List<ModelChoice> {
+        val connection = connection()
+        val request = Bridge.SwitchOptionsRequest.newBuilder().setTerminal(terminal).build()
+        return unaryStub(connection, HISTORY_DEADLINE_SECONDS)
+            .switchOptions(request, connection.authMetadata())
+            .modelsList
+            .map { ModelChoice(it.alias, it.model, it.name, it.effortsList, it.savedEffort, it.defaultEffort) }
+    }
+
+    /** 换模型（unary）：bridge 确认换成才回，它自己限时 75 秒，这里要比它长。 */
+    suspend fun switchModel(terminal: String, alias: String) {
+        val connection = connection()
+        val request = Bridge.SwitchSettingRequest.newBuilder().setTerminal(terminal).setModel(alias).build()
+        unaryStub(connection, SWITCH_DEADLINE_SECONDS).switchSetting(request, connection.authMetadata())
     }
 
     // —— 内部 ——

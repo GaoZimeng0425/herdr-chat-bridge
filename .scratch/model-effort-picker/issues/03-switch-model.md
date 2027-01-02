@@ -27,3 +27,31 @@
 - [ ] 技术方案、HANDOFF 跟着更新；真机眼验留用户
 
 ## Comments
+
+2027-01-02 实现记录（分支 `feature/me-03-switch-model`）
+
+**实测（Claude Code 2.1.358；临时 bridge + `--plugin-dir` 开的测试会话，装着的那份插件在该会话里停用；验完会话、临时目录、临时测试代码已删）**
+- 插件 `hooks.json` 的命令钩子收得到 `PreModelSwitch` / `PostModelSwitch`；回 `allow` 不弹框。
+- 回复进行中发 `/model`，`PreModelSwitch` 有时连问两次（相隔几十毫秒，第二次 `from_model` 是旧的）。记号严格只用一次时第二次
+  不放行、照样弹框（复现过两回）。现在是：一次切换第一次放行后 2 秒内再认同一目标。与票面「用一次即作废」的出入在此。
+  单次询问的回复中切换试过 5 回、全部不弹；连问两次的情形改完后没在真机上再撞到，由回环测试钉。
+- Mac 上自己 `/model`（缓存有效）：钩子回空，照样弹框。
+- 四个模型 `/effort` 面板都是 low / medium / high / xhigh / max（另有 ultracode 开关，不做）。Opus 5.6 没存过档位时的默认档没测（本机存过 high），留空。
+- 默认设置：测试把 `model` 写成了 haiku，已删掉该键，与备份一致；`modelSettings` 没变。`~/.claude.json` 里留着测试目录
+  `/private/tmp/me03-live/proj` 的信任记录（目录已删），没有动它。
+
+**验收项**
+- [x] 一元请求 `SwitchSetting`，确认换成才返回；`oneof` 里已有 effort，`SwitchSettingReply.confirmed` 给 `max` 的「已发送未确认」。
+- [x] 可选模型与档位 `SwitchOptions`；当前不在其中时单列在最前。
+- [x] 经 hc 发 `/model <别名>`，不记待落盘的发送。
+- [x] 放行：按终端记、对目标系列、对会话号、限时 75 秒；见上面与「用一次即作废」的出入。
+- [x] `PostModelSwitch` 确认；选当前模型直接成功。
+- [x] 拒绝的几种情形各有错误码（回环测试）。
+- [x] 时限 75 秒；旧 Mods 提示去 Mac 上看。**等 Mac 上草稿的那 60 秒没在真机上试**（只给这条 hc 请求放长了限时）。
+- [x] 同一终端同时一次，后到的拒绝。
+- [x] 弹窗（界面没真机看过，只看过截图基线）。
+- [x] 状态行两个点击区、「选择模型」、omp 没有入口。
+- [x] 测试：`ModelSwitchLoopbackTests`、`ChatScreenModelSwitchTest`。
+- [x] 真 Claude：空闲、缓存有效、回复中。手机端那一段（Android → bridge）只有测试，没有对着真 bridge 走过。
+- [x] 技术方案 §4.6、HANDOFF、DESIGN.md。
+- [ ] 真机眼验（留用户）：部署 Mac app、装 APK、开着的会话 `/reload-plugins` 后换一次模型。

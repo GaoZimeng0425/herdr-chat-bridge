@@ -56,6 +56,8 @@ import dev.local.herdrchat.chat.ComposerButton
 import dev.local.herdrchat.chat.CursorAt
 import dev.local.herdrchat.chat.DisplayBlock
 import dev.local.herdrchat.chat.LiveBlock
+import dev.local.herdrchat.chat.ModelSwitchState
+import dev.local.herdrchat.chat.ModelSwitching
 import dev.local.herdrchat.chat.SendState
 import dev.local.herdrchat.chat.StreamBlock
 import dev.local.herdrchat.chat.UiMessage
@@ -108,6 +110,7 @@ import dev.local.herdrchat.ui.chat.FollowListTail
 import dev.local.herdrchat.ui.chat.HistoryLoadingBadge
 import dev.local.herdrchat.ui.chat.Landing
 import dev.local.herdrchat.ui.chat.ListArrival
+import dev.local.herdrchat.ui.chat.ModelSwitchDrawer
 import dev.local.herdrchat.ui.chat.NoticeRow
 import dev.local.herdrchat.ui.chat.RefreshBadge
 import dev.local.herdrchat.ui.chat.SessionInfoDrawer
@@ -160,6 +163,8 @@ fun ChatScreen(
     onLoadThrough: suspend (id: String, onFail: (String) -> Unit) -> Boolean,
     /** 会话信息抽屉取 bridge 那几项（session-info 02）；null = 只显示 Agent 已有的几行（预览 / 测试）。必传：漏接时编译即报。 */
     loadSessionInfo: (suspend (terminal: String) -> SessionInfo)?,
+    /** 换模型（model-effort-picker 03）；null = 状态行没有切换入口（预览 / 测试）。必传：漏接时编译即报。 */
+    modelSwitching: ModelSwitching?,
     /** 按引用取图（message-model 08）；null = 图片一直是占位框（预览 / 测试）。必传：漏接时编译即报。 */
     loadImage: (suspend (terminal: String, ref: ImageRef) -> ByteArray)?,
     /** 工具调用详情（tool-detail）：点一张已落盘的工具行时按调用号取；null = 行不可点（预览 / 测试）。必传：漏接时编译即报。 */
@@ -175,6 +180,25 @@ fun ChatScreen(
     // 会话信息抽屉（session-info 02）：点头部开，取数时机见 SessionInfoDrawer
     var infoOpen by remember(snapshot.openTerminal) { mutableStateOf(false) }
     SessionInfoDrawer(open = infoOpen, agent = agent, load = loadSessionInfo, onDismiss = { infoOpen = false })
+    // 换模型（model-effort-picker 03）：只有 Claude Code 的会话能换。在切的那一项按会话记在这里，关掉弹窗不打断它
+    val switching = modelSwitching?.takeIf { agent?.app?.let { AgentKind.of(it) } == AgentKind.ClaudeCode }
+    var modelOpen by remember(snapshot.openTerminal) { mutableStateOf(false) }
+    val switchState = remember(snapshot.openTerminal) { ModelSwitchState() }
+    val switchScope = rememberCoroutineScope()
+    if (modelOpen && agent != null && switching != null) {
+        ModelSwitchDrawer(
+            terminal = agent.terminal,
+            models = switching,
+            current = agent.model,
+            pending = switchState.pending,
+            failure = switchState.failure,
+            blocked = if (snapshot.prompt != null) "有确认卡等着，先处理它再换模型。" else null,
+            onPick = { alias ->
+                switchScope.launch { switchState.switch(alias) { switching.switchModel(agent.terminal, it) } }
+            },
+            onDismiss = { modelOpen = false },
+        )
+    }
     // 在跑的事（moshi-parity 07）：头部标题右边一颗 pill，点开列子会话与后台命令；换会话即关
     val activity = remember(agent, snapshot.agents) { activityFor(agent, snapshot.agents) }
     var activityOpen by remember(snapshot.openTerminal) { mutableStateOf(false) }
@@ -523,7 +547,12 @@ fun ChatScreen(
                     null
                 },
             )
-            ComposerStatus(sessionStatus, snapshot.accountUsage, onClick = { infoOpen = true })
+            ComposerStatus(
+                sessionStatus,
+                snapshot.accountUsage,
+                onOpenInfo = { infoOpen = true },
+                onOpenModel = if (switching != null) ({ modelOpen = true }) else null,
+            )
         }
     }
 }
@@ -852,6 +881,7 @@ internal fun chatScreenPreview(
             onLoadEarlier = {},
             onLoadThrough = { _, _ -> false },
             loadSessionInfo = null,
+            modelSwitching = null,
             loadImage = loadImage,
             loadToolDetail = loadToolDetail,
         )

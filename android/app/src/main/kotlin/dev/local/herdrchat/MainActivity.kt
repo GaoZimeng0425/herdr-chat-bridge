@@ -371,6 +371,7 @@ fun RootNav(
                             onLoadEarlier = { report -> vm.loadEarlier(onExpired = report) },
                             onLoadThrough = vm::loadThrough,
                             loadSessionInfo = vm::sessionInfo,
+                            modelSwitching = vm.modelSwitching,
                             loadImage = vm::projectedImage,
                             loadToolDetail = vm::toolDetail,
                             showBack = !twoPane,

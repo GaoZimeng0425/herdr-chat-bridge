@@ -66,6 +66,7 @@ class ChatScreenSessionInfoTest {
                     onLoadEarlier = {},
                     onLoadThrough = { _, _ -> false },
                     loadSessionInfo = load,
+                    modelSwitching = null,
                     loadImage = null,
                     loadToolDetail = null,
                 )

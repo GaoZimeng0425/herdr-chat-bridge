@@ -29,6 +29,13 @@ public actor HcChatSource: ChatSource {
   private let adapters: AdapterRegistry
   /// Claude 的实时会话台：没给登记处时自建的 Claude 适配器用它。宿主（mac app）自己建一台、同时交给上报入口。
   let live: LiveSessions
+  /// 一次切换至多多久：hc 发送会等 Mac 上没打完的草稿最长 60 秒，发出去之后再给 Claude 15 秒报换成。
+  public static let defaultSwitchLimit: Duration = .seconds(75)
+  let switchLimit: Duration
+  /// 切换的前置检查要用。
+  var terminals: HcClient { hc }
+  var adapterRegistry: AdapterRegistry { adapters }
+
   /// 还开着的确认卡订阅数。internal，只为让测试断言「客户端取消流后这条流的订阅确实退了」；业务逻辑不读。
   var promptSubscriberCount: Int {
     get async { await approvals.subscriberCount }
@@ -38,8 +45,9 @@ public actor HcChatSource: ChatSource {
   public init(
     hc: HcClient, options: TranscriptOptions = TranscriptOptions(),
     approvals: PendingApprovals = PendingApprovals(), live: LiveSessions? = nil,
-    adapters: AdapterRegistry? = nil
+    adapters: AdapterRegistry? = nil, switchLimit: Duration = HcChatSource.defaultSwitchLimit
   ) {
+    self.switchLimit = switchLimit
     self.hc = hc
     self.approvals = approvals
     let live = live ?? LiveSessions(hc: hc, options: .init(claudeDir: options.claudeDir))

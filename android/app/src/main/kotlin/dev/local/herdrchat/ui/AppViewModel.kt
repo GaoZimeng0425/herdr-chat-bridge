@@ -22,6 +22,7 @@ import dev.local.herdrchat.chat.FolderListing
 import dev.local.herdrchat.chat.HistoryPaging
 import dev.local.herdrchat.chat.ListWait
 import dev.local.herdrchat.chat.LiveBlock
+import dev.local.herdrchat.chat.ModelSwitching
 import dev.local.herdrchat.chat.NewSessionDraft
 import dev.local.herdrchat.chat.PaletteCommand
 import dev.local.herdrchat.chat.SEEN_LABEL
@@ -531,6 +532,23 @@ class AppViewModel(private val context: Context) : ViewModel() {
         throw e
     } catch (e: Exception) {
         Log.w(TAG, "sessionInfo 失败: ${e.message}")
+        throw e
+    }
+
+    /** 换模型（model-effort-picker 03）：失败记日志后照样抛出，弹窗退回原值写原因。 */
+    val modelSwitching: ModelSwitching = object : ModelSwitching {
+        override suspend fun options(terminal: String) = logged("switchOptions") { client.switchOptions(terminal) }
+
+        override suspend fun switchModel(terminal: String, alias: String) =
+            logged("switchModel") { client.switchModel(terminal, alias) }
+    }
+
+    private suspend fun <T> logged(what: String, call: suspend () -> T): T = try {
+        call()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "$what 失败: ${e.message}")
         throw e
     }
 

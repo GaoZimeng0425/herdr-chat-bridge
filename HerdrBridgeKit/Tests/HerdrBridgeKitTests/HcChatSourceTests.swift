@@ -215,6 +215,7 @@ struct HcChatSourceTests {
     makeLive: ((HcClient, URL) -> LiveSessions)? = nil,
     followLive: Bool = false,
     compactionTailWaits: [Duration] = CompactionTailReader.defaultWaits,
+    switchLimit: Duration = HcChatSource.defaultSwitchLimit,
     _ body: (BridgeServer, URL, String, HcChatSource, HcAgentSource) async throws -> R
   ) async throws -> R {
     let (claudeDir, sessionId) = try makeWorld(lines: lines)
@@ -229,7 +230,7 @@ struct HcChatSourceTests {
     ))
     let source = HcChatSource(
       hc: hcClient, options: .init(claudeDir: claudeDir, compactionTailWaits: compactionTailWaits),
-      live: makeLive?(hcClient, claudeDir))
+      live: makeLive?(hcClient, claudeDir), switchLimit: switchLimit)
     // 卡片与会话流用同一台实时会话台（生产里 BridgeRuntime 就是这么接的）
     let live = await source.live
     let agents = HcAgentSource(

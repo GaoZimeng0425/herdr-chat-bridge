@@ -85,6 +85,7 @@ class UserRailJumpTest {
                     onLoadEarlier = {},
                     onLoadThrough = { id, _ -> loadThrough(id) },
                     loadSessionInfo = null,
+                    modelSwitching = null,
                     loadImage = null,
                     loadToolDetail = null,
                 )

@@ -131,6 +131,7 @@ internal fun MainShell(
                             showBack = false,
                             onRetryCommands = vm::retryCommands,
                             loadSessionInfo = vm::sessionInfo,
+                            modelSwitching = vm.modelSwitching,
                             loadImage = vm::projectedImage,
                             loadToolDetail = vm::toolDetail,
                             // 活动 pill 的面板里点子会话（moshi-parity 07）：双栏 = 选中它（普通程序子会话由 onSelect 整页推终端画面）

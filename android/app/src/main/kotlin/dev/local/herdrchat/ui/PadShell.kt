@@ -273,6 +273,7 @@ private fun padDetailStub(): @Composable (String?, Boolean) -> Unit = { sel, set
             onLoadEarlier = {},
             onLoadThrough = { _, _ -> false },
             loadSessionInfo = null,
+            modelSwitching = null,
             loadImage = null,
             loadToolDetail = previewToolDetail,
             showBack = false,

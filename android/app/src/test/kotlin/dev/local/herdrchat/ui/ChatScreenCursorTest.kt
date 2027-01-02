@@ -64,6 +64,7 @@ class ChatScreenCursorTest {
                     onLoadEarlier = {},
                     onLoadThrough = { _, _ -> false },
                     loadSessionInfo = null,
+                    modelSwitching = null,
                     loadImage = null,
                     loadToolDetail = null,
                 )
