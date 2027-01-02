@@ -20,6 +20,11 @@ mac/.build/
 # SwiftPM
 HerdrBridgeKit/.build/
 .build/
+# Xcode 个人状态，会自动重新生成
+.swiftpm/
+
+# 技能脚本的依赖，可重新安装
+node_modules/
 
 # Python
 __pycache__/
