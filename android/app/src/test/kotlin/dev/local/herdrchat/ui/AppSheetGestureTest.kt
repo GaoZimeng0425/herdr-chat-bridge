@@ -227,4 +227,18 @@ class AppSheetGestureTest {
         assertEquals("最高到状态栏下沿", 100f + 52f, tops().first())
         assertEquals(button - 1000f, tops().last())
     }
+
+    @Test
+    fun `还在升起时碰一下 松手接着升起 不会关`() {
+        compose.mainClock.autoAdvance = false
+        show()
+        // 关着自动走时，show 里只排到了刚量完尺寸
+        compose.mainClock.advanceTimeBy(150)
+        compose.onNodeWithTag("title").performTouchInput { click(center) }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(0, dismissed)
+        assertEquals("升到顶", 100f + 52f, tops().first())
+    }
 }

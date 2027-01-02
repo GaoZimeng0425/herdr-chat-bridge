@@ -39,6 +39,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -76,7 +77,7 @@ fun AppSheet(
         val scope = rememberCoroutineScope()
         val state = rememberBottomSheetState(
             initialDetent = SheetDetent.Hidden,
-            animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow),
+            animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow, visibilityThreshold = 1f),
             // 松手时在甩就听甩的方向；没甩才看位置，过半才关
             positionalThreshold = { distance -> distance / 2 },
             confirmDetentChange = { it != SheetDetent.Hidden || canHide },
@@ -93,12 +94,13 @@ fun AppSheet(
                 // 单开一个协程：打开途中被拖住或关掉，只取消这段动画
                 launch { state.animateTo(SheetDetent.FullyExpanded) }
             }
-            snapshotFlow { state.offset > 0f }.first { it }
-            snapshotFlow { state.isIdle && state.currentDetent == SheetDetent.Hidden }.first { it }
+            snapshotFlow { state.offset }.first { it >= 1f }
+            // 看位置，不看 isIdle：升起途中碰一下，松手那一刻 isIdle 为真、currentDetent 也还是 Hidden
+            snapshotFlow { state.currentDetent == SheetDetent.Hidden && state.offset < 1f }.first { it }
             dismissed()
         }
         BackHandler(onBack = close)
-        Scrim(shown = { if (ready) risen() else 0f }, onClick = close)
+        Scrim(shown = { if (ready) risen() else 0f }, enabled = dismissible, onClick = close)
         BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
             // 高度按没有键盘时算，键盘弹出后放不下才变矮
             val fixed = if (height != null) Modifier.height(maxHeight * height) else Modifier
@@ -124,15 +126,18 @@ fun AppSheet(
 
 /** 抽屉后面压暗的一层：深浅跟着抽屉升起多少走。 */
 @Composable
-private fun Scrim(shown: () -> Float, onClick: () -> Unit) {
+private fun Scrim(shown: () -> Float, enabled: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
             .pointerInput(onClick) { detectTapGestures { onClick() } }
             .semantics {
-                onClick("关闭") {
-                    onClick()
-                    true
+                if (enabled) {
+                    contentDescription = "关闭面板"
+                    onClick {
+                        onClick()
+                        true
+                    }
                 }
             }
             .drawBehind { drawRect(Color.Black, alpha = SCRIM_ALPHA * shown().coerceIn(0f, 1f)) },
