@@ -161,7 +161,7 @@ object S {
     val harnessGap = 8.dp // spacing.harness-gap：harness logo 与右边两行文字的间距
     val headerSubTop = 3.dp // spacing.header-sub-top：头部第二行与标题行的距离
     val composerStatusSide = 40.dp // spacing.composer-status-side：状态行托盘离屏幕两侧（比输入框两边各窄一个圆角）
-    val composerTrayRadius = 10.dp // rounded.composer-tray：托盘下面两角
+    val composerTrayRadius = 12.dp // rounded.composer-tray：托盘下面两角
     val composerTray = RoundedCornerShape(bottomStart = composerTrayRadius, bottomEnd = composerTrayRadius)
     val composerStatusPadX = 12.dp // spacing.composer-status-pad：状态行可点区的左右内距
     val composerStatusPadY = 4.dp // spacing.composer-status-pad：同上，上下内距
