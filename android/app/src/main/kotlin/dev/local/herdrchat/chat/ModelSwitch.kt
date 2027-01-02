@@ -6,26 +6,19 @@ import androidx.compose.runtime.setValue
 import dev.local.herdrchat.net.ModelChoice
 import io.grpc.Status
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /** 切换弹窗要的几个请求（model-effort-picker 03 / 04）；失败抛 gRPC 异常。 */
 interface ModelSwitching {
     suspend fun options(terminal: String): List<ModelChoice>
 
-    /** bridge 确认换成才返回。 */
-    suspend fun switchModel(terminal: String, alias: String)
-
-    /** false = 命令已发出、还没法确认（回复中切 max）。 */
-    suspend fun switchEffort(terminal: String, level: String): Boolean
+    /** bridge 换成（或确定没法确认）才返回。 */
+    suspend fun switch(terminal: String, change: SettingChange): SwitchResult
 }
 
-/** 发出这一项；false = 还没法确认。 */
-suspend fun ModelSwitching.send(terminal: String, change: SettingChange): Boolean = when (change) {
-    is SettingChange.Model -> {
-        switchModel(terminal, change.alias)
-        true
-    }
-    is SettingChange.Effort -> switchEffort(terminal, change.level)
-}
+/** [confirmed] = false：命令已发出、还没法确认；[sentAtMs] = bridge 发出的时刻，与 Agent.effortReportedAt 同一口钟。 */
+data class SwitchResult(val confirmed: Boolean, val sentAtMs: Long = 0)
 
 /** 一次切换要换的那一项。 */
 sealed interface SettingChange {
@@ -37,25 +30,27 @@ sealed interface SettingChange {
 /** 没换成的那一项与原因。 */
 data class SwitchFailure(val change: SettingChange, val reason: String)
 
+/** 发出去了、还没法确认的那一项。 */
+data class Unconfirmed(val change: SettingChange, val sentAtMs: Long)
+
 /** 一条会话上正在进行的切换：哪一项在切、上次哪一项没成。当前值不在这里存——跟着 Agent 走，失败自然退回原值。 */
 class ModelSwitchState {
     var pending by mutableStateOf<SettingChange?>(null)
         private set
     var failure by mutableStateOf<SwitchFailure?>(null)
         private set
-
-    /** 发出去了、还没法确认的档位。 */
-    var unconfirmed by mutableStateOf<String?>(null)
+    var unconfirmed by mutableStateOf<Unconfirmed?>(null)
         private set
 
-    /** 换成 [change]；上一次还没回来就不理。[send] 回 false = 发出了但还没确认。 */
-    suspend fun switch(change: SettingChange, send: suspend (SettingChange) -> Boolean) {
+    /** 换成 [change]；上一次还没回来就不理。 */
+    suspend fun switch(change: SettingChange, send: suspend (SettingChange) -> SwitchResult) {
         if (pending != null) return
         pending = change
         failure = null
         unconfirmed = null
         try {
-            if (!send(change) && change is SettingChange.Effort) unconfirmed = change.level
+            val result = send(change)
+            if (!result.confirmed) unconfirmed = Unconfirmed(change, result.sentAtMs)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -65,9 +60,31 @@ class ModelSwitchState {
         }
     }
 
-    /** 会话此刻的档位变了：追上未确认的那一档就算确认了。 */
-    fun effortIs(level: String) {
-        if (level == unconfirmed) unconfirmed = null
+    /**
+     * 会话此刻的档位：追上未确认的那一档就算确认了；发出之后的请求（[reportedAtMs]）用的是别的档，就是没换成。
+     * 模型的「未确认」没有可对的信号，留到下一次切换。
+     */
+    fun effortIs(level: String, reportedAtMs: Long) {
+        val waiting = unconfirmed ?: return
+        val wanted = (waiting.change as? SettingChange.Effort)?.level ?: return
+        if (level != wanted && reportedAtMs <= waiting.sentAtMs) return
+        if (level != wanted) failure = SwitchFailure(waiting.change, "没有换成 $wanted，实际是 $level")
+        unconfirmed = null
+    }
+}
+
+/**
+ * 切换请求与各会话的进行状态。活得比会话页长（[scope] 给 ViewModel 的）：离开页面不取消请求，回来还看得到它在切。
+ */
+class ModelSwitchController(private val models: ModelSwitching, private val scope: CoroutineScope) {
+    private val states = mutableMapOf<String, ModelSwitchState>()
+
+    fun state(terminal: String): ModelSwitchState = states.getOrPut(terminal) { ModelSwitchState() }
+
+    suspend fun options(terminal: String): List<ModelChoice> = models.options(terminal)
+
+    fun switch(terminal: String, change: SettingChange) {
+        scope.launch { state(terminal).switch(change) { models.switch(terminal, it) } }
     }
 }
 

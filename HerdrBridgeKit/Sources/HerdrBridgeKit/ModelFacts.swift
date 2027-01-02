@@ -70,6 +70,9 @@ func shortModelName(_ id: String) -> String {
   return bare.hasPrefix("claude-") ? String(bare.dropFirst("claude-".count)) : bare
 }
 
+/// 短名补回完整模型号（只在手上没有报来的完整号时用）。
+func fullModelId(_ short: String) -> String { "claude-" + short }
+
 private func withoutSuffix(_ id: String) -> String {
   String(id.prefix { $0 != "[" })
 }
@@ -109,6 +112,7 @@ func applyModelFacts(_ facts: ModelFacts, to tail: TranscriptTail, claudeDir: UR
   // 这个模型的几个来源里取最新的一档；换过模型后，别的模型的档位不算数
   var candidates: [(level: String, at: Int64)] = []
   let reportedEffort = facts.effort.flatMap { shortModelName($0.model) == result.model ? $0 : nil }
+  result.effortReportedAt = reportedEffort?.at ?? 0
   if !tail.effort.isEmpty, tail.model == result.model, reportedEffort?.replaced.contains(tail.effort) != true {
     candidates.append((tail.effort, tail.effortAt))
   }

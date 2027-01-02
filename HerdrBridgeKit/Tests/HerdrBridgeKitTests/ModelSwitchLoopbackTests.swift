@@ -146,6 +146,36 @@ extension ModsLiveChannelTests {
     }
   }
 
+  /// 「现在就是它」只从回复记录看出来（没有 Mods 实时报到）：可能过期，照常发命令；Claude 没有动静时不超时、
+  /// 也不说换成了。
+  @Test func currentModelKnownOnlyFromRecordsStillSendsTheCommand() async throws {
+    let ledger = Ledger()
+    let first = reply(model: "claude-opus-5-6", effort: "high", at: "2026-11-20T13:00:01.000Z")
+    try await withWorld(lines: [first], hcEnv: ledger.env, switchLimit: .milliseconds(600)) { w in
+      let reply = try await switchModel(w, "opus")
+      expectTrue(!reply.confirmed, "没有确认就不能说换成了")
+      expectEqual(ledger.sent, ["/model opus"])
+      async let claude = claudeSwitches(w, ledger, command: "/model opus", to: "claude-opus-5-6")
+      expectTrue(try await switchModel(w, "opus").confirmed)
+      _ = await claude
+    }
+  }
+
+  /// 手机离开会话页 / 断开：请求取消了，命令已经在终端里，放行记号要留到时限，不能留下一个看不见的确认框。
+  @Test func cancelledRequestKeepsTheAllowance() async throws {
+    let ledger = Ledger()
+    try await withWorld(lines: [], hcEnv: ledger.env) { w in
+      await w.ingest([helloFacts(w, model: "claude-opus-5-6", at: 1000)])
+      let request = Task { try await switchModel(w, "sonnet") }
+      _ = await awaitUntil { !ledger.sent.isEmpty }
+      request.cancel()
+      _ = await request.result
+      try await Task.sleep(for: .milliseconds(500))
+      expectEqual(await switchHook(w, .pre, to: "claude-sonnet-5-6"), Self.allow)
+      _ = await switchHook(w, .post, to: "claude-sonnet-5-6")
+    }
+  }
+
   @Test func pendingCardBlocksSwitching() async throws {
     let ledger = Ledger()
     try await withWorld(lines: [], hcEnv: ledger.env) { w in

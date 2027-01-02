@@ -73,4 +73,16 @@ await heartbeat();
 await settle();
 assert.equal(lastHello().sid, 'sid-2');
 assert.equal(lastHello().model.id, 'claude-haiku-5-5');
+// 原样转发的回复行带的 effort 与会话记录一致：这一轮开始时的那一档，途中换了档也不变；下一轮才是新档
+const responseRow = async () => {
+  await handler('session.append', 'response')($, { door: 'response', uuid: 'r', origin: {}, message: { content: [] } }, next);
+  await settle();
+  return posted.filter((p) => p.ev === 'row' && p.door === 'response').at(-1);
+};
+await step({ turnId: 'turn-4', index: 0, model: 'claude-haiku-5-5', effort: 'low' });
+await step({ turnId: 'turn-4', index: 1, model: 'claude-haiku-5-5', effort: 'high' });
+assert.equal((await responseRow()).effort, 'low');
+assert.equal(lastHello().effort.level, 'high'); // 当前值仍取这次请求实际带的
+await step({ turnId: 'turn-5', index: 0, model: 'claude-haiku-5-5', effort: 'high' });
+assert.equal((await responseRow()).effort, 'high');
 console.log('OK');

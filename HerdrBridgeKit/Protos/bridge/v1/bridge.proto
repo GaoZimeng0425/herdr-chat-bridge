@@ -120,9 +120,10 @@ service ChatService {
   rpc SwitchOptions(SwitchOptionsRequest) returns (SwitchOptionsReply);
 
   // 在会话里换模型或 effort（model-effort-picker 03 / 04）：bridge 经 hc 往终端发 `/model <别名>` 或 `/effort <档>`，
-  // 确认换成才返回。换模型以 PostModelSwitch 确认，选的就是当前模型时直接成功、不发命令；终端里的「Switch model?」确认框由
+  // 确认换成才返回。换模型以 PostModelSwitch 确认，Mods 实时报到过当前就是它时直接成功、不发命令（客户端取消请求不中止切换）；终端里的「Switch model?」确认框由
   // bridge 放行（只放行这一次请求）。换 effort 空闲时以命令的输出行确认，回复中以默认设置里该模型的档位确认；回复中切
-  // `max` 两样都没有，发出后立刻回 confirmed = false，实际档位随下一次请求经 Agent.effort 推来。
+  // `max` 两样都没有（默认设置本来就是要换的那一档时同样看不出来），发出后立刻回 confirmed = false，实际档位随下一次请求
+  // 经 Agent.effort 与 Agent.effort_reported_at 推来。
   // 要换的这一下不记成「待落盘的发送」、不出占位。
   // 限时：至多 75 秒（含 hc 等 Mac 上没打完的草稿最长 60 秒），客户端的限时要比它长。
   // 错误（message 前缀在前、冒号后是给人看的话）：无此终端 NOT_FOUND（no_such_terminal）；
@@ -159,7 +160,10 @@ message SwitchSettingRequest {
 }
 
 message SwitchSettingReply {
-  bool confirmed = 1; // false = 命令已发出、还没法确认（只有回复进行中切到 max 会这样）
+  // false = 命令已发出、还没法确认：回复进行中切到 max、或默认设置里本来就是要换的那一档；换模型时「现在就是它」只从回复
+  // 记录看出来、发出后 Claude 没有动静。
+  bool confirmed = 1;
+  int64 sent_at_ms = 2; // bridge 把命令发进终端的时刻（与 Agent.effort_reported_at 同一口钟）
 }
 
 // Agent 视图流。
@@ -718,6 +722,9 @@ message Agent {
   // 读 HEAD（.git 是文件时跟 gitdir: 指向）；分离 HEAD 为提交号前 7 位；
   // 不在仓库 / 读不了 / 非 agent 子终端为空串。随 hc 事件重算，无定时器
   string branch = 22;
+  // Mods 最近一次看到 effort 的时刻（epoch 毫秒；一次模型请求实际带的、命令输出行、手机换成）；没报过为 0。
+  // 手机发出「未确认」的切换后，用它认出之后那次请求实际用的档位。
+  int64 effort_reported_at = 23;
 }
 
 enum AgentState {

@@ -186,6 +186,12 @@ public actor LiveSessions {
     return true
   }
 
+  /// Mods（当前会话报到过、且是配套版本）实时报的模型短名；没有为 nil。
+  func reportedModel(terminal: String, pid: Int32) -> String? {
+    guard modsCurrent(terminal: terminal) else { return nil }
+    return modelFacts(terminal: terminal, pid: pid)?.model.map { shortModelName($0.id) }
+  }
+
   func effortLock(terminal: String, pid: Int32) -> String? {
     modelFacts(terminal: terminal, pid: pid)?.effortLock
   }
@@ -194,7 +200,7 @@ public actor LiveSessions {
   func noteEffort(terminal: String, level: String, model: String, replaced: String) async {
     guard !model.isEmpty else { return }
     let reported = terminalFacts[terminal]?.facts.model?.id
-    let id = reported.flatMap { shortModelName($0) == model ? $0 : nil } ?? "claude-" + model
+    let id = reported.flatMap { shortModelName($0) == model ? $0 : nil } ?? fullModelId(model)
     let effort = ModelFacts.Effort(
       level: level, model: id, at: Int64(Date().timeIntervalSince1970 * 1000),
       replaced: Set([replaced]).subtracting(["", level]))

@@ -16,6 +16,7 @@
 // （hooks/model-switch.sh），不在本模块里——这两个事件经 Mods 收不到。
 // 0.14.0（model-effort-picker 04）：设了 CLAUDE_CODE_EFFORT_LEVEL 时 hello 另带 effortLock——换档不会在这个会话里生效，
 // 回复中手机看不到命令的输出行，bridge 靠这一项如实说没换成。
+// 0.15.0：原样转发的行带的 effort 改为这一轮开始时的值（与会话记录一致），不再是当次请求的。
 // 另有一份不是会话内容的清单：斜杠命令（commands：$.command.list() 的原样列表，每条说明截到 COMMAND_DESC_MAX 字）——
 // 会话启动、换会话、bridge 换地址、清单内容变了（/reload-plugins 等）时各报一次，手机 `/` 面板的数据源。
 // 还有账户用量（usage：session.measure 的 rateLimits 原样，5 小时 / 7 天窗口的已用百分比与重置时刻，session-info 03）——
@@ -44,7 +45,7 @@
 //     开着的会话靠它在一个间隔内重新被认出。
 
 const REPORT_VERSION = 1;
-const PLUGIN_VERSION = '0.14.0';
+const PLUGIN_VERSION = '0.15.0';
 const TOKEN_HEADER = 'X-Herdr-Mods-Token';
 // bridge 的地址与口令：Mac app 写在 Mods 目录里的生成文件
 const CONFIG_FILE = 'endpoint.json';
@@ -78,6 +79,8 @@ let queue = Promise.resolve();
 let pendingChunks = 0;
 // 当前这次模型请求（turn.step 的 turnId 与序号）：主会话 response 门的行带上它，投影层按它撤掉被这一行取代的进行中的块
 let currentStep = null;
+// 主会话当前这一轮开始时的 effort：会话记录里每一行写的是它（途中换档也不变，2.1.358 实测），原样转发的行带它
+let turnEffort = { turn: null, effort: undefined };
 // 子代理各自当前的模型请求（agentId → { turn, index }）：它的片段按这个记块，它的 response 门行落盘时按这个剪块
 const agentSteps = new Map();
 let lastSid = null;
@@ -524,8 +527,8 @@ function forwardRow($, e, step) {
   const extra = { door: e.door, origin: e.origin || {}, uuid: e.uuid || null, agentId: e.agentId || null, message: message };
   if (step) {
     extra.step = step;
-    // 这次请求用的 effort：会话记录里有、这一行的请求形态里没有，手机上「effort 已换成」的提示行靠它
-    if (typeof currentStep.effort === 'string') extra.effort = currentStep.effort;
+    // 这一轮的 effort：会话记录里有、这一行的请求形态里没有，手机上「effort 已换成」的提示行靠它
+    if (typeof turnEffort.effort === 'string') extra.effort = turnEffort.effort;
   }
   return report($, 'row', marks.length > 0 ? Object.assign(extra, { clipped: marks }) : extra, false);
 }
@@ -616,8 +619,10 @@ export function register(on) {
     const agentId = main ? null : e.agentId;
     const own = { turn: e.turnId, index: e.index };
     // 先记下这次请求（上报里要用它归并行），再去读配置、对会话号——后两步出错了也不影响后面的片段上报
-    if (main) currentStep = { turn: own.turn, index: own.index, effort: e.effort };
-    else agentSteps.set(agentId, own);
+    if (main) {
+      currentStep = { turn: own.turn, index: own.index };
+      if (turnEffort.turn !== own.turn) turnEffort = { turn: own.turn, effort: e.effort };
+    } else agentSteps.set(agentId, own);
     if (main) {
       try {
         await refreshConfig($);

@@ -22,7 +22,7 @@ import dev.local.herdrchat.chat.FolderListing
 import dev.local.herdrchat.chat.HistoryPaging
 import dev.local.herdrchat.chat.ListWait
 import dev.local.herdrchat.chat.LiveBlock
-import dev.local.herdrchat.chat.ModelSwitching
+import dev.local.herdrchat.chat.ModelSwitchController
 import dev.local.herdrchat.chat.NewSessionDraft
 import dev.local.herdrchat.chat.PaletteCommand
 import dev.local.herdrchat.chat.SEEN_LABEL
@@ -535,25 +535,8 @@ class AppViewModel(private val context: Context) : ViewModel() {
         throw e
     }
 
-    /** 换模型（model-effort-picker 03）：失败记日志后照样抛出，弹窗退回原值写原因。 */
-    val modelSwitching: ModelSwitching = object : ModelSwitching {
-        override suspend fun options(terminal: String) = logged("switchOptions") { client.switchOptions(terminal) }
-
-        override suspend fun switchModel(terminal: String, alias: String) =
-            logged("switchModel") { client.switchModel(terminal, alias) }
-
-        override suspend fun switchEffort(terminal: String, level: String) =
-            logged("switchEffort") { client.switchEffort(terminal, level) }
-    }
-
-    private suspend fun <T> logged(what: String, call: suspend () -> T): T = try {
-        call()
-    } catch (e: kotlinx.coroutines.CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Log.w(TAG, "$what 失败: ${e.message}")
-        throw e
-    }
+    /** 换模型与 effort（model-effort-picker 03 / 04）；放在 ViewModel 上，离开会话页不取消请求。 */
+    val modelSwitching = ModelSwitchController(BridgeModelSwitching(client), viewModelScope)
 
     /** 加载失败后的「重试」：重新打开当前会话。 */
     fun reopenChat() {

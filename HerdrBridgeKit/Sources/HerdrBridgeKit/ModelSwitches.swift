@@ -110,14 +110,10 @@ actor ModelSwitches {
   /// 主会话 command 门的一行：认出本次 `/effort` 的输出行就记下结果。
   func observeCommandRow(terminal: String, text: String) {
     guard var entry = pending[terminal], case .effort(let level) = entry.change, entry.effort == nil else { return }
-    if let name = ClaudeRowDictionary.tagged("command-name", in: text) {
-      entry.sawCommand = name == "/effort" && ClaudeRowDictionary.tagged("command-args", in: text) == level
+    if let command = ClaudeRowDictionary.commandLine(in: text) {
+      entry.sawCommand = command == "/effort \(level)"
     }
-    if entry.sawCommand, let output = ClaudeRowDictionary.tagged("local-command-stdout", in: text) {
-      // 被环境变量或组织设置锁住时，命令会说没改成（原话各不相同）
-      let applied = output.hasPrefix("Set effort level to \(level)") && !output.contains("CLAUDE_CODE_EFFORT_LEVEL")
-      entry.effort = applied ? .applied : .refused(output)
-    }
+    if entry.sawCommand { entry.effort = ClaudeRowDictionary.effortOutcome(in: text, level: level) }
     pending[terminal] = entry
   }
 

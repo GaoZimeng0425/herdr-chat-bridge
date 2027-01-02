@@ -15,6 +15,8 @@ public struct TranscriptTail: Equatable, Sendable {
   /// `model` / `effort` 取自哪一刻的记录（epoch 毫秒），与 Mods 报的当前值比新旧用；取不到为 0。
   public var modelAt: Int64 = 0
   public var effortAt: Int64 = 0
+  /// Mods 最近一次看到当前模型的 effort 的时刻；没报过为 0。
+  public var effortReportedAt: Int64 = 0
 
   public init(
     stateSince: Int64 = 0,

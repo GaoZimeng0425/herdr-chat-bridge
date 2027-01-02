@@ -29,10 +29,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.local.herdrchat.chat.ModelSwitching
+import dev.local.herdrchat.chat.ModelSwitchController
+import dev.local.herdrchat.chat.ModelSwitchState
 import dev.local.herdrchat.chat.SettingChange
-import dev.local.herdrchat.chat.SwitchFailure
 import dev.local.herdrchat.chat.switchFailureReason
+import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.ModelChoice
 import dev.local.herdrchat.ui.AppSheet
 import dev.local.herdrchat.ui.CardAction
@@ -57,28 +58,27 @@ private sealed interface Choices {
 }
 
 /**
- * 切换模型与 effort 的弹窗连同它的取数（model-effort-picker 03 / 04）：打开时取一次可选项。切换由调用方发起
- * （关掉弹窗不打断它）。[current] / [effort] = 这条会话此刻的值（Agent）；[blocked] 非空 = 整体不可点并写这句原因。
+ * 切换模型与 effort 的弹窗连同它的取数（model-effort-picker 03 / 04）：打开时取一次可选项。[blocked] 非空 = 整体不可点
+ * 并写这句原因。
  */
 @Composable
 fun ModelSwitchDrawer(
-    terminal: String,
-    models: ModelSwitching,
-    current: String,
-    effort: String,
-    pending: SettingChange?,
-    failure: SwitchFailure?,
-    unconfirmed: String?,
+    controller: ModelSwitchController,
+    agent: Agent,
+    state: ModelSwitchState,
     blocked: String?,
-    onPick: (SettingChange) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val terminal = agent.terminal
+    val pending = state.pending
+    val failure = state.failure
+    val onPick = { change: SettingChange -> controller.switch(terminal, change) }
     var choices by remember(terminal) { mutableStateOf<Choices>(Choices.Loading) }
     var attempt by remember(terminal) { mutableIntStateOf(0) }
     LaunchedEffect(terminal, attempt) {
         choices = Choices.Loading
         choices = try {
-            Choices.Loaded(models.options(terminal))
+            Choices.Loaded(controller.options(terminal))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -94,32 +94,34 @@ fun ModelSwitchDrawer(
                 fontSize = 11.5.sp,
                 color = C.T2,
             )
-            when (val state = choices) {
+            when (val loaded = choices) {
                 Choices.Loading -> SkeletonArea("可选模型加载中…", Modifier.fillMaxWidth()) {
                     repeat(4) { SkeletonBar(Modifier.padding(vertical = 3.dp).fillMaxWidth(), height = 44.dp, raised = true) }
                 }
                 is Choices.Failed ->
-                    ErrorCard(state.reason, action = CardAction("重试") { attempt++ }, compact = true)
+                    ErrorCard(loaded.reason, action = CardAction("重试") { attempt++ }, compact = true)
                 is Choices.Loaded -> {
-                    state.models.forEach { choice ->
+                    loaded.models.forEach { choice ->
                         val change = SettingChange.Model(choice.alias)
                         ModelRow(
                             choice,
-                            selected = choice.model == current,
+                            selected = choice.model == agent.model,
                             switching = pending == change,
                             enabled = blocked == null && pending == null && choice.alias.isNotEmpty(),
                             failure = failure?.takeIf { it.change == change }?.reason,
+                            unconfirmed = state.unconfirmed?.change == change,
                             onClick = { onPick(change) },
                         )
                     }
                     // 当前模型不在可选之列时不知道它支持哪几档，不出滑动条
-                    val model = state.models.firstOrNull { it.model == current }
+                    val model = loaded.models.firstOrNull { it.model == agent.model }
                     if (model != null && model.efforts.isNotEmpty()) {
                         val sending = (pending as? SettingChange.Effort)?.level
+                        val unconfirmed = (state.unconfirmed?.change as? SettingChange.Effort)?.level
                         EffortSlider(
                             model.efforts,
                             level = sending ?: unconfirmed
-                                ?: effort.ifEmpty { model.savedEffort.ifEmpty { model.defaultEffort } },
+                                ?: agent.effort.ifEmpty { model.savedEffort.ifEmpty { model.defaultEffort } },
                             enabled = blocked == null && pending == null,
                             switching = sending != null,
                             unconfirmed = unconfirmed != null,
@@ -141,6 +143,7 @@ private fun ModelRow(
     switching: Boolean,
     enabled: Boolean,
     failure: String?,
+    unconfirmed: Boolean = false,
     onClick: () -> Unit,
 ) {
     Row(
@@ -162,6 +165,7 @@ private fun ModelRow(
                 overflow = TextOverflow.Ellipsis,
             )
             if (choice.alias.isEmpty()) Text("当前", fontSize = 11.5.sp, color = C.T2)
+            if (unconfirmed) Text("已发送，未确认", fontSize = 11.5.sp, color = C.T2)
             if (failure != null) Text(failure, fontSize = 11.5.sp, color = C.T2)
         }
         Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {

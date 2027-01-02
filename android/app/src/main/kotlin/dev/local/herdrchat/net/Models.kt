@@ -32,6 +32,8 @@ data class Agent(
     val model: String = "",
     // 推理强度（low / medium / high）；空串 = 取不到
     val effort: String = "",
+    // Mods 最近一次看到 effort 的时刻（epoch 毫秒）；没报过为 0
+    val effortReportedAt: Long = 0,
     // 会话目录所在 git 仓库的当前分支（分离 HEAD 为短提交号）；空串 = 不在仓库 / 取不到（session-info 01）
     val branch: String = "",
     // 上下文已用 token 数；0 = 取不到

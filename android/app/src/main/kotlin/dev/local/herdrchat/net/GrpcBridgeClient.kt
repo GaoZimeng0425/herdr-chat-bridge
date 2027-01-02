@@ -7,6 +7,8 @@ import bridge.v1.ChatServiceGrpcKt
 import bridge.v1.CommandsServiceGrpcKt
 import dev.local.herdrchat.chat.FolderListing
 import dev.local.herdrchat.chat.NewSessionRequest
+import dev.local.herdrchat.chat.SettingChange
+import dev.local.herdrchat.chat.SwitchResult
 import dev.local.remotelink.client.ClientLink
 import dev.local.remotelink.client.ClientState
 import dev.local.remotelink.client.Connector
@@ -390,18 +392,16 @@ class GrpcBridgeClient(
             .map { ModelChoice(it.alias, it.model, it.name, it.effortsList, it.savedEffort, it.defaultEffort) }
     }
 
-    /** 换模型（unary）：bridge 确认换成才回，它自己限时 75 秒，这里要比它长。 */
-    suspend fun switchModel(terminal: String, alias: String) {
+    /** 换模型或 effort（unary）：bridge 换成才回，它自己限时 75 秒，这里要比它长。 */
+    suspend fun switchSetting(terminal: String, change: SettingChange): SwitchResult {
         val connection = connection()
-        val request = Bridge.SwitchSettingRequest.newBuilder().setTerminal(terminal).setModel(alias).build()
-        unaryStub(connection, SWITCH_DEADLINE_SECONDS).switchSetting(request, connection.authMetadata())
-    }
-
-    /** 换 effort（unary）：同上；false = 命令已发出、还没法确认。 */
-    suspend fun switchEffort(terminal: String, level: String): Boolean {
-        val connection = connection()
-        val request = Bridge.SwitchSettingRequest.newBuilder().setTerminal(terminal).setEffort(level).build()
-        return unaryStub(connection, SWITCH_DEADLINE_SECONDS).switchSetting(request, connection.authMetadata()).confirmed
+        val builder = Bridge.SwitchSettingRequest.newBuilder().setTerminal(terminal)
+        when (change) {
+            is SettingChange.Model -> builder.setModel(change.alias)
+            is SettingChange.Effort -> builder.setEffort(change.level)
+        }
+        val reply = unaryStub(connection, SWITCH_DEADLINE_SECONDS).switchSetting(builder.build(), connection.authMetadata())
+        return SwitchResult(reply.confirmed, reply.sentAtMs)
     }
 
     // —— 内部 ——

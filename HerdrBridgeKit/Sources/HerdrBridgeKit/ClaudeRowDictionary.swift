@@ -90,11 +90,23 @@ struct ClaudeRowDictionary: RowDictionary {
   /// 斜杠命令那一行（`<command-name>/x</command-name>…<command-args>…</command-args>`）显示成「/命令名 参数」
   /// （06，用户拍板 2026-12-03：原样标签不可读，整行藏掉又看不到自己敲过的命令）；没参数就只有命令名。
   private static func slashCommand(_ row: Record) -> String? {
-    guard row["isMeta"]?.bool != true, case .string(let content)? = row["message"]?["content"],
-      let name = tagged("command-name", in: content), !name.isEmpty
-    else { return nil }
-    let args = tagged("command-args", in: content) ?? ""
+    guard row["isMeta"]?.bool != true, case .string(let content)? = row["message"]?["content"] else { return nil }
+    return commandLine(in: content)
+  }
+
+  /// 一段文字里的斜杠命令行，如 `/effort high`；不是命令行为 nil。
+  static func commandLine(in text: String) -> String? {
+    guard let name = tagged("command-name", in: text), !name.isEmpty else { return nil }
+    let args = tagged("command-args", in: text) ?? ""
     return args.isEmpty ? name : "\(name) \(args)"
+  }
+
+  /// `/effort <level>` 的输出行说了什么；不是命令输出行为 nil。
+  static func effortOutcome(in text: String, level: String) -> EffortOutcome? {
+    guard let output = tagged("local-command-stdout", in: text) else { return nil }
+    // 被环境变量或组织设置锁住时，命令会说没改成（原话各不相同）
+    let applied = output.hasPrefix("Set effort level to \(level)") && !output.contains("CLAUDE_CODE_EFFORT_LEVEL")
+    return applied ? .applied : .refused(output)
   }
 
   private static func isSwitchCommand(_ command: String) -> Bool {
@@ -110,7 +122,7 @@ struct ClaudeRowDictionary: RowDictionary {
   }
 
   /// `<tag>…</tag>` 里的文字（去掉首尾空白）；没有这个标签 → nil。
-  static func tagged(_ tag: String, in text: String) -> String? {
+  private static func tagged(_ tag: String, in text: String) -> String? {
     guard let open = text.range(of: "<\(tag)>"),
       let close = text.range(of: "</\(tag)>", range: open.upperBound..<text.endIndex)
     else { return nil }

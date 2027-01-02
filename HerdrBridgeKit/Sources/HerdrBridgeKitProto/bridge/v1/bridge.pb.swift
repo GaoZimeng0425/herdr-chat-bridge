@@ -445,8 +445,12 @@ public nonisolated struct Bridge_V1_SwitchSettingReply: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// false = 命令已发出、还没法确认（只有回复进行中切到 max 会这样）
+  /// false = 命令已发出、还没法确认：回复进行中切到 max、或默认设置里本来就是要换的那一档；换模型时「现在就是它」只从回复
+  /// 记录看出来、发出后 Claude 没有动静。
   public var confirmed: Bool = false
+
+  /// bridge 把命令发进终端的时刻（与 Agent.effort_reported_at 同一口钟）
+  public var sentAtMs: Int64 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -1951,6 +1955,13 @@ public nonisolated struct Bridge_V1_Agent: @unchecked Sendable {
     set {_uniqueStorage()._branch = newValue}
   }
 
+  /// Mods 最近一次看到 effort 的时刻（epoch 毫秒；一次模型请求实际带的、命令输出行、手机换成）；没报过为 0。
+  /// 手机发出「未确认」的切换后，用它认出之后那次请求实际用的档位。
+  public var effortReportedAt: Int64 {
+    get {_storage._effortReportedAt}
+    set {_uniqueStorage()._effortReportedAt = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -2380,7 +2391,7 @@ nonisolated extension Bridge_V1_SwitchSettingRequest: SwiftProtobuf.Message, Swi
 
 nonisolated extension Bridge_V1_SwitchSettingReply: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SwitchSettingReply"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}confirmed\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}confirmed\0\u{3}sent_at_ms\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -2389,6 +2400,7 @@ nonisolated extension Bridge_V1_SwitchSettingReply: SwiftProtobuf.Message, Swift
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularBoolField(value: &self.confirmed) }()
+      case 2: try { try decoder.decodeSingularInt64Field(value: &self.sentAtMs) }()
       default: break
       }
     }
@@ -2398,11 +2410,15 @@ nonisolated extension Bridge_V1_SwitchSettingReply: SwiftProtobuf.Message, Swift
     if self.confirmed != false {
       try visitor.visitSingularBoolField(value: self.confirmed, fieldNumber: 1)
     }
+    if self.sentAtMs != 0 {
+      try visitor.visitSingularInt64Field(value: self.sentAtMs, fieldNumber: 2)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Bridge_V1_SwitchSettingReply, rhs: Bridge_V1_SwitchSettingReply) -> Bool {
     if lhs.confirmed != rhs.confirmed {return false}
+    if lhs.sentAtMs != rhs.sentAtMs {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -5009,7 +5025,7 @@ nonisolated extension Bridge_V1_Space: SwiftProtobuf.Message, SwiftProtobuf._Mes
 
 nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Agent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}title\0\u{1}where\0\u{1}space\0\u{1}cwd\0\u{1}app\0\u{1}state\0\u{3}state_since\0\u{1}turn\0\u{3}with_transcript\0\u{1}pinned\0\u{1}tools\0\u{1}seen\0\u{2}\u{3}parent\0\u{1}model\0\u{1}effort\0\u{3}context_used_tokens\0\u{3}context_window_tokens\0\u{3}is_agent\0\u{1}branch\0\u{b}index\0\u{b}source\0\u{c}\u{e}\u{1}\u{c}\u{f}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}terminal\0\u{1}title\0\u{1}where\0\u{1}space\0\u{1}cwd\0\u{1}app\0\u{1}state\0\u{3}state_since\0\u{1}turn\0\u{3}with_transcript\0\u{1}pinned\0\u{1}tools\0\u{1}seen\0\u{2}\u{3}parent\0\u{1}model\0\u{1}effort\0\u{3}context_used_tokens\0\u{3}context_window_tokens\0\u{3}is_agent\0\u{1}branch\0\u{3}effort_reported_at\0\u{b}index\0\u{b}source\0\u{c}\u{e}\u{1}\u{c}\u{f}\u{1}")
 
   fileprivate class _StorageClass {
     var _terminal: String = String()
@@ -5032,6 +5048,7 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
     var _contextWindowTokens: Int64 = 0
     var _isAgent: Bool = false
     var _branch: String = String()
+    var _effortReportedAt: Int64 = 0
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -5062,6 +5079,7 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
       _contextWindowTokens = source._contextWindowTokens
       _isAgent = source._isAgent
       _branch = source._branch
+      _effortReportedAt = source._effortReportedAt
     }
   }
 
@@ -5100,6 +5118,7 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
         case 20: try { try decoder.decodeSingularInt64Field(value: &_storage._contextWindowTokens) }()
         case 21: try { try decoder.decodeSingularBoolField(value: &_storage._isAgent) }()
         case 22: try { try decoder.decodeSingularStringField(value: &_storage._branch) }()
+        case 23: try { try decoder.decodeSingularInt64Field(value: &_storage._effortReportedAt) }()
         default: break
         }
       }
@@ -5168,6 +5187,9 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
       if !_storage._branch.isEmpty {
         try visitor.visitSingularStringField(value: _storage._branch, fieldNumber: 22)
       }
+      if _storage._effortReportedAt != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._effortReportedAt, fieldNumber: 23)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -5197,6 +5219,7 @@ nonisolated extension Bridge_V1_Agent: SwiftProtobuf.Message, SwiftProtobuf._Mes
         if _storage._contextWindowTokens != rhs_storage._contextWindowTokens {return false}
         if _storage._isAgent != rhs_storage._isAgent {return false}
         if _storage._branch != rhs_storage._branch {return false}
+        if _storage._effortReportedAt != rhs_storage._effortReportedAt {return false}
         return true
       }
       if !storagesAreEqual {return false}

@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -228,17 +226,6 @@ private fun SpaceChoice(
         }
         RadioMark(selected)
     }
-}
-
-/** 单选记号：16dp 圆，未选空心（tertiary 1.5dp 线）、选中 tint 实心。 */
-@Composable
-internal fun RadioMark(selected: Boolean) {
-    Box(
-        Modifier
-            .size(16.dp)
-            .background(if (selected) C.Tint else Color.Transparent, CircleShape)
-            .then(if (selected) Modifier else Modifier.border(1.5.dp, C.T3, CircleShape)),
-    )
 }
 
 /** 目录候选小胶囊（chip 语言，同悬浮 Tab 栏的选中项）：未选玻璃胶囊、选中浅底黑字。 */

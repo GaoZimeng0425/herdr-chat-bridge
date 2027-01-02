@@ -167,6 +167,26 @@ extension ModsLiveChannelTests {
     }
   }
 
+  /// 默认设置里本来就是要换的那一档（会话在别的档、存的是它）：设置没变化可看，不能当确认，等下一次请求。
+  @Test func replyingWithTheSavedSettingAlreadyThereIsUnconfirmed() async throws {
+    let (env, gate, ledger) = try replyingWorld()
+    try await withWorld(lines: [], hcEnv: env) { w in
+      try writeSettings(w, ["modelSettings": ["claude-opus-5-6": ["effortLevel": "high"]]])
+      await startReplying(w, gate)
+      try await watching(w) { box in
+        await w.ingest([opusAt(w, "max")])
+        await expectShows(box, "opus-5-6/max")
+        let sent = try await switchEffort(w, "high")
+        expectTrue(!sent.confirmed, "应当是未确认")
+        expectTrue(sent.sentAtMs > 0, "要带发出时刻，手机靠它认出之后的请求")
+        expectEqual(ledger.sent, ["/effort high"])
+        await expectShows(box, "opus-5-6/max")
+        await w.ingest([helloFacts(w, effort: ("max", "claude-opus-5-6", 4_000_000_000_000))])
+        expectTrue(await awaitUntil { box.value?.effortReportedAt == 4_000_000_000_000 }, "请求实际用的档位带时刻推给手机")
+      }
+    }
+  }
+
   /// 回复中切 max 两种信号都没有：如实报「已发送、未确认」，下一次请求带来实际档位后卡片才变。
   @Test func replyingMaxIsSentButUnconfirmed() async throws {
     let (env, gate, ledger) = try replyingWorld()

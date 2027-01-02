@@ -27,6 +27,7 @@ public func toAgent(
     $0.parent = t.parent
     $0.model = tail.model
     $0.effort = tail.effort
+    $0.effortReportedAt = tail.effortReportedAt
     $0.contextUsedTokens = tail.contextUsedTokens
     $0.contextWindowTokens = tail.contextWindowTokens
     $0.isAgent = t.isAgent

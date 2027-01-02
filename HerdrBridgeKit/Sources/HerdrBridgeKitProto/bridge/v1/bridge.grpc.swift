@@ -476,9 +476,10 @@ extension Bridge_V1_ChatService {
         /// > Source IDL Documentation:
         /// >
         /// > 在会话里换模型或 effort（model-effort-picker 03 / 04）：bridge 经 hc 往终端发 `/model <别名>` 或 `/effort <档>`，
-        /// > 确认换成才返回。换模型以 PostModelSwitch 确认，选的就是当前模型时直接成功、不发命令；终端里的「Switch model?」确认框由
+        /// > 确认换成才返回。换模型以 PostModelSwitch 确认，Mods 实时报到过当前就是它时直接成功、不发命令（客户端取消请求不中止切换）；终端里的「Switch model?」确认框由
         /// > bridge 放行（只放行这一次请求）。换 effort 空闲时以命令的输出行确认，回复中以默认设置里该模型的档位确认；回复中切
-        /// > `max` 两样都没有，发出后立刻回 confirmed = false，实际档位随下一次请求经 Agent.effort 推来。
+        /// > `max` 两样都没有（默认设置本来就是要换的那一档时同样看不出来），发出后立刻回 confirmed = false，实际档位随下一次请求
+        /// > 经 Agent.effort 与 Agent.effort_reported_at 推来。
         /// > 要换的这一下不记成「待落盘的发送」、不出占位。
         /// > 限时：至多 75 秒（含 hc 等 Mac 上没打完的草稿最长 60 秒），客户端的限时要比它长。
         /// > 错误（message 前缀在前、冒号后是给人看的话）：无此终端 NOT_FOUND（no_such_terminal）；
@@ -737,9 +738,10 @@ extension Bridge_V1_ChatService {
         /// > Source IDL Documentation:
         /// >
         /// > 在会话里换模型或 effort（model-effort-picker 03 / 04）：bridge 经 hc 往终端发 `/model <别名>` 或 `/effort <档>`，
-        /// > 确认换成才返回。换模型以 PostModelSwitch 确认，选的就是当前模型时直接成功、不发命令；终端里的「Switch model?」确认框由
+        /// > 确认换成才返回。换模型以 PostModelSwitch 确认，Mods 实时报到过当前就是它时直接成功、不发命令（客户端取消请求不中止切换）；终端里的「Switch model?」确认框由
         /// > bridge 放行（只放行这一次请求）。换 effort 空闲时以命令的输出行确认，回复中以默认设置里该模型的档位确认；回复中切
-        /// > `max` 两样都没有，发出后立刻回 confirmed = false，实际档位随下一次请求经 Agent.effort 推来。
+        /// > `max` 两样都没有（默认设置本来就是要换的那一档时同样看不出来），发出后立刻回 confirmed = false，实际档位随下一次请求
+        /// > 经 Agent.effort 与 Agent.effort_reported_at 推来。
         /// > 要换的这一下不记成「待落盘的发送」、不出占位。
         /// > 限时：至多 75 秒（含 hc 等 Mac 上没打完的草稿最长 60 秒），客户端的限时要比它长。
         /// > 错误（message 前缀在前、冒号后是给人看的话）：无此终端 NOT_FOUND（no_such_terminal）；
@@ -997,9 +999,10 @@ extension Bridge_V1_ChatService {
         /// > Source IDL Documentation:
         /// >
         /// > 在会话里换模型或 effort（model-effort-picker 03 / 04）：bridge 经 hc 往终端发 `/model <别名>` 或 `/effort <档>`，
-        /// > 确认换成才返回。换模型以 PostModelSwitch 确认，选的就是当前模型时直接成功、不发命令；终端里的「Switch model?」确认框由
+        /// > 确认换成才返回。换模型以 PostModelSwitch 确认，Mods 实时报到过当前就是它时直接成功、不发命令（客户端取消请求不中止切换）；终端里的「Switch model?」确认框由
         /// > bridge 放行（只放行这一次请求）。换 effort 空闲时以命令的输出行确认，回复中以默认设置里该模型的档位确认；回复中切
-        /// > `max` 两样都没有，发出后立刻回 confirmed = false，实际档位随下一次请求经 Agent.effort 推来。
+        /// > `max` 两样都没有（默认设置本来就是要换的那一档时同样看不出来），发出后立刻回 confirmed = false，实际档位随下一次请求
+        /// > 经 Agent.effort 与 Agent.effort_reported_at 推来。
         /// > 要换的这一下不记成「待落盘的发送」、不出占位。
         /// > 限时：至多 75 秒（含 hc 等 Mac 上没打完的草稿最长 60 秒），客户端的限时要比它长。
         /// > 错误（message 前缀在前、冒号后是给人看的话）：无此终端 NOT_FOUND（no_such_terminal）；
@@ -1714,9 +1717,10 @@ extension Bridge_V1_ChatService {
         /// > Source IDL Documentation:
         /// >
         /// > 在会话里换模型或 effort（model-effort-picker 03 / 04）：bridge 经 hc 往终端发 `/model <别名>` 或 `/effort <档>`，
-        /// > 确认换成才返回。换模型以 PostModelSwitch 确认，选的就是当前模型时直接成功、不发命令；终端里的「Switch model?」确认框由
+        /// > 确认换成才返回。换模型以 PostModelSwitch 确认，Mods 实时报到过当前就是它时直接成功、不发命令（客户端取消请求不中止切换）；终端里的「Switch model?」确认框由
         /// > bridge 放行（只放行这一次请求）。换 effort 空闲时以命令的输出行确认，回复中以默认设置里该模型的档位确认；回复中切
-        /// > `max` 两样都没有，发出后立刻回 confirmed = false，实际档位随下一次请求经 Agent.effort 推来。
+        /// > `max` 两样都没有（默认设置本来就是要换的那一档时同样看不出来），发出后立刻回 confirmed = false，实际档位随下一次请求
+        /// > 经 Agent.effort 与 Agent.effort_reported_at 推来。
         /// > 要换的这一下不记成「待落盘的发送」、不出占位。
         /// > 限时：至多 75 秒（含 hc 等 Mac 上没打完的草稿最长 60 秒），客户端的限时要比它长。
         /// > 错误（message 前缀在前、冒号后是给人看的话）：无此终端 NOT_FOUND（no_such_terminal）；
@@ -2146,9 +2150,10 @@ extension Bridge_V1_ChatService {
         /// > Source IDL Documentation:
         /// >
         /// > 在会话里换模型或 effort（model-effort-picker 03 / 04）：bridge 经 hc 往终端发 `/model <别名>` 或 `/effort <档>`，
-        /// > 确认换成才返回。换模型以 PostModelSwitch 确认，选的就是当前模型时直接成功、不发命令；终端里的「Switch model?」确认框由
+        /// > 确认换成才返回。换模型以 PostModelSwitch 确认，Mods 实时报到过当前就是它时直接成功、不发命令（客户端取消请求不中止切换）；终端里的「Switch model?」确认框由
         /// > bridge 放行（只放行这一次请求）。换 effort 空闲时以命令的输出行确认，回复中以默认设置里该模型的档位确认；回复中切
-        /// > `max` 两样都没有，发出后立刻回 confirmed = false，实际档位随下一次请求经 Agent.effort 推来。
+        /// > `max` 两样都没有（默认设置本来就是要换的那一档时同样看不出来），发出后立刻回 confirmed = false，实际档位随下一次请求
+        /// > 经 Agent.effort 与 Agent.effort_reported_at 推来。
         /// > 要换的这一下不记成「待落盘的发送」、不出占位。
         /// > 限时：至多 75 秒（含 hc 等 Mac 上没打完的草稿最长 60 秒），客户端的限时要比它长。
         /// > 错误（message 前缀在前、冒号后是给人看的话）：无此终端 NOT_FOUND（no_such_terminal）；
@@ -2521,9 +2526,10 @@ extension Bridge_V1_ChatService.ClientProtocol {
     /// > Source IDL Documentation:
     /// >
     /// > 在会话里换模型或 effort（model-effort-picker 03 / 04）：bridge 经 hc 往终端发 `/model <别名>` 或 `/effort <档>`，
-    /// > 确认换成才返回。换模型以 PostModelSwitch 确认，选的就是当前模型时直接成功、不发命令；终端里的「Switch model?」确认框由
+    /// > 确认换成才返回。换模型以 PostModelSwitch 确认，Mods 实时报到过当前就是它时直接成功、不发命令（客户端取消请求不中止切换）；终端里的「Switch model?」确认框由
     /// > bridge 放行（只放行这一次请求）。换 effort 空闲时以命令的输出行确认，回复中以默认设置里该模型的档位确认；回复中切
-    /// > `max` 两样都没有，发出后立刻回 confirmed = false，实际档位随下一次请求经 Agent.effort 推来。
+    /// > `max` 两样都没有（默认设置本来就是要换的那一档时同样看不出来），发出后立刻回 confirmed = false，实际档位随下一次请求
+    /// > 经 Agent.effort 与 Agent.effort_reported_at 推来。
     /// > 要换的这一下不记成「待落盘的发送」、不出占位。
     /// > 限时：至多 75 秒（含 hc 等 Mac 上没打完的草稿最长 60 秒），客户端的限时要比它长。
     /// > 错误（message 前缀在前、冒号后是给人看的话）：无此终端 NOT_FOUND（no_such_terminal）；
@@ -2930,9 +2936,10 @@ extension Bridge_V1_ChatService.ClientProtocol {
     /// > Source IDL Documentation:
     /// >
     /// > 在会话里换模型或 effort（model-effort-picker 03 / 04）：bridge 经 hc 往终端发 `/model <别名>` 或 `/effort <档>`，
-    /// > 确认换成才返回。换模型以 PostModelSwitch 确认，选的就是当前模型时直接成功、不发命令；终端里的「Switch model?」确认框由
+    /// > 确认换成才返回。换模型以 PostModelSwitch 确认，Mods 实时报到过当前就是它时直接成功、不发命令（客户端取消请求不中止切换）；终端里的「Switch model?」确认框由
     /// > bridge 放行（只放行这一次请求）。换 effort 空闲时以命令的输出行确认，回复中以默认设置里该模型的档位确认；回复中切
-    /// > `max` 两样都没有，发出后立刻回 confirmed = false，实际档位随下一次请求经 Agent.effort 推来。
+    /// > `max` 两样都没有（默认设置本来就是要换的那一档时同样看不出来），发出后立刻回 confirmed = false，实际档位随下一次请求
+    /// > 经 Agent.effort 与 Agent.effort_reported_at 推来。
     /// > 要换的这一下不记成「待落盘的发送」、不出占位。
     /// > 限时：至多 75 秒（含 hc 等 Mac 上没打完的草稿最长 60 秒），客户端的限时要比它长。
     /// > 错误（message 前缀在前、冒号后是给人看的话）：无此终端 NOT_FOUND（no_such_terminal）；

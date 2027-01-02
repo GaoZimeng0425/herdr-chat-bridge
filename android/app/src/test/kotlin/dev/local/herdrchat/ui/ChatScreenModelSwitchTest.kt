@@ -12,7 +12,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import dev.local.herdrchat.chat.ModelSwitchController
 import dev.local.herdrchat.chat.ModelSwitching
+import dev.local.herdrchat.chat.SettingChange
+import dev.local.herdrchat.chat.SwitchResult
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.ModelChoice
 import dev.local.herdrchat.ui.chat.COMPOSER_INFO_TAG
@@ -25,8 +28,11 @@ import dev.local.herdrchat.ui.chat.MODEL_SWITCH_TAG
 import dev.local.herdrchat.ui.chat.SESSION_INFO_TAG
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import io.grpc.Status
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.MainScope
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -70,20 +76,26 @@ class ChatScreenModelSwitchTest {
         )
 
         var confirmed = true
+        var cancelled = false
 
-        override suspend fun switchEffort(terminal: String, level: String): Boolean {
-            asked += level
-            reply.await()
-            return confirmed
-        }
-
-        override suspend fun switchModel(terminal: String, alias: String) {
-            asked += alias
-            reply.await()
+        override suspend fun switch(terminal: String, change: SettingChange): SwitchResult {
+            asked += when (change) {
+                is SettingChange.Model -> change.alias
+                is SettingChange.Effort -> change.level
+            }
+            try {
+                reply.await()
+            } catch (e: CancellationException) {
+                cancelled = true
+                throw e
+            }
+            return SwitchResult(confirmed, sentAtMs = 1_000)
         }
     }
 
     private val models = FakeModels()
+    private val controller = ModelSwitchController(models, MainScope())
+    private val onChat = mutableStateOf(true)
 
     private fun slider() = compose.onNodeWithTag(EFFORT_SLIDER_TAG, useUnmergedTree = true)
 
@@ -95,8 +107,9 @@ class ChatScreenModelSwitchTest {
         compose.waitForIdle()
     }
 
-    private fun agentNow(model: String = "opus-5-6", effort: String) {
-        snapshot.value = snapshot.value.copy(agents = listOf(agent.copy(model = model, effort = effort)))
+    private fun agentNow(model: String = "opus-5-6", effort: String, reportedAt: Long = 0) {
+        val now = agent.copy(model = model, effort = effort, effortReportedAt = reportedAt)
+        snapshot.value = snapshot.value.copy(agents = listOf(now))
         compose.waitForIdle()
     }
 
@@ -153,6 +166,41 @@ class ChatScreenModelSwitchTest {
         assertEquals(4, sliderAt())
     }
 
+    /** 之后那次请求实际用的不是要换的那一档：不能一直挂着「未确认」。发出之前的上报不算。 */
+    @Test
+    fun anotherLevelInALaterRequestTurnsUnconfirmedIntoAFailure() {
+        show()
+        openModels()
+        models.confirmed = false
+        slideTo("max")
+        models.reply.complete(Unit)
+        compose.waitForIdle()
+        agentNow(effort = "high", reportedAt = 900)
+        compose.onNodeWithText("已发送，未确认", substring = true, useUnmergedTree = true).assertExists()
+        agentNow(effort = "high", reportedAt = 2_000)
+        compose.onNodeWithText("已发送，未确认", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("实际是 high", substring = true, useUnmergedTree = true).assertExists()
+        assertEquals(2, sliderAt())
+    }
+
+    /** 离开会话页不取消切换请求，回来还看得到它在切。 */
+    @Test
+    fun leavingTheChatDoesNotCancelTheSwitch() {
+        show()
+        openModels()
+        pick("Sonnet 5.6")
+        onChat.value = false
+        compose.waitForIdle()
+        assertFalse(models.cancelled)
+        onChat.value = true
+        compose.waitForIdle()
+        openModels()
+        compose.onNodeWithTag(MODEL_SWITCHING_TAG, useUnmergedTree = true).assertExists()
+        models.reply.complete(Unit)
+        compose.waitForIdle()
+        compose.onNodeWithTag(MODEL_SWITCHING_TAG, useUnmergedTree = true).assertDoesNotExist()
+    }
+
     /** 拖动途中不发，松手才发。直接测滑动条本身：抽屉在 Robolectric 里落点不准。 */
     @Test
     fun draggingSendsOnlyOnRelease() {
@@ -174,24 +222,26 @@ class ChatScreenModelSwitchTest {
     private fun show() {
         compose.setContent {
             HerdrTheme {
-                ChatScreen(
-                    snapshot = snapshot.value,
-                    draft = "",
-                    onDraftChange = {},
-                    onBack = {},
-                    onSend = {},
-                    onRetry = {},
-                    onReopen = {},
-                    onInterrupt = {},
-                    onAnswer = { _, _ -> },
-                    onAnswerQuestion = { _, _ -> },
-                    onLoadEarlier = {},
-                    onLoadThrough = { _, _ -> false },
-                    loadSessionInfo = null,
-                    modelSwitching = models,
-                    loadImage = null,
-                    loadToolDetail = null,
-                )
+                if (onChat.value) {
+                    ChatScreen(
+                        snapshot = snapshot.value,
+                        draft = "",
+                        onDraftChange = {},
+                        onBack = {},
+                        onSend = {},
+                        onRetry = {},
+                        onReopen = {},
+                        onInterrupt = {},
+                        onAnswer = { _, _ -> },
+                        onAnswerQuestion = { _, _ -> },
+                        onLoadEarlier = {},
+                        onLoadThrough = { _, _ -> false },
+                        loadSessionInfo = null,
+                        modelSwitching = controller,
+                        loadImage = null,
+                        loadToolDetail = null,
+                    )
+                }
             }
         }
     }

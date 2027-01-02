@@ -47,7 +47,7 @@ public struct ModsRow: Sendable, Equatable {
   public var uuid: String?
   /// 子代理的行带它；主会话没有
   public var agentId: String?
-  /// 主会话回复行那次请求用的 effort（Mods 0.12.0 起；请求没带就没有）
+  /// 主会话回复行所在那一轮的 effort，与会话记录同一口径（请求没带就没有）
   public var effort: String?
   /// 主会话非合成的 response 门带它（message-model 04）：所属的模型请求，投影层按它撤掉这一行所取代的进行中的块；
   /// 合成行（`<synthetic>`）、子代理行与其它门没有。
@@ -117,7 +117,7 @@ public struct ModsRow: Sendable, Equatable {
 ///   加 `omitted: true` 与原长度 `length`——图片块自己就带着这个标明），字符串超过 Mods 的上限（65536 字）截断；两者都列进
 ///   `clipped`（`[{path, length, omitted?}]`，给排查看的，bridge 不读、不参与投影）。截断过的超长正文实时显示截断版、重开显示全文
 ///   （一致性的已知例外，真实回复远小于上限）。
-///   主会话回复行另带 `effort`（0.12.0 起，取自 `turn.step` 事件；子代理、合成行、别的门没有），切换提示行用。
+///   主会话回复行另带 `effort`（0.12.0 起；0.15.0 起是这一轮开始时的值、与会话记录一致，取自本轮第一次 `turn.step`；子代理、合成行、别的门没有），切换提示行用。
 /// - `commands`：这条会话此刻的斜杠命令清单（手机 `/` 面板的数据源，2026-12-03 起不再扫磁盘）——
 ///   `{"v":1,"ev":"commands","sid":…,"term":…,"t":…,"commands":[{"name":"compact","description":"…","source":"builtin"}]}`。
 ///   Mods `$.command.list()` 的原样顺序与条目（`source` = builtin / plugin / user / mcp），每条说明至多 400 字。Mods 在会话启动、

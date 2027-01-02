@@ -30,6 +30,7 @@ object ProtoMapping {
         parent = a.parent,
         model = a.model,
         effort = a.effort,
+        effortReportedAt = a.effortReportedAt,
         branch = a.branch,
         contextUsedTokens = a.contextUsedTokens,
         contextWindowTokens = a.contextWindowTokens,
