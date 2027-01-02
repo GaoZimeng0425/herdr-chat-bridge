@@ -83,12 +83,20 @@ class GrpcBridgeClient(
         val isSame = current?.token == pairing.token && current.endpoints.toSet() == pairing.endpoints.toSet()
         if (isSame && link.state.value !is ClientState.Unauthorized) return
         target = pairing
+        // 真去连在后台起，它自己报的「正在连」会迟到，主线程忙时还会被后面的状态盖掉：在这儿先报，界面不会先说一声「未连接」。
+        // 令牌被拒之后的重试不抢着报：再被拒时 link 的状态和上次一样、不会再发，抢了就停在「正在连」
+        if (reported == BridgeState.Disconnected) report(BridgeState.Connecting)
         link.start(pairing)
     }
 
     fun disconnect() {
         target = null
-        scope.launch { if (target == null) link.stop() }
+        scope.launch {
+            if (target != null) return@launch
+            link.stop()
+            // link 还没动过就停下时它的状态没变、不会发
+            if (target == null) report(BridgeState.Disconnected)
+        }
     }
 
     /** 手机换了网，或者从后台回来：连着的问一声还通不通，不通就换地址；没连着的马上重试。哪个线程都能叫。 */
@@ -99,7 +107,8 @@ class GrpcBridgeClient(
         Log.i(TAG, "$state")
         report(
             when (state) {
-                ClientState.Stopped -> BridgeState.Disconnected
+                // 停下又马上叫它连：这一声是旧的
+                ClientState.Stopped -> if (target == null) BridgeState.Disconnected else BridgeState.Connecting
                 is ClientState.Connecting, is ClientState.Waiting -> BridgeState.Connecting
                 is ClientState.Connected -> BridgeState.Ready
                 is ClientState.Unauthorized -> BridgeState.Unauthorized

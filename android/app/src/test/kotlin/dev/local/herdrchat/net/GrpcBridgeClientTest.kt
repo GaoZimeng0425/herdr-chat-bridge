@@ -130,6 +130,28 @@ class GrpcBridgeClientTest {
         }
     }
 
+    /** 真去连是在后台起的，慢的时候界面已经画出来了：那会儿不能还说「未连接」 */
+    @Test
+    fun `一叫它连 当场就算正在连`() = runBlocking {
+        FakeBridge().use { bridge ->
+            client.connect(pairing(bridge.endpoint))
+            assertEquals(BridgeState.Connecting, states.firstOrNull())
+            awaitUntil("连上") { agents.isNotEmpty() }
+            assertEquals(listOf(BridgeState.Connecting, BridgeState.Ready), states.toList())
+        }
+    }
+
+    @Test
+    fun `刚叫它连就断开 停在未连接`() = runBlocking {
+        SilentAddress().use { silent ->
+            client.connect(pairing(silent.endpoint))
+            client.disconnect()
+            awaitUntil("断开") { states.lastOrNull() == BridgeState.Disconnected }
+            delay(500)
+            assertEquals(BridgeState.Disconnected, states.last())
+        }
+    }
+
     @Test
     fun `断开以后不再连`() = runBlocking {
         FakeBridge().use { bridge ->

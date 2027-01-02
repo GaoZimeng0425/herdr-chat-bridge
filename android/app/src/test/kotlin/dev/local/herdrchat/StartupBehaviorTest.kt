@@ -8,9 +8,13 @@ import android.view.ContextThemeWrapper
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
+import dev.local.herdrchat.net.BridgeState
 import dev.local.herdrchat.ui.AppViewModel
 import dev.local.herdrchat.ui.Snapshot
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,6 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * 冷启动不白闪、不闪过引导页的行为守门：
@@ -125,6 +130,31 @@ class StartupBehaviorTest {
                 }
             }
         } finally {
+            context.bridgePrefs.edit { it.clear() }
+        }
+    }
+
+    /** 首页一画出来就得是「正在连」（骨架屏）：真去连在后台起，晚一步就会先闪一张「未连接」的报错卡 */
+    @Test
+    fun `AppViewModel 已配对时 首页从第一帧起就不是未连接`() = runBlocking {
+        context.bridgePrefs.edit {
+            it.clear()
+            it[bridgeUrlKey] = "http://bridge.invalid:7790"
+            it[bridgeTokenKey] = "tok-startup"
+        }
+        val vm = AppViewModel(context)
+        val seen = CopyOnWriteArrayList<Snapshot>()
+        val watching = CoroutineScope(Dispatchers.Unconfined).launch { vm.snapshot.collect { seen += it } }
+        try {
+            awaitUntil("进首页") {
+                shadowOf(Looper.getMainLooper()).idle()
+                seen.any { startGateFor(it) == StartGate.Main }
+            }
+            val home = seen.filter { startGateFor(it) == StartGate.Main }
+            assertEquals(emptyList<Snapshot>(), home.filter { it.connState == BridgeState.Disconnected })
+        } finally {
+            watching.cancel()
+            vm.viewModelScope.cancel()
             context.bridgePrefs.edit { it.clear() }
         }
     }
