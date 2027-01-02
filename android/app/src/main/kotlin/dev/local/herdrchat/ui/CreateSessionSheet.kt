@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -70,7 +71,7 @@ fun CreateSessionSheet(
     onCreate: (NewSessionDraft) -> Unit,
 ) {
     if (!ui.open) return
-    AppSheet(onDismiss, dismissible = !ui.submitting) {
+    AppSheet(onDismiss, height = TALL_SHEET, dismissible = !ui.submitting) {
         CreateSessionContent(spaces, preset = ui.preset, submitting = ui.submitting, listFolders = listFolders, onCreate = onCreate)
     }
 }
@@ -101,7 +102,7 @@ fun BoxScope.CreateSessionEntry(
     CreateSessionSheet(ui, spaces, listFolders, onDismiss, onCreate)
 }
 
-/** 面板正文：放进哪 → （新空间才有）目录与名字 → 第一句 → 创建。空间多时只有中间滚，标题与「创建」一直在屏上。 */
+/** 面板正文：放进哪 → （新空间才有）目录与名字 → 第一句 → 创建。标题与「创建」固定，只有中间滚。 */
 @Composable
 internal fun CreateSessionContent(
     spaces: List<Space>,
@@ -136,16 +137,27 @@ internal fun CreateSessionContent(
         )
         return
     }
-    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 22.dp)) {
-        Text("新建会话", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = C.T1)
-        // fill = false：内容少时面板照内容高，不撑满屏
-        Column(
-            Modifier
-                .weight(1f, fill = false)
-                .padding(top = 6.dp)
-                .scrollEdges(scroll)
-                .verticalScroll(scroll),
-        ) {
+    SheetFrame(
+        list = scroll,
+        header = {
+            Text(
+                "新建会话",
+                Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 6.dp),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = C.T1,
+            )
+        },
+        footer = {
+            PrimaryButton(
+                "创建",
+                enabled = canCreate,
+                submitting = submitting,
+                onClick = { onCreate(NewSessionDraft(target = target, folder = folder, name = name, firstMessage = firstMessage)) },
+            )
+        },
+    ) {
+        Column(Modifier.fillMaxSize().scrollEdges(scroll).verticalScroll(scroll)) {
             SectionHeader("放进哪", indent = 0.dp)
             spacesInDisplayOrder(spaces).forEach { space ->
                 SpaceChoice(
@@ -188,13 +200,6 @@ internal fun CreateSessionContent(
                 keyboardType = KeyboardType.Text,
             )
         }
-        PrimaryButton(
-            "创建",
-            enabled = canCreate,
-            submitting = submitting,
-            modifier = Modifier.padding(top = 14.dp),
-            onClick = { onCreate(NewSessionDraft(target = target, folder = folder, name = name, firstMessage = firstMessage)) },
-        )
     }
 }
 

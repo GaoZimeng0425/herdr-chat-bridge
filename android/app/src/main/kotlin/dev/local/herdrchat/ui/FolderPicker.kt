@@ -8,13 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,36 +70,40 @@ internal fun FolderPicker(
     LaunchedEffect(ui.listing) { ui.listing?.let { at = it.path } }
     BackHandler(onBack = onBack)
 
-    // 高度固定：一级一级走时抽屉不跟着文件夹多少伸缩
-    Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f)) {
-        val listing = ui.listing
-        ChatHeader(
-            title = listing?.name ?: "选择文件夹",
-            subtitle = listing?.shownPath.orEmpty(),
-            showBack = true,
-            onBack = onBack,
-        )
-        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp)) {
-            FolderPickerBody(ui, onOpen = browser::open, onRetry = browser::retry)
-        }
-        PrimaryButton(
-            "选这个文件夹",
-            enabled = listing != null && !ui.skeleton,
-            modifier = Modifier.padding(start = 18.dp, top = 14.dp, end = 18.dp, bottom = 22.dp),
-            // 下一级还在路上时屏上仍是上一级：这一下不算，免得选错
-            onClick = { if (!ui.loading) listing?.let { onPick(it.path) } },
-        )
+    val listing = ui.listing
+    // 换了文件夹从头列，不留上一级滚到的位置
+    val list = key(listing?.path) { rememberLazyListState() }
+    SheetFrame(
+        list = list,
+        header = {
+            ChatHeader(
+                title = listing?.name ?: "选择文件夹",
+                subtitle = listing?.shownPath.orEmpty(),
+                showBack = true,
+                onBack = onBack,
+            )
+        },
+        footer = {
+            PrimaryButton(
+                "选这个文件夹",
+                enabled = listing != null && !ui.skeleton,
+                // 下一级还在路上时屏上仍是上一级：这一下不算，免得选错
+                onClick = { if (!ui.loading) listing?.let { onPick(it.path) } },
+            )
+        },
+    ) {
+        FolderPickerBody(ui, list, onOpen = browser::open, onRetry = browser::retry)
     }
 }
 
 @Composable
-private fun FolderPickerBody(ui: FolderBrowserUi, onOpen: (String) -> Unit, onRetry: () -> Unit) {
+private fun FolderPickerBody(ui: FolderBrowserUi, list: LazyListState, onOpen: (String) -> Unit, onRetry: () -> Unit) {
     val listing = ui.listing
     when {
         ui.skeleton -> FolderRowsSkeleton()
         listing != null -> Column {
             ui.problem?.let { ProblemCard(it, onRetry) }
-            FolderList(listing, onOpen)
+            FolderList(listing, list, onOpen)
         }
         ui.problem != null -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
             ProblemCard(ui.problem, onRetry)
@@ -108,24 +113,21 @@ private fun FolderPickerBody(ui: FolderBrowserUi, onOpen: (String) -> Unit, onRe
 }
 
 @Composable
-private fun FolderList(listing: FolderListing, onOpen: (String) -> Unit) {
-    // 换了文件夹从头列，不留上一级滚到的位置
-    key(listing.path) {
-        LazyColumn(Modifier.fillMaxSize().fadingEdges(top = 0.dp)) {
-            if (listing.parent.isNotEmpty()) {
-                item(key = "..") { FolderRow("上一级", HerdrIcons.ExpandLess, deeper = false) { onOpen(listing.parent) } }
-            }
-            items(listing.folders, key = { "/$it" }) { name ->
-                FolderRow(name, HerdrIcons.Folder) { onOpen(listing.child(name)) }
-            }
-            if (listing.folders.isEmpty()) {
-                item(key = "empty") { EmptyCard("里面没有文件夹", Modifier.padding(vertical = 3.dp), icon = HerdrIcons.Folder, compact = true) }
-            } else if (listing.truncated) {
-                item(key = "note") { Note("太多了，只列了前 ${listing.folders.size} 个") }
-            }
-            // 滚到底时末行完整露在渐隐之上
-            item(key = "end") { Box(Modifier.size(S.fadeListBottom)) }
+private fun FolderList(listing: FolderListing, list: LazyListState, onOpen: (String) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize().fadingEdges(top = 0.dp), state = list) {
+        if (listing.parent.isNotEmpty()) {
+            item(key = "..") { FolderRow("上一级", HerdrIcons.ExpandLess, deeper = false) { onOpen(listing.parent) } }
         }
+        items(listing.folders, key = { "/$it" }) { name ->
+            FolderRow(name, HerdrIcons.Folder) { onOpen(listing.child(name)) }
+        }
+        if (listing.folders.isEmpty()) {
+            item(key = "empty") { EmptyCard("里面没有文件夹", Modifier.padding(vertical = 3.dp), icon = HerdrIcons.Folder, compact = true) }
+        } else if (listing.truncated) {
+            item(key = "note") { Note("太多了，只列了前 ${listing.folders.size} 个") }
+        }
+        // 滚到底时末行完整露在渐隐之上
+        item(key = "end") { Box(Modifier.size(S.fadeListBottom)) }
     }
 }
 
