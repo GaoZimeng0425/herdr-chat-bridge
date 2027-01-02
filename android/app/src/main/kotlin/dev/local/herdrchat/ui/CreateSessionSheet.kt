@@ -16,10 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,7 +39,6 @@ import dev.local.herdrchat.chat.projectDir
 import dev.local.herdrchat.chat.spaceKey
 import dev.local.herdrchat.chat.spacesInDisplayOrder
 import dev.local.herdrchat.net.Space
-import dev.local.herdrchat.ui.chat.SheetGrab
 import dev.local.herdrchat.ui.chat.scrollEdges
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.S
@@ -65,7 +61,6 @@ internal const val FIRST_MESSAGE_HINT = "想让 Claude 先做什么（可选）"
  * 新建会话面板（DESIGN.md create-session-sheet）：Inbox / Spaces / 空间内页的浮动「+」点开。
  * 创建经 [onCreate] 交给调用方；没建成时调用方只提示、不关面板，填的内容都还在。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateSessionSheet(
     ui: CreateSheetUi,
@@ -75,13 +70,7 @@ fun CreateSessionSheet(
     onCreate: (NewSessionDraft) -> Unit,
 ) {
     if (!ui.open) return
-    ModalBottomSheet(
-        onDismissRequest = { if (!ui.submitting) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = S.confirmPanelTop,
-        containerColor = C.Sheet,
-        dragHandle = { SheetGrab() },
-    ) {
+    AppSheet(onDismiss, dismissible = !ui.submitting) {
         CreateSessionContent(spaces, preset = ui.preset, submitting = ui.submitting, listFolders = listFolders, onCreate = onCreate)
     }
 }

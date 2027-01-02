@@ -10,11 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import dev.local.herdrchat.chat.SessionActivity
 import dev.local.herdrchat.chat.statusMarkFor
 import dev.local.herdrchat.net.Agent
+import dev.local.herdrchat.ui.AppSheet
 import dev.local.herdrchat.ui.HerdrIcons
 import dev.local.herdrchat.ui.StatusMarkView
 import dev.local.herdrchat.ui.pillGlass
@@ -56,21 +54,14 @@ internal fun ActivityPill(count: Int, onClick: () -> Unit) {
 
 /**
  * 「在跑的事」面板（moshi-parity 07，对标 Moshi 的 Agents and shells 面板）：承载与外形同 `session-info-sheet`
- * （M3 ModalBottomSheet + Sheet 底 + confirm-panel-top + sheet-grab），标题「在跑的事」。先列直接子会话——每行
+ * （[AppSheet]），标题「在跑的事」。先列直接子会话——每行
  * 子会话类型图标（agent = 机器人 / 普通程序 = 终端）+ 名 + 四态状态标记，整行可点、点了打开那条会话并收起面板
  * （agent 进会话页，普通程序进只读终端画面，同列表卡片的分法）；子会话之外 bridge 还报着在跑的数时，末行
  * 「另有 N 个后台命令在跑」（命令本身协议里没有逐条，只给计数）。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ActivitySheet(activity: SessionActivity, onOpenChild: (Agent) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = S.confirmPanelTop,
-        containerColor = C.Sheet,
-        dragHandle = { SheetGrab() },
-    ) {
+    AppSheet(onDismiss) {
         ActivityContent(activity, onOpenChild)
     }
 }

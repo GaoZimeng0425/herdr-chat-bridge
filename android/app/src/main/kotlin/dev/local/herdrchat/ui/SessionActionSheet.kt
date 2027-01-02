@@ -8,10 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
@@ -25,7 +22,6 @@ import dev.local.herdrchat.chat.closeTabLines
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.TabInfo
 import dev.local.herdrchat.net.TabTerminal
-import dev.local.herdrchat.ui.chat.SheetGrab
 import dev.local.herdrchat.ui.theme.C
 import dev.local.herdrchat.ui.theme.HerdrTheme
 import dev.local.herdrchat.ui.theme.S
@@ -34,7 +30,6 @@ import dev.local.herdrchat.ui.theme.S
 val LocalSessionMenu = compositionLocalOf<((Agent) -> Unit)?> { null }
 
 /** 长按会话卡片的面板（DESIGN.md session-action-sheet）。 */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SessionActionSheet(
     menu: SessionMenu?,
@@ -45,13 +40,7 @@ fun SessionActionSheet(
     onDismiss: () -> Unit,
 ) {
     if (menu == null) return
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = S.confirmPanelTop,
-        containerColor = C.Sheet,
-        dragHandle = { SheetGrab() },
-    ) {
+    AppSheet(onDismiss) {
         SessionActionContent(menu, agents, onPin, onAskClose, onConfirmClose, onDismiss)
     }
 }

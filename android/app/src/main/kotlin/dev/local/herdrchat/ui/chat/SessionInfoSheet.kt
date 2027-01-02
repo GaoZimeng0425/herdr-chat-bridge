@@ -2,18 +2,12 @@ package dev.local.herdrchat.ui.chat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +28,7 @@ import dev.local.herdrchat.chat.InfoRow
 import dev.local.herdrchat.chat.sessionInfoRows
 import dev.local.herdrchat.net.Agent
 import dev.local.herdrchat.net.SessionInfo
+import dev.local.herdrchat.ui.AppSheet
 import dev.local.herdrchat.ui.CardAction
 import dev.local.herdrchat.ui.ErrorCard
 import dev.local.herdrchat.ui.SkeletonArea
@@ -93,29 +88,11 @@ fun SessionInfoDrawer(
  * 会话信息抽屉（session-info 02，DESIGN.md session-info-sheet）：点会话页头部弹出；下滑 / 点遮罩 / 返回键关。
  * 行由纯函数 sessionInfoRows 给出，这里只负责画。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SessionInfoSheet(rows: List<InfoRow>, pending: Boolean, onRetry: (() -> Unit)?, onDismiss: () -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = S.confirmPanelTop,
-        containerColor = C.Sheet,
-        dragHandle = { SheetGrab() },
-    ) {
+    AppSheet(onDismiss) {
         SessionInfoContent(rows, pending = pending, onRetry = onRetry)
     }
-}
-
-/** 抽屉顶端把手（spacing.sheet-grab）：会话信息抽屉与新建会话面板共用。 */
-@Composable
-internal fun SheetGrab() {
-    Box(
-        Modifier
-            .padding(top = 10.dp, bottom = 12.dp)
-            .size(S.sheetGrabWidth, S.sheetGrabHeight)
-            .background(C.T3, CircleShape),
-    )
 }
 
 /** 抽屉正文：标题 + 逐行键值（不加分割线）；[pending] = bridge 那几行还在取，先接几行骨架；[onRetry] 非空 = 没取到，接报错卡。 */
