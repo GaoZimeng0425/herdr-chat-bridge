@@ -195,6 +195,18 @@ class LiveBlocksShownTest {
         assertFalse(thinking(replying = true, messages = listOf(uiUser("local:1", "你好", SendState.Failed))))
     }
 
+    /** 被打断留下的半截思考不再带微光，挡不住下一句发送时的反馈。 */
+    @Test
+    fun `不闪的残留思考块不压掉发送在途的思考中`() {
+        assertTrue(
+            thinking(
+                replying = false,
+                messages = listOf(uiUser("local:1", "再来", SendState.Sending)),
+                liveBlocks = live(LiveBlockKind.THINKING, "想到一半"),
+            ),
+        )
+    }
+
     @Test
     fun `思考块与工具卡自带微光或挂起确认时不叠`() {
         for (cursor in listOf(CursorAt.None, CursorAt.Alone)) {

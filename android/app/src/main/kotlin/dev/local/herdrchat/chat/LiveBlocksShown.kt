@@ -84,7 +84,8 @@ fun showThinkingRow(
     liveBlocks: List<LiveBlock>,
 ): Boolean {
     if (hasPendingPrompt || cursor is CursorAt.Message) return false
-    if (liveBlocks.any { it.kind == LiveBlockKind.THINKING || it.kind == LiveBlockKind.TOOL }) return false
+    // 一轮结束后留下的半截思考 / 工具卡不带微光，不算数
+    if (replying && liveBlocks.any { it.kind == LiveBlockKind.THINKING || it.kind == LiveBlockKind.TOOL }) return false
     if (liveBlocks.any { it.kind == LiveBlockKind.TEXT && it.text.isNotEmpty() }) return false
     val lastBlock = blocks.lastOrNull()
     if (lastBlock is DisplayBlock.Tools && lastBlock.tools.any { it.result == null }) return false
